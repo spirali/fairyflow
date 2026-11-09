@@ -1,6 +1,7 @@
 //! Pointer gestures. While a gesture runs, ops are applied to a copy of the
 //! scene; only the final state is committed, as one undo step.
 
+use crate::echo;
 use crate::protocol::Tool;
 use crate::session::Session;
 use ff2_core::{Coord, Element, ElementId, ElementKind, Op, Rect, Scene, Stroke};
@@ -33,6 +34,14 @@ impl Session {
 
     pub(crate) fn pointer_down(&mut self, x: f64, y: f64, tool: Tool, extend: bool) {
         self.cancel_gesture();
+        if self.console_busy() {
+            // While a command runs, a press can only select.
+            if tool == Tool::Select {
+                self.select_at(x, y, extend);
+                self.gesture = None;
+            }
+            return;
+        }
         match tool {
             Tool::Rect => {
                 self.gesture = Some(Gesture {
@@ -104,10 +113,12 @@ impl Session {
             return;
         };
         match gesture.kind {
-            Kind::Move { .. } => {
+            Kind::Move { origins } => {
                 if gesture.active && !gesture.ops.is_empty() {
-                    if let Err(error) = self.commit(gesture.ops) {
-                        self.refuse("pointer_up", error);
+                    let text = move_echo(&origins, &gesture.ops);
+                    match self.commit(gesture.ops) {
+                        Ok(()) => self.echo(text),
+                        Err(error) => self.refuse("pointer_up", error),
                     }
                 } else {
                     self.request_frame();
@@ -127,8 +138,11 @@ impl Session {
                     return;
                 };
                 let id = element.id().clone();
+                let ElementKind::Rect(rect) = element.kind();
+                let text = echo::draw(rect);
                 match self.commit(ops) {
                     Ok(()) => {
+                        self.echo(text);
                         self.remember_element_id(&id);
                         self.selection = vec![id];
                         self.publish_state();
@@ -223,5 +237,16 @@ impl Session {
             gesture.preview = preview;
         }
         self.request_frame();
+    }
+}
+
+/// The echo of a committed move: the distance is the same for every element.
+fn move_echo(origins: &[(ElementId, Coord, Coord)], ops: &[Op]) -> String {
+    let ids: Vec<ElementId> = origins.iter().map(|(id, _, _)| id.clone()).collect();
+    match (origins.first(), ops.first()) {
+        (Some((_, left, top)), Some(Op::SetElementPosition { x, y, .. })) => {
+            echo::move_elements(&ids, *x - *left, *y - *top)
+        }
+        _ => String::new(),
     }
 }

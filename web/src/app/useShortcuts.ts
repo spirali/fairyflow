@@ -44,6 +44,7 @@ export function useShortcuts(): void {
 
       if (control && key === "z") send({ type: event.shiftKey ? "redo" : "undo" });
       else if (control && key === "n") addScene();
+      else if (control && event.shiftKey && key === "d") duplicateScene(editor.currentScene, true);
       else if (control && key === "d") duplicateScene(editor.currentScene);
       else if (event.altKey && key === "arrowup" && editor.focusArea === "scenes")
         moveCurrentScene(-1);

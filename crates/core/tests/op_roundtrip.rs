@@ -40,6 +40,7 @@ fn base_document() -> Document {
 fn any_op() -> impl Strategy<Value = Op> {
     let scene = any::<u8>().prop_map(scene_id);
     let element = (0u64..8).prop_map(|n| ElementId::new("rect", n));
+    let set_rect_id = (0u64..8).prop_map(|n| ElementId::new("rect", n));
     let name = prop_oneof![
         Just(None),
         Just(Some("title".to_string())),
@@ -90,6 +91,19 @@ fn any_op() -> impl Strategy<Value = Op> {
                 format!("name{}", n % 4),
                 vec![rect_element(9, x, 9)],
             ),
+        }),
+        (scene.clone(), set_rect_id, any::<i16>(), -3i32..500).prop_map(|(scene, id, x, w)| {
+            Op::SetRect {
+                scene,
+                id,
+                rect: Rect::new(
+                    (Coord::from_hundredths(i32::from(x)), Coord::ZERO),
+                    (Coord::from_hundredths(w), Coord::from_pixels(5)),
+                    Color::from_rgba8(9, 9, 9, 255),
+                    None,
+                    Coord::ZERO,
+                ),
+            }
         }),
         (1u32..5000).prop_map(|w| Op::SetProjectSettings {
             settings: Settings {

@@ -1,0 +1,305 @@
+//! Runs the console's Python on one dedicated thread.
+
+use crate::working::ConsoleDocument;
+use ff2_core::{ElementId, IdAllocator, SceneId};
+use ff2_server::console::{
+    CommandRequest, CommandResult, CommandStatus, ConsoleBackend, ConsoleInput, ConsoleJob,
+    ConsoleReply, Interrupter, PrologueStatus,
+};
+use pyo3::exceptions::PyKeyboardInterrupt;
+use pyo3::ffi;
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+use std::os::raw::c_long;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+#[derive(Default)]
+struct Shared {
+    /// The Python identifier of the console thread.
+    thread: AtomicU64,
+    running: AtomicBool,
+    interrupt_pending: AtomicBool,
+}
+
+pub struct PythonBackend {
+    root: PathBuf,
+    runtime: Option<Py<PyAny>>,
+    shared: Arc<Shared>,
+}
+
+struct PythonInterrupter(Arc<Shared>);
+
+impl Interrupter for PythonInterrupter {
+    fn interrupt(&self) {
+        let shared = Arc::clone(&self.0);
+        if shared.interrupt_pending.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // Setting the exception needs the interpreter lock, which a native call
+        // may hold for a long time, so wait for it on a thread of its own.
+        std::thread::spawn(move || {
+            Python::attach(|_py| {
+                if shared.running.load(Ordering::SeqCst) {
+                    let id = shared.thread.load(Ordering::SeqCst) as c_long;
+                    // SAFETY: the interpreter lock is held, and the exception
+                    // type is a valid borrowed object for the process lifetime.
+                    unsafe {
+                        ffi::PyThreadState_SetAsyncExc(id, ffi::PyExc_KeyboardInterrupt);
+                    }
+                }
+            });
+            shared.interrupt_pending.store(false, Ordering::SeqCst);
+        });
+    }
+}
+
+impl PythonBackend {
+    pub fn new(root: PathBuf) -> PythonBackend {
+        PythonBackend {
+            root,
+            runtime: None,
+            shared: Arc::default(),
+        }
+    }
+
+    fn document<'py>(
+        py: Python<'py>,
+        input: ConsoleInput,
+    ) -> PyResult<Bound<'py, ConsoleDocument>> {
+        Bound::new(
+            py,
+            ConsoleDocument::new(
+                input.document,
+                input.allocator,
+                input.current_scene,
+                input.selection,
+            ),
+        )
+    }
+
+    /// Clears an interrupt that arrived after the Python code had finished.
+    fn clear_interrupt(&self) {
+        self.shared.running.store(false, Ordering::SeqCst);
+        let id = self.shared.thread.load(Ordering::SeqCst) as c_long;
+        // SAFETY: called with the interpreter lock held; a null exception
+        // clears any pending asynchronous exception.
+        unsafe {
+            ffi::PyThreadState_SetAsyncExc(id, std::ptr::null_mut());
+        }
+    }
+
+    fn run(&self, py: Python<'_>, text: &str, input: ConsoleInput) -> CommandResult {
+        let runtime = self.runtime.as_ref().expect("started").bind(py);
+        let fallback = input.allocator.clone();
+        let document = match Self::document(py, input) {
+            Ok(document) => document,
+            Err(error) => return failure(py, error, fallback),
+        };
+        self.shared.running.store(true, Ordering::SeqCst);
+        let called = runtime.call_method1("run", (text, &document));
+        self.clear_interrupt();
+        let result = match called {
+            Ok(result) => result,
+            Err(error) => return failure(py, error, fallback),
+        };
+        let (ops, allocator, copy_history) = document.borrow_mut().finish();
+        match decode(&result) {
+            Ok(mut decoded) => {
+                decoded.ops = ops;
+                decoded.allocator = allocator;
+                decoded.copy_history = copy_history;
+                decoded
+            }
+            Err(error) => failure(py, error, fallback),
+        }
+    }
+
+    fn call<'py>(
+        &self,
+        py: Python<'py>,
+        name: &str,
+        args: impl pyo3::call::PyCallArgs<'py>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        self.runtime
+            .as_ref()
+            .expect("started")
+            .bind(py)
+            .call_method1(name, args)
+    }
+
+    fn preview(&self, py: Python<'_>, text: &str, input: ConsoleInput) -> PyResult<Vec<ElementId>> {
+        let document = Self::document(py, input)?;
+        let ids: Vec<String> = self.call(py, "preview", (text, document))?.extract()?;
+        Ok(ids
+            .iter()
+            .filter_map(|id| ElementId::parse(id).ok())
+            .collect())
+    }
+
+    fn complete(
+        &self,
+        py: Python<'_>,
+        text: &str,
+        cursor: usize,
+        input: ConsoleInput,
+    ) -> PyResult<(usize, Vec<String>)> {
+        let document = Self::document(py, input)?;
+        self.call(py, "complete", (text, cursor, document))?
+            .extract()
+    }
+
+    fn check_prologue(&self, py: Python<'_>) -> PyResult<PrologueStatus> {
+        let (kind, hash, path): (String, Option<String>, Option<String>) =
+            self.call(py, "check_prologue", ())?.extract()?;
+        Ok(match kind.as_str() {
+            "approved" => PrologueStatus::Approved {
+                hash: hash.unwrap_or_default(),
+            },
+            "ask" => PrologueStatus::Ask {
+                hash: hash.unwrap_or_default(),
+                path: path.unwrap_or_default(),
+            },
+            _ => PrologueStatus::Missing,
+        })
+    }
+
+    fn load_prologue(
+        &self,
+        py: Python<'_>,
+        hash: &str,
+        remember: bool,
+        input: ConsoleInput,
+    ) -> ConsoleReply {
+        let outcome = (|| -> PyResult<(String, Option<String>)> {
+            let document = Self::document(py, input)?;
+            self.shared.running.store(true, Ordering::SeqCst);
+            let result = self.call(py, "load_prologue", (hash, remember, document));
+            self.clear_interrupt();
+            result?.extract()
+        })();
+        match outcome {
+            Ok((output, error)) => ConsoleReply::PrologueLoaded { output, error },
+            Err(error) => ConsoleReply::PrologueLoaded {
+                output: String::new(),
+                error: Some(error.to_string()),
+            },
+        }
+    }
+}
+
+fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResult {
+    let interrupted = error.is_instance_of::<PyKeyboardInterrupt>(py);
+    CommandResult {
+        status: if interrupted {
+            CommandStatus::Interrupted
+        } else {
+            CommandStatus::Error
+        },
+        value: None,
+        output: String::new(),
+        error: (!interrupted).then(|| error.to_string()),
+        ops: Vec::new(),
+        allocator,
+        request: CommandRequest::None,
+        summary: None,
+        copy_history: Vec::new(),
+    }
+}
+
+fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
+    let dict = result.cast::<PyDict>()?;
+    let text = |key: &str| -> PyResult<Option<String>> {
+        match dict.get_item(key)? {
+            Some(value) if !value.is_none() => value.extract().map(Some),
+            _ => Ok(None),
+        }
+    };
+    let status = match text("status")?.as_deref() {
+        Some("ok") => CommandStatus::Ok,
+        Some("interrupted") => CommandStatus::Interrupted,
+        _ => CommandStatus::Error,
+    };
+    let request = match (text("request")?.as_deref(), text("open")?) {
+        (Some("undo"), _) => CommandRequest::Undo,
+        (Some("redo"), _) => CommandRequest::Redo,
+        (_, Some(scene)) => SceneId::parse(&scene)
+            .map(CommandRequest::Open)
+            .unwrap_or_default(),
+        _ => CommandRequest::None,
+    };
+    Ok(CommandResult {
+        status,
+        value: text("value")?,
+        output: text("output")?.unwrap_or_default(),
+        error: text("error")?,
+        ops: Vec::new(),
+        allocator: IdAllocator::default(),
+        request,
+        summary: text("summary")?,
+        copy_history: Vec::new(),
+    })
+}
+
+impl ConsoleBackend for PythonBackend {
+    fn start(&mut self) {
+        Python::attach(|py| {
+            let started = (|| -> PyResult<()> {
+                let threading = py.import("threading")?;
+                let id: u64 = threading.call_method0("get_ident")?.extract()?;
+                self.shared.thread.store(id, Ordering::SeqCst);
+                let module = py.import("ff2.console.runtime")?;
+                let runtime = module.call_method1("Runtime", (self.root.clone(),))?;
+                self.runtime = Some(runtime.unbind());
+                Ok(())
+            })();
+            if let Err(error) = started {
+                error.print(py);
+                panic!("the console could not start");
+            }
+        });
+    }
+
+    fn handle(&mut self, job: ConsoleJob) -> ConsoleReply {
+        Python::attach(|py| match job {
+            ConsoleJob::CheckComplete { text } => {
+                let complete = self
+                    .call(py, "is_complete", (text,))
+                    .and_then(|v| v.extract())
+                    .unwrap_or(true);
+                ConsoleReply::Complete(complete)
+            }
+            ConsoleJob::Run { text, input } => {
+                ConsoleReply::Result(Box::new(self.run(py, &text, *input)))
+            }
+            ConsoleJob::Preview { seq, text, input } => ConsoleReply::Preview {
+                seq,
+                ids: self.preview(py, &text, *input).unwrap_or_default(),
+            },
+            ConsoleJob::Complete {
+                seq,
+                text,
+                cursor,
+                input,
+            } => {
+                let (from, items) = self
+                    .complete(py, &text, cursor, *input)
+                    .unwrap_or((cursor, Vec::new()));
+                ConsoleReply::Completions { seq, from, items }
+            }
+            ConsoleJob::CheckPrologue => {
+                ConsoleReply::Prologue(self.check_prologue(py).unwrap_or(PrologueStatus::Missing))
+            }
+            ConsoleJob::LoadPrologue {
+                hash,
+                remember,
+                input,
+            } => self.load_prologue(py, &hash, remember, *input),
+        })
+    }
+
+    fn interrupter(&self) -> Box<dyn Interrupter> {
+        Box::new(PythonInterrupter(Arc::clone(&self.shared)))
+    }
+}

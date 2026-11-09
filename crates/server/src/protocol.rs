@@ -50,6 +50,7 @@ pub enum ClientMessage {
     AddScene,
     DuplicateScene {
         id: String,
+        with_history: bool,
     },
     RenameScene {
         id: String,
@@ -67,6 +68,47 @@ pub enum ClientMessage {
     FrameAck {
         seq: u32,
     },
+    ConsoleRun {
+        text: String,
+    },
+    ConsoleInterrupt,
+    ConsolePreview {
+        text: String,
+    },
+    ConsoleComplete {
+        text: String,
+        cursor: u32,
+    },
+    ConsoleHistory,
+    PrologueAnswer {
+        approve: bool,
+    },
+    HitTest {
+        x: f64,
+        y: f64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum ConsoleLineKind {
+    Command,
+    Echo,
+    Result,
+    Output,
+    Error,
+    Warning,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum ConsoleStateName {
+    Idle,
+    Running,
+    Interrupted,
+    Abandoned,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -140,4 +182,29 @@ pub enum ServerMessage {
         reason: String,
     },
     SessionReplaced,
+    ConsoleLine {
+        kind: ConsoleLineKind,
+        text: String,
+    },
+    ConsoleState {
+        state: ConsoleStateName,
+    },
+    ConsoleIncomplete,
+    ConsolePreview {
+        bounds: Vec<ElementBounds>,
+    },
+    ConsoleCompletions {
+        from: u32,
+        items: Vec<String>,
+    },
+    ConsoleHistory {
+        scene: String,
+        entries: Vec<String>,
+    },
+    PrologueQuestion {
+        path: String,
+    },
+    HitResult {
+        id: Option<String>,
+    },
 }

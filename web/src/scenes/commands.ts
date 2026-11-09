@@ -8,7 +8,7 @@ export function addScene(): void {
   send({ type: "add_scene" });
 }
 
-export function duplicateScene(id: string): void {
+export function duplicateScene(id: string, withHistory = false): void {
   pendingName.expected = true;
-  send({ type: "duplicate_scene", id });
+  send({ type: "duplicate_scene", id, with_history: withHistory });
 }

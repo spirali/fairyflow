@@ -1,8 +1,32 @@
 import type { ClientMessage } from "./generated/ClientMessage";
 import type { ServerMessage } from "./generated/ServerMessage";
+import { promptControl } from "../console/promptControl";
 import { type FrameGeometry, useEditor } from "./store";
 
 const SECRET_KEY = "ff2-secret";
+
+let pendingCompletions: ((result: { from: number; items: string[] }) => void) | null = null;
+let pendingHistory: ((entries: string[]) => void) | null = null;
+
+export function requestCompletions(
+  text: string,
+  cursor: number,
+): Promise<{ from: number; items: string[] }> {
+  return new Promise((resolve) => {
+    pendingCompletions?.({ from: cursor, items: [] });
+    pendingCompletions = resolve;
+    send({ type: "console_complete", text, cursor });
+  });
+}
+
+/** The current scene's history, oldest first. */
+export function requestHistory(): Promise<string[]> {
+  return new Promise((resolve) => {
+    pendingHistory?.([]);
+    pendingHistory = resolve;
+    send({ type: "console_history" });
+  });
+}
 
 /** Reads the secret from the URL fragment, then removes it from the address bar. */
 export function takeSecret(): string | null {
@@ -87,6 +111,33 @@ function handleMessage(message: ServerMessage): void {
       break;
     case "refused":
       editor.addToast({ level: "warning", text: message.reason, action: null });
+      break;
+    case "console_line":
+      editor.appendConsoleLine(message.kind, message.text);
+      if (message.kind === "command") promptControl.clear();
+      break;
+    case "console_state":
+      useEditor.setState({ consoleState: message.state });
+      break;
+    case "console_incomplete":
+      promptControl.newLine();
+      break;
+    case "console_preview":
+      useEditor.setState({ previewBounds: message.bounds });
+      break;
+    case "console_completions":
+      pendingCompletions?.({ from: message.from, items: message.items });
+      pendingCompletions = null;
+      break;
+    case "console_history":
+      pendingHistory?.(message.entries);
+      pendingHistory = null;
+      break;
+    case "prologue_question":
+      useEditor.setState({ prologueQuestion: message.path });
+      break;
+    case "hit_result":
+      if (message.id) promptControl.insert(message.id);
       break;
     case "session_replaced":
       useEditor.setState({ sessionReplaced: true });

@@ -40,6 +40,11 @@ export function SceneMenu({ id }: { id: string }) {
         >
           <Item label="New scene after" hint="Ctrl N" onSelect={addScene} />
           <Item label="Duplicate" hint="Ctrl D" onSelect={() => duplicateScene(id)} />
+          <Item
+            label="Duplicate with history"
+            hint="⇧Ctrl D"
+            onSelect={() => duplicateScene(id, true)}
+          />
           <Item label="Rename" hint="F2" onSelect={() => renameRegistry.scene(id)} />
           <Item label="Move up" hint="Alt ↑" onSelect={() => move(-1)} />
           <Item label="Move down" hint="Alt ↓" onSelect={() => move(1)} />

@@ -1,6 +1,8 @@
 //! The local editor server.
 
 mod autosave;
+pub mod console;
+mod echo;
 mod gesture;
 pub mod instance;
 pub mod logging;
@@ -12,6 +14,7 @@ pub mod ws;
 
 use axum::Router;
 use axum::routing::get;
+use console::{ConsoleBackend, ConsoleJob};
 use ff2_project::{ProjectError, open_or_create};
 use instance::Instance;
 use protocol::ServerMessage;
@@ -46,7 +49,11 @@ fn editor_url(port: u16, secret: &str) -> String {
 /// Runs the editor until interrupted. Calls `on_ready` with the window's URL
 /// and whether another process was already serving this project; in that case
 /// it returns immediately afterwards.
-pub fn run(options: RunOptions, on_ready: impl FnOnce(String, bool)) -> Result<(), RunError> {
+pub fn run<B: ConsoleBackend>(
+    options: RunOptions,
+    backend: B,
+    on_ready: impl FnOnce(String, bool),
+) -> Result<(), RunError> {
     let root = options.project.as_path();
     if root.exists() && !root.is_dir() {
         return Err(ProjectError::NotAFolder(root.to_path_buf()).into());
@@ -93,7 +100,7 @@ pub fn run(options: RunOptions, on_ready: impl FnOnce(String, bool)) -> Result<(
         });
 
         on_ready(editor_url(port, &secret), false);
-        run_session(session, events, received, font_paths).await;
+        run_session(session, backend, events, received, font_paths).await;
         let _ = stop_server.send(());
         server.abort();
         drop(lock);
@@ -118,8 +125,9 @@ async fn sleep_until(deadline: Option<Instant>) {
 }
 
 /// Handles events one at a time until a stop signal arrives, then saves.
-async fn run_session(
+async fn run_session<B: ConsoleBackend>(
     mut session: Session,
+    backend: B,
     events: mpsc::UnboundedSender<Event>,
     mut received: mpsc::UnboundedReceiver<Event>,
     font_paths: Vec<PathBuf>,
@@ -141,6 +149,12 @@ async fn run_session(
         }
     };
 
+    let interrupter = backend.interrupter();
+    let console_events = events.clone();
+    let console = spawn_console(backend, move |reply| {
+        let _ = console_events.send(Event::Console(reply));
+    });
+
     let mut interrupt = signal(SignalKind::interrupt()).expect("can listen for SIGINT");
     let mut terminate = signal(SignalKind::terminate()).expect("can listen for SIGTERM");
     let mut client: Option<(u64, mpsc::UnboundedSender<Outgoing>)> = None;
@@ -153,6 +167,9 @@ async fn run_session(
                 if let Err(error) = session.flush() {
                     tracing::warn!("save failed: {error}");
                 }
+            }
+            _ = sleep_until(session.console_deadline()) => {
+                session.console_tick(Instant::now());
             }
             event = received.recv() => {
                 let Some(event) = event else { break };
@@ -180,8 +197,15 @@ async fn run_session(
                         }
                     }
                     Event::FilesChanged(paths) => session.files_changed(&paths),
+                    Event::Console(reply) => session.console_reply(reply),
                 }
             }
+        }
+        for job in session.take_console_jobs() {
+            console.send(job).expect("the console thread is running");
+        }
+        if session.take_console_interrupt() {
+            interrupter.interrupt();
         }
         let outbound = session.take_outbound();
         if let Some((_, sender)) = &client {
@@ -199,4 +223,22 @@ async fn run_session(
     if let Err(error) = session.flush() {
         eprintln!("could not save: {error}");
     }
+    if session.console_stuck() {
+        // Returning to Python would wait for the command that is still running.
+        std::process::exit(0);
+    }
+}
+
+fn spawn_console<B: ConsoleBackend>(
+    mut backend: B,
+    deliver: impl Fn(console::ConsoleReply) + Send + 'static,
+) -> std::sync::mpsc::Sender<ConsoleJob> {
+    let (sender, receiver) = std::sync::mpsc::channel::<ConsoleJob>();
+    std::thread::spawn(move || {
+        backend.start();
+        while let Ok(job) = receiver.recv() {
+            deliver(backend.handle(job));
+        }
+    });
+    sender
 }

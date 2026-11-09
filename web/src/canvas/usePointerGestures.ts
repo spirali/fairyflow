@@ -1,6 +1,7 @@
-import { type PointerEvent, useCallback, useEffect, useRef } from "react";
+import { type MouseEvent, type PointerEvent, useCallback, useEffect, useRef } from "react";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
+import { promptControl } from "../console/promptControl";
 import { toSlide } from "./geometry";
 
 /** Sends pointer gestures on the slide to the server in slide coordinates. */
@@ -19,6 +20,11 @@ export function usePointerGestures() {
 
   const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
+    if (promptControl.active()) {
+      // Clicking while typing a command inserts the element's ID.
+      send({ type: "hit_test", ...position(event) });
+      return;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     dragging.current = true;
     send({
@@ -50,5 +56,10 @@ export function usePointerGestures() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  return { onPointerDown, onPointerMove, onPointerUp };
+  // Keeps keyboard focus in the prompt when clicking to insert an ID.
+  const onMouseDown = useCallback((event: MouseEvent<HTMLElement>) => {
+    if (promptControl.active()) event.preventDefault();
+  }, []);
+
+  return { onPointerDown, onPointerMove, onPointerUp, onMouseDown };
 }

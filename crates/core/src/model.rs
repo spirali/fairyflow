@@ -106,7 +106,7 @@ impl Rect {
         self.corner_radius
     }
 
-    fn validate(&self) -> Result<(), OpError> {
+    pub(crate) fn validate(&self) -> Result<(), OpError> {
         let stroke_ok = self.stroke.is_none_or(|s| s.width > Coord::ZERO);
         if self.w > Coord::ZERO
             && self.h > Coord::ZERO
@@ -282,6 +282,31 @@ impl Document {
 
     pub fn scene(&self, id: &SceneId) -> Option<&Scene> {
         self.scenes.iter().find(|s| &s.id == id)
+    }
+
+    fn name_is_free(&self, name: &str) -> bool {
+        self.scenes.iter().all(|s| s.name != name)
+    }
+
+    /// The first free name of the form `scene-N`.
+    pub fn next_scene_name(&self) -> String {
+        (1u32..)
+            .map(|n| format!("scene-{n}"))
+            .find(|name| self.name_is_free(name))
+            .expect("some number is free")
+    }
+
+    /// A free name for a copy of the scene called `original`.
+    pub fn copy_scene_name(&self, original: &str) -> String {
+        let base: String = original.chars().take(58).collect();
+        let first = format!("{base}-copy");
+        if self.name_is_free(&first) {
+            return first;
+        }
+        (2u32..)
+            .map(|n| format!("{base}-copy{n}"))
+            .find(|name| self.name_is_free(name))
+            .expect("some number is free")
     }
 
     pub(crate) fn scene_index(&self, id: &SceneId) -> Result<usize, OpError> {

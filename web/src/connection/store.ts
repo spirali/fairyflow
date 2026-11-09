@@ -1,10 +1,18 @@
 import { create } from "zustand";
+import type { ConsoleLineKind } from "./generated/ConsoleLineKind";
+import type { ConsoleStateName } from "./generated/ConsoleStateName";
 import type { ElementBounds } from "./generated/ElementBounds";
 import type { NoticeAction } from "./generated/NoticeAction";
 import type { NoticeLevel } from "./generated/NoticeLevel";
 import type { SceneRow } from "./generated/SceneRow";
 import type { Tool } from "./generated/Tool";
 import type { TreeRow } from "./generated/TreeRow";
+
+export interface LogLine {
+  id: number;
+  kind: ConsoleLineKind;
+  text: string;
+}
 
 export type FocusArea = "canvas" | "tree" | "scenes";
 
@@ -37,6 +45,11 @@ interface EditorState {
   tool: Tool;
   focusArea: FocusArea;
   toasts: Toast[];
+  consoleLog: LogLine[];
+  consoleState: ConsoleStateName;
+  previewBounds: ElementBounds[];
+  prologueQuestion: string | null;
+  appendConsoleLine(kind: ConsoleLineKind, text: string): void;
   setTool(tool: Tool): void;
   setFocusArea(area: FocusArea): void;
   addToast(toast: Omit<Toast, "id">): void;
@@ -44,7 +57,9 @@ interface EditorState {
 }
 
 const TOAST_MS = 6000;
+const MAX_LOG = 2000;
 let nextToast = 1;
+let nextLine = 1;
 
 export const useEditor = create<EditorState>((set, get) => ({
   projectName: "",
@@ -60,6 +75,12 @@ export const useEditor = create<EditorState>((set, get) => ({
   tool: "select",
   focusArea: "canvas",
   toasts: [],
+  consoleLog: [],
+  consoleState: "idle",
+  previewBounds: [],
+  prologueQuestion: null,
+  appendConsoleLine: (kind, text) =>
+    set({ consoleLog: [...get().consoleLog, { id: nextLine++, kind, text }].slice(-MAX_LOG) }),
   setTool: (tool) => set({ tool }),
   setFocusArea: (focusArea) => set({ focusArea }),
   addToast: (toast) => {

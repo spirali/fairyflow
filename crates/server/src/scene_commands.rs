@@ -1,8 +1,10 @@
 //! Scene list commands.
 
+use crate::echo;
 use crate::protocol::{NoticeAction, NoticeLevel};
 use crate::session::Session;
 use ff2_core::{Op, Scene, SceneId};
+use ff2_project::history;
 use ff2_project::random::new_scene_id;
 
 impl Session {
@@ -24,44 +26,33 @@ impl Session {
             .expect("the scene exists")
     }
 
-    fn name_is_free(&self, name: &str) -> bool {
-        self.document.scenes().iter().all(|s| s.name() != name)
+    fn scene_name(&self, id: &SceneId) -> String {
+        self.document
+            .scene(id)
+            .expect("the scene exists")
+            .name()
+            .to_string()
     }
 
-    fn next_scene_name(&self) -> String {
-        (1u32..)
-            .map(|n| format!("scene-{n}"))
-            .find(|name| self.name_is_free(name))
-            .expect("some number is free")
-    }
-
-    fn copy_name(&self, original: &str) -> String {
-        let base: String = original.chars().take(58).collect();
-        let first = format!("{base}-copy");
-        if self.name_is_free(&first) {
-            return first;
-        }
-        (2u32..)
-            .map(|n| format!("{base}-copy{n}"))
-            .find(|name| self.name_is_free(name))
-            .expect("some number is free")
-    }
-
-    fn insert_after_current(&mut self, request: &str, scene: Scene, after: usize) {
+    /// Inserts `scene` after index `after`, makes it current and echoes `text`.
+    fn insert_after(&mut self, request: &str, scene: Scene, after: usize, text: String) -> bool {
         let id = scene.id().clone();
         let op = Op::InsertScene {
             index: after + 1,
             scene,
         };
-        // The window starts an inline rename when the current scene changes
-        // to the new one, so switch before publishing.
         match self.commit(vec![op]) {
             Ok(()) => {
+                self.echo(text);
                 self.switch_scene(id);
                 self.publish_state();
                 self.force_full_frame();
+                true
             }
-            Err(error) => self.refuse(request, error),
+            Err(error) => {
+                self.refuse(request, error);
+                false
+            }
         }
     }
 
@@ -76,31 +67,43 @@ impl Session {
     }
 
     pub(crate) fn add_scene(&mut self) {
-        let scene = Scene::new(new_scene_id(), self.next_scene_name(), Vec::new());
+        let name = self.document.next_scene_name();
+        let text = echo::add_scene(&name);
+        let scene = Scene::new(new_scene_id(), name, Vec::new());
         let after = self.scene_index(&self.current_scene.clone());
-        self.insert_after_current("add_scene", scene, after);
+        self.insert_after("add_scene", scene, after, text);
     }
 
-    pub(crate) fn duplicate_scene(&mut self, id: &str) {
+    pub(crate) fn duplicate_scene(&mut self, id: &str, with_history: bool) {
         let Some(id) = self.parse_scene("duplicate_scene", id) else {
             return;
         };
         let source = self.document.scene(&id).expect("checked above");
-        let scene = Scene::new(
-            new_scene_id(),
-            self.copy_name(source.name()),
-            source.elements().to_vec(),
-        );
+        let name = self.document.copy_scene_name(source.name());
+        let text = echo::duplicate_scene(source.name(), &name, with_history);
+        let scene = Scene::new(new_scene_id(), name, source.elements().to_vec());
+        let new_id = scene.id().clone();
         let after = self.scene_index(&id);
-        self.insert_after_current("duplicate_scene", scene, after);
+        if self.insert_after("duplicate_scene", scene, after, text) && with_history {
+            self.copy_history(&id, &new_id);
+        }
+    }
+
+    pub(crate) fn copy_history(&mut self, from: &SceneId, to: &SceneId) {
+        if let Err(error) = history::copy(self.files.root(), from, to) {
+            let text = format!("Could not copy the history: {error}");
+            self.notice(NoticeLevel::Warning, &text, None);
+        }
     }
 
     pub(crate) fn rename_scene(&mut self, id: &str, name: String) {
         let Some(id) = self.parse_scene("rename_scene", id) else {
             return;
         };
-        if let Err(error) = self.commit(vec![Op::RenameScene { id, name }]) {
-            self.refuse("rename_scene", error);
+        let text = echo::rename_scene(&self.scene_name(&id), &name);
+        match self.commit(vec![Op::RenameScene { id, name }]) {
+            Ok(()) => self.echo(text),
+            Err(error) => self.refuse("rename_scene", error),
         }
     }
 
@@ -111,8 +114,10 @@ impl Session {
         if self.scene_index(&id) == index {
             return;
         }
-        if let Err(error) = self.commit(vec![Op::MoveScene { id, index }]) {
-            self.refuse("move_scene", error);
+        let text = echo::move_scene(&self.scene_name(&id), index);
+        match self.commit(vec![Op::MoveScene { id, index }]) {
+            Ok(()) => self.echo(text),
+            Err(error) => self.refuse("move_scene", error),
         }
     }
 
@@ -121,8 +126,10 @@ impl Session {
             return;
         };
         let was_current = id == self.current_scene;
+        let text = echo::delete_scene(&self.scene_name(&id));
         match self.commit(vec![Op::RemoveScene { id }]) {
             Ok(()) => {
+                self.echo(text);
                 if was_current {
                     self.force_full_frame();
                 }

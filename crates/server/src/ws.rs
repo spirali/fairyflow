@@ -1,5 +1,6 @@
 //! The websocket, the only route that carries project data.
 
+use crate::console::ConsoleReply;
 use crate::protocol::{ClientMessage, ServerMessage};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
@@ -28,6 +29,7 @@ pub enum Event {
     },
     Rendered(Vec<u8>),
     FilesChanged(Vec<std::path::PathBuf>),
+    Console(ConsoleReply),
 }
 
 pub struct ConnectionGate {

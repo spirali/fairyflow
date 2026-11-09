@@ -1,4 +1,5 @@
 import { FrameView } from "../canvas/FrameView";
+import { ConsolePanel } from "../console/ConsolePanel";
 import { useEditor } from "../connection/store";
 import { ElementTree } from "../elements/ElementTree";
 import { SceneList } from "../scenes/SceneList";
@@ -49,7 +50,7 @@ export function EditorShell() {
         <InactivePanel title="Segments" className="h-[66px] shrink-0 border-b border-neutral-800" />
         <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: "1.55fr 1fr" }}>
           <InactivePanel title="Timeline" className="border-r border-neutral-800" />
-          <InactivePanel title="Console" />
+          <ConsolePanel />
         </div>
       </div>
       <Toasts />

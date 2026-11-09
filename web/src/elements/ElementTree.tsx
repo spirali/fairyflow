@@ -7,8 +7,13 @@ import { useElementSize } from "../app/useElementSize";
 import { send } from "../connection/client";
 import type { TreeRow } from "../connection/generated/TreeRow";
 import { useEditor } from "../connection/store";
+import { promptControl } from "../console/promptControl";
 
 function clickRow(event: MouseEvent, id: string) {
+  if (promptControl.active()) {
+    promptControl.insert(id);
+    return;
+  }
   const { selection } = useEditor.getState();
   let ids = [id];
   if (event.ctrlKey || event.metaKey || event.shiftKey) {
@@ -25,6 +30,9 @@ function Row({ node, style }: NodeRendererProps<TreeRow>) {
       style={style}
       data-element-row={row.id}
       data-selected={selected || undefined}
+      onMouseDown={(event) => {
+        if (promptControl.active()) event.preventDefault();
+      }}
       onClick={(event) => clickRow(event, row.id)}
       onDoubleClick={() => node.edit()}
       className={`flex h-[24px] items-center gap-2 rounded-sm px-1 ${

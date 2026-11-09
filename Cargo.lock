@@ -489,6 +489,8 @@ dependencies = [
 name = "ff2-pyext"
 version = "0.1.0"
 dependencies = [
+ "ff2-core",
+ "ff2-project",
  "ff2-server",
  "pyo3",
 ]

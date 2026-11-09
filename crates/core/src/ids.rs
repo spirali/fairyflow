@@ -1,6 +1,8 @@
 //! Scene and element identifiers, and the rules for user-chosen names.
 
+use crate::model::Scene;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::collections::HashMap;
 use std::fmt;
 use thiserror::Error;
 
@@ -102,6 +104,41 @@ macro_rules! text_id_impls {
 
 text_id_impls!(SceneId);
 text_id_impls!(ElementId);
+
+/// Hands out element IDs: per scene and per kind, only increasing. An ID never
+/// matches one that exists or that an undo could restore.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IdAllocator {
+    used: HashMap<(SceneId, String), u64>,
+}
+
+impl IdAllocator {
+    /// The ID the next element of this kind would get.
+    pub fn peek(&self, scene: &Scene, prefix: &str) -> ElementId {
+        let highest = scene
+            .elements()
+            .iter()
+            .filter(|e| e.id().prefix() == prefix)
+            .map(|e| e.id().number())
+            .max()
+            .unwrap_or(0);
+        let used = self
+            .used
+            .get(&(scene.id().clone(), prefix.to_string()))
+            .copied()
+            .unwrap_or(0);
+        ElementId::new(prefix, highest.max(used) + 1)
+    }
+
+    /// Records that `id` has been given out in `scene`.
+    pub fn remember(&mut self, scene: &SceneId, id: &ElementId) {
+        let entry = self
+            .used
+            .entry((scene.clone(), id.prefix().to_string()))
+            .or_insert(0);
+        *entry = (*entry).max(id.number());
+    }
+}
 
 const PYTHON_KEYWORDS: &[&str] = &[
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",

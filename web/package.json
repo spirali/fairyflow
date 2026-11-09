@@ -11,9 +11,17 @@
     "playwright": "playwright"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
     "@fontsource/inter": "^5",
     "@fontsource/jetbrains-mono": "^5",
+    "@lezer/highlight": "^1.2.5",
     "@phosphor-icons/react": "^2.1.10",
+    "codemirror": "^6.0.2",
+    "fzf": "^0.5.2",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-arborist": "^4.0.1",

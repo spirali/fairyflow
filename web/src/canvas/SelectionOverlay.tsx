@@ -3,6 +3,7 @@ import { useEditor } from "../connection/store";
 /** Selection outlines, drawn only from the geometry of the frame on screen. */
 export function SelectionOverlay() {
   const geometry = useEditor((s) => s.geometry);
+  const previewBounds = useEditor((s) => s.previewBounds);
   const [width, height] = useEditor((s) => s.resolution);
   return (
     <svg
@@ -31,6 +32,24 @@ export function SelectionOverlay() {
           </g>
         );
       })}
+      {previewBounds.map((b) => (
+        <rect
+          key={b.id}
+          data-preview={b.id}
+          x={b.x}
+          y={b.y}
+          width={b.w}
+          height={b.h}
+          fill="none"
+          stroke="var(--color-accent-400)"
+          strokeWidth={2}
+          vectorEffect="non-scaling-stroke"
+          style={{
+            filter:
+              "drop-shadow(0 0 6px color-mix(in srgb, var(--color-accent-400) 35%, transparent))",
+          }}
+        />
+      ))}
     </svg>
   );
 }

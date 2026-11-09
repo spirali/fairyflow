@@ -10,12 +10,14 @@ pub mod ids;
 pub mod model;
 pub mod op;
 pub mod transaction;
+pub mod working;
 
 pub use color::Color;
 pub use coord::Coord;
 pub use eval::{Bounds, ResolvedElement, ResolvedKind, ResolvedScene, evaluate};
 pub use history::History;
-pub use ids::{ElementId, SceneId};
+pub use ids::{ElementId, IdAllocator, SceneId};
 pub use model::{Defaults, Document, Element, ElementKind, Rect, Scene, Settings, Stroke};
 pub use op::{Op, OpError};
 pub use transaction::Transaction;
+pub use working::WorkingDocument;

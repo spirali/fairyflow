@@ -1,6 +1,10 @@
-//! The Python entry point. Runs the server with the GIL released, so the M2
-//! console can run in this same process.
+//! The Python entry point. Runs the server with the GIL released, so the
+//! console can run in this same process on its own thread.
 
+mod backend;
+mod working;
+
+use backend::PythonBackend;
 use ff2_server::{RunOptions, logging, run};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -11,9 +15,10 @@ use std::path::PathBuf;
 #[pyfunction]
 fn serve(py: Python<'_>, project: PathBuf, web_dist: PathBuf, on_ready: Py<PyAny>) -> PyResult<()> {
     logging::init();
+    let backend = PythonBackend::new(project.clone());
     let options = RunOptions { project, web_dist };
     py.detach(|| {
-        run(options, |url, already_running| {
+        run(options, backend, |url, already_running| {
             Python::attach(|py| {
                 if let Err(error) = on_ready.call1(py, (url, already_running)) {
                     error.print(py);
@@ -26,5 +31,6 @@ fn serve(py: Python<'_>, project: PathBuf, web_dist: PathBuf, on_ready: Py<PyAny
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<working::ConsoleDocument>()?;
     module.add_function(wrap_pyfunction!(serve, module)?)
 }

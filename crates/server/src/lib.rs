@@ -1,0 +1,202 @@
+//! The local editor server.
+
+mod autosave;
+mod gesture;
+pub mod instance;
+pub mod logging;
+pub mod protocol;
+pub mod render_worker;
+mod scene_commands;
+pub mod session;
+pub mod ws;
+
+use axum::Router;
+use axum::routing::get;
+use ff2_project::{ProjectError, open_or_create};
+use instance::Instance;
+use protocol::ServerMessage;
+use session::Session;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::time::Instant;
+use thiserror::Error;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::{mpsc, oneshot};
+use tower_http::services::ServeDir;
+use ws::{ConnectionGate, Event, Outgoing, encode};
+
+#[derive(Debug, Error)]
+pub enum RunError {
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    #[error("{0}")]
+    Io(#[from] std::io::Error),
+}
+
+pub struct RunOptions {
+    pub project: PathBuf,
+    pub web_dist: PathBuf,
+}
+
+fn editor_url(port: u16, secret: &str) -> String {
+    format!("http://127.0.0.1:{port}/#secret={secret}")
+}
+
+/// Runs the editor until interrupted. Calls `on_ready` with the window's URL
+/// and whether another process was already serving this project; in that case
+/// it returns immediately afterwards.
+pub fn run(options: RunOptions, on_ready: impl FnOnce(String, bool)) -> Result<(), RunError> {
+    let root = options.project.as_path();
+    if root.exists() && !root.is_dir() {
+        return Err(ProjectError::NotAFolder(root.to_path_buf()).into());
+    }
+    std::fs::create_dir_all(root)?;
+    let mut lock = match instance::acquire(root)? {
+        Instance::Running { port, secret } => {
+            on_ready(editor_url(port, &secret), true);
+            return Ok(());
+        }
+        Instance::Acquired(lock) => lock,
+    };
+    let project = open_or_create(root)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+        let port = listener.local_addr()?.port();
+        let secret = ff2_project::random::new_secret();
+        lock.publish(port, &secret)?;
+
+        let font_paths = font_paths(root, &project.document);
+        let session = Session::new(project);
+        let (events, received) = mpsc::unbounded_channel();
+        let gate = Arc::new(ConnectionGate {
+            secret: secret.clone(),
+            origin: format!("http://127.0.0.1:{port}"),
+            events: events.clone(),
+            next_connection: AtomicU64::new(1),
+        });
+        let router = Router::new()
+            .route("/ws", get(ws::upgrade))
+            .with_state(gate)
+            .fallback_service(ServeDir::new(&options.web_dist));
+
+        let (stop_server, stopped) = oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router)
+                .with_graceful_shutdown(async {
+                    let _ = stopped.await;
+                })
+                .await
+        });
+
+        on_ready(editor_url(port, &secret), false);
+        run_session(session, events, received, font_paths).await;
+        let _ = stop_server.send(());
+        server.abort();
+        drop(lock);
+        Ok(())
+    })
+}
+
+fn font_paths(root: &Path, document: &ff2_core::Document) -> Vec<PathBuf> {
+    document
+        .settings()
+        .font_paths
+        .iter()
+        .map(|path| root.join(path))
+        .collect()
+}
+
+async fn sleep_until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Handles events one at a time until a stop signal arrives, then saves.
+async fn run_session(
+    mut session: Session,
+    events: mpsc::UnboundedSender<Event>,
+    mut received: mpsc::UnboundedReceiver<Event>,
+    font_paths: Vec<PathBuf>,
+) {
+    let render_events = events.clone();
+    let renderer = render_worker::spawn(font_paths, move |frame| {
+        let _ = render_events.send(Event::Rendered(frame));
+    });
+    let _watcher = match ff2_project::watcher::watch(session.files().root(), {
+        let events = events.clone();
+        move |paths| {
+            let _ = events.send(Event::FilesChanged(paths));
+        }
+    }) {
+        Ok(watcher) => Some(watcher),
+        Err(error) => {
+            tracing::warn!("cannot watch the project folder: {error}");
+            None
+        }
+    };
+
+    let mut interrupt = signal(SignalKind::interrupt()).expect("can listen for SIGINT");
+    let mut terminate = signal(SignalKind::terminate()).expect("can listen for SIGTERM");
+    let mut client: Option<(u64, mpsc::UnboundedSender<Outgoing>)> = None;
+
+    loop {
+        tokio::select! {
+            _ = interrupt.recv() => break,
+            _ = terminate.recv() => break,
+            _ = sleep_until(session.save_deadline()) => {
+                if let Err(error) = session.flush() {
+                    tracing::warn!("save failed: {error}");
+                }
+            }
+            event = received.recv() => {
+                let Some(event) = event else { break };
+                match event {
+                    Event::Connected { connection, sender } => {
+                        if let Some((_, previous)) = client.take() {
+                            let _ = previous.send(encode(&ServerMessage::SessionReplaced));
+                        }
+                        client = Some((connection, sender));
+                        session.client_connected();
+                    }
+                    Event::Disconnected { connection } => {
+                        if client.as_ref().is_some_and(|(id, _)| *id == connection) {
+                            client = None;
+                        }
+                    }
+                    Event::Client { connection, message } => {
+                        if client.as_ref().is_some_and(|(id, _)| *id == connection) {
+                            session.handle(message);
+                        }
+                    }
+                    Event::Rendered(frame) => {
+                        if let Some((_, sender)) = &client {
+                            let _ = sender.send(Outgoing::Frame(frame));
+                        }
+                    }
+                    Event::FilesChanged(paths) => session.files_changed(&paths),
+                }
+            }
+        }
+        let outbound = session.take_outbound();
+        if let Some((_, sender)) = &client {
+            for message in &outbound {
+                let _ = sender.send(encode(message));
+            }
+            if let Some(job) = session.next_render() {
+                for message in session.take_outbound() {
+                    let _ = sender.send(encode(&message));
+                }
+                renderer.send(job).expect("the render worker is running");
+            }
+        }
+    }
+    if let Err(error) = session.flush() {
+        eprintln!("could not save: {error}");
+    }
+}

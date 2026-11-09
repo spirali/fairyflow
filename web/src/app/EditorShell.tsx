@@ -1,0 +1,58 @@
+import { FrameView } from "../canvas/FrameView";
+import { useEditor } from "../connection/store";
+import { ElementTree } from "../elements/ElementTree";
+import { SceneList } from "../scenes/SceneList";
+import { Toasts } from "./Toasts";
+import { ToolBar } from "./ToolBar";
+import { useShortcuts } from "./useShortcuts";
+
+function InactivePanel({ title, className = "" }: { title: string; className?: string }) {
+  return (
+    <section
+      data-inactive-panel={title}
+      className={`min-h-0 min-w-0 bg-surface p-[10px] text-[11px] tracking-[.06em] text-neutral-500 uppercase ${className}`}
+    >
+      {title}
+    </section>
+  );
+}
+
+export function SessionReplaced() {
+  return (
+    <main className="grid h-screen place-items-center bg-bg text-neutral-300">
+      This project was opened in another window.
+    </main>
+  );
+}
+
+export function EditorShell() {
+  useShortcuts();
+  const replaced = useEditor((s) => s.sessionReplaced);
+  if (replaced) return <SessionReplaced />;
+
+  return (
+    <div
+      className="grid h-screen w-screen overflow-hidden bg-bg text-[12.5px]"
+      style={{
+        gridTemplateColumns: "280px minmax(0,1fr) 280px",
+        gridTemplateRows: "44px minmax(0,1fr) 300px",
+      }}
+    >
+      <ToolBar />
+      <aside className="row-span-2 flex min-h-0 flex-col border-r border-neutral-800 bg-surface">
+        <SceneList />
+        <ElementTree />
+      </aside>
+      <FrameView />
+      <InactivePanel title="Properties" className="border-l border-neutral-800" />
+      <div className="col-span-2 flex min-h-0 flex-col border-t border-neutral-800">
+        <InactivePanel title="Segments" className="h-[66px] shrink-0 border-b border-neutral-800" />
+        <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: "1.55fr 1fr" }}>
+          <InactivePanel title="Timeline" className="border-r border-neutral-800" />
+          <InactivePanel title="Console" />
+        </div>
+      </div>
+      <Toasts />
+    </div>
+  );
+}

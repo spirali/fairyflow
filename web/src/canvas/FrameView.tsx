@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState } from "react";
+import { onFrame, send } from "../connection/client";
+import { useEditor } from "../connection/store";
+import { fitSlide } from "./geometry";
+import { SelectionOverlay } from "./SelectionOverlay";
+import { usePointerGestures } from "./usePointerGestures";
+
+/** Shows frames rendered by the server. Holds no scene data of its own. */
+export function FrameView() {
+  const areaRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const resolution = useEditor((s) => s.resolution);
+  const setFocusArea = useEditor((s) => s.setFocusArea);
+  const [slide, setSlide] = useState({ width: 1, height: 1 });
+  const gestures = usePointerGestures();
+
+  useEffect(() => {
+    const area = areaRef.current!;
+    const update = () => setSlide(fitSlide(area.clientWidth, area.clientHeight, resolution));
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    update();
+    return () => observer.disconnect();
+  }, [resolution]);
+
+  useEffect(() => {
+    if (slide.width > 1) {
+      send({
+        type: "viewport",
+        width: slide.width,
+        height: slide.height,
+        dpr: window.devicePixelRatio || 1,
+      });
+    }
+  }, [slide]);
+
+  // A new connection needs the size again.
+  const scenesLoaded = useEditor((s) => s.scenes.length > 0);
+  useEffect(() => {
+    if (scenesLoaded && slide.width > 1) {
+      send({
+        type: "viewport",
+        width: slide.width,
+        height: slide.height,
+        dpr: window.devicePixelRatio || 1,
+      });
+    }
+    // Only when the first state arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenesLoaded]);
+
+  useEffect(() => {
+    onFrame((frame) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      if (frame.geometry) {
+        if (
+          canvas.width !== frame.geometry.frameWidth ||
+          canvas.height !== frame.geometry.frameHeight
+        ) {
+          canvas.width = frame.geometry.frameWidth;
+          canvas.height = frame.geometry.frameHeight;
+        }
+        useEditor.setState({ geometry: frame.geometry });
+      }
+      const image = new ImageData(frame.pixels, frame.width, frame.height);
+      canvas.getContext("2d", { alpha: false })!.putImageData(image, frame.x, frame.y);
+    });
+  }, []);
+
+  return (
+    <div
+      ref={areaRef}
+      className="relative flex h-full min-h-0 min-w-0 items-center justify-center overflow-hidden"
+      style={{
+        background:
+          "radial-gradient(circle at 50% 40%, var(--color-neutral-900), var(--color-bg) 70%)",
+      }}
+    >
+      <div
+        className="relative"
+        data-testid="slide"
+        style={{ width: slide.width, height: slide.height, boxShadow: "var(--shadow-md)" }}
+        onPointerDownCapture={() => setFocusArea("canvas")}
+        {...gestures}
+      >
+        <canvas
+          ref={canvasRef}
+          data-testid="slide-canvas"
+          className="block h-full w-full rounded-[2px]"
+        />
+        <SelectionOverlay />
+      </div>
+    </div>
+  );
+}

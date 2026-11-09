@@ -1,0 +1,13 @@
+[package]
+name = "ff2-pyext"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+ff2-server = { workspace = true }
+pyo3 = { version = "0.30", features = ["abi3-py312"] }

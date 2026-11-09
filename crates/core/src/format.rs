@@ -1,0 +1,57 @@
+//! Deterministic reading and writing of scene files (schema version 1).
+
+use crate::ids::SceneId;
+use crate::model::{Element, Scene};
+use crate::op::OpError;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+pub const SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Error)]
+pub enum FormatError {
+    #[error("{0}")]
+    Syntax(#[from] serde_json::Error),
+    #[error("{0}")]
+    Invalid(#[from] OpError),
+    #[error("schema version {found} is newer than this editor supports ({supported})")]
+    TooNew { found: u64, supported: u32 },
+}
+
+#[derive(Serialize)]
+struct SceneFileOut<'a> {
+    schema_version: u32,
+    id: &'a SceneId,
+    elements: &'a [Element],
+}
+
+#[derive(Deserialize)]
+struct SceneFileIn {
+    id: SceneId,
+    elements: Vec<Element>,
+}
+
+/// Writes a scene with two-space indent, LF line endings and a trailing newline.
+pub fn write_scene(scene: &Scene) -> String {
+    let file = SceneFileOut {
+        schema_version: SCHEMA_VERSION,
+        id: scene.id(),
+        elements: scene.elements(),
+    };
+    let mut text = serde_json::to_string_pretty(&file).expect("scenes always serialize");
+    text.push('\n');
+    text
+}
+
+/// Parses a current-version scene document. `name` is the file stem.
+pub fn scene_from_value(name: &str, value: serde_json::Value) -> Result<Scene, FormatError> {
+    let file: SceneFileIn = serde_json::from_value(value)?;
+    let scene = Scene::new(file.id, name.to_string(), file.elements);
+    scene.validate()?;
+    Ok(scene)
+}
+
+/// Parses scene file text that is already at the current schema version.
+pub fn parse_scene(name: &str, text: &str) -> Result<Scene, FormatError> {
+    scene_from_value(name, serde_json::from_str(text)?)
+}

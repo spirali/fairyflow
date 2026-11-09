@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>ff2 drag benchmark</title>
+<style>
+  body { margin: 0; background: #161826; color: #e9e9ed; font: 14px sans-serif; }
+  canvas { display: block; }
+</style>
+<div id="status">Starting…</div>
+<canvas id="canvas"></canvas>
+<script>
+  // Sizes in run order. The first is the gate size.
+  const SIZES = [[1280, 720], [820, 461], [2560, 1440]];
+  const WARMUP_MS = 1000;
+  const MEASURE_MS = 6000;
+  const MOVE_INTERVAL_MS = 1000 / 120;
+
+  const status = document.getElementById("status");
+  const canvas = document.getElementById("canvas");
+  const context = canvas.getContext("2d", { alpha: false });
+  const socket = new WebSocket(`ws://${location.host}/ws`);
+  socket.binaryType = "arraybuffer";
+
+  let sent = new Map();
+  let onFrame = () => {};
+  socket.onmessage = (event) => onFrame(event.data);
+  const send = (message) => socket.send(JSON.stringify(message));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function stats(values, limit) {
+    const sorted = [...values].sort((a, b) => a - b);
+    const at = (f) => sorted[Math.max(0, Math.ceil(sorted.length * f) - 1)];
+    return {
+      frames: sorted.length,
+      p50: at(0.5),
+      p95: at(0.95),
+      max: sorted[sorted.length - 1],
+      fraction_under_30ms: sorted.filter((v) => v < limit).length / sorted.length,
+    };
+  }
+
+  async function run(width, height) {
+    status.textContent = `Measuring ${width}×${height}`;
+    canvas.width = width;
+    canvas.height = height;
+    send({ type: "config", width, height });
+
+    const toPainted = [];
+    const toAnimationFrame = [];
+    let seq = 0;
+    let measuring = false;
+    sent = new Map();
+
+    onFrame = (buffer) => {
+      const view = new DataView(buffer);
+      const frameSeq = view.getUint32(0, true);
+      const x = view.getUint32(4, true);
+      const y = view.getUint32(8, true);
+      const w = view.getUint32(12, true);
+      const h = view.getUint32(16, true);
+      const image = new ImageData(new Uint8ClampedArray(buffer, 20), w, h);
+      context.putImageData(image, x, y);
+      const started = sent.get(frameSeq);
+      const painted = performance.now();
+      send({ type: "frame_ack", seq: frameSeq });
+      if (measuring && started !== undefined) {
+        toPainted.push(painted - started);
+        requestAnimationFrame(() => toAnimationFrame.push(performance.now() - started));
+      }
+    };
+
+    const timer = setInterval(() => {
+      seq += 1;
+      sent.set(seq, performance.now());
+      send({ type: "move", seq });
+    }, MOVE_INTERVAL_MS);
+
+    await sleep(WARMUP_MS);
+    measuring = true;
+    await sleep(MEASURE_MS);
+    measuring = false;
+    clearInterval(timer);
+    await sleep(300);
+
+    return {
+      width,
+      height,
+      moves_sent: seq,
+      move_to_paint_call_ms: stats(toPainted, 30),
+      move_to_animation_frame_ms: stats(toAnimationFrame, 30),
+    };
+  }
+
+  socket.onopen = async () => {
+    for (const [width, height] of SIZES) {
+      const result = await run(width, height);
+      send({ type: "run_result", result });
+    }
+    status.textContent = "Done";
+    send({ type: "done" });
+  };
+</script>

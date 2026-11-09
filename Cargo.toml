@@ -1,0 +1,44 @@
+[workspace]
+members = [
+    "crates/core",
+    "crates/raster",
+    "crates/assets",
+    "crates/project",
+    "crates/server",
+    "crates/pyext",
+    "crates/bench",
+]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+ff2-core = { path = "crates/core" }
+ff2-raster = { path = "crates/raster", default-features = false }
+ff2-assets = { path = "crates/assets" }
+ff2-project = { path = "crates/project" }
+ff2-server = { path = "crates/server" }
+
+# One usvg version across the workspace: krilla-svg 0.8 requires 0.47.
+tiny-skia = "0.12"
+resvg = "0.47"
+usvg = "0.47"
+
+notify = "8"
+notify-debouncer-full = "0.7"
+axum = { version = "0.8", features = ["ws"] }
+
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+csscolorparser = "0.8"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+proptest = "1"
+insta = "1"
+
+[profile.release]
+lto = "thin"

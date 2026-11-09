@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 872ec9a8a460e65e122ee03b939db1572557501552052f2a86e785500f1747ef # shrinks to ops = [RenameElement { scene: SceneId("s2"), id: ElementId { text: "rect1", prefix_len: 4 }, name: Some("rect1") }, ReplaceScene { scene: Scene { id: SceneId("s2"), name: "name2", elements: [Element { id: ElementId { text: "rect9", prefix_len: 4 }, name: None, kind: Rect(Rect { x: Coord(0), y: Coord(9), w: Coord(1000), h: Coord(1000), fill: Color([1, 2, 3, 255]), stroke: None, corner_radius: Coord(0) }), children: [] }] } }]
+cc 7bbe2f1b3dcee27ef5fc08283c9342398b423af6015132e981eb867fd1509718 # shrinks to batches = [[RenameElement { scene: SceneId("s1"), id: ElementId { text: "rect1", prefix_len: 4 }, name: Some("rect1") }], [RemoveScene { id: SceneId("s1") }]]

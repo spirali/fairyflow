@@ -1,0 +1,24 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: write_scene(&scene)
+---
+{
+  "schema_version": 1,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "rect7",
+      "kind": "rect",
+      "x": 0.01,
+      "y": -10.5,
+      "w": 10,
+      "h": 20,
+      "fill": "#abcdefff",
+      "stroke": {
+        "color": "#ff0000ff",
+        "width": 1.5
+      },
+      "corner_radius": 0
+    }
+  ]
+}

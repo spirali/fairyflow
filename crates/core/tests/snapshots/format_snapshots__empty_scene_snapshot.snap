@@ -1,0 +1,9 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: write_scene(&scene)
+---
+{
+  "schema_version": 1,
+  "id": "abc",
+  "elements": []
+}

@@ -1,0 +1,78 @@
+#![allow(dead_code)]
+
+use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};
+use ff2_server::session::Session;
+use std::fs;
+use std::path::Path;
+
+pub fn session_at(root: &Path) -> Session {
+    let project = ff2_project::open_or_create(root).expect("project opens");
+    let mut session = Session::new(project);
+    session.client_connected();
+    session.handle(ClientMessage::Viewport {
+        width: 960.0,
+        height: 540.0,
+        dpr: 1.0,
+    });
+    session
+}
+
+pub fn down(session: &mut Session, x: f64, y: f64, tool: Tool, extend: bool) {
+    session.handle(ClientMessage::PointerDown { x, y, tool, extend });
+}
+
+pub fn drag(session: &mut Session, from: (f64, f64), to: (f64, f64), tool: Tool) {
+    down(session, from.0, from.1, tool, false);
+    session.handle(ClientMessage::PointerMove { x: to.0, y: to.1 });
+    session.handle(ClientMessage::PointerUp { x: to.0, y: to.1 });
+}
+
+/// Draws a rectangle spanning `(x, y)` to `(x + 100, y + 100)`.
+pub fn draw(session: &mut Session, x: f64, y: f64) {
+    drag(session, (x, y), (x + 100.0, y + 100.0), Tool::Rect);
+}
+
+pub fn element_ids(session: &Session) -> Vec<String> {
+    let scene = session.document().scene(session.current_scene()).unwrap();
+    scene
+        .elements()
+        .iter()
+        .map(|e| e.id().to_string())
+        .collect()
+}
+
+pub fn snapshot(root: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut files = vec![];
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                let name = path.strip_prefix(root).unwrap().display().to_string();
+                files.push((name, fs::read(path).unwrap()));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+pub fn refusals(session: &mut Session) -> Vec<String> {
+    session
+        .take_outbound()
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMessage::Refused { reason, .. } => Some(reason),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn rect_position(session: &Session, id: &str) -> (f64, f64) {
+    let id = ff2_core::ElementId::parse(id).unwrap();
+    let scene = session.document().scene(session.current_scene()).unwrap();
+    let ff2_core::ElementKind::Rect(rect) = scene.element(&id).unwrap().kind();
+    (rect.x().to_f64(), rect.y().to_f64())
+}

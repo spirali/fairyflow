@@ -1,0 +1,13 @@
+[package]
+name = "ff2-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ff2-raster = { path = "../raster" }
+anyhow = { workspace = true }
+axum = { workspace = true }
+serde_json = { workspace = true }
+tiny-skia = { workspace = true }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }

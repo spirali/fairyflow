@@ -1,0 +1,24 @@
+[package]
+name = "ff2-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ff2-core = { workspace = true }
+ff2-project = { workspace = true }
+ff2-raster = { path = "../raster", features = ["native"] }
+anyhow = { workspace = true }
+axum = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tiny-skia = { workspace = true }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-http = { version = "0.7", features = ["fs"] }
+tracing = { workspace = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ts-rs = "12"
+
+[dev-dependencies]
+tempfile = "3"

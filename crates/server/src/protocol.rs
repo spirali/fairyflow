@@ -1,0 +1,143 @@
+//! Messages between the editor window and the server. TypeScript types are
+//! generated from these by `cargo test`.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum Tool {
+    Select,
+    Rect,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum ClientMessage {
+    Viewport {
+        width: f64,
+        height: f64,
+        dpr: f64,
+    },
+    PointerDown {
+        x: f64,
+        y: f64,
+        tool: Tool,
+        extend: bool,
+    },
+    PointerMove {
+        x: f64,
+        y: f64,
+    },
+    PointerUp {
+        x: f64,
+        y: f64,
+    },
+    CancelGesture,
+    Select {
+        ids: Vec<String>,
+    },
+    DeleteSelection,
+    RenameElement {
+        id: String,
+        name: Option<String>,
+    },
+    OpenScene {
+        id: String,
+    },
+    AddScene,
+    DuplicateScene {
+        id: String,
+    },
+    RenameScene {
+        id: String,
+        name: String,
+    },
+    MoveScene {
+        id: String,
+        index: u32,
+    },
+    DeleteScene {
+        id: String,
+    },
+    Undo,
+    Redo,
+    FrameAck {
+        seq: u32,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SceneRow {
+    pub id: String,
+    pub name: String,
+}
+
+/// A display projection of one element, not a scene model.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct TreeRow {
+    pub id: String,
+    pub name: Option<String>,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ElementBounds {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum NoticeLevel {
+    Info,
+    Warning,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum NoticeAction {
+    Undo,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum ServerMessage {
+    State {
+        project_name: String,
+        scenes: Vec<SceneRow>,
+        current_scene: String,
+        tree: Vec<TreeRow>,
+        selection: Vec<String>,
+        resolution: [u32; 2],
+        can_undo: bool,
+        can_redo: bool,
+    },
+    Geometry {
+        seq: u32,
+        frame_width: u32,
+        frame_height: u32,
+        bounds: Vec<ElementBounds>,
+    },
+    Notice {
+        level: NoticeLevel,
+        text: String,
+        action: Option<NoticeAction>,
+    },
+    Refused {
+        request: String,
+        reason: String,
+    },
+    SessionReplaced,
+}

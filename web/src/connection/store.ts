@@ -1,0 +1,71 @@
+import { create } from "zustand";
+import type { ElementBounds } from "./generated/ElementBounds";
+import type { NoticeAction } from "./generated/NoticeAction";
+import type { NoticeLevel } from "./generated/NoticeLevel";
+import type { SceneRow } from "./generated/SceneRow";
+import type { Tool } from "./generated/Tool";
+import type { TreeRow } from "./generated/TreeRow";
+
+export type FocusArea = "canvas" | "tree" | "scenes";
+
+export interface Toast {
+  id: number;
+  level: NoticeLevel;
+  text: string;
+  action: NoticeAction | null;
+}
+
+export interface FrameGeometry {
+  seq: number;
+  frameWidth: number;
+  frameHeight: number;
+  bounds: ElementBounds[];
+}
+
+interface EditorState {
+  projectName: string;
+  scenes: SceneRow[];
+  currentScene: string;
+  tree: TreeRow[];
+  selection: string[];
+  resolution: [number, number];
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Geometry of the frame currently on screen. */
+  geometry: FrameGeometry | null;
+  sessionReplaced: boolean;
+  tool: Tool;
+  focusArea: FocusArea;
+  toasts: Toast[];
+  setTool(tool: Tool): void;
+  setFocusArea(area: FocusArea): void;
+  addToast(toast: Omit<Toast, "id">): void;
+  removeToast(id: number): void;
+}
+
+const TOAST_MS = 6000;
+let nextToast = 1;
+
+export const useEditor = create<EditorState>((set, get) => ({
+  projectName: "",
+  scenes: [],
+  currentScene: "",
+  tree: [],
+  selection: [],
+  resolution: [1920, 1080],
+  canUndo: false,
+  canRedo: false,
+  geometry: null,
+  sessionReplaced: false,
+  tool: "select",
+  focusArea: "canvas",
+  toasts: [],
+  setTool: (tool) => set({ tool }),
+  setFocusArea: (focusArea) => set({ focusArea }),
+  addToast: (toast) => {
+    const id = nextToast++;
+    set({ toasts: [...get().toasts, { ...toast, id }] });
+    setTimeout(() => get().removeToast(id), TOAST_MS);
+  },
+  removeToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+}));

@@ -5,13 +5,14 @@ export const promptControl: {
   insert: (text: string) => void;
   setText: (text: string) => void;
   clear: () => void;
-  newLine: () => void;
+  /** Set from the key that started the run. */
+  clearOnSuccess: boolean;
   focus: () => void;
 } = {
   active: () => false,
   insert: () => {},
   setText: () => {},
   clear: () => {},
-  newLine: () => {},
+  clearOnSuccess: false,
   focus: () => {},
 };

@@ -18,7 +18,7 @@ MAX_STRING = 1_000
 
 METHODS = {"find", "pick", "move", "delete"}
 SETTABLE = {"x", "y", "w", "h", "fill", "stroke", "corner_radius", "name"}
-PURE_BUILTINS = {"len", "min", "max", "abs", "sum", "sorted", "any", "all", "range"}
+PURE_BUILTINS = {"len", "min", "max", "abs", "sum", "sorted", "any", "all", "range", "print"}
 GUARD_NAMES = {ast.Add: "_guard_add", ast.Mult: "_guard_mul", ast.Mod: "_guard_mod"}
 
 ALLOWED_NODES = (
@@ -150,9 +150,10 @@ def _range(*arguments):
     return result
 
 
-def _environment(bound: dict) -> dict:
-    allowed = {name: getattr(builtins, name) for name in PURE_BUILTINS - {"range"}}
+def _environment(bound: dict, printed: list) -> dict:
+    allowed = {name: getattr(builtins, name) for name in PURE_BUILTINS - {"range", "print"}}
     allowed["range"] = _range
+    allowed["print"] = lambda *values, **_options: printed.extend(values)
     return {
         **bound,
         "__builtins__": allowed,
@@ -163,7 +164,7 @@ def _environment(bound: dict) -> dict:
 
 
 def evaluate(text: str, bound: dict):
-    """Runs `text` if it is allowed. Returns the value of a final expression."""
+    """Runs `text` if it is allowed. Returns what it printed and its final value."""
     tree = ast.parse(text, "<preview>", "exec")
     _check(tree, set(bound))
     tree = ast.fix_missing_locations(_Guards().visit(tree))
@@ -171,7 +172,8 @@ def evaluate(text: str, bound: dict):
     final = None
     if tree.body and isinstance(tree.body[-1], ast.Expr):
         final = ast.Expression(tree.body.pop().value)
-    environment = _environment(bound)
+    printed: list = []
+    environment = _environment(bound, printed)
     body = compile(tree, "<preview>", "exec")
     expression = compile(final, "<preview>", "eval") if final else None
 
@@ -185,6 +187,8 @@ def evaluate(text: str, bound: dict):
     sys.settrace(trace)
     try:
         exec(body, environment)
-        return eval(expression, environment) if expression else None
+        if expression:
+            printed.append(eval(expression, environment))
+        return printed
     finally:
         sys.settrace(None)

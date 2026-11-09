@@ -46,11 +46,14 @@ export function EditorShell() {
       </aside>
       <FrameView />
       <InactivePanel title="Properties" className="border-l border-neutral-800" />
-      <div className="col-span-2 flex min-h-0 flex-col border-t border-neutral-800">
-        <InactivePanel title="Segments" className="h-[66px] shrink-0 border-b border-neutral-800" />
-        <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: "1.55fr 1fr" }}>
-          <InactivePanel title="Timeline" className="border-r border-neutral-800" />
-          <ConsolePanel />
+      <div
+        className="col-span-2 grid min-h-0 border-t border-neutral-800"
+        style={{ gridTemplateColumns: "1fr 1.55fr" }}
+      >
+        <ConsolePanel />
+        <div className="flex min-h-0 min-w-0 flex-col border-l border-neutral-800">
+          <InactivePanel title="Segments" className="h-[66px] shrink-0 border-b border-neutral-800" />
+          <InactivePanel title="Timeline" className="flex-1" />
         </div>
       </div>
       <Toasts />

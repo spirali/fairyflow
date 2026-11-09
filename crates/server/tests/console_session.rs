@@ -13,7 +13,6 @@ use support::*;
 fn result(status: CommandStatus, ops: Vec<Op>) -> CommandResult {
     CommandResult {
         status,
-        value: None,
         output: String::new(),
         error: (status == CommandStatus::Error).then(|| "boom".to_string()),
         ops,
@@ -40,11 +39,6 @@ fn start(session: &mut Session, text: &str) {
     session.handle(ClientMessage::ConsoleRun {
         text: text.to_string(),
     });
-    assert!(matches!(
-        session.take_console_jobs().as_slice(),
-        [ConsoleJob::CheckComplete { .. }]
-    ));
-    session.console_reply(ConsoleReply::Complete(true));
     assert!(matches!(
         session.take_console_jobs().as_slice(),
         [ConsoleJob::Run { .. }]
@@ -161,25 +155,53 @@ fn new_commands_are_refused_until_idle() {
     assert!(session.take_console_jobs().is_empty());
 }
 
+fn finished(session: &mut Session) -> Vec<bool> {
+    session
+        .take_outbound()
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMessage::ConsoleFinished { ok } => Some(ok),
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
-fn an_incomplete_command_returns_to_idle_without_a_log_line() {
+fn the_window_is_told_whether_a_run_succeeded() {
+    let (_dir, mut session) = setup();
+    for (status, expected) in [
+        (CommandStatus::Ok, true),
+        (CommandStatus::Error, false),
+        (CommandStatus::Interrupted, false),
+    ] {
+        start(&mut session, "x");
+        session.take_outbound();
+        session.console_reply(ConsoleReply::Result(Box::new(result(status, Vec::new()))));
+        assert_eq!(finished(&mut session), [expected]);
+    }
+}
+
+#[test]
+fn an_abandoned_command_reports_no_outcome() {
+    let (_dir, mut session) = setup();
+    start(&mut session, "stuck");
+    abandon(&mut session);
+    session.take_outbound();
+    session.console_reply(ConsoleReply::Result(Box::new(result(
+        CommandStatus::Ok,
+        Vec::new(),
+    ))));
+    assert!(finished(&mut session).is_empty());
+}
+
+#[test]
+fn an_empty_cell_does_nothing() {
     let (_dir, mut session) = setup();
     session.handle(ClientMessage::ConsoleRun {
-        text: "for x in y:".to_string(),
+        text: "  \n ".to_string(),
     });
-    session.take_console_jobs();
-    session.take_outbound();
-    session.console_reply(ConsoleReply::Complete(false));
-    let out = session.take_outbound();
-    assert!(
-        out.iter()
-            .any(|m| matches!(m, ServerMessage::ConsoleIncomplete))
-    );
+    assert!(session.take_console_jobs().is_empty());
     assert!(!session.console_busy());
-    assert!(
-        !out.iter()
-            .any(|m| matches!(m, ServerMessage::ConsoleLine { .. }))
-    );
 }
 
 fn scene_text(id: &str) -> String {

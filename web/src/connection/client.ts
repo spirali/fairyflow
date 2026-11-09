@@ -114,13 +114,13 @@ function handleMessage(message: ServerMessage): void {
       break;
     case "console_line":
       editor.appendConsoleLine(message.kind, message.text);
-      if (message.kind === "command") promptControl.clear();
       break;
     case "console_state":
       useEditor.setState({ consoleState: message.state });
       break;
-    case "console_incomplete":
-      promptControl.newLine();
+    case "console_finished":
+      if (message.ok && promptControl.clearOnSuccess) promptControl.clear();
+      promptControl.clearOnSuccess = false;
       break;
     case "console_preview":
       useEditor.setState({ previewBounds: message.bounds });

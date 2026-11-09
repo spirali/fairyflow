@@ -1,8 +1,6 @@
 """Runs console commands. Used from one dedicated thread."""
 
-import ast
 import builtins
-import codeop
 import contextlib
 import re
 import rlcompleter
@@ -40,10 +38,6 @@ class _Output:
     def text(self) -> str:
         note = "\n… output cut off" if self.truncated else ""
         return "".join(self.parts) + note
-
-
-def _shorten(text: str) -> str:
-    return text if len(text) <= OUTPUT_LIMIT else text[:OUTPUT_LIMIT] + "\n… output cut off"
 
 
 def _format_error(error: BaseException) -> str:
@@ -95,31 +89,6 @@ class Runtime:
 
     # ---- running --------------------------------------------------------
 
-    def is_complete(self, text: str) -> bool:
-        """Like a Python prompt, except that one line that parses is enough."""
-        try:
-            if codeop.compile_command(text, "<console>", "single") is not None:
-                return True
-        except (SyntaxError, ValueError, OverflowError):
-            return True
-        if "\n" in text.rstrip():
-            return False
-        try:
-            compile(text, "<console>", "exec")
-        except (SyntaxError, ValueError, OverflowError):
-            return False
-        return True
-
-    def _execute(self, text: str):
-        tree = ast.parse(text, "<console>", "exec")
-        final = None
-        if tree.body and isinstance(tree.body[-1], ast.Expr):
-            final = ast.Expression(tree.body.pop().value)
-        exec(compile(tree, "<console>", "exec"), self.namespace)
-        if final is not None:
-            return eval(compile(final, "<console>", "eval"), self.namespace)
-        return None
-
     def run(self, text: str, doc) -> dict:
         self.ctx.begin(doc)
         self._bind(self.ctx)
@@ -127,12 +96,10 @@ class Runtime:
         result = {"status": "ok"}
         try:
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                value = self._execute(text)
+                exec(compile(text, "<console>", "exec"), self.namespace)
             self._check_bindings()
             if self.ctx.request and doc.op_count() > 0:
                 raise ValueError(f"{self.ctx.request}() cannot be combined with other edits")
-            if value is not None:
-                result["value"] = _shorten(repr(value))
             result["summary"] = self.ctx.summary()
             result["request"] = self.ctx.request
             result["open"] = self.ctx.open_scene
@@ -151,7 +118,7 @@ class Runtime:
         ctx = api.Context()
         ctx.begin(doc)
         try:
-            value = preview.evaluate(text, api.bindings(ctx))
+            values = preview.evaluate(text, api.bindings(ctx))
         except KeyboardInterrupt:
             raise
         except BaseException:
@@ -161,14 +128,15 @@ class Runtime:
         for scene, element in ctx.touched:
             if scene == current and (scene, element) not in ctx.created:
                 found[element] = None
-        items = value if isinstance(value, api.Collection) else [value]
-        for item in items:
-            if (
-                isinstance(item, api.Element)
-                and item._scene == current
-                and (item._scene, item._id) not in ctx.created
-            ):
-                found[item._id] = None
+        for value in values:
+            items = value if isinstance(value, api.Collection) else [value]
+            for item in items:
+                if (
+                    isinstance(item, api.Element)
+                    and item._scene == current
+                    and (item._scene, item._id) not in ctx.created
+                ):
+                    found[item._id] = None
         return list(found)
 
     def complete(self, text: str, cursor: int, doc) -> tuple[int, list[str]]:

@@ -197,7 +197,6 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         } else {
             CommandStatus::Error
         },
-        value: None,
         output: String::new(),
         error: (!interrupted).then(|| error.to_string()),
         ops: Vec::new(),
@@ -231,7 +230,6 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
     };
     Ok(CommandResult {
         status,
-        value: text("value")?,
         output: text("output")?.unwrap_or_default(),
         error: text("error")?,
         ops: Vec::new(),
@@ -263,13 +261,6 @@ impl ConsoleBackend for PythonBackend {
 
     fn handle(&mut self, job: ConsoleJob) -> ConsoleReply {
         Python::attach(|py| match job {
-            ConsoleJob::CheckComplete { text } => {
-                let complete = self
-                    .call(py, "is_complete", (text,))
-                    .and_then(|v| v.extract())
-                    .unwrap_or(true);
-                ConsoleReply::Complete(complete)
-            }
             ConsoleJob::Run { text, input } => {
                 ConsoleReply::Result(Box::new(self.run(py, &text, *input)))
             }

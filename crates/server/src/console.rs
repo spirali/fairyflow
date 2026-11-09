@@ -24,9 +24,6 @@ pub struct ConsoleInput {
 }
 
 pub enum ConsoleJob {
-    CheckComplete {
-        text: String,
-    },
     Run {
         text: String,
         input: Box<ConsoleInput>,
@@ -55,7 +52,6 @@ pub enum CommandStatus {
     Ok,
     Error,
     Interrupted,
-    Incomplete,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -70,7 +66,6 @@ pub enum CommandRequest {
 #[derive(Debug, Clone)]
 pub struct CommandResult {
     pub status: CommandStatus,
-    pub value: Option<String>,
     pub output: String,
     pub error: Option<String>,
     pub ops: Vec<Op>,
@@ -89,7 +84,6 @@ pub enum PrologueStatus {
 }
 
 pub enum ConsoleReply {
-    Complete(bool),
     Result(Box<CommandResult>),
     Preview {
         seq: u64,
@@ -161,8 +155,6 @@ pub(crate) struct ConsoleControl {
     pending_load: Option<(String, bool)>,
     /// The command being run and the scene current when it started.
     active: Option<(String, SceneId)>,
-    /// True until the backend has confirmed the input is complete.
-    checking: bool,
     loading_prologue: bool,
     preview_seq: u64,
     preview_in_flight: bool,
@@ -268,7 +260,6 @@ impl Session {
     fn finish_console_activity(&mut self) {
         self.console.state = ConsoleState::Idle;
         self.console.active = None;
-        self.console.checking = false;
         self.console.loading_prologue = false;
         self.publish_console_state();
         self.load_deferred_files();
@@ -287,13 +278,18 @@ impl Session {
         self.clear_preview();
         self.cancel_gesture();
         self.console.state = ConsoleState::Running;
-        self.console.checking = true;
         self.console.active = Some((text.clone(), self.current_scene.clone()));
-        self.console.jobs.push(ConsoleJob::CheckComplete { text });
+        self.console_line(ConsoleLineKind::Command, text.clone());
+        self.publish_console_state();
+        let job = ConsoleJob::Run {
+            text,
+            input: self.console_input(),
+        };
+        self.console.jobs.push(job);
     }
 
     pub(crate) fn console_interrupt(&mut self) {
-        if self.console.state == ConsoleState::Running && !self.console.checking {
+        if self.console.state == ConsoleState::Running {
             self.console.state = ConsoleState::Interrupted { at: Instant::now() };
             self.console.interrupt = true;
             self.publish_console_state();
@@ -397,7 +393,6 @@ impl Session {
 
     pub fn console_reply(&mut self, reply: ConsoleReply) {
         match reply {
-            ConsoleReply::Complete(complete) => self.input_checked(complete),
             ConsoleReply::Result(result) => self.command_finished(*result),
             ConsoleReply::Preview { seq, ids } => self.preview_finished(seq, ids),
             ConsoleReply::Completions { seq, from, items } => {
@@ -413,27 +408,6 @@ impl Session {
         }
     }
 
-    fn input_checked(&mut self, complete: bool) {
-        self.console.checking = false;
-        let Some((text, _)) = self.console.active.clone() else {
-            return;
-        };
-        if !complete {
-            self.console.state = ConsoleState::Idle;
-            self.console.active = None;
-            self.send(ServerMessage::ConsoleIncomplete);
-            self.load_deferred_files();
-            return;
-        }
-        self.console_line(ConsoleLineKind::Command, text.clone());
-        self.publish_console_state();
-        let job = ConsoleJob::Run {
-            text,
-            input: self.console_input(),
-        };
-        self.console.jobs.push(job);
-    }
-
     fn command_finished(&mut self, result: CommandResult) {
         if self.console.state == ConsoleState::Abandoned {
             return self.finish_console_activity();
@@ -443,20 +417,28 @@ impl Session {
             let text = result.output.trim_end().to_string();
             self.console_line(ConsoleLineKind::Output, text);
         }
-        match result.status {
+        let ok = match result.status {
             CommandStatus::Ok => self.command_succeeded(result, active),
             CommandStatus::Interrupted => {
                 self.console_line(ConsoleLineKind::Error, "Interrupted");
+                false
             }
-            CommandStatus::Error | CommandStatus::Incomplete => {
+            CommandStatus::Error => {
                 let text = result.error.unwrap_or_else(|| "Error".to_string());
                 self.console_line(ConsoleLineKind::Error, text);
+                false
             }
-        }
+        };
+        self.send(ServerMessage::ConsoleFinished { ok });
         self.finish_console_activity();
     }
 
-    fn command_succeeded(&mut self, result: CommandResult, active: Option<(String, SceneId)>) {
+    /// Applies a successful run. Returns false if its changes could not be committed.
+    fn command_succeeded(
+        &mut self,
+        result: CommandResult,
+        active: Option<(String, SceneId)>,
+    ) -> bool {
         if !result.ops.is_empty() {
             let transaction = Transaction::new(result.ops);
             match self.history.commit(&mut self.document, transaction.clone()) {
@@ -465,7 +447,8 @@ impl Session {
                     self.after_change(&transaction);
                 }
                 Err(error) => {
-                    return self.console_line(ConsoleLineKind::Error, error.to_string());
+                    self.console_line(ConsoleLineKind::Error, error.to_string());
+                    return false;
                 }
             }
         }
@@ -484,12 +467,8 @@ impl Session {
                 }
             }
         }
-        match (result.value, result.summary) {
-            (Some(value), _) => self.console_line(ConsoleLineKind::Result, value),
-            (None, Some(summary)) => {
-                self.console_line(ConsoleLineKind::Result, format!("✓ {summary}"));
-            }
-            (None, None) => self.console_line(ConsoleLineKind::Result, "✓ no changes"),
+        if let Some(summary) = result.summary {
+            self.console_line(ConsoleLineKind::Result, format!("✓ {summary}"));
         }
         if let Some((text, scene)) = active
             && let Err(error) = history::append(self.files.root(), &scene, &text, seconds_now())
@@ -497,6 +476,7 @@ impl Session {
             let warning = format!("Could not save the command history: {error}");
             self.console_line(ConsoleLineKind::Warning, warning);
         }
+        true
     }
 
     fn preview_finished(&mut self, seq: u64, ids: Vec<ElementId>) {

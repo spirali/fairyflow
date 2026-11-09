@@ -189,7 +189,9 @@ pub enum ServerMessage {
     ConsoleState {
         state: ConsoleStateName,
     },
-    ConsoleIncomplete,
+    ConsoleFinished {
+        ok: bool,
+    },
     ConsolePreview {
         bounds: Vec<ElementBounds>,
     },

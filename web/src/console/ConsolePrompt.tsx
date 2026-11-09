@@ -5,12 +5,18 @@ import {
   completionStatus,
   startCompletion,
 } from "@codemirror/autocomplete";
+import {
+  defaultKeymap,
+  history as textHistory,
+  historyKeymap,
+  indentLess,
+} from "@codemirror/commands";
 import { python } from "@codemirror/lang-python";
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { CircleNotchIcon, StopIcon } from "@phosphor-icons/react";
+import { CircleNotchIcon, PlayIcon, StopIcon } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 import { requestCompletions, requestHistory, send } from "../connection/client";
 import { useEditor } from "../connection/store";
@@ -18,6 +24,7 @@ import { promptControl } from "./promptControl";
 
 const PREVIEW_DELAY_MS = 80;
 const INDENT = "    ";
+const SMALL_BUTTON = { height: 20, padding: "0 8px", fontSize: 11 };
 
 const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--color-accent-300)" },
@@ -33,11 +40,13 @@ const theme = EditorView.theme(
       fontFamily: '"JetBrains Mono", monospace',
       fontSize: "11.5px",
       lineHeight: "1.45",
-      maxHeight: "96px",
+      maxHeight: "150px",
+      overflow: "auto",
     },
     ".cm-content": { padding: "0", caretColor: "var(--color-accent)" },
     ".cm-line": { padding: "0" },
     ".cm-cursor": { borderLeftColor: "var(--color-accent)" },
+    ".cm-placeholder": { color: "var(--color-neutral-500)" },
     ".cm-tooltip-autocomplete": {
       backgroundColor: "var(--color-surface)",
       border: "none",
@@ -68,6 +77,7 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
   const readOnly = useRef(new Compartment());
   const state = useEditor((s) => s.consoleState);
   const history = useRef<{ entries: string[]; index: number }>({ entries: [], index: -1 });
+  const runRef = useRef<() => void>(() => {});
   const openHistoryRef = useRef(openHistory);
   openHistoryRef.current = openHistory;
 
@@ -83,24 +93,25 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
     };
     const busy = () => useEditor.getState().consoleState !== "idle";
 
-    const run = (target: EditorView) => {
-      if (completionStatus(target.state) === "active") return false;
-      if (busy()) return true;
+    const runCell = (target: EditorView, clear: boolean) => {
       const text = target.state.doc.toString();
-      const lastLine = text.slice(text.lastIndexOf("\n") + 1);
-      const ended = text.includes("\n") && lastLine.trim() === "";
+      if (busy() || text.trim() === "") return true;
       history.current.index = -1;
-      send({ type: "console_run", text: ended ? `${text.trimEnd()}\n` : text });
+      promptControl.clearOnSuccess = clear;
+      send({ type: "console_run", text });
       return true;
     };
+    runRef.current = () => runCell(editor(), true);
 
     const step = (direction: 1 | -1) => (target: EditorView) => {
       if (completionStatus(target.state) === "active") return false;
       const text = target.state.doc.toString();
       const current = history.current;
       const browsing = current.index >= 0 && text === current.entries[current.index];
-      if (direction === 1 && text !== "" && !browsing) return false;
-      if (direction === -1 && !browsing) return false;
+      const lineNumber = target.state.doc.lineAt(target.state.selection.main.head).number;
+      // Inside a cell's lines, the arrows move the cursor.
+      if (direction === 1 && (lineNumber !== 1 || (text !== "" && !browsing))) return false;
+      if (direction === -1 && (lineNumber !== target.state.doc.lines || !browsing)) return false;
       const move = (entries: string[], index: number) => {
         history.current = { entries, index };
         setText(index >= 0 ? entries[index] : "");
@@ -134,7 +145,10 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
       state: EditorState.create({
         extensions: [
           python(),
+          indentUnit.of(INDENT),
+          textHistory(),
           syntaxHighlighting(highlight),
+          placeholder("Shift+Enter to run"),
           autocompletion({
             override: [completionSource],
             activateOnTyping: false,
@@ -143,10 +157,12 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
           }),
           Prec.highest(
             keymap.of([
-              { key: "Enter", run },
+              { key: "Shift-Enter", run: (target) => runCell(target, true) },
+              { key: "Mod-Enter", run: (target) => runCell(target, false) },
               { key: "ArrowUp", run: step(1) },
               { key: "ArrowDown", run: step(-1) },
               { key: "Tab", run: tab },
+              { key: "Shift-Tab", run: indentLess },
               {
                 key: "Mod-r",
                 preventDefault: true,
@@ -165,6 +181,7 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
               },
             ]),
           ),
+          keymap.of([...defaultKeymap, ...historyKeymap]),
           readOnly.current.of(EditorState.readOnly.of(false)),
           EditorView.lineWrapping,
           theme,
@@ -183,7 +200,7 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
 
     promptControl.active = () => {
       const target = view.current;
-      return !!target && target.hasFocus && target.state.doc.length > 0;
+      return !!target && target.hasFocus && target.state.doc.length > 0 && !busy();
     };
     promptControl.insert = (text) => {
       editor().dispatch(editor().state.replaceSelection(text));
@@ -192,16 +209,6 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
     promptControl.setText = setText;
     promptControl.clear = () => setText("");
     promptControl.focus = () => editor().focus();
-    promptControl.newLine = () => {
-      const target = editor();
-      const text = target.state.doc.toString();
-      const lastLine = text.slice(text.lastIndexOf("\n") + 1);
-      const indent = lastLine.match(/^\s*/)![0] + (lastLine.trimEnd().endsWith(":") ? INDENT : "");
-      target.dispatch({
-        changes: { from: text.length, insert: `\n${indent}` },
-        selection: { anchor: text.length + 1 + indent.length },
-      });
-    };
     return () => {
       window.clearTimeout(previewTimer);
       view.current?.destroy();
@@ -218,14 +225,21 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
 
   return (
     <div className="flex min-h-[30px] items-start gap-2 rounded-md border border-accent px-2 py-[6px]">
-      <span className="font-mono text-[11.5px] leading-[1.45] text-accent-300">
-        {running ? <CircleNotchIcon size={13} className="animate-spin" /> : ">>>"}
-      </span>
       <div ref={host} data-testid="console-prompt" className="min-w-0 flex-1" />
+      {state === "idle" && (
+        <button
+          className="btn btn-secondary -my-[2px] flex items-center gap-1"
+          style={SMALL_BUTTON}
+          onClick={() => runRef.current()}
+        >
+          <PlayIcon size={12} /> Run
+        </button>
+      )}
+      {running && <CircleNotchIcon size={13} className="mt-[2px] animate-spin text-accent-300" />}
       {(state === "running" || state === "interrupted") && (
         <button
           className="btn btn-secondary -my-[2px] flex items-center gap-1"
-          style={{ height: 20, padding: "0 8px", fontSize: 11 }}
+          style={SMALL_BUTTON}
           onClick={() => send({ type: "console_interrupt" })}
         >
           <StopIcon size={12} /> Stop

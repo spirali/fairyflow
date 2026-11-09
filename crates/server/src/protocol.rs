@@ -26,6 +26,8 @@ pub enum ClientMessage {
         y: f64,
         tool: Tool,
         extend: bool,
+        #[serde(default)]
+        keep_relation: bool,
     },
     PointerMove {
         x: f64,
@@ -87,6 +89,27 @@ pub enum ClientMessage {
         x: f64,
         y: f64,
     },
+    OpenEditorAt {
+        x: f64,
+        y: f64,
+    },
+    EditorUpdate {
+        source: String,
+    },
+    EditorSetLanguage {
+        language: String,
+    },
+    EditorCommit,
+    EditorCancel,
+}
+
+/// A problem at a range of the editor's text, in UTF-16 code units.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct EditorProblem {
+    pub from: u32,
+    pub to: u32,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -125,6 +148,7 @@ pub struct TreeRow {
     pub id: String,
     pub name: Option<String>,
     pub kind: String,
+    pub children: Vec<TreeRow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -209,4 +233,15 @@ pub enum ServerMessage {
     HitResult {
         id: Option<String>,
     },
+    EditorOpened {
+        id: String,
+        kind: String,
+        source: String,
+        language: String,
+        languages: Vec<String>,
+    },
+    EditorError {
+        problem: Option<EditorProblem>,
+    },
+    EditorClosed,
 }

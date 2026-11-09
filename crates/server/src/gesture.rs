@@ -2,17 +2,36 @@
 //! scene; only the final state is committed, as one undo step.
 
 use crate::echo;
-use crate::protocol::Tool;
+use crate::protocol::NoticeAction;
+use crate::protocol::{NoticeLevel, Tool};
 use crate::session::Session;
-use ff2_core::{Coord, Element, ElementId, ElementKind, Op, Rect, Scene, Stroke};
+use ff2_core::eval::Affine;
+use ff2_core::{
+    Coord, Element, ElementId, ElementKind, Op, Placement, Rect, Relative, ResolvedScene, Scene,
+    Stroke,
+};
 
 /// A pointer movement under this many screen pixels is a click.
 const CLICK_THRESHOLD: f64 = 4.0;
 const CLICK_RECT: (Coord, Coord) = (Coord::from_pixels(200), Coord::from_pixels(100));
 
+/// One element being dragged, as it was when the gesture began.
+struct MoveItem {
+    id: ElementId,
+    /// Its position in its parent.
+    local: (f64, f64),
+    /// The position `x` and `y` report on the slide.
+    slide: (f64, f64),
+    /// Its relation, if it has one.
+    relation: Option<Relative>,
+    /// Converts a distance on the slide to the parent's coordinates.
+    to_parent: Affine,
+}
+
 enum Kind {
     Move {
-        origins: Vec<(ElementId, Coord, Coord)>,
+        items: Vec<MoveItem>,
+        keep_relation: bool,
     },
     Draw,
 }
@@ -32,12 +51,20 @@ impl Session {
         CLICK_THRESHOLD * width / css_width
     }
 
-    pub(crate) fn pointer_down(&mut self, x: f64, y: f64, tool: Tool, extend: bool) {
+    pub(crate) fn pointer_down(
+        &mut self,
+        x: f64,
+        y: f64,
+        tool: Tool,
+        extend: bool,
+        keep_relation: bool,
+    ) {
         self.cancel_gesture();
+        self.commit_editor();
         if self.console_busy() {
             // While a command runs, a press can only select.
             if tool == Tool::Select {
-                self.select_at(x, y, extend);
+                self.select_at(x, y, extend, keep_relation);
                 self.gesture = None;
             }
             return;
@@ -52,12 +79,13 @@ impl Session {
                     ops: Vec::new(),
                 });
             }
-            Tool::Select => self.select_at(x, y, extend),
+            Tool::Select => self.select_at(x, y, extend, keep_relation),
         }
     }
 
-    fn select_at(&mut self, x: f64, y: f64, extend: bool) {
-        let hit = self.resolved().hit_test(x, y).cloned();
+    fn select_at(&mut self, x: f64, y: f64, extend: bool, keep_relation: bool) {
+        let resolved = self.resolved();
+        let hit = resolved.hit_test(x, y).cloned();
         match hit {
             None => {
                 if !extend && !self.selection.is_empty() {
@@ -68,7 +96,21 @@ impl Session {
                 return;
             }
             Some(id) => {
-                let selected = self.selection.contains(&id);
+                // A child picked from the tree can be pressed on directly.
+                let pressed = resolved
+                    .hit_leaf(x, y)
+                    .cloned()
+                    .unwrap_or_else(|| id.clone());
+                let inside_selection = {
+                    let scene = self
+                        .document
+                        .scene(&self.current_scene)
+                        .expect("the current scene exists");
+                    self.selection
+                        .iter()
+                        .any(|selected| scene.is_within(&pressed, selected))
+                };
+                let selected = inside_selection || self.selection.contains(&id);
                 if extend && selected {
                     self.selection.retain(|s| s != &id);
                 } else if extend {
@@ -84,17 +126,16 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        let origins: Vec<_> = self
-            .selection
-            .iter()
-            .filter_map(|id| {
-                let ElementKind::Rect(rect) = scene.element(id)?.kind();
-                Some((id.clone(), rect.x(), rect.y()))
-            })
-            .collect();
-        if !origins.is_empty() {
+        let (items, stacked) = move_items(scene, &resolved, &self.selection);
+        if stacked && items.is_empty() {
+            return self.refuse("pointer_down", ff2_core::OpError::PlacementInStack);
+        }
+        if !items.is_empty() {
             self.gesture = Some(Gesture {
-                kind: Kind::Move { origins },
+                kind: Kind::Move {
+                    items,
+                    keep_relation,
+                },
                 start: (x, y),
                 active: false,
                 preview: None,
@@ -113,11 +154,24 @@ impl Session {
             return;
         };
         match gesture.kind {
-            Kind::Move { origins } => {
+            Kind::Move {
+                items,
+                keep_relation,
+            } => {
                 if gesture.active && !gesture.ops.is_empty() {
-                    let text = move_echo(&origins, &gesture.ops);
+                    let detached = !keep_relation && items.iter().any(|i| i.relation.is_some());
+                    let text = move_echo(&items, keep_relation, gesture.start, (x, y));
                     match self.commit(gesture.ops) {
-                        Ok(()) => self.echo(text),
+                        Ok(()) => {
+                            self.echo(text);
+                            if detached {
+                                self.notice(
+                                    NoticeLevel::Info,
+                                    "Dragging replaced a relation with a fixed position. Hold Alt to keep it.",
+                                    Some(NoticeAction::Undo),
+                                );
+                            }
+                        }
                         Err(error) => self.refuse("pointer_up", error),
                     }
                 } else {
@@ -138,8 +192,12 @@ impl Session {
                     return;
                 };
                 let id = element.id().clone();
-                let ElementKind::Rect(rect) = element.kind();
-                let text = echo::draw(rect);
+                let (ElementKind::Rect(rect), Placement::Absolute { x: left, y: top }) =
+                    (element.kind(), element.placement())
+                else {
+                    return;
+                };
+                let text = echo::draw(*left, *top, rect);
                 match self.commit(ops) {
                     Ok(()) => {
                         self.echo(text);
@@ -169,21 +227,20 @@ impl Session {
                 color,
                 width: defaults.stroke_width,
             });
-        let rect = Rect::new(
-            position,
-            size,
-            defaults.fill,
-            stroke,
-            defaults.corner_radius,
-        );
+        let rect = Rect::new(size, defaults.fill, stroke, defaults.corner_radius);
         let scene = self
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
         Op::InsertElement {
             scene: self.current_scene.clone(),
+            parent: None,
             index: scene.elements().len(),
-            element: Element::new(self.peek_element_id("rect"), ElementKind::Rect(rect)),
+            element: Element::new(
+                self.peek_element_id("rect"),
+                Placement::at(position.0, position.1),
+                ElementKind::Rect(rect),
+            ),
         }
     }
 
@@ -200,22 +257,25 @@ impl Session {
         gesture.active = true;
         let start = gesture.start;
         let ops = match &gesture.kind {
-            Kind::Move { origins } => {
-                let (Ok(dx), Ok(dy)) = (Coord::from_f64(dx), Coord::from_f64(dy)) else {
-                    return;
-                };
-                if dx == Coord::ZERO && dy == Coord::ZERO {
+            Kind::Move {
+                items,
+                keep_relation,
+            } => {
+                if dx == 0.0 && dy == 0.0 {
                     Vec::new()
                 } else {
-                    origins
-                        .iter()
-                        .map(|(id, left, top)| Op::SetElementPosition {
+                    let mut ops = Vec::with_capacity(items.len());
+                    for item in items {
+                        let Some(placement) = moved_placement(item, *keep_relation, dx, dy) else {
+                            return;
+                        };
+                        ops.push(Op::SetPlacement {
                             scene: scene_id.clone(),
-                            id: id.clone(),
-                            x: *left + dx,
-                            y: *top + dy,
-                        })
-                        .collect()
+                            id: item.id.clone(),
+                            placement,
+                        });
+                    }
+                    ops
                 }
             }
             Kind::Draw => {
@@ -240,13 +300,85 @@ impl Session {
     }
 }
 
-/// The echo of a committed move: the distance is the same for every element.
-fn move_echo(origins: &[(ElementId, Coord, Coord)], ops: &[Op]) -> String {
-    let ids: Vec<ElementId> = origins.iter().map(|(id, _, _)| id.clone()).collect();
-    match (origins.first(), ops.first()) {
-        (Some((_, left, top)), Some(Op::SetElementPosition { x, y, .. })) => {
-            echo::move_elements(&ids, *x - *left, *y - *top)
+/// The elements a drag moves. An element inside another selected one moves
+/// with it, and a stack's child cannot be moved. Also says if any were in a stack.
+fn move_items(
+    scene: &Scene,
+    resolved: &ResolvedScene,
+    selection: &[ElementId],
+) -> (Vec<MoveItem>, bool) {
+    let mut stacked = false;
+    let mut items = Vec::new();
+    for id in selection {
+        if selection
+            .iter()
+            .any(|other| other != id && scene.is_within(id, other))
+        {
+            continue;
         }
-        _ => String::new(),
+        let (Some((parent, _)), Some(element), Some(current)) =
+            (scene.locate(id), scene.element(id), resolved.get(id))
+        else {
+            continue;
+        };
+        if parent.is_some_and(|p| matches!(p.kind(), ElementKind::Stack(_))) {
+            stacked = true;
+            continue;
+        }
+        let Some(to_parent) = resolved.parent_transform(current).inverse() else {
+            continue;
+        };
+        let relation = match element.placement() {
+            Placement::Relative(relative) => Some(relative.clone()),
+            Placement::Absolute { .. } => None,
+        };
+        items.push(MoveItem {
+            id: id.clone(),
+            local: (current.local.x, current.local.y),
+            slide: current.slide_position(),
+            relation,
+            to_parent,
+        });
     }
+    (items, stacked)
+}
+
+fn moved_placement(item: &MoveItem, keep_relation: bool, dx: f64, dy: f64) -> Option<Placement> {
+    let matrix = item.to_parent;
+    let (local_dx, local_dy) = (matrix.a * dx + matrix.c * dy, matrix.b * dx + matrix.d * dy);
+    if let (Some(relation), true) = (&item.relation, keep_relation) {
+        return Some(Placement::Relative(Relative {
+            dx: Coord::from_f64(relation.dx.to_f64() + local_dx).ok()?,
+            dy: Coord::from_f64(relation.dy.to_f64() + local_dy).ok()?,
+            ..relation.clone()
+        }));
+    }
+    Some(Placement::at(
+        Coord::from_f64(item.local.0 + local_dx).ok()?,
+        Coord::from_f64(item.local.1 + local_dy).ok()?,
+    ))
+}
+
+/// The echo of a committed move. Elements that lost a relation are fixed in
+/// place; everything else moved by the same distance on the slide.
+fn move_echo(
+    items: &[MoveItem],
+    keep_relation: bool,
+    start: (f64, f64),
+    end: (f64, f64),
+) -> String {
+    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+    let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
+    let (detached, moved): (Vec<&MoveItem>, Vec<&MoveItem>) = items
+        .iter()
+        .partition(|item| item.relation.is_some() && !keep_relation);
+    let mut lines: Vec<String> = detached
+        .iter()
+        .map(|item| echo::place(&item.id, coord(item.slide.0 + dx), coord(item.slide.1 + dy)))
+        .collect();
+    if !moved.is_empty() {
+        let ids: Vec<ElementId> = moved.iter().map(|item| item.id.clone()).collect();
+        lines.push(echo::move_elements(&ids, coord(dx), coord(dy)));
+    }
+    lines.join("\n")
 }

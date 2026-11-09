@@ -3,6 +3,7 @@
 mod autosave;
 pub mod console;
 mod echo;
+mod editor;
 mod gesture;
 pub mod instance;
 pub mod logging;
@@ -19,12 +20,12 @@ use ff2_project::{ProjectError, open_or_create};
 use instance::Instance;
 use protocol::ServerMessage;
 use session::Session;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Instant;
 use thiserror::Error;
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::{mpsc, oneshot};
 use tower_http::services::ServeDir;
 use ws::{ConnectionGate, Event, Outgoing, encode};
@@ -76,7 +77,6 @@ pub fn run<B: ConsoleBackend>(
         let secret = ff2_project::random::new_secret();
         lock.publish(port, &secret)?;
 
-        let font_paths = font_paths(root, &project.document);
         let session = Session::new(project);
         let (events, received) = mpsc::unbounded_channel();
         let gate = Arc::new(ConnectionGate {
@@ -99,22 +99,18 @@ pub fn run<B: ConsoleBackend>(
                 .await
         });
 
+        // Listening before announcing the URL, so a stop request is never lost.
+        let signals = (
+            signal(SignalKind::interrupt())?,
+            signal(SignalKind::terminate())?,
+        );
         on_ready(editor_url(port, &secret), false);
-        run_session(session, backend, events, received, font_paths).await;
+        run_session(session, backend, events, received, signals).await;
         let _ = stop_server.send(());
         server.abort();
         drop(lock);
         Ok(())
     })
-}
-
-fn font_paths(root: &Path, document: &ff2_core::Document) -> Vec<PathBuf> {
-    document
-        .settings()
-        .font_paths
-        .iter()
-        .map(|path| root.join(path))
-        .collect()
 }
 
 async fn sleep_until(deadline: Option<Instant>) {
@@ -130,10 +126,10 @@ async fn run_session<B: ConsoleBackend>(
     backend: B,
     events: mpsc::UnboundedSender<Event>,
     mut received: mpsc::UnboundedReceiver<Event>,
-    font_paths: Vec<PathBuf>,
+    (mut interrupt, mut terminate): (Signal, Signal),
 ) {
     let render_events = events.clone();
-    let renderer = render_worker::spawn(font_paths, move |frame| {
+    let renderer = render_worker::spawn(move |frame| {
         let _ = render_events.send(Event::Rendered(frame));
     });
     let _watcher = match ff2_project::watcher::watch(session.files().root(), {
@@ -155,8 +151,6 @@ async fn run_session<B: ConsoleBackend>(
         let _ = console_events.send(Event::Console(reply));
     });
 
-    let mut interrupt = signal(SignalKind::interrupt()).expect("can listen for SIGINT");
-    let mut terminate = signal(SignalKind::terminate()).expect("can listen for SIGTERM");
     let mut client: Option<(u64, mpsc::UnboundedSender<Outgoing>)> = None;
 
     loop {

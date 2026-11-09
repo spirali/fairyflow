@@ -56,6 +56,28 @@ fn color(table: &Table, key: &str) -> Result<Option<Color>, String> {
     }
 }
 
+fn text(table: &Table, key: &str) -> Result<Option<String>, String> {
+    match table.get(key) {
+        None => Ok(None),
+        Some(item) => item
+            .as_str()
+            .map(|s| Some(s.to_string()))
+            .ok_or_else(|| format!("{key} must be a string")),
+    }
+}
+
+fn positive_coord(table: &Table, key: &str) -> Result<Option<Coord>, String> {
+    if table.get(key).is_none() {
+        return Ok(None);
+    }
+    let size = coord(table, key, Coord::ZERO)?;
+    if size > Coord::ZERO {
+        Ok(Some(size))
+    } else {
+        Err(format!("{key} must be positive"))
+    }
+}
+
 fn read_defaults(table: Option<&Table>) -> Result<Defaults, String> {
     let fallback = Defaults::default();
     let Some(table) = table else {
@@ -67,6 +89,11 @@ fn read_defaults(table: Option<&Table>) -> Result<Defaults, String> {
         stroke: color(table, "stroke")?,
         stroke_width: coord(table, "stroke_width", fallback.stroke_width)?,
         corner_radius: coord(table, "corner_radius", fallback.corner_radius)?,
+        font: text(table, "font")?,
+        code_font: text(table, "code_font")?,
+        syntax_theme: text(table, "syntax_theme")?,
+        text_size: positive_coord(table, "text_size")?,
+        text_color: color(table, "text_color")?,
     })
 }
 
@@ -272,6 +299,23 @@ fn write_defaults(document: &mut DocumentMut, defaults: &Defaults) {
     }
     table["stroke_width"] = number_item(defaults.stroke_width);
     table["corner_radius"] = number_item(defaults.corner_radius);
+    let Some(table) = table.as_table_mut() else {
+        return;
+    };
+    let mut set = |key: &str, item: Option<Item>| match item {
+        Some(item) => table[key] = item,
+        None => {
+            table.remove(key);
+        }
+    };
+    set("font", defaults.font.as_deref().map(value));
+    set("code_font", defaults.code_font.as_deref().map(value));
+    set("syntax_theme", defaults.syntax_theme.as_deref().map(value));
+    set("text_size", defaults.text_size.map(number_item));
+    set(
+        "text_color",
+        defaults.text_color.map(|c| value(c.to_string())),
+    );
 }
 
 /// The text of a new project's manifest.

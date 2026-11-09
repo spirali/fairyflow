@@ -1,0 +1,187 @@
+"""Starts the editor as a real process for tests."""
+
+import atexit
+import contextlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+
+@dataclass
+class Editor:
+    process: subprocess.Popen
+    project: Path
+    url: str
+
+    @property
+    def port(self) -> int:
+        return int(re.search(r":(\d+)/", self.url).group(1))
+
+    @property
+    def secret(self) -> str:
+        return self.url.split("#secret=")[1]
+
+
+_running: list[subprocess.Popen] = []
+
+
+@atexit.register
+def _stop_leftover_editors() -> None:
+    for process in _running:
+        if process.poll() is None:
+            process.kill()
+
+
+def start_editor(project: Path, data_home: Path | None = None) -> Editor:
+    environment = dict(os.environ)
+    if data_home is not None:
+        environment["XDG_DATA_HOME"] = str(data_home)
+    process = subprocess.Popen(
+        [sys.executable, "-m", "ff2", "open", str(project), "--no-browser"],
+        stdout=subprocess.PIPE,
+        text=True,
+        env=environment,
+    )
+    line = process.stdout.readline()
+    _running.append(process)
+    match = re.search(r"http://\S+", line)
+    if not match:
+        process.kill()
+        raise RuntimeError(f"editor printed no URL: {line!r}")
+    return Editor(process, project, match.group(0))
+
+
+def stop_editor(editor: Editor) -> None:
+    if editor.process.poll() is None:
+        os.kill(editor.process.pid, signal.SIGTERM)
+    editor.process.wait(timeout=10)
+
+
+@pytest.fixture
+def editor(tmp_path):
+    instance = start_editor(tmp_path / "talk", tmp_path / "data")
+    yield instance
+    stop_editor(instance)
+
+
+class ConsoleClient:
+    """Talks to a running editor the way the editor window does."""
+
+    def __init__(self, editor: Editor):
+        from websockets.sync.client import connect
+
+        url = f"ws://127.0.0.1:{editor.port}/ws?secret={editor.secret}"
+        self.socket = connect(url, origin=f"http://127.0.0.1:{editor.port}", max_size=None)
+        self.messages: list[dict] = []
+        self.notices: list[str] = []
+        self.state = self.wait_for("state")
+        self.wait_for("console_state")
+
+    def send(self, **message) -> None:
+        self.socket.send(json.dumps(message))
+
+    def _next(self, timeout: float) -> dict | None:
+        message = self.socket.recv(timeout=timeout)
+        if isinstance(message, bytes):
+            self.send(type="frame_ack", seq=int.from_bytes(message[:4], "little"))
+            return None
+        parsed = json.loads(message)
+        if parsed["type"] == "state":
+            self.state = parsed
+        if parsed["type"] == "notice":
+            self.notices.append(parsed["text"])
+        self.messages.append(parsed)
+        return parsed
+
+    def wait_for(self, kind: str, timeout: float = 10) -> dict:
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"no {kind} message")
+            message = self._next(remaining)
+            if message and message["type"] == kind:
+                return message
+
+    def run(self, text: str, timeout: float = 10) -> list[dict]:
+        """Runs a cell and returns its log lines."""
+        self.messages.clear()
+        self.send(type="console_run", text=text)
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"command did not finish: {text}")
+            message = self._next(remaining)
+            if message is None:
+                continue
+            if message["type"] == "console_state" and message["state"] == "idle":
+                break
+        return [m for m in self.messages if m["type"] == "console_line"]
+
+    def value(self, text: str) -> str:
+        """Prints an expression's repr and returns it."""
+        lines = self.ok(f"print(repr({text}))")
+        return [line["text"] for line in lines if line["kind"] == "output"][-1]
+
+    def ok(self, text: str) -> list[dict]:
+        lines = self.run(text)
+        errors = [line["text"] for line in lines if line["kind"] == "error"]
+        assert not errors, errors
+        return lines
+
+    def wait_for_notice(self, words: str, timeout: float = 5) -> str:
+        """Waits for a notice containing `words`, whenever it arrived."""
+        deadline = time.monotonic() + timeout
+        while True:
+            for notice in self.notices:
+                if words in notice:
+                    return notice
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"no notice about {words}: {self.notices}")
+            with contextlib.suppress(TimeoutError):
+                self._next(min(remaining, 0.2))
+
+    def close(self) -> None:
+        self.socket.close()
+
+
+@pytest.fixture
+def console(editor):
+    client = ConsoleClient(editor)
+    yield client
+    client.close()
+
+
+def read_scene(project: Path, name: str) -> dict:
+    return json.loads((project / "scenes" / f"{name}.json").read_text())
+
+
+def files_of(project: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(project)): path.read_bytes()
+        for path in project.rglob("*")
+        if path.is_file() and ".history" not in path.parts
+    }
+
+
+def wait_saved() -> None:
+    time.sleep(0.5)
+
+
+def wait_for_rows(client: ConsoleClient, count: int) -> None:
+    """Waits until the element tree has `count` rows."""
+    deadline = time.monotonic() + 5
+    while len(client.state["tree"]) != count:
+        if time.monotonic() > deadline:
+            raise TimeoutError("element tree did not update")
+        client._next(1)

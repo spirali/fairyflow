@@ -1,4 +1,13 @@
-import { RectangleIcon } from "@phosphor-icons/react";
+import {
+  CircleIcon,
+  CodeIcon,
+  type Icon,
+  ImageIcon,
+  LineSegmentIcon,
+  RectangleIcon,
+  RowsIcon,
+  TextTIcon,
+} from "@phosphor-icons/react";
 import { type KeyboardEvent, type MouseEvent, useEffect, useRef } from "react";
 import { type NodeRendererProps, Tree, type TreeApi } from "react-arborist";
 import { InlineRename } from "../app/InlineRename";
@@ -8,6 +17,17 @@ import { send } from "../connection/client";
 import type { TreeRow } from "../connection/generated/TreeRow";
 import { useEditor } from "../connection/store";
 import { promptControl } from "../console/promptControl";
+
+const KIND_ICONS: Record<string, Icon> = {
+  rect: RectangleIcon,
+  ellipse: CircleIcon,
+  line: LineSegmentIcon,
+  text: TextTIcon,
+  code: CodeIcon,
+  image: ImageIcon,
+  group: RowsIcon,
+  stack: RowsIcon,
+};
 
 function clickRow(event: MouseEvent, id: string) {
   if (promptControl.active()) {
@@ -25,10 +45,12 @@ function clickRow(event: MouseEvent, id: string) {
 function Row({ node, style }: NodeRendererProps<TreeRow>) {
   const row = node.data;
   const selected = useEditor((s) => s.selection.includes(row.id));
+  const KindIcon = KIND_ICONS[row.kind] ?? RectangleIcon;
   return (
     <div
       style={style}
       data-element-row={row.id}
+      data-kind={row.kind}
       data-selected={selected || undefined}
       onMouseDown={(event) => {
         if (promptControl.active()) event.preventDefault();
@@ -39,7 +61,7 @@ function Row({ node, style }: NodeRendererProps<TreeRow>) {
         selected ? "bg-accent-800 text-accent-100" : "text-neutral-300"
       }`}
     >
-      <RectangleIcon size={14} className="shrink-0" />
+      <KindIcon size={14} className="shrink-0" />
       {node.isEditing ? (
         <InlineRename
           value={row.name ?? row.id}
@@ -99,6 +121,7 @@ export function ElementTree() {
         <Tree<TreeRow>
           ref={api}
           data={tree}
+          childrenAccessor={(row) => (row.children.length > 0 ? row.children : null)}
           width={size.width}
           height={size.height}
           rowHeight={24}

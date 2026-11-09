@@ -115,13 +115,12 @@ pub struct IdAllocator {
 impl IdAllocator {
     /// The ID the next element of this kind would get.
     pub fn peek(&self, scene: &Scene, prefix: &str) -> ElementId {
-        let highest = scene
-            .elements()
-            .iter()
-            .filter(|e| e.id().prefix() == prefix)
-            .map(|e| e.id().number())
-            .max()
-            .unwrap_or(0);
+        let mut highest = 0;
+        scene.walk(&mut |e| {
+            if e.id().prefix() == prefix {
+                highest = highest.max(e.id().number());
+            }
+        });
         let used = self
             .used
             .get(&(scene.id().clone(), prefix.to_string()))
@@ -149,6 +148,18 @@ const PYTHON_KEYWORDS: &[&str] = &[
 
 /// Console globals and helpers that an element name must not hide.
 const RESERVED_NAMES: &[&str] = &["scene", "sel", "project", "grid", "cue", "zoom_to", "Rect"];
+
+/// Names of console globals added after the first file format. New names are
+/// checked against these, but a file that already uses one stays valid.
+const NEWLY_RESERVED_NAMES: &[&str] = &[
+    "slide", "Ellipse", "Line", "Text", "Code", "Image", "Group", "Stack",
+];
+
+/// Whether `name` can be given to an element now, on top of the rules a saved
+/// file must meet.
+pub fn is_available_for_new_name(name: &str) -> bool {
+    is_valid_element_name(name) && !NEWLY_RESERVED_NAMES.contains(&name)
+}
 
 /// 1–64 of letters, digits, `_`, `-`. Cannot start with `-`.
 pub fn is_valid_scene_name(name: &str) -> bool {

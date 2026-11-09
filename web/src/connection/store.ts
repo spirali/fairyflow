@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ConsoleLineKind } from "./generated/ConsoleLineKind";
 import type { ConsoleStateName } from "./generated/ConsoleStateName";
+import type { EditorProblem } from "./generated/EditorProblem";
 import type { ElementBounds } from "./generated/ElementBounds";
 import type { NoticeAction } from "./generated/NoticeAction";
 import type { NoticeLevel } from "./generated/NoticeLevel";
@@ -30,6 +31,14 @@ export interface FrameGeometry {
   bounds: ElementBounds[];
 }
 
+export interface MarkupSession {
+  id: string;
+  kind: string;
+  source: string;
+  language: string;
+  languages: string[];
+}
+
 interface EditorState {
   projectName: string;
   scenes: SceneRow[];
@@ -49,6 +58,8 @@ interface EditorState {
   consoleState: ConsoleStateName;
   previewBounds: ElementBounds[];
   prologueQuestion: string | null;
+  markup: MarkupSession | null;
+  markupProblem: EditorProblem | null;
   appendConsoleLine(kind: ConsoleLineKind, text: string): void;
   setTool(tool: Tool): void;
   setFocusArea(area: FocusArea): void;
@@ -79,6 +90,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   consoleState: "idle",
   previewBounds: [],
   prologueQuestion: null,
+  markup: null,
+  markupProblem: null,
   appendConsoleLine: (kind, text) =>
     set({ consoleLog: [...get().consoleLog, { id: nextLine++, kind, text }].slice(-MAX_LOG) }),
   setTool: (tool) => set({ tool }),

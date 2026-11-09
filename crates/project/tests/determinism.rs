@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 
 const MANIFEST: &str = r##"# My talk
-schema_version = 1
+schema_version = 2
 resolution = [1920, 1080]
 scenes = [
     # always first
@@ -17,7 +17,7 @@ fill = "#968ae0ff" # house color
 "##;
 
 const SCENE_ONE: &str = r##"{
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "sceneone",
   "elements": [
     {
@@ -44,7 +44,7 @@ const SCENE_ONE: &str = r##"{
 }
 "##;
 const SCENE_TWO: &str = r##"{
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "scenetwo",
   "elements": []
 }
@@ -91,11 +91,13 @@ fn moving_one_element_changes_only_its_entry_in_one_file() {
     let scene = project.document.scenes()[0].id().clone();
     project
         .document
-        .apply(Op::SetElementPosition {
+        .apply(Op::SetPlacement {
             scene: scene.clone(),
             id: ff2_core::ElementId::parse("rect2").unwrap(),
-            x: ff2_core::Coord::from_pixels(50),
-            y: ff2_core::Coord::from_pixels(6),
+            placement: ff2_core::Placement::at(
+                ff2_core::Coord::from_pixels(50),
+                ff2_core::Coord::from_pixels(6),
+            ),
         })
         .unwrap();
     project

@@ -103,6 +103,7 @@ class Runtime:
             result["summary"] = self.ctx.summary()
             result["request"] = self.ctx.request
             result["open"] = self.ctx.open_scene
+            result["selection"] = self.ctx.finished_selection()
         except KeyboardInterrupt:
             result = {"status": "interrupted"}
         except SystemExit:

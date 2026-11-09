@@ -1,40 +1,329 @@
 //! Turns a resolved scene into pixels. Every output shares this path.
 
 use crate::build::{self, RectStyle};
-use crate::{Color, Node, RasterRenderer, Region, RenderContext, Scene};
-use ff2_core::{ResolvedKind, ResolvedScene, Settings};
+use crate::{
+    Camera, Color, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand, Position,
+    RasterRenderer, Region, RenderContext, Scene, Size, Style, TextAlign,
+};
+use ff2_core::eval::{Bounds, ResolvedElement};
+use ff2_core::{ResolvedKind, ResolvedScene, Settings, Stroke};
 use tiny_skia::Pixmap;
+
+fn transparent() -> Color {
+    Color::from_rgba8(0, 0, 0, 0)
+}
+/// The stripes of a missing image, per the design addendum.
+fn placeholder_background() -> Color {
+    Color::from_rgba8(0x29, 0x2b, 0x31, 0xff)
+}
+fn placeholder_stripe() -> Color {
+    Color::from_rgba8(0x75, 0x79, 0x8c, 0xff)
+}
+fn placeholder_icon() -> Color {
+    Color::from_rgba8(0xcf, 0xd3, 0xe5, 0xff)
+}
+const PLACEHOLDER_STRIPE_SPACING: f64 = 24.0;
 
 fn color(value: ff2_core::Color) -> Color {
     let [r, g, b, a] = value.rgba8();
     Color::from_rgba8(r, g, b, a)
 }
 
-fn display_scene(resolved: &ResolvedScene, settings: &Settings) -> Scene {
-    let nodes: Vec<Node> = resolved
-        .elements
-        .iter()
-        .enumerate()
-        .map(|(index, element)| {
-            let ResolvedKind::Rect {
+fn shape_box(element: &ResolvedElement, size: Bounds) -> NodeBox {
+    NodeBox {
+        position: Position::new(element.local.x + size.x, element.local.y + size.y),
+        size: Size {
+            width: size.w,
+            height: size.h,
+        },
+        z_level: Inheritable::Own(0.0),
+        scale_x: 1.0,
+        scale_y: 1.0,
+        rotation: 0.0,
+        pivot_x: 0.0,
+        pivot_y: 0.0,
+    }
+}
+
+fn shape_style(fill: Option<Color>, stroke: Option<Stroke>) -> Style {
+    let (stroke_color, stroke_width) =
+        stroke.map_or((transparent(), 0.0), |s| (color(s.color), s.width.to_f64()));
+    Style {
+        fill_color: Paint::Solid(fill.unwrap_or(transparent())),
+        stroke_color,
+        stroke_width,
+        alpha: 1.0,
+        dash: None,
+        dash_offset: 0.0,
+    }
+}
+
+fn path_node(id: u64, style: Style, commands: Vec<PathCommand>) -> Node {
+    Node {
+        id,
+        kind: NodeKind::Path {
+            style,
+            z_level: Inheritable::Own(0.0),
+            crop_start: 0.0,
+            crop_end: 1.0,
+            children: commands,
+        },
+    }
+}
+
+fn line_commands(start: (f64, f64), end: (f64, f64)) -> Vec<PathCommand> {
+    vec![
+        PathCommand::Move {
+            id: 0,
+            position: Position::new(start.0, start.1),
+        },
+        PathCommand::Line {
+            id: 0,
+            position: Position::new(end.0, end.1),
+        },
+    ]
+}
+
+/// A group of `children`, drawn in the box's own coordinates.
+fn group_node(id: u64, node_box: NodeBox, alpha: f64, clip: bool, children: Vec<Node>) -> Node {
+    let camera = Camera {
+        camera_zoom: 1.0,
+        camera_x: node_box.size.width * 0.5,
+        camera_y: node_box.size.height * 0.5,
+    };
+    Node {
+        id,
+        kind: NodeKind::Group {
+            node_box,
+            alpha,
+            clip_x: 0.0,
+            clip_y: 0.0,
+            clip_w: 1.0,
+            clip_h: 1.0,
+            clip_enabled: clip,
+            camera,
+            children,
+        },
+    }
+}
+
+/// The hatched area drawn in place of an image that cannot be read.
+fn placeholder(id: u64, element: &ResolvedElement) -> Node {
+    let size = element.local_bounds;
+    let (w, h) = (size.w, size.h);
+    let mut children = vec![build::rect(
+        id + 1,
+        0.0,
+        0.0,
+        w,
+        h,
+        RectStyle {
+            fill: placeholder_background(),
+            stroke: None,
+            corner_radius: 0.0,
+        },
+    )];
+    let stripe = Style {
+        fill_color: Paint::Solid(transparent()),
+        stroke_color: placeholder_stripe(),
+        stroke_width: 3.0,
+        alpha: 1.0,
+        dash: None,
+        dash_offset: 0.0,
+    };
+    let mut offset = PLACEHOLDER_STRIPE_SPACING;
+    let mut stripe_id = id + 2;
+    while offset < w + h {
+        children.push(path_node(
+            stripe_id,
+            stripe.clone(),
+            line_commands((offset, 0.0), (offset - h, h)),
+        ));
+        offset += PLACEHOLDER_STRIPE_SPACING;
+        stripe_id += 1;
+    }
+    let icon = (w.min(h) * 0.2).clamp(12.0, 64.0);
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    let triangle = vec![
+        PathCommand::Move {
+            id: 0,
+            position: Position::new(cx, cy - icon / 2.0),
+        },
+        PathCommand::Line {
+            id: 0,
+            position: Position::new(cx + icon / 2.0, cy + icon / 2.0),
+        },
+        PathCommand::Line {
+            id: 0,
+            position: Position::new(cx - icon / 2.0, cy + icon / 2.0),
+        },
+        PathCommand::Line {
+            id: 0,
+            position: Position::new(cx, cy - icon / 2.0),
+        },
+    ];
+    children.push(path_node(
+        stripe_id,
+        shape_style(Some(placeholder_icon()), None),
+        triangle,
+    ));
+    children.push(build::rect(
+        stripe_id + 1,
+        cx - icon * 0.05,
+        cy - icon * 0.12,
+        icon * 0.1,
+        icon * 0.32,
+        RectStyle {
+            fill: placeholder_background(),
+            stroke: None,
+            corner_radius: 0.0,
+        },
+    ));
+    children.push(build::rect(
+        stripe_id + 2,
+        cx - icon * 0.05,
+        cy + icon * 0.26,
+        icon * 0.1,
+        icon * 0.1,
+        RectStyle {
+            fill: placeholder_background(),
+            stroke: None,
+            corner_radius: 0.0,
+        },
+    ));
+    group_node(id, shape_box(element, size), 1.0, true, children)
+}
+
+struct Builder<'a> {
+    context: &'a RenderContext,
+    resolved: &'a ResolvedScene,
+    settings: &'a Settings,
+    children: Vec<Vec<usize>>,
+}
+
+impl Builder<'_> {
+    fn text_node(&self, id: u64, element: &ResolvedElement, lines: Vec<crate::TextChild>) -> Node {
+        let size = element.local_bounds;
+        let text_style = match lines.first() {
+            Some(crate::TextChild::Group(group)) => group.text_style.clone(),
+            Some(crate::TextChild::Span(span)) => span.text_style.clone(),
+            None => unreachable!("empty text is not drawn"),
+        };
+        Node {
+            id,
+            kind: NodeKind::Text {
+                node_box: shape_box(element, size),
+                keep_aspect: false,
+                wrap: None,
+                text_align: TextAlign::Left,
+                text_style,
+                sh_language: None,
+                sh_theme: None,
+                uncommon: None,
+                lines,
+            },
+        }
+    }
+
+    fn node(&self, index: usize) -> Option<Node> {
+        let element = &self.resolved.elements[index];
+        let id = index as u64 * 100_000 + 1;
+        let size = element.local_bounds;
+        let defaults = &self.settings.defaults;
+        let nested = |builder: &Self| -> Vec<Node> {
+            builder.children[index]
+                .iter()
+                .filter_map(|child| builder.node(*child))
+                .collect()
+        };
+        match &element.kind {
+            ResolvedKind::Rect {
                 fill,
                 stroke,
                 corner_radius,
-            } = &element.kind;
-            build::rect(
-                index as u64 + 1,
-                element.bounds.x,
-                element.bounds.y,
-                element.bounds.w,
-                element.bounds.h,
+            } => Some(build::rect(
+                id,
+                element.local.x,
+                element.local.y,
+                size.w,
+                size.h,
                 RectStyle {
                     fill: color(*fill),
                     stroke: stroke.map(|s| (color(s.color), s.width.to_f64())),
                     corner_radius: *corner_radius,
                 },
-            )
-        })
-        .collect();
+            )),
+            ResolvedKind::Ellipse { fill, stroke } => Some(Node {
+                id,
+                kind: NodeKind::Ellipse {
+                    node_box: shape_box(element, size),
+                    style: shape_style(fill.map(color), *stroke),
+                },
+            }),
+            ResolvedKind::Line { dx, dy, stroke } => {
+                let (x, y) = (element.local.x, element.local.y);
+                Some(path_node(
+                    id,
+                    shape_style(None, Some(*stroke)),
+                    line_commands((x, y), (x + dx, y + dy)),
+                ))
+            }
+            ResolvedKind::Text { markup } => {
+                let prepared = self.context.prepared_text(markup, defaults);
+                (!prepared.lines.is_empty())
+                    .then(|| self.text_node(id, element, prepared.lines.clone()))
+            }
+            ResolvedKind::Code { code } => {
+                let prepared = self.context.prepared_code(code, defaults);
+                (!prepared.lines.is_empty())
+                    .then(|| self.text_node(id, element, prepared.lines.clone()))
+            }
+            ResolvedKind::Image { path, found } => Some(if *found {
+                build::image(id, element.local.x, element.local.y, size.w, size.h, path)
+            } else {
+                placeholder(id, element)
+            }),
+            ResolvedKind::Group => {
+                let local = element.local;
+                let node_box = NodeBox {
+                    position: Position::new(local.x, local.y),
+                    size: Size {
+                        width: size.w + size.x,
+                        height: size.h + size.y,
+                    },
+                    z_level: Inheritable::Own(0.0),
+                    scale_x: local.scale_x,
+                    scale_y: local.scale_y,
+                    rotation: local.rotation,
+                    pivot_x: local.pivot_x,
+                    pivot_y: local.pivot_y,
+                };
+                Some(group_node(id, node_box, local.opacity, false, nested(self)))
+            }
+            ResolvedKind::Stack => {
+                let node_box = shape_box(element, Bounds::new(0.0, 0.0, size.w, size.h));
+                Some(group_node(id, node_box, 1.0, false, nested(self)))
+            }
+        }
+    }
+}
+
+fn display_scene(context: &RenderContext, resolved: &ResolvedScene, settings: &Settings) -> Scene {
+    let mut children = vec![Vec::new(); resolved.elements.len()];
+    let mut roots = Vec::new();
+    for (index, element) in resolved.elements.iter().enumerate() {
+        match element.parent {
+            Some(parent) => children[parent].push(index),
+            None => roots.push(index),
+        }
+    }
+    let builder = Builder {
+        context,
+        resolved,
+        settings,
+        children,
+    };
+    let nodes: Vec<Node> = roots.iter().filter_map(|r| builder.node(*r)).collect();
     let (width, height) = settings.resolution;
     build::scene(
         f64::from(width),
@@ -63,7 +352,7 @@ pub fn render(
     target_width: u32,
     region: Option<Region>,
 ) -> Pixmap {
-    let scene = display_scene(resolved, settings);
+    let scene = display_scene(context, resolved, settings);
     let scale = target_width as f32 / settings.resolution.0 as f32;
     let (width, height) = frame_size(settings, target_width);
     let region = region.unwrap_or(Region {

@@ -2,6 +2,7 @@ import { FrameView } from "../canvas/FrameView";
 import { ConsolePanel } from "../console/ConsolePanel";
 import { useEditor } from "../connection/store";
 import { ElementTree } from "../elements/ElementTree";
+import { MarkupEditor } from "../properties/MarkupEditor";
 import { SceneList } from "../scenes/SceneList";
 import { Toasts } from "./Toasts";
 import { ToolBar } from "./ToolBar";
@@ -29,6 +30,7 @@ export function SessionReplaced() {
 export function EditorShell() {
   useShortcuts();
   const replaced = useEditor((s) => s.sessionReplaced);
+  const markupOpen = useEditor((s) => s.markup !== null);
   if (replaced) return <SessionReplaced />;
 
   return (
@@ -45,7 +47,11 @@ export function EditorShell() {
         <ElementTree />
       </aside>
       <FrameView />
-      <InactivePanel title="Properties" className="border-l border-neutral-800" />
+      {markupOpen ? (
+        <MarkupEditor />
+      ) : (
+        <InactivePanel title="Properties" className="border-l border-neutral-800" />
+      )}
       <div
         className="col-span-2 grid min-h-0 border-t border-neutral-800"
         style={{ gridTemplateColumns: "1fr 1.55fr" }}

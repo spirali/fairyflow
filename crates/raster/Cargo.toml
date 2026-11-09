@@ -10,6 +10,7 @@ default = ["native"]
 native = []
 
 [dependencies]
+ff2-assets = { workspace = true }
 ff2-core = { workspace = true }
 serde = { workspace = true }
 csscolorparser = { workspace = true }
@@ -24,3 +25,7 @@ syntect = { version = "5", default-features = false, features = ["default-syntax
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 zip = { version = "8", default-features = false, features = ["deflate"] }
 xmltree = "0.12"
+
+[dev-dependencies]
+ff2-project = { workspace = true }
+tempfile = "3"

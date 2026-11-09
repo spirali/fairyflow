@@ -1,4 +1,4 @@
-//! Deterministic reading and writing of scene files (schema version 1).
+//! Deterministic reading and writing of scene files (schema version 2).
 
 use crate::ids::SceneId;
 use crate::model::{Element, Scene};
@@ -6,7 +6,7 @@ use crate::op::OpError;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Error)]
 pub enum FormatError {

@@ -24,9 +24,11 @@ fn a_movement_under_four_screen_pixels_makes_a_default_rectangle() {
     // The slide is 960 CSS pixels wide, so 4 screen pixels are 8 logical ones.
     drag(&mut session, (500.0, 400.0), (507.0, 400.0), Tool::Rect);
     let scene = session.document().scene(session.current_scene()).unwrap();
-    let ff2_core::ElementKind::Rect(rect) = scene.elements()[0].kind();
+    let ff2_core::ElementKind::Rect(rect) = scene.elements()[0].kind() else {
+        panic!("expected a rectangle");
+    };
     assert_eq!((rect.w().to_f64(), rect.h().to_f64()), (200.0, 100.0));
-    assert_eq!(rect.x().to_f64(), 507.0);
+    assert_eq!(rect_position(&session, "rect1").0, 507.0);
 }
 
 #[test]

@@ -18,9 +18,12 @@ discarded. The console is unavailable until it ends.";
 #[derive(Clone)]
 pub struct ConsoleInput {
     pub document: Document,
+    pub context: std::sync::Arc<ff2_raster::RenderContext>,
     pub allocator: IdAllocator,
     pub current_scene: SceneId,
     pub selection: Vec<ElementId>,
+    /// The current scene as last evaluated, so relations to lost tags hold still.
+    pub previous: Option<ff2_core::ResolvedScene>,
 }
 
 pub enum ConsoleJob {
@@ -74,6 +77,8 @@ pub struct CommandResult {
     pub summary: Option<String>,
     /// Scenes whose history should be copied, as (from, to).
     pub copy_history: Vec<(SceneId, SceneId)>,
+    /// What the command selected, if it selected anything.
+    pub selection: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -185,9 +190,11 @@ impl Session {
     fn console_input(&self) -> Box<ConsoleInput> {
         Box::new(ConsoleInput {
             document: self.document.clone(),
+            context: self.context.clone(),
             allocator: self.id_allocator.clone(),
             current_scene: self.current_scene.clone(),
             selection: self.selection.clone(),
+            previous: Some(self.resolved()),
         })
     }
 
@@ -277,6 +284,7 @@ impl Session {
         }
         self.clear_preview();
         self.cancel_gesture();
+        self.commit_editor();
         self.console.state = ConsoleState::Running;
         self.console.active = Some((text.clone(), self.current_scene.clone()));
         self.console_line(ConsoleLineKind::Command, text.clone());
@@ -466,6 +474,9 @@ impl Session {
                     self.force_full_frame();
                 }
             }
+        }
+        if let Some(ids) = &result.selection {
+            self.select(ids);
         }
         if let Some(summary) = result.summary {
             self.console_line(ConsoleLineKind::Result, format!("✓ {summary}"));

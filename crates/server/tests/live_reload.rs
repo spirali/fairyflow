@@ -11,7 +11,7 @@ use support::*;
 fn scene_text(id: &str, x: u32) -> String {
     format!(
         r##"{{
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "{id}",
   "elements": [
     {{

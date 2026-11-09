@@ -8,7 +8,7 @@ import { toSlide } from "./geometry";
 export function usePointerGestures() {
   const dragging = useRef(false);
 
-  const position = (event: PointerEvent<HTMLElement>) => {
+  const position = (event: MouseEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     return toSlide(
       event.clientX - box.left,
@@ -32,6 +32,7 @@ export function usePointerGestures() {
       ...position(event),
       tool: useEditor.getState().tool,
       extend: event.shiftKey || event.ctrlKey || event.metaKey,
+      keep_relation: event.altKey,
     });
   }, []);
 
@@ -61,5 +62,9 @@ export function usePointerGestures() {
     if (promptControl.active()) event.preventDefault();
   }, []);
 
-  return { onPointerDown, onPointerMove, onPointerUp, onMouseDown };
+  const onDoubleClick = useCallback((event: MouseEvent<HTMLElement>) => {
+    if (!promptControl.active()) send({ type: "open_editor_at", ...position(event) });
+  }, []);
+
+  return { onPointerDown, onPointerMove, onPointerUp, onMouseDown, onDoubleClick };
 }

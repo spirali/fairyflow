@@ -1,5 +1,6 @@
 use crate::glyph_cache::GlyphCache;
 use crate::image_cache::ImageCache;
+use crate::measure::PreparedCache;
 use crate::text_layout::TextLayoutEngine;
 use fontdb::Database;
 use parley::FontContext;
@@ -24,6 +25,9 @@ pub struct RenderContext {
     pub(crate) glyphs: Arc<Mutex<GlyphCache>>,
     pub(crate) images: Mutex<ImageCache>,
     pub(crate) layout: Mutex<TextLayoutEngine>,
+    pub(crate) prepared: Mutex<PreparedCache>,
+    /// Relative image paths are resolved against this.
+    project_root: Mutex<Option<PathBuf>>,
 }
 
 /// Tracks the accumulated set of font directories so the database can be
@@ -77,9 +81,23 @@ impl RenderContext {
             glyphs,
             images: Mutex::new(ImageCache::default()),
             layout: Mutex::new(layout),
+            prepared: Mutex::new(PreparedCache::default()),
+            project_root: Mutex::new(None),
         };
         context.load_font_directories(font_dirs);
         context
+    }
+
+    pub fn set_project_root(&self, root: PathBuf) {
+        *self.project_root.lock().unwrap() = Some(root);
+    }
+
+    /// The file an image path refers to.
+    pub(crate) fn resolve_path(&self, path: &str) -> PathBuf {
+        match &*self.project_root.lock().unwrap() {
+            Some(root) => root.join(path),
+            None => PathBuf::from(path),
+        }
     }
 
     pub fn font_cx(&self) -> FontContext {

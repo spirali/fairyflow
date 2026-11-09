@@ -20,6 +20,7 @@ fn result(status: CommandStatus, ops: Vec<Op>) -> CommandResult {
         request: CommandRequest::None,
         summary: Some("done".to_string()),
         copy_history: Vec::new(),
+        selection: None,
     }
 }
 
@@ -46,11 +47,10 @@ fn start(session: &mut Session, text: &str) {
 }
 
 fn move_op(session: &Session) -> Op {
-    Op::SetElementPosition {
+    Op::SetPlacement {
         scene: session.current_scene().clone(),
         id: ElementId::parse("rect1").unwrap(),
-        x: Coord::from_pixels(500),
-        y: Coord::from_pixels(500),
+        placement: ff2_core::Placement::at(Coord::from_pixels(500), Coord::from_pixels(500)),
     }
 }
 

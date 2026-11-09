@@ -1,0 +1,87 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 2,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "ellipse1",
+      "kind": "ellipse",
+      "x": 10,
+      "y": 20,
+      "w": 100,
+      "h": 50,
+      "fill": "#968ae0ff"
+    },
+    {
+      "id": "line1",
+      "kind": "line",
+      "x": 0,
+      "y": 0,
+      "dx": 100,
+      "dy": 50,
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      }
+    },
+    {
+      "id": "text1",
+      "kind": "text",
+      "x": 100,
+      "y": 80,
+      "markup": "Hello <text color='red'>«who:world»</text>"
+    },
+    {
+      "id": "code1",
+      "kind": "code",
+      "x": 100,
+      "y": 200,
+      "source": "fn «f:main»() {}",
+      "language": "rust",
+      "size": 24
+    },
+    {
+      "id": "img1",
+      "kind": "image",
+      "x": 0,
+      "y": 0,
+      "path": "assets/photo.png",
+      "w": 640
+    },
+    {
+      "id": "group1",
+      "kind": "group",
+      "x": 0,
+      "y": 0,
+      "scale_x": 1.5,
+      "scale_y": 1,
+      "rotation": 45.5,
+      "opacity": 0.25,
+      "children": [
+        {
+          "id": "rect1",
+          "kind": "rect",
+          "x": 1,
+          "y": 2,
+          "w": 3,
+          "h": 4,
+          "fill": "#ff0000ff",
+          "corner_radius": 0
+        }
+      ]
+    },
+    {
+      "id": "stack1",
+      "kind": "stack",
+      "x": 100,
+      "y": 100,
+      "direction": "column",
+      "align": "start",
+      "gap": 24,
+      "reserve": true
+    }
+  ]
+}

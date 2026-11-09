@@ -90,6 +90,54 @@ impl<'de> Deserialize<'de> for Coord {
     }
 }
 
+/// A proportion such as a scale or an opacity, stored in ten-thousandths so
+/// that written files stay deterministic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Ratio(i32);
+
+impl Ratio {
+    pub const ONE: Ratio = Ratio(10_000);
+    pub const ZERO: Ratio = Ratio(0);
+
+    pub const fn from_ten_thousandths(value: i32) -> Ratio {
+        Ratio(value)
+    }
+
+    pub const fn ten_thousandths(self) -> i32 {
+        self.0
+    }
+
+    pub fn from_f64(value: f64) -> Result<Ratio, CoordError> {
+        let scaled = (value * 10_000.0).round();
+        if scaled.is_finite() && scaled >= f64::from(i32::MIN) && scaled <= f64::from(i32::MAX) {
+            Ok(Ratio(scaled as i32))
+        } else {
+            Err(CoordError)
+        }
+    }
+
+    pub fn to_f64(self) -> f64 {
+        f64::from(self.0) / 10_000.0
+    }
+}
+
+impl Serialize for Ratio {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.0 % 10_000 == 0 {
+            serializer.serialize_i32(self.0 / 10_000)
+        } else {
+            serializer.serialize_f64(self.to_f64())
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Ratio {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Ratio, D::Error> {
+        let value = f64::deserialize(deserializer)?;
+        Ratio::from_f64(value).map_err(serde::de::Error::custom)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

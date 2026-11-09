@@ -1,0 +1,4 @@
+# A project in the unreleased version 0 format.
+schema_version = 0
+resolution = [1920, 1080]
+scenes = ["old"]

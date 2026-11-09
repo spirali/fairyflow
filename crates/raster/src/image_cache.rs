@@ -37,9 +37,14 @@ pub struct CachedImage {
     pub image_layers: Option<Arc<Vec<String>>>,
 }
 
+/// When a file was last changed, used to retry a broken file only after an edit.
+type FileStamp = (Option<std::time::SystemTime>, u64);
+
 #[derive(Default)]
 pub struct ImageCache {
     entries: HashMap<String, Arc<CachedImage>>,
+    failures: HashMap<String, (FileStamp, String)>,
+    loads: u64,
 }
 
 /// Look up a cached image by path.
@@ -63,28 +68,88 @@ pub fn clear_image_cache(ctx: &RenderContext) {
     let mut guard = ctx.images.lock().unwrap();
     let count = guard.entries.len();
     guard.entries.clear();
+    guard.failures.clear();
     if count > 0 {
         debug!(removed = count, "image cache cleared");
     }
 }
 
-/// Dispatch: load any supported image format (SVG, PNG, JPEG, ORA) from disk.
-pub fn load_image(ctx: &RenderContext, path: &str) -> Option<Arc<CachedImage>> {
-    if let Some(cached) = cache_get(ctx, path) {
-        return Some(cached);
+/// How many times an image has actually been read from disk.
+pub fn image_load_count(ctx: &RenderContext) -> u64 {
+    ctx.images.lock().unwrap().loads
+}
+
+/// Loads any supported image format, or returns why it cannot be shown.
+pub fn load_image_checked(ctx: &RenderContext, path: &str) -> Result<Arc<CachedImage>, String> {
+    let full = ctx.resolve_path(path);
+    let key = full.to_string_lossy().into_owned();
+    if let Some(cached) = cache_get(ctx, &key) {
+        return Ok(cached);
     }
-    let data = std::fs::read(path).ok()?;
-    let ext = std::path::Path::new(path)
+    // A file that is missing costs almost nothing to check again, and a broken
+    // one is only worth reading again after it has changed.
+    let metadata = std::fs::metadata(&full).map_err(|e| e.to_string())?;
+    let stamp: FileStamp = (metadata.modified().ok(), metadata.len());
+    if let Some((failed_stamp, reason)) = ctx.images.lock().unwrap().failures.get(&key)
+        && *failed_stamp == stamp
+    {
+        return Err(reason.clone());
+    }
+    ctx.images.lock().unwrap().loads += 1;
+    let loaded = std::fs::read(&full)
+        .map_err(|e| e.to_string())
+        .and_then(|data| decode_image(ctx, &key, &full, data));
+    if let Err(reason) = &loaded {
+        ctx.images
+            .lock()
+            .unwrap()
+            .failures
+            .insert(key, (stamp, reason.clone()));
+    }
+    loaded
+}
+
+fn decode_image(
+    ctx: &RenderContext,
+    key: &str,
+    full: &std::path::Path,
+    data: Vec<u8>,
+) -> Result<Arc<CachedImage>, String> {
+    let ext = full
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_lowercase();
+    const UNDECODABLE: &str = "the file could not be decoded";
     match ext.as_str() {
-        "svg" | "svgz" => load_svg_from_data(ctx, path, data),
-        "png" | "jpg" | "jpeg" => load_raster_from_data(ctx, path, data),
-        "ora" => load_ora_from_data(ctx, path, data),
-        _ => None,
+        "svg" | "svgz" => load_svg_from_data(ctx, key, data).ok_or(UNDECODABLE.to_string()),
+        "png" | "jpg" | "jpeg" => {
+            load_raster_from_data(ctx, key, data).ok_or(UNDECODABLE.to_string())
+        }
+        "ora" => load_ora_from_data(ctx, key, data).ok_or(UNDECODABLE.to_string()),
+        "kra" => {
+            let merged = ff2_assets::kra::read_merged_image(&data).map_err(|e| e.to_string())?;
+            let (width, height) = (merged.width() as f32, merged.height() as f32);
+            let pixmap = image_to_raw_pixmap(image::DynamicImage::ImageRgba8(merged))
+                .ok_or(UNDECODABLE.to_string())?;
+            Ok(cache_store(
+                ctx,
+                key.to_string(),
+                CachedImage {
+                    kind: CachedImageKind::Raster { pixmap },
+                    width,
+                    height,
+                    image_layers: None,
+                },
+            ))
+        }
+        other => Err(format!("the format \".{other}\" is not supported")),
     }
+}
+
+/// Dispatch: load any supported image format (SVG, PNG, JPEG, ORA, KRA) from disk.
+pub fn load_image(ctx: &RenderContext, path: &str) -> Option<Arc<CachedImage>> {
+    load_image_checked(ctx, path).ok()
 }
 
 pub fn load_svg_from_data(

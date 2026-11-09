@@ -1,8 +1,12 @@
 use ff2_core::format::{parse_scene, write_scene};
-use ff2_core::{Color, Coord, Element, ElementId, ElementKind, Op, Rect, Scene, SceneId, Stroke};
+use ff2_core::{
+    Anchor, Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Line, Op,
+    Part, Placement, Rect, Reference, Relative, Scene, SceneId, Stack, StackAlign, StackDirection,
+    Stroke, Text,
+};
 
 const CONTRACT_EXAMPLE: &str = r##"{
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "k3v9q2xa",
   "elements": [
     {
@@ -43,7 +47,6 @@ fn contract_example_round_trips_byte_for_byte() {
 #[test]
 fn built_scene_snapshot() {
     let rect = Rect::new(
-        (Coord::from_hundredths(1), Coord::from_hundredths(-1050)),
         (Coord::from_pixels(10), Coord::from_pixels(20)),
         Color::parse("#ABCDEF").unwrap(),
         Some(Stroke {
@@ -57,6 +60,7 @@ fn built_scene_snapshot() {
         "demo".to_string(),
         vec![Element::new(
             ElementId::new("rect", 7),
+            Placement::at(Coord::from_hundredths(1), Coord::from_hundredths(-1050)),
             ElementKind::Rect(rect),
         )],
     );
@@ -95,4 +99,239 @@ fn zero_width_rectangle_is_rejected() {
 fn op_type_is_usable_from_outside() {
     fn assert_clone<T: Clone>() {}
     assert_clone::<Op>();
+}
+
+fn px(value: i32) -> Coord {
+    Coord::from_pixels(value)
+}
+
+fn white_stroke() -> Stroke {
+    Stroke {
+        color: Color::parse("white").unwrap(),
+        width: px(2),
+    }
+}
+
+fn scene_of(elements: Vec<Element>) -> Scene {
+    Scene::new(SceneId::parse("abc").unwrap(), "demo".to_string(), elements)
+}
+
+fn every_kind() -> Vec<Element> {
+    let at = |x, y| Placement::at(px(x), px(y));
+    vec![
+        Element::new(
+            ElementId::new("ellipse", 1),
+            at(10, 20),
+            ElementKind::Ellipse(Ellipse::new(
+                (px(100), px(50)),
+                Some(Color::parse("#968ae0").unwrap()),
+                None,
+            )),
+        ),
+        Element::new(
+            ElementId::new("line", 1),
+            at(0, 0),
+            ElementKind::Line(Line::new((px(100), px(50)), white_stroke())),
+        ),
+        Element::new(
+            ElementId::new("text", 1),
+            at(100, 80),
+            ElementKind::Text(Text::new("Hello <text color='red'>«who:world»</text>")),
+        ),
+        Element::new(
+            ElementId::new("code", 1),
+            at(100, 200),
+            ElementKind::Code(Code::new(
+                "fn «f:main»() {}",
+                "rust",
+                None,
+                None,
+                Some(px(24)),
+            )),
+        ),
+        Element::new(
+            ElementId::new("img", 1),
+            at(0, 0),
+            ElementKind::Image(Image::new("assets/photo.png", Some(px(640)), None)),
+        ),
+        Element::new(
+            ElementId::new("group", 1),
+            at(0, 0),
+            ElementKind::Group(Group::new(
+                ff2_core::Ratio::from_f64(1.5).unwrap(),
+                ff2_core::Ratio::ONE,
+                Coord::from_hundredths(4550),
+                ff2_core::Ratio::from_f64(0.25).unwrap(),
+            )),
+        )
+        .with_children(vec![Element::new(
+            ElementId::new("rect", 1),
+            at(1, 2),
+            ElementKind::Rect(Rect::new(
+                (px(3), px(4)),
+                Color::parse("red").unwrap(),
+                None,
+                Coord::ZERO,
+            )),
+        )]),
+        Element::new(
+            ElementId::new("stack", 1),
+            at(100, 100),
+            ElementKind::Stack(Stack::new(
+                StackDirection::Column,
+                StackAlign::Start,
+                px(24),
+                true,
+            )),
+        ),
+    ]
+}
+
+#[test]
+fn every_kind_snapshot_and_round_trip() {
+    let text = write_scene(&scene_of(every_kind()));
+    insta::assert_snapshot!(text);
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+}
+
+fn relative_to(id: ElementId, part: Option<Part>) -> Placement {
+    Placement::Relative(Relative {
+        own_anchor: Anchor::Left,
+        reference: Reference::Element { id, part },
+        anchor: Anchor::Right,
+        dx: px(10),
+        dy: Coord::ZERO,
+    })
+}
+
+fn small_rect(number: u64, placement: Placement) -> Element {
+    Element::new(
+        ElementId::new("rect", number),
+        placement,
+        ElementKind::Rect(Rect::new(
+            (px(3), px(4)),
+            Color::parse("red").unwrap(),
+            None,
+            Coord::ZERO,
+        )),
+    )
+}
+
+#[test]
+fn relative_placement_snapshot_and_round_trip() {
+    let code = Element::new(
+        ElementId::new("code", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Code(Code::new("«ret:x»\ny", "text", None, None, None)),
+    );
+    let elements = vec![
+        code,
+        small_rect(
+            1,
+            relative_to(
+                ElementId::new("code", 1),
+                Some(Part::Tag("ret".to_string())),
+            ),
+        ),
+        small_rect(
+            2,
+            relative_to(ElementId::new("code", 1), Some(Part::Lines(1, 2))),
+        ),
+        small_rect(
+            3,
+            Placement::Relative(Relative {
+                own_anchor: Anchor::Center,
+                reference: Reference::Slide,
+                anchor: Anchor::Center,
+                dx: Coord::ZERO,
+                dy: Coord::from_hundredths(-250),
+            }),
+        ),
+    ];
+    let text = write_scene(&scene_of(elements));
+    insta::assert_snapshot!(text);
+    assert_eq!(write_scene(&parse_scene("demo", &text).unwrap()), text);
+}
+
+fn scene_text(elements: &str) -> String {
+    format!(r#"{{"schema_version": 2, "id": "abc", "elements": [{elements}]}}"#)
+}
+
+const RECT_FIELDS: &str = r##""w": 1, "h": 1, "fill": "#ffffffff", "corner_radius": 0"##;
+
+fn relation_to(target: &str) -> String {
+    format!(
+        r#""at": {{"own_anchor": "left", "ref": "{target}", "anchor": "right", "dx": 0, "dy": 0}}"#
+    )
+}
+
+#[test]
+fn a_relation_cycle_is_invalid() {
+    let a = format!(
+        r#"{{"id": "rect1", "kind": "rect", {}, {RECT_FIELDS}}}"#,
+        relation_to("rect2")
+    );
+    let b = format!(
+        r#"{{"id": "rect2", "kind": "rect", {}, {RECT_FIELDS}}}"#,
+        relation_to("rect1")
+    );
+    let error = parse_scene("s", &scene_text(&format!("{a},{b}"))).unwrap_err();
+    assert!(error.to_string().contains("cycle"), "{error}");
+}
+
+#[test]
+fn a_reference_to_a_missing_element_is_invalid() {
+    let a = format!(
+        r#"{{"id": "rect1", "kind": "rect", {}, {RECT_FIELDS}}}"#,
+        relation_to("rect9")
+    );
+    assert!(parse_scene("s", &scene_text(&a)).is_err());
+}
+
+#[test]
+fn a_reference_to_a_missing_tag_is_allowed() {
+    let target = format!(r#"{{"id": "rect2", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}}}"#);
+    let user = format!(
+        r#"{{"id": "rect1", "kind": "rect", "at": {{"own_anchor": "left", "ref": "rect2", "tag": "nope", "anchor": "right"}}, {RECT_FIELDS}}}"#
+    );
+    assert!(parse_scene("s", &scene_text(&format!("{target},{user}"))).is_ok());
+}
+
+#[test]
+fn invalid_markup_is_invalid() {
+    let a = r#"{"id": "text1", "kind": "text", "x": 0, "y": 0, "markup": "a < b"}"#;
+    assert!(parse_scene("s", &scene_text(a)).is_err());
+}
+
+#[test]
+fn an_unknown_kind_is_invalid() {
+    let a = r#"{"id": "blob1", "kind": "blob", "x": 0, "y": 0}"#;
+    assert!(parse_scene("s", &scene_text(a)).is_err());
+}
+
+#[test]
+fn only_groups_and_stacks_have_children() {
+    let inner = format!(r#"{{"id": "rect2", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}}}"#);
+    let outer = format!(
+        r#"{{"id": "rect1", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}, "children": [{inner}]}}"#
+    );
+    assert!(parse_scene("s", &scene_text(&outer)).is_err());
+}
+
+#[test]
+fn ids_are_unique_across_nesting() {
+    let inner = format!(r#"{{"id": "rect1", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}}}"#);
+    let group = format!(
+        r#"{{"id": "group1", "kind": "group", "x": 0, "y": 0, "scale_x": 1, "scale_y": 1, "rotation": 0, "opacity": 1, "children": [{inner}]}}"#
+    );
+    assert!(parse_scene("s", &scene_text(&format!("{group},{inner}"))).is_err());
+}
+
+#[test]
+fn a_name_reserved_later_stays_valid_in_a_file() {
+    let a = format!(
+        r#"{{"id": "rect1", "name": "slide", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}}}"#
+    );
+    assert!(parse_scene("s", &scene_text(&a)).is_ok());
 }

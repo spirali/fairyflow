@@ -4,26 +4,41 @@ Objects hold only IDs and look everything up in the current command's copy, so
 references stay valid across commands and fail clearly once their target is gone.
 """
 
+from __future__ import annotations
+
+import json
 from collections import Counter
-from typing import NamedTuple
 
-
-class ElementData(NamedTuple):
-    id: str
-    name: str | None
-    kind: str
-    x: float
-    y: float
-    w: float
-    h: float
-    fill: str
-    stroke_color: str | None
-    stroke_width: float
-    corner_radius: float
+ANCHORS = (
+    "center",
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "top_left",
+    "top_right",
+    "bottom_left",
+    "bottom_right",
+)
+SLIDE = "$slide"
 
 
 def _number(value: float) -> float | int:
-    return int(value) if float(value).is_integer() else value
+    """Hides the rounding noise of rotations, and writes whole numbers plainly."""
+    rounded = round(float(value), 4)
+    return int(rounded) if rounded.is_integer() else rounded
+
+
+def _anchor_point(box, anchor: str) -> tuple[float, float]:
+    x, y, w, h = box
+    horizontal = {"left": x, "right": x + w}
+    vertical = {"top": y, "bottom": y + h}
+    parts = anchor.split("_")
+    px, py = x + w / 2, y + h / 2
+    for part in parts:
+        px = horizontal.get(part, px)
+        py = vertical.get(part, py)
+    return (px, py)
 
 
 class Context:
@@ -36,6 +51,7 @@ class Context:
         self.created: set[tuple[str, str]] = set()
         self.request: str | None = None
         self.open_scene: str | None = None
+        self.selection: list[tuple[str, str]] | None = None
 
     def begin(self, doc) -> None:
         self.doc = doc
@@ -44,6 +60,16 @@ class Context:
         self.created = set()
         self.request = None
         self.open_scene = None
+        self.selection = None
+
+    def finished_selection(self) -> list[str] | None:
+        """The IDs a successful command selects, or `None` if it did not select."""
+        if self.selection is None:
+            return None
+        scene = self.open_scene or self.doc.current_scene()
+        if any(owner != scene for owner, _ in self.selection):
+            raise ValueError("only elements of the open scene can be selected; open that scene first")
+        return list(dict.fromkeys(element for _, element in self.selection))
 
     def touch(self, scene: str, element: str, action: str) -> None:
         self.touched.append((scene, element))
@@ -58,7 +84,162 @@ class Context:
         return ", ".join(parts) or None
 
 
-class Element:
+class Anchor:
+    """A named point of something on the slide, optionally with an offset."""
+
+    __slots__ = ("_owner", "_name", "_dx", "_dy")
+
+    def __init__(self, owner, name: str, dx=0, dy=0):
+        self._owner = owner
+        self._name = name
+        self._dx = dx
+        self._dy = dy
+
+    def _point(self) -> tuple[float, float]:
+        return self._owner._anchor_position(self._name)
+
+    @property
+    def x(self):
+        return _number(self._point()[0] + self._dx)
+
+    @property
+    def y(self):
+        return _number(self._point()[1] + self._dy)
+
+    def __add__(self, offset) -> "Anchor":
+        dx, dy = offset
+        return Anchor(self._owner, self._name, self._dx + dx, self._dy + dy)
+
+    def __repr__(self) -> str:
+        return f"<{self._name} of {self._owner!r}: ({self.x}, {self.y})>"
+
+
+class _Anchored:
+    """Something with a box on the slide, whose anchors can be read."""
+
+    __slots__ = ()
+
+    def _anchor_position(self, name: str) -> tuple[float, float]:
+        return _anchor_point(self._box(), name)
+
+
+def _anchor_property(name: str):
+    def getter(self) -> Anchor:
+        return Anchor(self, name)
+
+    def setter(self, target) -> None:
+        self._relate(name, target)
+
+    return property(getter, setter)
+
+
+for _name in ANCHORS:
+    setattr(_Anchored, _name, _anchor_property(_name))
+
+
+class Part(_Anchored):
+    """A tag or some lines of a text or code element."""
+
+    __slots__ = ("_element", "_tag", "_lines")
+
+    def __init__(self, element: "Element", tag=None, lines=None):
+        self._element = element
+        self._tag = tag
+        self._lines = lines
+        if self._raw_box() is None:
+            what = f"tag {tag}" if tag else f"lines {lines[0]} to {lines[1]}"
+            raise LookupError(f"{element.id} has no {what}")
+
+    def _raw_box(self):
+        element = self._element
+        return element._ctx.doc.part_bounds(element._scene, element._id, self._tag, self._lines)
+
+    def _box(self):
+        box = self._raw_box()
+        if box is None:
+            raise LookupError(f"{self._element.id} no longer has this part")
+        return box
+
+    def _reference(self) -> tuple[str | None, dict]:
+        reference = {"ref": self._element._id}
+        if self._tag is not None:
+            reference["tag"] = self._tag
+        else:
+            reference["lines"] = list(self._lines)
+        return self._element._scene, reference
+
+    def _anchor_position(self, name: str) -> tuple[float, float]:
+        if name == "baseline":
+            element = self._element
+            found = element._ctx.doc.tag_baseline(element._scene, element._id, self._tag)
+            if found is None:
+                raise LookupError(f"{element.id} no longer has the tag {self._tag}")
+            return found
+        return _anchor_point(self._box(), name)
+
+    def _relate(self, _name, _target) -> None:
+        raise AttributeError("a tag or line cannot be placed; place its element")
+
+    @property
+    def baseline(self) -> Anchor:
+        if self._tag is None:
+            raise AttributeError("only a tag has a baseline")
+        return Anchor(self, "baseline")
+
+    @property
+    def x(self):
+        return _number(self._box()[0])
+
+    @property
+    def y(self):
+        return _number(self._box()[1])
+
+    @property
+    def w(self):
+        return _number(self._box()[2])
+
+    @property
+    def h(self):
+        return _number(self._box()[3])
+
+    def __repr__(self) -> str:
+        if self._tag is not None:
+            return f"<tag {self._tag} of {self._element.id}>"
+        return f"<lines {self._lines[0]}-{self._lines[1]} of {self._element.id}>"
+
+
+def _field(key: str, kinds: tuple[str, ...]):
+    """A stored field available on some kinds of element."""
+
+    def getter(self):
+        data = self._data_of(kinds, key)
+        value = data.get(key)
+        return _number(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+
+    def setter(self, value):
+        self._data_of(kinds, key)
+        self._write(**{key: value})
+
+    return property(getter, setter)
+
+
+def _stroke_field(kinds: tuple[str, ...]):
+    def getter(self):
+        stroke = self._data_of(kinds, "stroke").get("stroke")
+        return None if stroke is None else (stroke["color"], _number(stroke["width"]))
+
+    def setter(self, value):
+        self._data_of(kinds, "stroke")
+        if value is None:
+            self._write(stroke=None)
+        else:
+            color, width = value
+            self._write(stroke={"color": color, "width": width})
+
+    return property(getter, setter)
+
+
+class Element(_Anchored):
     __slots__ = ("_ctx", "_scene", "_id")
 
     def __init__(self, ctx: Context, scene: str, element: str):
@@ -66,27 +247,42 @@ class Element:
         self._scene = scene
         self._id = element
 
-    def _data(self) -> ElementData:
-        return ElementData(*self._ctx.doc.element(self._scene, self._id))
+    def _data(self) -> dict:
+        return json.loads(self._ctx.doc.element_json(self._scene, self._id))
+
+    def _data_of(self, kinds: tuple[str, ...], member: str) -> dict:
+        data = self._data()
+        if data["kind"] not in kinds:
+            raise AttributeError(f"a {data['kind']} has no {member}")
+        return data
 
     def _write(self, action: str = "changed", **changes) -> None:
-        data = self._data()._asdict()
-        data.update(changes)
-        stroke = None
-        if data["stroke_color"] is not None:
-            stroke = (data["stroke_color"], data["stroke_width"])
-        self._ctx.doc.set_rect(
-            self._scene,
-            self._id,
-            data["x"],
-            data["y"],
-            data["w"],
-            data["h"],
-            data["fill"],
-            stroke,
-            data["corner_radius"],
-        )
+        self._ctx.doc.set_fields(self._scene, self._id, json.dumps(changes))
         self._ctx.touch(self._scene, self._id, action)
+
+    def _box(self):
+        return self._ctx.doc.bounds(self._scene, self._id)
+
+    def _reference(self) -> tuple[str | None, dict]:
+        return self._scene, {"ref": self._id}
+
+    def _relate(self, own_anchor: str, target) -> None:
+        if not isinstance(target, Anchor):
+            raise TypeError("assign an anchor, such as box.right")
+        scene, reference = target._owner._reference()
+        if scene is not None and scene != self._scene:
+            raise ValueError("a relation can only refer to something in the same scene")
+        placement = {
+            "at": {
+                "own_anchor": own_anchor,
+                "anchor": target._name,
+                "dx": target._dx,
+                "dy": target._dy,
+                **reference,
+            }
+        }
+        self._ctx.doc.set_placement(self._scene, self._id, json.dumps(placement))
+        self._ctx.touch(self._scene, self._id, "moved")
 
     @property
     def id(self) -> str:
@@ -94,92 +290,197 @@ class Element:
 
     @property
     def kind(self) -> str:
-        return self._data().kind
+        return self._data()["kind"]
 
     @property
     def scene(self) -> "SceneRef":
         return SceneRef(self._ctx, self._scene)
 
     @property
+    def parent(self) -> "Element | None":
+        parent, _ = self._ctx.doc.locate(self._scene, self._id)
+        return None if parent is None else Element(self._ctx, self._scene, parent)
+
+    @property
     def x(self):
-        return _number(self._data().x)
+        return _number(self._ctx.doc.position(self._scene, self._id)[0])
 
     @x.setter
     def x(self, value):
-        self._write(x=value)
+        self.place(value, self._ctx.doc.position(self._scene, self._id)[1])
 
     @property
     def y(self):
-        return _number(self._data().y)
+        return _number(self._ctx.doc.position(self._scene, self._id)[1])
 
     @y.setter
     def y(self, value):
-        self._write(y=value)
+        self.place(self._ctx.doc.position(self._scene, self._id)[0], value)
+
+    def _set_size(self, key: str, index: int, value) -> None:
+        data = self._data()
+        if data["kind"] not in ("rect", "ellipse", "image"):
+            raise AttributeError(f"a {data['kind']}'s size comes from its content")
+        box = self._box()
+        current = data.get(key)
+        # The stored size is local, and a group above may scale it.
+        scale = box[index] / current if current else 1
+        self._write(**{key: value / (scale or 1)})
 
     @property
     def w(self):
-        return _number(self._data().w)
+        return _number(self._box()[2])
 
     @w.setter
     def w(self, value):
-        self._write(w=value)
+        self._set_size("w", 2, value)
 
     @property
     def h(self):
-        return _number(self._data().h)
+        return _number(self._box()[3])
 
     @h.setter
     def h(self, value):
-        self._write(h=value)
+        self._set_size("h", 3, value)
+
+    corner_radius = _field("corner_radius", ("rect",))
+    fill = _field("fill", ("rect", "ellipse"))
+    stroke = _stroke_field(("rect", "ellipse", "line"))
+    markup = _field("markup", ("text",))
+    source = _field("source", ("code",))
+    language = _field("language", ("code",))
+    theme = _field("theme", ("code",))
+    font = _field("font", ("code",))
+    size = _field("size", ("code",))
+    path = _field("path", ("image",))
+    opacity = _field("opacity", ("group",))
+    direction = _field("direction", ("stack",))
+    align = _field("align", ("stack",))
+    gap = _field("gap", ("stack",))
+    reserve = _field("reserve", ("stack",))
 
     @property
-    def corner_radius(self):
-        return _number(self._data().corner_radius)
+    def x2(self):
+        data = self._data_of(("line",), "x2")
+        return _number(self.x + data["dx"])
 
-    @corner_radius.setter
-    def corner_radius(self, value):
-        self._write(corner_radius=value)
-
-    @property
-    def fill(self) -> str:
-        return self._data().fill
-
-    @fill.setter
-    def fill(self, value: str):
-        self._write(fill=value)
+    @x2.setter
+    def x2(self, value):
+        self._data_of(("line",), "x2")
+        self._write(dx=value - self.x)
 
     @property
-    def stroke(self):
+    def y2(self):
+        data = self._data_of(("line",), "y2")
+        return _number(self.y + data["dy"])
+
+    @y2.setter
+    def y2(self, value):
+        self._data_of(("line",), "y2")
+        self._write(dy=value - self.y)
+
+    def _write_transform(self, **changes) -> None:
+        """Keeps the pivot steady while a group is transformed, and only then."""
         data = self._data()
-        if data.stroke_color is None:
-            return None
-        return (data.stroke_color, _number(data.stroke_width))
+        merged = {**data, **changes}
+        if (merged["scale_x"], merged["scale_y"], merged["rotation"]) == (1, 1, 0):
+            changes |= {"pivot_x": None, "pivot_y": None}
+        elif data.get("pivot_x") is None:
+            x, y, w, h = self._ctx.doc.local_bounds(self._scene, self._id)
+            changes |= {"pivot_x": x + w / 2, "pivot_y": y + h / 2}
+        self._write(**changes)
 
-    @stroke.setter
-    def stroke(self, value):
-        if value is None:
-            self._write(stroke_color=None, stroke_width=0)
-        else:
-            color, width = value
-            self._write(stroke_color=color, stroke_width=width)
+    @property
+    def rotation(self):
+        return _number(self._data_of(("group",), "rotation")["rotation"])
+
+    @rotation.setter
+    def rotation(self, value):
+        self._data_of(("group",), "rotation")
+        self._write_transform(rotation=value)
+
+    @property
+    def scale(self):
+        data = self._data_of(("group",), "scale")
+        if data["scale_x"] == data["scale_y"]:
+            return _number(data["scale_x"])
+        return (_number(data["scale_x"]), _number(data["scale_y"]))
+
+    @scale.setter
+    def scale(self, value):
+        self._data_of(("group",), "scale")
+        sx, sy = value if isinstance(value, (tuple, list)) else (value, value)
+        self._write_transform(scale_x=sx, scale_y=sy)
+
+    @property
+    def children(self) -> Collection:
+        self._data_of(("group", "stack"), "children")
+        ids = self._ctx.doc.children(self._scene, self._id)
+        return Collection((Element(self._ctx, self._scene, e) for e in ids), self._ctx)
 
     @property
     def name(self) -> str | None:
-        return self._data().name
+        return self._data().get("name")
 
     @name.setter
     def name(self, value: str | None):
         self._ctx.doc.rename_element(self._scene, self._id, value)
         self._ctx.touch(self._scene, self._id, "renamed")
 
-    def move(self, dx, dy) -> None:
-        data = self._data()
-        self._ctx.doc.set_position(self._scene, self._id, data.x + dx, data.y + dy)
+    def tag(self, name: str) -> Part:
+        self._data_of(("text", "code"), "tag")
+        return Part(self, tag=name)
+
+    def line(self, number: int) -> Part:
+        return self.lines(number, number)
+
+    def lines(self, first: int, last: int) -> Part:
+        self._data_of(("code",), "lines")
+        return Part(self, lines=(first, last))
+
+    def place(self, x, y) -> None:
+        self._ctx.doc.place(self._scene, self._id, x, y)
         self._ctx.touch(self._scene, self._id, "moved")
+
+    def move(self, dx, dy) -> None:
+        self._ctx.doc.move_by(self._scene, self._id, dx, dy)
+        self._ctx.touch(self._scene, self._id, "moved")
+
+    def select(self) -> None:
+        self._ctx.selection = [(self._scene, self._id)]
 
     def delete(self) -> None:
         self._ctx.touch(self._scene, self._id, "deleted")
         self._ctx.doc.remove_element(self._scene, self._id)
+
+    def center_on_slide(self, keep=False) -> None:
+        w, h = self._ctx.doc.resolution()
+        if keep:
+            self.center = Slide(self._ctx).center
+            return
+        box = self._box()
+        self.move(w / 2 - (box[0] + box[2] / 2), h / 2 - (box[1] + box[3] / 2))
+
+    def add(self, element: "Element", index=None) -> None:
+        self._data_of(("stack",), "add")
+        if element._scene != self._scene:
+            raise ValueError("a stack can only hold elements of its own scene")
+        if "at" in element._data():
+            element.place(*self._ctx.doc.position(element._scene, element._id))
+        self._ctx.doc.reparent(self._scene, element._id, self._id, index)
+        self._ctx.touch(self._scene, element._id, "moved")
+
+    def move_child(self, element: "Element", index: int) -> None:
+        self._data_of(("stack",), "move_child")
+        parent, _ = self._ctx.doc.locate(self._scene, element._id)
+        if parent != self._id:
+            raise ValueError(f"{element.id} is not in this stack")
+        self._ctx.doc.reparent(self._scene, element._id, self._id, index)
+        self._ctx.touch(self._scene, element._id, "moved")
+
+    def ungroup(self) -> Collection:
+        data = self._data_of(("group", "stack"), "ungroup")
+        return _ungroup(self, data)
 
     def __eq__(self, other) -> bool:
         return (
@@ -194,14 +495,159 @@ class Element:
         return f"<{self.kind} {self._id}>"
 
 
-class Collection:
-    __slots__ = ("_elements",)
+def _flatten(elements) -> list[Element]:
+    """Accepts elements and collections mixed together."""
+    flat: list[Element] = []
+    for item in elements:
+        if isinstance(item, Collection):
+            flat.extend(item)
+        else:
+            flat.append(item)
+    return flat
 
-    def __init__(self, elements):
+
+def _group(ctx: Context, scene: str, elements: list[Element], name) -> Element:
+    if not elements:
+        raise ValueError("a group needs at least one element")
+    if any(e._scene != scene for e in elements):
+        raise ValueError("a group can only hold elements of its own scene")
+    doc = ctx.doc
+    places = [doc.locate(scene, e._id) for e in elements]
+    parents = {parent for parent, _ in places}
+    if len(parents) != 1:
+        raise ValueError("elements with different parents cannot be grouped")
+    parent = parents.pop()
+    if parent is not None and json.loads(doc.element_json(scene, parent))["kind"] == "stack":
+        raise ValueError("a stack's children cannot be grouped")
+    # In painting order, and the group takes the place of the topmost element.
+    ordered = [e for _, e in sorted(zip(places, elements), key=lambda pair: pair[0][1])]
+    index = max(i for _, i in places) + 1
+    body = json.dumps(
+        {"kind": "group", "x": 0, "y": 0, "scale_x": 1, "scale_y": 1, "rotation": 0, "opacity": 1}
+    )
+    group = doc.insert(scene, body, name, parent, index)
+    ctx.created.add((scene, group))
+    ctx.counts["created"] += 1
+    for element in ordered:
+        doc.reparent(scene, element._id, group, None)
+    return Element(ctx, scene, group)
+
+
+def _multiply_alpha(color: str, opacity: float) -> str:
+    alpha = round(int(color[7:9], 16) * opacity)
+    return f"{color[:7]}{alpha:02x}"
+
+
+def _bake_opacity(group: Element, opacity: float) -> None:
+    children = list(group.children)
+    unable = [c for c in children if c.kind in ("text", "code", "image", "stack")]
+    if unable:
+        raise ValueError(
+            f"{unable[0].id} cannot carry this group's opacity; set the group's opacity to 1 first"
+        )
+    for child in children:
+        data = child._data()
+        if data["kind"] == "group":
+            child._write(opacity=data["opacity"] * opacity)
+            continue
+        changes = {}
+        if data.get("fill"):
+            changes["fill"] = _multiply_alpha(data["fill"], opacity)
+        if data.get("stroke"):
+            stroke = data["stroke"]
+            changes["stroke"] = {**stroke, "color": _multiply_alpha(stroke["color"], opacity)}
+        child._write(**changes)
+
+
+def _ungroup(element: Element, data: dict) -> Collection:
+    ctx, scene, doc = element._ctx, element._scene, element._ctx.doc
+    is_group = data["kind"] == "group"
+    if is_group and (data["scale_x"] != 1 or data["scale_y"] != 1 or data["rotation"] != 0):
+        raise ValueError(
+            "a scaled or rotated group cannot be ungrouped, because its children cannot "
+            "carry those transforms; reset them first"
+        )
+    if is_group and data["opacity"] != 1:
+        _bake_opacity(element, data["opacity"])
+    parent, index = doc.locate(scene, element._id)
+    origin = doc.local_position(scene, element._id)
+    children = doc.children(scene, element._id)
+    # Read first: a stack lays out again as each child leaves it.
+    locals_before = {child: doc.local_position(scene, child) for child in children}
+    freed = []
+    for offset, child in enumerate(children):
+        local = locals_before[child]
+        stored = json.loads(doc.element_json(scene, child))
+        # A sibling relation still holds afterwards, since they stay siblings.
+        doc.reparent(scene, child, parent, index + offset)
+        if "at" not in stored:
+            placement = {"x": origin[0] + local[0], "y": origin[1] + local[1]}
+            doc.set_placement(scene, child, json.dumps(placement))
+        ctx.touch(scene, child, "moved")
+        freed.append(Element(ctx, scene, child))
+    doc.remove_element(scene, element._id)
+    return Collection(freed, ctx)
+
+
+def _grid(ctx: Context, template: Element, cols: int, rows: int, gap, at) -> Collection:
+    if cols < 1 or rows < 1:
+        raise ValueError("a grid needs at least one row and one column")
+    _, _, w, h = template._box()
+    cells = []
+    for row in range(rows):
+        for col in range(cols):
+            if (row, col) == (0, 0):
+                cell = template
+            else:
+                copy = ctx.doc.duplicate_element(template._scene, template._id)
+                ctx.created.add((template._scene, copy))
+                ctx.counts["created"] += 1
+                cell = Element(ctx, template._scene, copy)
+            _place_box(cell, at[0] + col * (w + gap), at[1] + row * (h + gap))
+            cells.append(cell)
+    return Collection(cells, ctx)
+
+
+def _place_box(element: Element, left, top) -> None:
+    """Puts the top left of an element's box at a point on the slide."""
+    x, y, _, _ = element._box()
+    px, py = element._ctx.doc.position(element._scene, element._id)
+    element.place(px + left - x, py + top - y)
+
+
+def _is_settable(name: str) -> bool:
+    member = getattr(Element, name, None)
+    return isinstance(member, property) and member.fset is not None
+
+
+class Collection:
+    __slots__ = ("_elements", "_ctx")
+
+    def __init__(self, elements, ctx: Context):
         self._elements = list(elements)
+        self._ctx = ctx
+
+    def __setattr__(self, name: str, value) -> None:
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+            return
+        if not _is_settable(name):
+            raise AttributeError(f"{name} cannot be set on a collection")
+        for element in self._elements:
+            setattr(element, name, value)
+
+    def __getattr__(self, name: str):
+        if not name.startswith("_") and _is_settable(name):
+            raise AttributeError(
+                f"a collection has no single {name}; read it from one element, such as sel[0].{name}"
+            )
+        raise AttributeError(f"a collection has no {name}")
 
     def find(self, predicate) -> "Collection":
-        return Collection(e for e in self._elements if predicate(e))
+        return Collection((e for e in self._elements if predicate(e)), self._ctx)
+
+    def select(self) -> None:
+        self._ctx.selection = [(e._scene, e._id) for e in self._elements]
 
     def move(self, dx, dy) -> None:
         for element in self._elements:
@@ -210,6 +656,76 @@ class Collection:
     def delete(self) -> None:
         for element in self._elements:
             element.delete()
+
+    def group(self, name=None) -> Element:
+        if not self._elements:
+            raise ValueError("a group needs at least one element")
+        first = self._elements[0]
+        return _group(first._ctx, first._scene, self._elements, name)
+
+    def align(self, edge: str) -> None:
+        boxes = [e._box() for e in self._elements]
+        if not boxes:
+            return
+        left = min(b[0] for b in boxes)
+        top = min(b[1] for b in boxes)
+        right = max(b[0] + b[2] for b in boxes)
+        bottom = max(b[1] + b[3] for b in boxes)
+        for element, box in zip(self._elements, boxes):
+            match edge:
+                case "left":
+                    offset = (left - box[0], 0)
+                case "right":
+                    offset = (right - box[0] - box[2], 0)
+                case "center":
+                    offset = ((left + right) / 2 - box[0] - box[2] / 2, 0)
+                case "top":
+                    offset = (0, top - box[1])
+                case "bottom":
+                    offset = (0, bottom - box[1] - box[3])
+                case "middle":
+                    offset = (0, (top + bottom) / 2 - box[1] - box[3] / 2)
+                case _:
+                    raise ValueError(f"unknown edge {edge!r}")
+            if offset != (0, 0):
+                _place_box(element, box[0] + offset[0], box[1] + offset[1])
+
+    def _distribute(self, axis: int, gap) -> None:
+        items = sorted(((e._box(), e) for e in self._elements), key=lambda pair: pair[0][axis])
+        if len(items) < 2:
+            return
+        size = axis + 2
+        if gap is None:
+            first, last = items[0][0], items[-1][0]
+            span = last[axis] + last[size] - first[axis]
+            gap = (span - sum(box[size] for box, _ in items)) / (len(items) - 1)
+        cursor = items[0][0][axis]
+        for box, element in items:
+            target = (cursor, box[1]) if axis == 0 else (box[0], cursor)
+            _place_box(element, *target)
+            cursor += box[size] + gap
+
+    def distribute_h(self, gap=None) -> None:
+        self._distribute(0, gap)
+
+    def distribute_v(self, gap=None) -> None:
+        self._distribute(1, gap)
+
+    def arrange_grid(self, cols: int, gap=0, at=None) -> None:
+        if cols < 1:
+            raise ValueError("a grid needs at least one column")
+        items = sorted(((e._box(), e) for e in self._elements), key=lambda p: (p[0][1], p[0][0]))
+        if not items:
+            return
+        left, top = at if at is not None else (min(b[0] for b, _ in items), min(b[1] for b, _ in items))
+        width = max(b[2] for b, _ in items)
+        height = max(b[3] for b, _ in items)
+        for index, (_, element) in enumerate(items):
+            _place_box(
+                element,
+                left + (index % cols) * (width + gap),
+                top + (index // cols) * (height + gap),
+            )
 
     def __len__(self) -> int:
         return len(self._elements)
@@ -250,21 +766,37 @@ class SceneRef:
     @property
     def elements(self) -> Collection:
         ids = self._ctx.doc.element_ids(self._id)
-        return Collection(Element(self._ctx, self._id, e) for e in ids)
+        return Collection((Element(self._ctx, self._id, e) for e in ids), self._ctx)
 
     def find(self, predicate) -> Collection:
         return self.elements.find(predicate)
 
     def pick(self, *names: str) -> Collection:
         by_name = dict(self._ctx.doc.element_names(self._id))
-        known = set(self._ctx.doc.element_ids(self._id))
+        known = set(self._ctx.doc.all_element_ids(self._id))
         picked = []
         for name in names:
             element = by_name.get(name, name)
             if element not in known:
                 raise LookupError(f"no element called {name}")
             picked.append(Element(self._ctx, self._id, element))
-        return Collection(picked)
+        return Collection(picked, self._ctx)
+
+    def _create(self, kind: str, x, y, name, **fields) -> Element:
+        fields = {key: value for key, value in fields.items() if value is not None}
+        body = json.dumps({"kind": kind, "x": x, "y": y, **fields})
+        element = self._ctx.doc.insert(self._id, body, name)
+        self._ctx.created.add((self._id, element))
+        self._ctx.counts["created"] += 1
+        return Element(self._ctx, self._id, element)
+
+    def _defaults(self) -> dict:
+        return json.loads(self._ctx.doc.defaults_json())
+
+    def _stroke(self, stroke, stroke_width, defaults) -> dict | None:
+        color = stroke if stroke is not None else defaults["stroke"]
+        width = stroke_width if stroke_width is not None else defaults["stroke_width"]
+        return {"color": color, "width": width} if color is not None and width > 0 else None
 
     def Rect(
         self,
@@ -278,12 +810,70 @@ class SceneRef:
         corner_radius=None,
         name=None,
     ) -> Element:
-        element = self._ctx.doc.insert_rect(
-            self._id, x, y, w, h, fill, stroke, stroke_width, corner_radius, name
+        defaults = self._defaults()
+        return self._create(
+            "rect",
+            x,
+            y,
+            name,
+            w=w,
+            h=h,
+            fill=fill if fill is not None else defaults["fill"],
+            stroke=self._stroke(stroke, stroke_width, defaults),
+            corner_radius=corner_radius if corner_radius is not None else defaults["corner_radius"],
         )
-        self._ctx.created.add((self._id, element))
-        self._ctx.counts["created"] += 1
-        return Element(self._ctx, self._id, element)
+
+    def Ellipse(
+        self, x=0, y=0, w=200, h=100, fill=None, stroke=None, stroke_width=None, name=None
+    ) -> Element:
+        defaults = self._defaults()
+        return self._create(
+            "ellipse",
+            x,
+            y,
+            name,
+            w=w,
+            h=h,
+            fill=fill if fill is not None else defaults["fill"],
+            stroke=self._stroke(stroke, stroke_width, defaults),
+        )
+
+    def Line(self, x=0, y=0, x2=200, y2=0, stroke=None, stroke_width=None, name=None) -> Element:
+        defaults = self._defaults()
+        color = stroke or defaults["stroke"] or defaults["fill"]
+        width = stroke_width if stroke_width is not None else (defaults["stroke_width"] or 2)
+        return self._create(
+            "line", x, y, name, dx=x2 - x, dy=y2 - y, stroke={"color": color, "width": width}
+        )
+
+    def Text(self, markup, x=0, y=0, name=None) -> Element:
+        return self._create("text", x, y, name, markup=markup)
+
+    def Code(
+        self, source, language="text", x=0, y=0, theme=None, font=None, size=None, name=None
+    ) -> Element:
+        return self._create(
+            "code", x, y, name, source=source, language=language, theme=theme, font=font, size=size
+        )
+
+    def Image(self, path, x=0, y=0, w=None, h=None, name=None) -> Element:
+        return self._create("image", x, y, name, path=str(path), w=w, h=h)
+
+    def Group(self, *elements, name=None) -> Element:
+        return _group(self._ctx, self._id, _flatten(elements), name)
+
+    def Stack(
+        self, *elements, direction="column", align="start", gap=0, x=0, y=0, reserve=True, name=None
+    ) -> Element:
+        stack = self._create(
+            "stack", x, y, name, direction=direction, align=align, gap=gap, reserve=reserve
+        )
+        for element in _flatten(elements):
+            stack.add(element)
+        return stack
+
+    def grid(self, template, cols, rows, gap=0, at=(0, 0)) -> Collection:
+        return _grid(self._ctx, template, cols, rows, gap, at)
 
     def open(self) -> None:
         self._ctx.doc.scene_name(self._id)
@@ -364,17 +954,39 @@ class Project:
         return f"<project with {len(self.scenes)} scenes>"
 
 
+class Slide(_Anchored):
+    """The slide itself, usable as a reference."""
+
+    __slots__ = ("_ctx",)
+
+    def __init__(self, ctx: Context):
+        self._ctx = ctx
+
+    def _reference(self) -> tuple[str | None, dict]:
+        return None, {"ref": SLIDE}
+
+    def _box(self):
+        w, h = self._ctx.doc.resolution()
+        return (0, 0, w, h)
+
+    def __repr__(self) -> str:
+        return "<slide>"
+
+
 def bindings(ctx: Context) -> dict:
     """The names every command starts with, for the current scene."""
     current = ctx.doc.current_scene()
     scene = SceneRef(ctx, current)
     names = {
         "scene": scene,
-        "sel": Collection(Element(ctx, current, e) for e in ctx.doc.selection()),
+        "sel": Collection((Element(ctx, current, e) for e in ctx.doc.selection()), ctx),
         "project": Project(ctx),
-        "Rect": scene.Rect,
+        "slide": Slide(ctx),
+        "grid": scene.grid,
     }
-    for element in ctx.doc.element_ids(current):
+    for constructor in ("Rect", "Ellipse", "Line", "Text", "Code", "Image", "Group", "Stack"):
+        names[constructor] = getattr(scene, constructor)
+    for element in ctx.doc.all_element_ids(current):
         names[element] = Element(ctx, current, element)
     for name, element in ctx.doc.element_names(current):
         names[name] = Element(ctx, current, element)

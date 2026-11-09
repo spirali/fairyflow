@@ -1,0 +1,240 @@
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  EditorState,
+  type Extension,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  keymap,
+  lineNumbers,
+  MatchDecorator,
+  ViewPlugin,
+  type ViewUpdate,
+} from "@codemirror/view";
+import { CodeIcon, TextTIcon } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { send } from "../connection/client";
+import { useEditor } from "../connection/store";
+
+const DANGER = "oklch(0.72 0.14 25)";
+
+const tagMark = Decoration.mark({ class: "cm-markup-tag" });
+const tagMatcher = new MatchDecorator({
+  regexp: /«[^«»]*»/g,
+  decoration: () => tagMark,
+});
+const tagHighlight = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = tagMatcher.createDeco(view);
+    }
+    update(update: ViewUpdate) {
+      this.decorations = tagMatcher.updateDeco(update, this.decorations);
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
+const setProblem = StateEffect.define<{ from: number; to: number } | null>();
+const problemMark = Decoration.mark({ class: "cm-markup-error" });
+const problemField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, transaction) {
+    let next = marks.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (effect.is(setProblem)) {
+        const builder = new RangeSetBuilder<Decoration>();
+        const size = transaction.newDoc.length;
+        if (effect.value) {
+          const from = Math.min(effect.value.from, size);
+          const to = Math.min(Math.max(effect.value.to, from + 1), size);
+          if (from < to) builder.add(from, to, problemMark);
+        }
+        next = builder.finish();
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+const theme = EditorView.theme(
+  {
+    "&": {
+      backgroundColor: "var(--color-bg)",
+      color: "var(--color-neutral-100)",
+      height: "100%",
+    },
+    "&.cm-focused": { outline: "none" },
+    ".cm-scroller": {
+      fontFamily: '"JetBrains Mono", monospace',
+      fontSize: "11.5px",
+      lineHeight: "1.5",
+      overflow: "auto",
+    },
+    ".cm-content": { caretColor: "var(--color-accent)" },
+    ".cm-cursor": { borderLeftColor: "var(--color-accent)" },
+    ".cm-gutters": {
+      backgroundColor: "transparent",
+      border: "none",
+      color: "var(--color-neutral-600)",
+    },
+    ".cm-markup-tag": { color: "var(--color-accent-300)" },
+    ".cm-markup-error": {
+      textDecoration: `underline wavy ${DANGER}`,
+      textUnderlineOffset: "3px",
+    },
+    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
+      backgroundColor: "var(--color-accent-800)",
+    },
+  },
+  { dark: true },
+);
+
+/** The first of `tag1`, `tag2`, … not already used in the text. */
+function freeTagName(text: string): string {
+  for (let n = 1; ; n += 1) {
+    const name = `tag${n}`;
+    if (!text.includes(`«${name}:`)) return name;
+  }
+}
+
+/** Turns the selection into a tag, leaving its name selected to be typed over. */
+function wrapInTag(view: EditorView): boolean {
+  const { from, to } = view.state.selection.main;
+  if (from === to) return false;
+  const name = freeTagName(view.state.doc.toString());
+  const inner = view.state.sliceDoc(from, to);
+  const insert = `«${name}:${inner}»`;
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from + 1, head: from + 1 + name.length },
+  });
+  return true;
+}
+
+export function MarkupEditor() {
+  const session = useEditor((s) => s.markup);
+  const problem = useEditor((s) => s.markupProblem);
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const [language, setLanguage] = useState(session?.language ?? "");
+
+  useEffect(() => {
+    if (!session) return;
+    const extensions: Extension[] = [
+      history(),
+      keymap.of([
+        { key: "Mod-t", run: wrapInTag, preventDefault: true },
+        { key: "Alt-t", run: wrapInTag, preventDefault: true },
+        {
+          key: "Escape",
+          run: () => {
+            send({ type: "editor_cancel" });
+            return true;
+          },
+        },
+        {
+          key: "Mod-Enter",
+          run: () => {
+            send({ type: "editor_commit" });
+            return true;
+          },
+        },
+        ...historyKeymap,
+        ...defaultKeymap,
+      ]),
+      theme,
+      tagHighlight,
+      problemField,
+      session.kind === "code" ? lineNumbers() : [],
+      EditorView.lineWrapping,
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) send({ type: "editor_update", source: update.state.doc.toString() });
+      }),
+    ];
+    const created = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({ doc: session.source, extensions }),
+    });
+    view.current = created;
+    created.focus();
+    return () => {
+      created.destroy();
+      view.current = null;
+    };
+    // One editor per session: reopening on another element changes the ID.
+  }, [session?.id]);
+
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: setProblem.of(problem && { from: problem.from, to: problem.to }),
+    });
+  }, [problem]);
+
+  useEffect(() => {
+    if (session) setLanguage(session.language);
+  }, [session?.id]);
+
+  if (!session) return null;
+  const KindIcon = session.kind === "code" ? CodeIcon : TextTIcon;
+  const chooseLanguage = (value: string) => {
+    setLanguage(value);
+    if (session.languages.some((known) => known.toLowerCase() === value.toLowerCase())) {
+      send({ type: "editor_set_language", language: value });
+    }
+  };
+  return (
+    <section
+      data-testid="markup-editor"
+      onBlur={(event) => {
+        // Moving between the text and the language box stays in the session.
+        if (!event.currentTarget.contains(event.relatedTarget)) send({ type: "editor_commit" });
+      }}
+      className="flex min-h-0 min-w-0 flex-col gap-2 border-l border-neutral-800 bg-surface p-[10px]"
+    >
+      <header className="flex items-center gap-2">
+        <KindIcon size={14} className="shrink-0 text-neutral-300" />
+        <span className="min-w-0 flex-1 truncate text-neutral-200">{session.id}</span>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
+          onClick={() => send({ type: "editor_commit" })}
+        >
+          Done
+        </button>
+      </header>
+      {session.kind === "code" && (
+        <label className="flex items-center gap-2 text-[11.5px] text-neutral-400">
+          Language
+          <input
+            data-testid="language-select"
+            list="markup-languages"
+            value={language}
+            onChange={(event) => chooseLanguage(event.target.value)}
+            spellCheck={false}
+            className="min-w-0 flex-1 rounded-sm bg-bg px-2 py-[3px] text-neutral-100"
+          />
+          <datalist id="markup-languages">
+            {session.languages.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        </label>
+      )}
+      <div ref={host} data-testid="markup-text" className="min-h-0 flex-1 overflow-hidden rounded-sm" />
+      {problem && (
+        <p data-testid="markup-error" className="text-[11.5px]" style={{ color: DANGER }}>
+          {problem.message}
+        </p>
+      )}
+    </section>
+  );
+}

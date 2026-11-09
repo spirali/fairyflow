@@ -17,14 +17,13 @@ pub fn move_elements(ids: &[ElementId], dx: Coord, dy: Coord) -> String {
     format!("{}.move({dx}, {dy})", target(ids))
 }
 
-pub fn draw(rect: &Rect) -> String {
-    format!(
-        "Rect(x={}, y={}, w={}, h={})",
-        rect.x(),
-        rect.y(),
-        rect.w(),
-        rect.h()
-    )
+/// Fixing a related element in place, in slide coordinates.
+pub fn place(id: &ElementId, x: Coord, y: Coord) -> String {
+    format!("{id}.place({x}, {y})")
+}
+
+pub fn draw(x: Coord, y: Coord, rect: &Rect) -> String {
+    format!("Rect(x={x}, y={y}, w={}, h={})", rect.w(), rect.h())
 }
 
 pub fn rename_element(id: &ElementId, name: Option<&str>) -> String {

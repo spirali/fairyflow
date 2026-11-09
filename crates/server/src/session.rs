@@ -9,13 +9,19 @@ use crate::protocol::{
     ServerMessage, TreeRow,
 };
 use crate::render_worker::RenderJob;
+use ff2_core::eval::Diagnostic;
+use ff2_core::eval::evaluate_after;
+use ff2_core::ids::is_available_for_new_name;
 use ff2_core::{
-    Document, ElementId, History, IdAllocator, Op, OpError, ResolvedScene, Scene, SceneId,
-    Transaction, evaluate,
+    Document, Element, ElementId, History, IdAllocator, Op, OpError, ResolvedScene, Scene, SceneId,
+    Transaction, bake_dependents,
 };
 use ff2_project::{LoadedProject, ProjectFiles};
-use ff2_raster::{Region, frame_size};
+use ff2_raster::{Region, RenderContext, frame_size};
+use std::collections::HashSet;
 use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 pub(crate) use crate::gesture::Gesture;
@@ -51,11 +57,42 @@ pub struct Session {
     last_frame: Option<LastFrame>,
     pub(crate) autosave: Autosave,
     pub(crate) console: ConsoleControl,
+    pub(crate) editor: Option<crate::editor::EditorSession>,
+    pub(crate) context: Arc<RenderContext>,
+    context_fonts: Vec<PathBuf>,
+    reported: HashSet<(SceneId, Diagnostic)>,
+}
+
+/// The directories to load fonts from, for the project's font paths.
+fn font_directories(root: &std::path::Path, document: &Document) -> Vec<PathBuf> {
+    document
+        .settings()
+        .font_paths
+        .iter()
+        .map(|path| root.join(path))
+        .collect()
+}
+
+fn new_context(root: &std::path::Path, fonts: &[PathBuf]) -> Arc<RenderContext> {
+    let context = RenderContext::new(fonts, true);
+    context.set_project_root(root.to_path_buf());
+    Arc::new(context)
+}
+
+fn tree_row(element: &Element) -> TreeRow {
+    TreeRow {
+        id: element.id().to_string(),
+        name: element.name().map(str::to_string),
+        kind: element.kind().name().to_string(),
+        children: element.children().iter().map(tree_row).collect(),
+    }
 }
 
 impl Session {
     pub fn new(project: LoadedProject) -> Session {
         let current_scene = project.document.scenes()[0].id().clone();
+        let context_fonts = font_directories(project.files.root(), &project.document);
+        let context = new_context(project.files.root(), &context_fonts);
         Session {
             document: project.document,
             files: project.files,
@@ -73,6 +110,35 @@ impl Session {
             last_frame: None,
             autosave: Autosave::default(),
             console: ConsoleControl::default(),
+            editor: None,
+            context,
+            context_fonts,
+            reported: HashSet::new(),
+        }
+    }
+
+    /// Fonts come with the context, so new font paths need a new one.
+    fn refresh_context(&mut self) {
+        let fonts = font_directories(self.files.root(), &self.document);
+        if fonts != self.context_fonts {
+            self.context = new_context(self.files.root(), &fonts);
+            self.context_fonts = fonts;
+            self.reported.clear();
+        }
+    }
+
+    /// Warns about each problem once per scene, for as long as it lasts.
+    fn report_diagnostics(&mut self, resolved: &ResolvedScene) {
+        if self.gesture.is_some() || self.editor.is_some() {
+            return;
+        }
+        let scene = self.current_scene.clone();
+        self.reported
+            .retain(|(s, d)| s != &scene || resolved.diagnostics.contains(d));
+        for diagnostic in &resolved.diagnostics {
+            if self.reported.insert((scene.clone(), diagnostic.clone())) {
+                self.notice(NoticeLevel::Warning, &diagnostic.to_string(), None);
+            }
         }
     }
 
@@ -95,6 +161,7 @@ impl Session {
         self.last_frame = None;
         self.needs_frame = true;
         self.outbound.clear();
+        self.editor = None;
         self.publish_state();
         self.console_client_connected();
     }
@@ -107,9 +174,13 @@ impl Session {
         }
         match message {
             ClientMessage::Viewport { width, height, dpr } => self.set_viewport(width, height, dpr),
-            ClientMessage::PointerDown { x, y, tool, extend } => {
-                self.pointer_down(x, y, tool, extend)
-            }
+            ClientMessage::PointerDown {
+                x,
+                y,
+                tool,
+                extend,
+                keep_relation,
+            } => self.pointer_down(x, y, tool, extend, keep_relation),
             ClientMessage::PointerMove { x, y } => self.pointer_move(x, y),
             ClientMessage::PointerUp { x, y } => self.pointer_up(x, y),
             ClientMessage::CancelGesture => self.cancel_gesture(),
@@ -148,6 +219,11 @@ impl Session {
                 let id = self.resolved().hit_test(x, y).map(ToString::to_string);
                 self.send(ServerMessage::HitResult { id });
             }
+            ClientMessage::OpenEditorAt { x, y } => self.open_editor_at(x, y),
+            ClientMessage::EditorUpdate { source } => self.editor_update(source),
+            ClientMessage::EditorSetLanguage { language } => self.editor_set_language(language),
+            ClientMessage::EditorCommit => self.commit_editor(),
+            ClientMessage::EditorCancel => self.cancel_editor(),
             ClientMessage::FrameAck { seq } => {
                 if self.in_flight == Some(seq) {
                     self.in_flight = None;
@@ -205,15 +281,7 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        let tree = scene
-            .elements()
-            .iter()
-            .map(|e| TreeRow {
-                id: e.id().to_string(),
-                name: e.name().map(str::to_string),
-                kind: e.kind().name().to_string(),
-            })
-            .collect();
+        let tree = scene.elements().iter().map(tree_row).collect();
         let (width, height) = self.document.settings().resolution;
         let project_name = self
             .files
@@ -253,12 +321,25 @@ impl Session {
         self.gesture
             .as_ref()
             .and_then(|g| g.preview.as_ref())
+            .or_else(|| self.editor.as_ref().and_then(|e| e.preview.as_ref()))
             .or_else(|| self.document.scene(&self.current_scene))
             .expect("the current scene exists")
     }
 
     pub(crate) fn resolved(&self) -> ResolvedScene {
-        evaluate(self.displayed_scene(), 0, 0.0)
+        let previous = self
+            .last_frame
+            .as_ref()
+            .filter(|last| last.scene == self.current_scene)
+            .map(|last| &last.resolved);
+        evaluate_after(
+            previous,
+            self.displayed_scene(),
+            self.document.settings(),
+            0,
+            0.0,
+            &*self.context,
+        )
     }
 
     /// The next frame to render, if one is wanted and none is in flight. Only
@@ -275,6 +356,7 @@ impl Session {
 
         let settings = self.document.settings().clone();
         let resolved = self.resolved();
+        self.report_diagnostics(&resolved);
         let (frame_width, frame_height) = frame_size(&settings, target_width);
         let scale = f64::from(target_width) / f64::from(settings.resolution.0);
         let region = match &self.last_frame {
@@ -315,6 +397,7 @@ impl Session {
             resolved: resolved.clone(),
         });
         Some(RenderJob {
+            context: self.context.clone(),
             seq,
             resolved,
             settings,
@@ -340,6 +423,12 @@ impl Session {
         Ok(())
     }
 
+    /// Applies ops the way an edit would, for tests outside this crate.
+    #[doc(hidden)]
+    pub fn commit_for_tests(&mut self, ops: Vec<Op>) -> Result<(), OpError> {
+        self.commit(ops)
+    }
+
     pub(crate) fn after_change(&mut self, transaction: &Transaction) {
         self.autosave.mark(transaction);
         self.settle_current_scene();
@@ -350,6 +439,7 @@ impl Session {
             .iter()
             .any(|op| matches!(op, Op::SetProjectSettings { .. }))
         {
+            self.refresh_context();
             self.force_full_frame();
         }
     }
@@ -398,6 +488,7 @@ impl Session {
 
     pub(crate) fn undo(&mut self) {
         self.cancel_gesture();
+        self.cancel_editor();
         match self.history.undo(&mut self.document) {
             Ok(Some(transaction)) => {
                 self.follow(&transaction);
@@ -410,6 +501,7 @@ impl Session {
 
     pub(crate) fn redo(&mut self) {
         self.cancel_gesture();
+        self.cancel_editor();
         match self.history.redo(&mut self.document) {
             Ok(Some(transaction)) => {
                 self.follow(&transaction);
@@ -421,18 +513,32 @@ impl Session {
     }
 
     pub(crate) fn delete_selection(&mut self) {
+        self.commit_editor();
         if self.selection.is_empty() {
             return;
         }
         let text = format!("{}.delete()", echo::target(&self.selection));
-        let ops = self
+        let scene = self
+            .document
+            .scene(&self.current_scene)
+            .expect("the current scene exists");
+        // Deleting a group already deletes what is inside it.
+        let removed: Vec<ElementId> = self
             .selection
             .iter()
-            .map(|id| Op::RemoveElement {
-                scene: self.current_scene.clone(),
-                id: id.clone(),
+            .filter(|id| {
+                !self
+                    .selection
+                    .iter()
+                    .any(|other| other != *id && scene.is_within(id, other))
             })
+            .cloned()
             .collect();
+        let mut ops = bake_dependents(scene, &self.resolved(), &removed);
+        ops.extend(removed.into_iter().map(|id| Op::RemoveElement {
+            scene: self.current_scene.clone(),
+            id,
+        }));
         match self.commit(ops) {
             Ok(()) => self.echo(text),
             Err(error) => self.refuse("delete_selection", error),
@@ -440,6 +546,7 @@ impl Session {
     }
 
     pub(crate) fn select(&mut self, ids: &[String]) {
+        self.commit_editor();
         let scene = self
             .document
             .scene(&self.current_scene)
@@ -458,6 +565,11 @@ impl Session {
             return self.refuse("rename_element", "unknown element");
         };
         let name = name.filter(|n| !n.is_empty());
+        if let Some(new) = &name
+            && !is_available_for_new_name(new)
+        {
+            return self.refuse("rename_element", OpError::InvalidName(new.clone()));
+        }
         let text = echo::rename_element(&id, name.as_deref());
         let op = Op::RenameElement {
             scene: self.current_scene.clone(),
@@ -569,12 +681,14 @@ impl Session {
             return;
         }
         self.cancel_gesture();
+        self.cancel_editor();
         match self
             .history
             .commit(&mut self.document, reload.transaction.clone())
         {
             Ok(()) => {
                 self.settle_current_scene();
+                self.refresh_context();
                 self.publish_state();
                 self.force_full_frame();
             }

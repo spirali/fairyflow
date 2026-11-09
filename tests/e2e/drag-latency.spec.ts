@@ -1,0 +1,144 @@
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { open, project200, screen, tempProject } from "./support/editor";
+import { launch, repoRoot } from "./support/launch";
+
+test.use({ viewport: { width: 1888, height: 1200 } });
+
+interface Probe {
+  moves: number[];
+  latencies: number[];
+}
+
+test("dragging in the real editor meets SC-001", async ({ page }) => {
+  test.setTimeout(60_000);
+  const editor = await launch(project200());
+  await open(page, editor);
+  const box = (await page.getByTestId("slide").boundingBox())!;
+  expect(Math.round(box.width)).toBe(1280);
+
+  await page.evaluate(() => {
+    const probe: Probe = { moves: [], latencies: [] };
+    (window as unknown as { probe: Probe }).probe = probe;
+    document.addEventListener("pointermove", () => probe.moves.push(performance.now()), true);
+    const original = CanvasRenderingContext2D.prototype.putImageData;
+    CanvasRenderingContext2D.prototype.putImageData = function (
+      this: CanvasRenderingContext2D,
+      ...args: unknown[]
+    ) {
+      (original as (...a: unknown[]) => void).apply(this, args);
+      const started = probe.moves.shift();
+      probe.moves.length = 0;
+      if (started !== undefined) {
+        requestAnimationFrame(() => probe.latencies.push(performance.now() - started));
+      }
+    } as typeof CanvasRenderingContext2D.prototype.putImageData;
+  });
+
+  const start = await screen(page, 80, 80);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (let i = 0; i < 400; i++) {
+    const offset = 200 * Math.sin(i / 20);
+    await page.mouse.move(start.x + 300 + offset, start.y + 200 + offset / 2);
+    await page.waitForTimeout(8);
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+
+  const latencies = await page.evaluate(
+    () => (window as unknown as { probe: Probe }).probe.latencies,
+  );
+  await editor.stop();
+  latencies.sort((a, b) => a - b);
+  const under = latencies.filter((v) => v < 30).length / latencies.length;
+  const report = {
+    width: 1280,
+    frames: latencies.length,
+    p50: latencies[Math.floor(latencies.length * 0.5)],
+    p95: latencies[Math.floor(latencies.length * 0.95)],
+    max: latencies[latencies.length - 1],
+    fraction_under_30ms: under,
+  };
+  const out = join(repoRoot, "docs/decisions/benchmarks");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "drag-real-editor.json"), `${JSON.stringify(report, null, 2)}\n`);
+  console.log(report);
+  expect(latencies.length).toBeGreaterThan(100);
+  expect(under).toBeGreaterThanOrEqual(0.95);
+});
+
+test("dragging on a slide with text, code and an image meets SC-004", async ({ page }) => {
+  test.setTimeout(90_000);
+  const root = tempProject();
+  mkdirSync(join(root, "assets"), { recursive: true });
+  copyFileSync(
+    join(repoRoot, "tests/fixtures/content/gradient.png"),
+    join(root, "assets/gradient.png"),
+  );
+  const editor = await launch(root);
+  await open(page, editor);
+  const source = Array.from({ length: 20 }, (_, i) => `let value${i} = ${i};`).join("\\n");
+  const command = [
+    'Text("A title with <text color=\'red\'>styled</text> words", x=80, y=20)',
+    `Code("fn main() {\\n${source}\\n}", language="rust", x=900, y=100, size=26)`,
+    'Image("assets/gradient.png", x=80, y=800, w=256)',
+    "for i in range(50): Rect(x=80 + (i % 10) * 80, y=150 + (i // 10) * 90, w=70, h=70)",
+    "moving = Rect(x=500, y=800, w=120, h=120)",
+  ].join("\n");
+  const prompt = page.getByTestId("console-prompt").locator(".cm-content");
+  await prompt.click();
+  await page.keyboard.insertText(command);
+  await page.keyboard.press("Shift+Enter");
+  await expect(page.getByTestId("console-log")).toContainText("created 54 elements");
+
+  await page.evaluate(() => {
+    const probe: Probe = { moves: [], latencies: [] };
+    (window as unknown as { probe: Probe }).probe = probe;
+    document.addEventListener("pointermove", () => probe.moves.push(performance.now()), true);
+    const original = CanvasRenderingContext2D.prototype.putImageData;
+    CanvasRenderingContext2D.prototype.putImageData = function (
+      this: CanvasRenderingContext2D,
+      ...args: unknown[]
+    ) {
+      (original as (...a: unknown[]) => void).apply(this, args);
+      const started = probe.moves.shift();
+      probe.moves.length = 0;
+      if (started !== undefined) {
+        requestAnimationFrame(() => probe.latencies.push(performance.now() - started));
+      }
+    } as typeof CanvasRenderingContext2D.prototype.putImageData;
+  });
+
+  const start = await screen(page, 560, 860);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (let i = 0; i < 400; i++) {
+    const offset = 120 * Math.sin(i / 20);
+    await page.mouse.move(start.x + 120 + offset, start.y - 40 + offset / 3);
+    await page.waitForTimeout(8);
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+
+  const latencies = await page.evaluate(
+    () => (window as unknown as { probe: Probe }).probe.latencies,
+  );
+  await editor.stop();
+  latencies.sort((a, b) => a - b);
+  const under = latencies.filter((v) => v < 30).length / latencies.length;
+  const report = {
+    frames: latencies.length,
+    p50: latencies[Math.floor(latencies.length * 0.5)],
+    p95: latencies[Math.floor(latencies.length * 0.95)],
+    max: latencies[latencies.length - 1],
+    fraction_under_30ms: under,
+  };
+  const out = join(repoRoot, "docs/decisions/benchmarks");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "drag-rich-slide.json"), `${JSON.stringify(report, null, 2)}\n`);
+  console.log(report);
+  expect(latencies.length).toBeGreaterThan(100);
+  expect(under).toBeGreaterThanOrEqual(0.95);
+});

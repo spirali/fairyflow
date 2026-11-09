@@ -75,6 +75,8 @@ impl PythonBackend {
                 input.allocator,
                 input.current_scene,
                 input.selection,
+                input.context,
+                input.previous,
             ),
         )
     }
@@ -204,6 +206,7 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         request: CommandRequest::None,
         summary: None,
         copy_history: Vec::new(),
+        selection: None,
     }
 }
 
@@ -237,6 +240,10 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
         request,
         summary: text("summary")?,
         copy_history: Vec::new(),
+        selection: match dict.get_item("selection")? {
+            Some(value) if !value.is_none() => Some(value.extract()?),
+            _ => None,
+        },
     })
 }
 

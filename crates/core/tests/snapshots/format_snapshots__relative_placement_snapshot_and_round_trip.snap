@@ -1,0 +1,68 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 2,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "code1",
+      "kind": "code",
+      "x": 0,
+      "y": 0,
+      "source": "«ret:x»\ny",
+      "language": "text"
+    },
+    {
+      "id": "rect1",
+      "kind": "rect",
+      "at": {
+        "own_anchor": "left",
+        "ref": "code1",
+        "tag": "ret",
+        "anchor": "right",
+        "dx": 10,
+        "dy": 0
+      },
+      "w": 3,
+      "h": 4,
+      "fill": "#ff0000ff",
+      "corner_radius": 0
+    },
+    {
+      "id": "rect2",
+      "kind": "rect",
+      "at": {
+        "own_anchor": "left",
+        "ref": "code1",
+        "lines": [
+          1,
+          2
+        ],
+        "anchor": "right",
+        "dx": 10,
+        "dy": 0
+      },
+      "w": 3,
+      "h": 4,
+      "fill": "#ff0000ff",
+      "corner_radius": 0
+    },
+    {
+      "id": "rect3",
+      "kind": "rect",
+      "at": {
+        "own_anchor": "center",
+        "ref": "$slide",
+        "anchor": "center",
+        "dx": 0,
+        "dy": -2.5
+      },
+      "w": 3,
+      "h": 4,
+      "fill": "#ff0000ff",
+      "corner_radius": 0
+    }
+  ]
+}

@@ -210,9 +210,34 @@ fn migrated_files_are_written_after_an_edit() {
         .sync(&project.document, &[id].into_iter().collect())
         .unwrap();
     let text = fs::read_to_string(dir.path().join("scenes/old.json")).unwrap();
-    assert!(text.contains("\"schema_version\": 1"));
+    assert!(text.contains("\"schema_version\": 2"));
     let manifest = fs::read_to_string(dir.path().join("project.toml")).unwrap();
-    assert!(manifest.contains("schema_version = 1"));
+    assert!(manifest.contains("schema_version = 2"));
     assert!(manifest.contains("# A project in the unreleased"));
     document(dir.path());
+}
+
+#[test]
+fn a_version_1_project_opens_with_no_file_changes() {
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/content/v1_project");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("scenes")).unwrap();
+    for file in ["project.toml", "scenes/first.json"] {
+        std::fs::copy(source.join(file), dir.path().join(file)).unwrap();
+    }
+    let manifest = std::fs::read(dir.path().join("project.toml")).unwrap();
+    let scene = std::fs::read(dir.path().join("scenes/first.json")).unwrap();
+    let project = ff2_project::open_or_create(dir.path())
+        .ok()
+        .expect("it opens");
+    assert_eq!(project.document.scenes()[0].elements().len(), 2);
+    assert_eq!(
+        std::fs::read(dir.path().join("project.toml")).unwrap(),
+        manifest
+    );
+    assert_eq!(
+        std::fs::read(dir.path().join("scenes/first.json")).unwrap(),
+        scene
+    );
 }

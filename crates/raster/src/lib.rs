@@ -5,6 +5,7 @@ pub mod from_resolved;
 pub mod glyph_cache;
 pub mod highlight;
 pub mod image_cache;
+pub mod measure;
 pub mod path_utils;
 pub mod render;
 pub mod resources;

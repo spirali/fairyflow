@@ -1,6 +1,6 @@
 use ff2_core::{
-    Color, Coord, Document, Element, ElementId, ElementKind, IdAllocator, Op, OpError, Rect, Scene,
-    SceneId, Settings, WorkingDocument,
+    Color, Coord, Document, Element, ElementId, ElementKind, Group, IdAllocator, Op, OpError,
+    Placement, Rect, Scene, SceneId, Settings, WorkingDocument,
 };
 use proptest::prelude::*;
 
@@ -11,13 +11,13 @@ fn scene_id() -> SceneId {
 fn rect(number: u64, w: i32) -> Element {
     Element::new(
         ElementId::new("rect", number),
-        ElementKind::Rect(rect_body(0, w)),
+        Placement::origin(),
+        ElementKind::Rect(rect_body(w)),
     )
 }
 
-fn rect_body(x: i32, w: i32) -> Rect {
+fn rect_body(w: i32) -> Rect {
     Rect::new(
-        (Coord::from_hundredths(x), Coord::ZERO),
         (Coord::from_hundredths(w), Coord::from_pixels(5)),
         Color::from_rgba8(1, 2, 3, 255),
         None,
@@ -29,7 +29,14 @@ fn document() -> Document {
     let scene = Scene::new(
         scene_id(),
         "main".to_string(),
-        (1..4).map(|n| rect(n, 500)).collect(),
+        (1..4)
+            .map(|n| rect(n, 500))
+            .chain([Element::new(
+                ElementId::new("group", 1),
+                Placement::origin(),
+                ElementKind::Group(Group::identity()),
+            )])
+            .collect(),
     );
     Document::new(Settings::default(), vec![scene]).unwrap()
 }
@@ -39,6 +46,7 @@ fn any_op() -> impl Strategy<Value = Op> {
     prop_oneof![
         (0u64..6, 0usize..6, -5i32..500).prop_map(|(n, index, w)| Op::InsertElement {
             scene: scene_id(),
+            parent: (n % 2 == 0).then(|| ElementId::new("group", 1)),
             index,
             element: rect(n, w),
         }),
@@ -46,10 +54,21 @@ fn any_op() -> impl Strategy<Value = Op> {
             scene: scene_id(),
             id
         }),
-        (id, any::<i16>(), -5i32..500).prop_map(|(id, x, w)| Op::SetRect {
+        (id.clone(), -5i32..500).prop_map(|(id, w)| Op::SetElementKind {
             scene: scene_id(),
             id,
-            rect: rect_body(i32::from(x), w),
+            kind: ElementKind::Rect(rect_body(w)),
+        }),
+        (id.clone(), any::<i16>()).prop_map(|(id, x)| Op::SetPlacement {
+            scene: scene_id(),
+            id,
+            placement: Placement::at(Coord::from_hundredths(i32::from(x)), Coord::ZERO),
+        }),
+        (id, 0usize..3, any::<bool>()).prop_map(|(id, index, into_group)| Op::ReparentElement {
+            scene: scene_id(),
+            id,
+            parent: into_group.then(|| ElementId::new("group", 1)),
+            index,
         }),
     ]
 }
@@ -115,17 +134,17 @@ fn ids_are_not_reused_after_a_removal() {
 fn set_rect_validates_and_reverses() {
     let mut document = document();
     let before = document.clone();
-    let invalid = Op::SetRect {
+    let invalid = Op::SetElementKind {
         scene: scene_id(),
         id: ElementId::new("rect", 1),
-        rect: rect_body(0, 0),
+        kind: ElementKind::Rect(rect_body(0)),
     };
     assert_eq!(document.apply(invalid), Err(OpError::InvalidGeometry));
     let inverse = document
-        .apply(Op::SetRect {
+        .apply(Op::SetElementKind {
             scene: scene_id(),
             id: ElementId::new("rect", 1),
-            rect: rect_body(7, 9),
+            kind: ElementKind::Rect(rect_body(9)),
         })
         .unwrap();
     document.apply(inverse).unwrap();

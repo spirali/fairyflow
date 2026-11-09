@@ -1,0 +1,16 @@
+{
+  "schema_version": 0,
+  "id": "oldscene",
+  "items": [
+    {
+      "id": "rect1",
+      "kind": "rect",
+      "x": 10,
+      "y": 20,
+      "w": 30,
+      "h": 40,
+      "fill": "#112233ff",
+      "corner_radius": 0
+    }
+  ]
+}

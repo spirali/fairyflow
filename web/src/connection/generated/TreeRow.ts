@@ -3,4 +3,4 @@
 /**
  * A display projection of one element, not a scene model.
  */
-export type TreeRow = { id: string, name: string | null, kind: string, };
+export type TreeRow = { id: string, name: string | null, kind: string, children: Array<TreeRow>, };

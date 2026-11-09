@@ -18,7 +18,13 @@ pub fn session_at(root: &Path) -> Session {
 }
 
 pub fn down(session: &mut Session, x: f64, y: f64, tool: Tool, extend: bool) {
-    session.handle(ClientMessage::PointerDown { x, y, tool, extend });
+    session.handle(ClientMessage::PointerDown {
+        x,
+        y,
+        tool,
+        extend,
+        keep_relation: false,
+    });
 }
 
 pub fn drag(session: &mut Session, from: (f64, f64), to: (f64, f64), tool: Tool) {
@@ -73,6 +79,8 @@ pub fn refusals(session: &mut Session) -> Vec<String> {
 pub fn rect_position(session: &Session, id: &str) -> (f64, f64) {
     let id = ff2_core::ElementId::parse(id).unwrap();
     let scene = session.document().scene(session.current_scene()).unwrap();
-    let ff2_core::ElementKind::Rect(rect) = scene.element(&id).unwrap().kind();
-    (rect.x().to_f64(), rect.y().to_f64())
+    let ff2_core::Placement::Absolute { x, y } = scene.element(&id).unwrap().placement() else {
+        panic!("{id} has a relation");
+    };
+    (x.to_f64(), y.to_f64())
 }

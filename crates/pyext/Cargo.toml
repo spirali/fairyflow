@@ -12,4 +12,6 @@ crate-type = ["cdylib"]
 ff2-server = { workspace = true }
 pyo3 = { version = "0.30", features = ["abi3-py312"] }
 ff2-core = { workspace = true }
+ff2-raster = { workspace = true }
+serde_json = { workspace = true }
 ff2-project = { workspace = true }

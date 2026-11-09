@@ -11,13 +11,69 @@ import builtins
 import sys
 import time
 
+from .api import Anchor
+
 TIME_LIMIT = 0.1
 MAX_RANGE = 100_000
 MAX_NUMBER = 1e15
 MAX_STRING = 1_000
 
-METHODS = {"find", "pick", "move", "delete"}
-SETTABLE = {"x", "y", "w", "h", "fill", "stroke", "corner_radius", "name"}
+METHODS = {
+    "find",
+    "pick",
+    "move",
+    "delete",
+    "place",
+    "select",
+    "tag",
+    "line",
+    "lines",
+    "group",
+    "ungroup",
+    "add",
+    "move_child",
+    "align",
+    "distribute_h",
+    "distribute_v",
+    "center_on_slide",
+    "arrange_grid",
+}
+# `Image` is left out: decoding a file is one long native call that cannot be stopped.
+CONSTRUCTORS = {"Rect", "Ellipse", "Line", "Text", "Code", "Group", "Stack", "grid"}
+SETTABLE = {
+    "x",
+    "y",
+    "w",
+    "h",
+    "x2",
+    "y2",
+    "fill",
+    "stroke",
+    "corner_radius",
+    "name",
+    "markup",
+    "source",
+    "language",
+    "theme",
+    "font",
+    "size",
+    "scale",
+    "rotation",
+    "opacity",
+    "direction",
+    "align",
+    "gap",
+    "reserve",
+    "center",
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "top_left",
+    "top_right",
+    "bottom_left",
+    "bottom_right",
+}
 PURE_BUILTINS = {"len", "min", "max", "abs", "sum", "sorted", "any", "all", "range", "print"}
 GUARD_NAMES = {ast.Add: "_guard_add", ast.Mult: "_guard_mul", ast.Mod: "_guard_mod"}
 
@@ -99,7 +155,7 @@ def _check(tree: ast.AST, allowed: set[str]) -> None:
         if isinstance(node, ast.Call):
             callee = node.func
             if isinstance(callee, ast.Name):
-                if callee.id != "Rect" and callee.id not in PURE_BUILTINS:
+                if callee.id not in CONSTRUCTORS and callee.id not in PURE_BUILTINS:
                     raise NotPreviewable(callee.id)
             elif not (isinstance(callee, ast.Attribute) and callee.attr in METHODS):
                 raise NotPreviewable("call")
@@ -129,6 +185,9 @@ def _bounded(result):
 
 
 def _guard_add(a, b):
+    if isinstance(a, Anchor) and isinstance(b, tuple) and len(b) == 2:
+        _numeric(b[0]), _numeric(b[1])
+        return a + b
     _numeric(a), _numeric(b)
     return _bounded(a + b)
 

@@ -491,8 +491,10 @@ version = "0.1.0"
 dependencies = [
  "ff2-core",
  "ff2-project",
+ "ff2-raster",
  "ff2-server",
  "pyo3",
+ "serde_json",
 ]
 
 [[package]]
@@ -500,7 +502,9 @@ name = "ff2-raster"
 version = "0.1.0"
 dependencies = [
  "csscolorparser",
+ "ff2-assets",
  "ff2-core",
+ "ff2-project",
  "fontdb",
  "image",
  "parley",
@@ -508,6 +512,7 @@ dependencies = [
  "serde",
  "skrifa 0.37.0",
  "syntect",
+ "tempfile",
  "tiny-skia",
  "tracing",
  "usvg",

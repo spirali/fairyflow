@@ -106,6 +106,24 @@ function handleMessage(message: ServerMessage): void {
         bounds: message.bounds,
       });
       break;
+    case "editor_opened":
+      useEditor.setState({
+        markup: {
+          id: message.id,
+          kind: message.kind,
+          source: message.source,
+          language: message.language,
+          languages: message.languages,
+        },
+        markupProblem: null,
+      });
+      break;
+    case "editor_error":
+      useEditor.setState({ markupProblem: message.problem });
+      break;
+    case "editor_closed":
+      useEditor.setState({ markup: null, markupProblem: null });
+      break;
     case "notice":
       editor.addToast({ level: message.level, text: message.text, action: message.action });
       break;

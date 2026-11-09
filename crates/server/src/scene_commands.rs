@@ -61,6 +61,7 @@ impl Session {
             return;
         };
         self.cancel_gesture();
+        self.commit_editor();
         self.switch_scene(id);
         self.publish_state();
         self.force_full_frame();

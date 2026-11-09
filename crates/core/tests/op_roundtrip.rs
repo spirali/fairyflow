@@ -4,20 +4,140 @@
 use ff2_core::format::write_scene;
 use ff2_core::model::Defaults;
 use ff2_core::{
-    Color, Coord, Document, Element, ElementId, ElementKind, History, Op, Rect, Scene, SceneId,
-    Settings, Transaction,
+    Anchor, Code, Color, Coord, Document, Element, ElementId, ElementKind, Ellipse, Group, History,
+    Image, Line, Op, Part, Placement, Ratio, Rect, Reference, Relative, Scene, SceneId, Settings,
+    Stack, StackAlign, StackDirection, Stroke, Text, Transaction,
 };
 use proptest::prelude::*;
 
-fn rect_element(number: u64, x: i32, y: i32) -> Element {
-    let rect = Rect::new(
-        (Coord::from_hundredths(x), Coord::from_hundredths(y)),
-        (Coord::from_pixels(10), Coord::from_pixels(10)),
+fn rect_kind(w: i32) -> ElementKind {
+    ElementKind::Rect(Rect::new(
+        (Coord::from_hundredths(w), Coord::from_pixels(10)),
         Color::from_rgba8(1, 2, 3, 255),
         None,
         Coord::ZERO,
+    ))
+}
+
+fn at(x: i32, y: i32) -> Placement {
+    Placement::at(Coord::from_hundredths(x), Coord::from_hundredths(y))
+}
+
+fn rect_element(number: u64, x: i32, y: i32) -> Element {
+    Element::new(ElementId::new("rect", number), at(x, y), rect_kind(1000))
+}
+
+fn group_kind() -> ElementKind {
+    ElementKind::Group(Group::identity())
+}
+
+fn stack_kind() -> ElementKind {
+    ElementKind::Stack(Stack::new(
+        StackDirection::Row,
+        StackAlign::Center,
+        Coord::from_pixels(4),
+        true,
+    ))
+}
+
+/// A tree with a group and a stack at the top level and a group inside a group.
+fn nested_elements() -> Vec<Element> {
+    let mut elements: Vec<Element> = (0..4).map(|i| rect_element(i, 100, 100)).collect();
+    elements.push(
+        Element::new(ElementId::new("group", 1), at(0, 0), group_kind()).with_children(vec![
+            rect_element(10, 1, 1),
+            Element::new(ElementId::new("group", 2), at(5, 5), group_kind())
+                .with_children(vec![rect_element(11, 2, 2)]),
+        ]),
     );
-    Element::new(ElementId::new("rect", number), ElementKind::Rect(rect))
+    elements.push(
+        Element::new(ElementId::new("stack", 1), at(0, 0), stack_kind())
+            .with_children(vec![rect_element(12, 0, 0)]),
+    );
+    elements
+}
+
+fn any_element_id() -> impl Strategy<Value = ElementId> + Clone {
+    prop_oneof![
+        (0u64..8).prop_map(|n| ElementId::new("rect", n)),
+        (10u64..13).prop_map(|n| ElementId::new("rect", n)),
+        (1u64..3).prop_map(|n| ElementId::new("group", n)),
+        Just(ElementId::new("stack", 1)),
+    ]
+}
+
+fn any_parent() -> impl Strategy<Value = Option<ElementId>> {
+    prop_oneof![
+        Just(None),
+        (1u64..3).prop_map(|n| Some(ElementId::new("group", n))),
+        Just(Some(ElementId::new("stack", 1))),
+        Just(Some(ElementId::new("rect", 1))),
+    ]
+}
+
+fn any_placement() -> impl Strategy<Value = Placement> {
+    let reference = prop_oneof![
+        Just(Reference::Slide),
+        any_element_id().prop_map(|id| Reference::Element { id, part: None }),
+        any_element_id().prop_map(|id| Reference::Element {
+            id,
+            part: Some(Part::Tag("t".to_string())),
+        }),
+        (any_element_id(), 0u32..3, 0u32..3).prop_map(|(id, first, last)| Reference::Element {
+            id,
+            part: Some(Part::Lines(first, last)),
+        }),
+    ];
+    let anchor = prop_oneof![
+        Just(Anchor::Center),
+        Just(Anchor::TopRight),
+        Just(Anchor::Baseline),
+    ];
+    prop_oneof![
+        (any::<i32>(), any::<i32>()).prop_map(|(x, y)| at(x, y)),
+        (reference, anchor, any::<i16>()).prop_map(|(reference, anchor, dx)| {
+            Placement::Relative(Relative {
+                own_anchor: Anchor::Left,
+                reference,
+                anchor,
+                dx: Coord::from_hundredths(i32::from(dx)),
+                dy: Coord::ZERO,
+            })
+        }),
+    ]
+}
+
+fn any_kind() -> impl Strategy<Value = ElementKind> {
+    let stroke = Stroke {
+        color: Color::from_rgba8(1, 1, 1, 255),
+        width: Coord::from_pixels(1),
+    };
+    prop_oneof![
+        (-3i32..500).prop_map(rect_kind),
+        (-3i32..500).prop_map(|w| ElementKind::Ellipse(Ellipse::new(
+            (Coord::from_hundredths(w), Coord::from_pixels(5)),
+            None,
+            None,
+        ))),
+        any::<i16>().prop_map(move |dx| ElementKind::Line(Line::new(
+            (Coord::from_hundredths(i32::from(dx)), Coord::ZERO),
+            stroke,
+        ))),
+        prop_oneof![Just("«t:ok»"), Just("a < b"), Just("")]
+            .prop_map(|m| ElementKind::Text(Text::new(m))),
+        prop_oneof![Just("fn «t:x»"), Just("«bad")]
+            .prop_map(|m| ElementKind::Code(Code::new(m, "rust", None, None, None))),
+        Just(ElementKind::Image(Image::new("a.png", None, None))),
+        (-1i32..3, -1i32..11000, any::<i16>()).prop_map(|(s, o, r)| ElementKind::Group(
+            Group::new(
+                Ratio::from_ten_thousandths(s * 5000),
+                Ratio::ONE,
+                Coord::from_hundredths(i32::from(r)),
+                Ratio::from_ten_thousandths(o),
+            )
+        )),
+        Just(stack_kind()),
+    ]
 }
 
 fn scene_id(n: u8) -> SceneId {
@@ -26,21 +146,14 @@ fn scene_id(n: u8) -> SceneId {
 
 fn base_document() -> Document {
     let scenes = (0..3u8)
-        .map(|n| {
-            Scene::new(
-                scene_id(n),
-                format!("name{n}"),
-                (0..4).map(|i| rect_element(i, 100, 100)).collect(),
-            )
-        })
+        .map(|n| Scene::new(scene_id(n), format!("name{n}"), nested_elements()))
         .collect();
     Document::new(Settings::default(), scenes).unwrap()
 }
 
 fn any_op() -> impl Strategy<Value = Op> {
     let scene = any::<u8>().prop_map(scene_id);
-    let element = (0u64..8).prop_map(|n| ElementId::new("rect", n));
-    let set_rect_id = (0u64..8).prop_map(|n| ElementId::new("rect", n));
+    let element = any_element_id();
     let name = prop_oneof![
         Just(None),
         Just(Some("title".to_string())),
@@ -53,22 +166,40 @@ fn any_op() -> impl Strategy<Value = Op> {
         Just("bad name".to_string()),
     ];
     prop_oneof![
-        (scene.clone(), 0usize..8, 0u64..8, any::<i32>()).prop_map(|(scene, index, n, x)| {
-            Op::InsertElement {
-                scene,
-                index,
-                element: rect_element(n, x, 5),
-            }
-        }),
+        (
+            scene.clone(),
+            any_parent(),
+            0usize..8,
+            0u64..8,
+            any_placement(),
+            any_kind()
+        )
+            .prop_map(|(scene, parent, index, n, placement, kind)| {
+                Op::InsertElement {
+                    scene,
+                    parent,
+                    index,
+                    element: Element::new(ElementId::new("rect", n), placement, kind),
+                }
+            }),
         (scene.clone(), element.clone()).prop_map(|(scene, id)| Op::RemoveElement { scene, id }),
-        (scene.clone(), element.clone(), any::<i32>(), any::<i32>()).prop_map(
-            |(scene, id, x, y)| Op::SetElementPosition {
+        (scene.clone(), element.clone(), any_parent(), 0usize..4).prop_map(
+            |(scene, id, parent, index)| Op::ReparentElement {
                 scene,
                 id,
-                x: Coord::from_hundredths(x),
-                y: Coord::from_hundredths(y),
+                parent,
+                index,
             }
         ),
+        (scene.clone(), element.clone(), any_placement()).prop_map(|(scene, id, placement)| {
+            Op::SetPlacement {
+                scene,
+                id,
+                placement,
+            }
+        }),
+        (scene.clone(), element.clone(), any_kind())
+            .prop_map(|(scene, id, kind)| Op::SetElementKind { scene, id, kind }),
         (scene.clone(), element, name).prop_map(|(scene, id, name)| Op::RenameElement {
             scene,
             id,
@@ -91,19 +222,6 @@ fn any_op() -> impl Strategy<Value = Op> {
                 format!("name{}", n % 4),
                 vec![rect_element(9, x, 9)],
             ),
-        }),
-        (scene.clone(), set_rect_id, any::<i16>(), -3i32..500).prop_map(|(scene, id, x, w)| {
-            Op::SetRect {
-                scene,
-                id,
-                rect: Rect::new(
-                    (Coord::from_hundredths(i32::from(x)), Coord::ZERO),
-                    (Coord::from_hundredths(w), Coord::from_pixels(5)),
-                    Color::from_rgba8(9, 9, 9, 255),
-                    None,
-                    Coord::ZERO,
-                ),
-            }
         }),
         (1u32..5000).prop_map(|w| Op::SetProjectSettings {
             settings: Settings {

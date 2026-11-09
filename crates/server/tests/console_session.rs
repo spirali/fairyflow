@@ -21,6 +21,7 @@ fn result(status: CommandStatus, ops: Vec<Op>) -> CommandResult {
         summary: Some("done".to_string()),
         copy_history: Vec::new(),
         selection: None,
+        playhead: None,
     }
 }
 

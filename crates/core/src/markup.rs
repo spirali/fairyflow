@@ -65,7 +65,7 @@ struct Parser<'a> {
 const STYLE_OPEN: &str = "<text";
 const STYLE_CLOSE: &str = "</text>";
 
-fn is_identifier(name: &str) -> bool {
+pub(crate) fn is_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()

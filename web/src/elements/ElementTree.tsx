@@ -8,7 +8,14 @@ import {
   RowsIcon,
   TextTIcon,
 } from "@phosphor-icons/react";
-import { type KeyboardEvent, type MouseEvent, useEffect, useRef } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { type NodeRendererProps, Tree, type TreeApi } from "react-arborist";
 import { InlineRename } from "../app/InlineRename";
 import { renameRegistry } from "../app/renameRegistry";
@@ -17,6 +24,9 @@ import { send } from "../connection/client";
 import type { TreeRow } from "../connection/generated/TreeRow";
 import { useEditor } from "../connection/store";
 import { promptControl } from "../console/promptControl";
+
+const LIFETIME_CELLS = 8;
+const LIFETIME_WIDTH = 112;
 
 const KIND_ICONS: Record<string, Icon> = {
   rect: RectangleIcon,
@@ -42,15 +52,129 @@ function clickRow(event: MouseEvent, id: string) {
   send({ type: "select", ids });
 }
 
+/** The eight segments shown, centred on the current one and clamped at the ends. */
+function lifetimeWindow(current: number, total: number): number {
+  return Math.max(0, Math.min(current - 3, Math.max(0, total - LIFETIME_CELLS)));
+}
+
+function LifetimeRuler() {
+  const current = useEditor((s) => s.currentSegment);
+  const total = useEditor((s) => s.segments.length);
+  const start = lifetimeWindow(current, total);
+  return (
+    <div
+      data-testid="lifetime-ruler"
+      className="grid font-mono text-[9px] text-neutral-500"
+      style={{ width: LIFETIME_WIDTH, gridTemplateColumns: `repeat(${LIFETIME_CELLS}, 1fr)` }}
+    >
+      {Array.from({ length: Math.min(LIFETIME_CELLS, total) }, (_, offset) => {
+        const index = start + offset;
+        return (
+          <span
+            key={index}
+            className={`text-center ${index === current ? "rounded-[2px] bg-accent-900 text-accent-200" : ""}`}
+          >
+            {index + 1}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function LifetimeBar({ row, selected }: { row: TreeRow; selected: boolean }) {
+  const current = useEditor((s) => s.currentSegment);
+  const total = useEditor((s) => s.segments.length);
+  const area = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState<{ from: number; to: number } | null>(null);
+  const start = lifetimeWindow(current, total);
+  const from = preview?.from ?? row.born ?? 0;
+  const to = preview?.to ?? row.dies ?? total - 1;
+  const left = Math.max(from - start, 0);
+  const right = Math.min(to - start + 1, LIFETIME_CELLS);
+  if (right <= left) return <div style={{ width: LIFETIME_WIDTH }} className="shrink-0" />;
+  const cell = 100 / LIFETIME_CELLS;
+
+  const segmentAt = (clientX: number) => {
+    const box = area.current!.getBoundingClientRect();
+    const offset = Math.floor((clientX - box.left) / (box.width / LIFETIME_CELLS));
+    return Math.max(0, Math.min(total - 1, start + offset));
+  };
+  const drag = (edge: "from" | "to") => (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const target = event.currentTarget;
+    let latest = { from, to };
+    const move = (moved: PointerEvent) => {
+      const index = segmentAt(moved.clientX);
+      latest =
+        edge === "from"
+          ? { from: Math.min(index, latest.to), to: latest.to }
+          : { from: latest.from, to: Math.max(index, latest.from) };
+      setPreview(latest);
+    };
+    const up = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      setPreview(null);
+      if (latest.from !== from || latest.to !== to) {
+        send({
+          type: "set_lifetime",
+          id: row.id,
+          from: latest.from === 0 ? null : latest.from,
+          to: latest.to === total - 1 ? null : latest.to,
+        });
+      }
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+  };
+
+  const handle = (edge: "from" | "to", position: number) => (
+    <div
+      data-lifetime-handle={edge}
+      onPointerDown={drag(edge)}
+      onClick={(event) => event.stopPropagation()}
+      className="absolute top-1/2 h-[12px] w-[3px] -translate-x-1/2 -translate-y-1/2 cursor-ew-resize bg-accent-200"
+      style={{ left: `${position * cell}%` }}
+    />
+  );
+  return (
+    <div
+      ref={area}
+      data-lifetime={row.id}
+      className="relative h-full shrink-0"
+      style={{ width: LIFETIME_WIDTH }}
+    >
+      <div
+        className={`absolute top-1/2 -translate-y-1/2 ${
+          selected
+            ? "h-[6px] bg-accent"
+            : row.alive
+              ? "h-[4px] bg-neutral-600"
+              : "h-0 border-t border-dashed border-neutral-600"
+        }`}
+        style={{ left: `${left * cell}%`, width: `${(right - left) * cell}%` }}
+      />
+      {selected && from - start >= 0 && handle("from", left)}
+      {selected && to - start < LIFETIME_CELLS && handle("to", right)}
+    </div>
+  );
+}
+
 function Row({ node, style }: NodeRendererProps<TreeRow>) {
   const row = node.data;
   const selected = useEditor((s) => s.selection.includes(row.id));
   const KindIcon = KIND_ICONS[row.kind] ?? RectangleIcon;
+  const renameError = useEditor((s) =>
+    s.renameError?.target === "element" && s.renameError.id === row.id ? s.renameError : null,
+  );
   return (
     <div
       style={style}
       data-element-row={row.id}
       data-kind={row.kind}
+      data-alive={row.alive}
       data-selected={selected || undefined}
       onMouseDown={(event) => {
         if (promptControl.active()) event.preventDefault();
@@ -58,22 +182,35 @@ function Row({ node, style }: NodeRendererProps<TreeRow>) {
       onClick={(event) => clickRow(event, row.id)}
       onDoubleClick={() => node.edit()}
       className={`flex h-[24px] items-center gap-2 rounded-sm px-1 ${
-        selected ? "bg-accent-800 text-accent-100" : "text-neutral-300"
+        selected
+          ? "bg-accent-800 text-accent-100"
+          : row.alive
+            ? "text-neutral-300"
+            : "text-neutral-500"
       }`}
     >
       <KindIcon size={14} className="shrink-0" />
       {node.isEditing ? (
         <InlineRename
-          value={row.name ?? row.id}
-          onCommit={(name) => node.submit(name)}
-          onCancel={() => node.reset()}
+          value={renameError?.name ?? row.name ?? row.id}
+          error={renameError?.message}
+          onCommit={(name) => {
+            useEditor.setState({ renameError: null });
+            node.submit(name);
+          }}
+          onCancel={() => {
+            useEditor.setState({ renameError: null });
+            node.reset();
+          }}
         />
       ) : (
         <>
-          <span className="truncate">{row.name ?? row.id}</span>
-          {row.name && <span className="text-neutral-500">{row.id}</span>}
+          <span className="min-w-0 truncate">{row.name ?? row.id}</span>
+          {row.name && <span className="min-w-0 truncate text-neutral-500">{row.id}</span>}
+          <span className="flex-1" />
         </>
       )}
+      <LifetimeBar row={row} selected={selected} />
     </div>
   );
 }
@@ -95,6 +232,12 @@ export function ElementTree() {
     renameRegistry.element = (id) => void api.current?.edit(id);
   }, []);
 
+  // A refused name goes back into the field, to be corrected there.
+  const renameError = useEditor((s) => s.renameError);
+  useEffect(() => {
+    if (renameError?.target === "element") void api.current?.edit(renameError.id);
+  }, [renameError]);
+
   const last = selection[selection.length - 1];
   useEffect(() => {
     if (last) api.current?.scrollTo(last);
@@ -108,9 +251,10 @@ export function ElementTree() {
       <div
         role="heading"
         aria-level={2}
-        className="text-[11px] tracking-[.06em] text-neutral-400 uppercase"
+        className="flex items-center justify-between text-[11px] tracking-[.06em] text-neutral-400 uppercase"
       >
         Elements
+        <LifetimeRuler />
       </div>
       <div
         ref={container}
@@ -130,7 +274,10 @@ export function ElementTree() {
           disableDrop
           disableMultiSelection
           openByDefault
-          onRename={({ id, name }) => send({ type: "rename_element", id, name: name || null })}
+          onRename={({ id, name }) => {
+            useEditor.setState({ pendingRename: { target: "element", id, name } });
+            send({ type: "rename_element", id, name: name || null });
+          }}
         >
           {Row}
         </Tree>

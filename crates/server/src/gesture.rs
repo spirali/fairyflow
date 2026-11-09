@@ -3,12 +3,13 @@
 
 use crate::echo;
 use crate::protocol::NoticeAction;
-use crate::protocol::{NoticeLevel, Tool};
+use crate::protocol::{NoticeLevel, ServerMessage, Tool};
 use crate::session::Session;
 use ff2_core::eval::Affine;
+use ff2_core::timeline::{Edit, EditContext, edit_properties, value_at};
 use ff2_core::{
-    Coord, Element, ElementId, ElementKind, Op, Placement, Rect, Relative, ResolvedScene, Scene,
-    Stroke,
+    Coord, Element, ElementId, ElementKind, Op, Placement, Property, Ratio, Rect, Relative,
+    ResolvedScene, Scene, Stroke, Value,
 };
 
 /// A pointer movement under this many screen pixels is a click.
@@ -26,6 +27,10 @@ struct MoveItem {
     relation: Option<Relative>,
     /// Converts a distance on the slide to the parent's coordinates.
     to_parent: Affine,
+    /// The placement's two numbers at the playhead.
+    slot: (f64, f64),
+    /// Whether its position goes through the rules for animated properties.
+    animated: bool,
 }
 
 enum Kind {
@@ -126,7 +131,9 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        let (items, stacked) = move_items(scene, &resolved, &self.selection);
+        let at = (self.timeline.index(), self.timeline.ms());
+        let (items, stacked) =
+            move_items(scene, &resolved, &self.selection, at, self.timeline.record);
         if stacked && items.is_empty() {
             return self.refuse("pointer_down", ff2_core::OpError::PlacementInStack);
         }
@@ -159,11 +166,27 @@ impl Session {
                 keep_relation,
             } => {
                 if gesture.active && !gesture.ops.is_empty() {
-                    let detached = !keep_relation && items.iter().any(|i| i.relation.is_some());
+                    self.send(ServerMessage::EditHint { text: None });
+                    let (dx, dy) = (x - gesture.start.0, y - gesture.start.1);
+                    let mut ops = gesture.ops;
+                    let mut moved_ms = None;
+                    // While dragging, a transition is shown in place. Now it is made.
+                    if items.iter().any(|item| item.animated) {
+                        let Some(edit) = self.move_ops(&items, keep_relation, dx, dy, false) else {
+                            return;
+                        };
+                        ops = edit.ops;
+                        moved_ms = edit.moved_ms;
+                    }
+                    let detached =
+                        !keep_relation && items.iter().any(|i| i.relation.is_some() && !i.animated);
                     let text = move_echo(&items, keep_relation, gesture.start, (x, y));
-                    match self.commit(gesture.ops) {
+                    match self.commit(ops) {
                         Ok(()) => {
                             self.echo(text);
+                            if let Some(ms) = moved_ms {
+                                self.move_playhead_within_segment(ms);
+                            }
                             if detached {
                                 self.notice(
                                     NoticeLevel::Info,
@@ -214,6 +237,7 @@ impl Session {
 
     pub(crate) fn cancel_gesture(&mut self) {
         if self.gesture.take().is_some() {
+            self.send(ServerMessage::EditHint { text: None });
             self.request_frame();
         }
     }
@@ -256,6 +280,8 @@ impl Session {
         }
         gesture.active = true;
         let start = gesture.start;
+        let mut hint = None;
+        let gesture = self.gesture.as_ref().expect("checked above");
         let ops = match &gesture.kind {
             Kind::Move {
                 items,
@@ -264,18 +290,11 @@ impl Session {
                 if dx == 0.0 && dy == 0.0 {
                     Vec::new()
                 } else {
-                    let mut ops = Vec::with_capacity(items.len());
-                    for item in items {
-                        let Some(placement) = moved_placement(item, *keep_relation, dx, dy) else {
-                            return;
-                        };
-                        ops.push(Op::SetPlacement {
-                            scene: scene_id.clone(),
-                            id: item.id.clone(),
-                            placement,
-                        });
-                    }
-                    ops
+                    let Some(edit) = self.move_ops(items, *keep_relation, dx, dy, true) else {
+                        return;
+                    };
+                    hint = edit.hint;
+                    edit.ops
                 }
             }
             Kind::Draw => {
@@ -296,6 +315,7 @@ impl Session {
             gesture.ops = ops;
             gesture.preview = preview;
         }
+        self.send(ServerMessage::EditHint { text: hint });
         self.request_frame();
     }
 }
@@ -306,6 +326,8 @@ fn move_items(
     scene: &Scene,
     resolved: &ResolvedScene,
     selection: &[ElementId],
+    at: (usize, f64),
+    record: bool,
 ) -> (Vec<MoveItem>, bool) {
     let mut stacked = false;
     let mut items = Vec::new();
@@ -332,7 +354,16 @@ fn move_items(
             Placement::Relative(relative) => Some(relative.clone()),
             Placement::Absolute { .. } => None,
         };
+        let slot_of = |property| {
+            value_at(scene, element, property, at)
+                .as_number()
+                .unwrap_or_default()
+        };
+        let has_track =
+            element.track(Property::X).is_some() || element.track(Property::Y).is_some();
         items.push(MoveItem {
+            slot: (slot_of(Property::X), slot_of(Property::Y)),
+            animated: record || has_track,
             id: id.clone(),
             local: (current.local.x, current.local.y),
             slide: current.slide_position(),
@@ -341,6 +372,61 @@ fn move_items(
         });
     }
     (items, stacked)
+}
+
+impl Session {
+    /// The ops for moving items by a distance on the slide. Animated positions
+    /// follow the editing rules, and the rest change their placement.
+    fn move_ops(
+        &self,
+        items: &[MoveItem],
+        keep_relation: bool,
+        dx: f64,
+        dy: f64,
+        preview: bool,
+    ) -> Option<Edit> {
+        let mut edit = Edit::default();
+        let mut edits = Vec::new();
+        for item in items {
+            if item.animated {
+                let (local_dx, local_dy) = local_delta(item, dx, dy);
+                let mut axis = |property, value: f64, delta: f64| {
+                    if delta != 0.0 {
+                        let number = Ratio::from_f64(value).ok()?;
+                        edits.push((item.id.clone(), property, Value::Number(number)));
+                    }
+                    Some(())
+                };
+                axis(Property::X, item.slot.0 + local_dx, local_dx)?;
+                axis(Property::Y, item.slot.1 + local_dy, local_dy)?;
+            } else {
+                edit.ops.push(Op::SetPlacement {
+                    scene: self.current_scene.clone(),
+                    id: item.id.clone(),
+                    placement: moved_placement(item, keep_relation, dx, dy)?,
+                });
+            }
+        }
+        if !edits.is_empty() {
+            let scene = self.document.scene(&self.current_scene)?;
+            let context = EditContext {
+                playhead: (self.timeline.index(), self.timeline.ms()),
+                record: self.timeline.record,
+                defaults: &self.document.settings().defaults,
+                preview,
+            };
+            let animated = edit_properties(scene, &edits, context).ok()?;
+            edit.ops.extend(animated.ops);
+            edit.hint = animated.hint;
+            edit.moved_ms = animated.moved_ms;
+        }
+        Some(edit)
+    }
+}
+
+fn local_delta(item: &MoveItem, dx: f64, dy: f64) -> (f64, f64) {
+    let matrix = item.to_parent;
+    (matrix.a * dx + matrix.c * dy, matrix.b * dx + matrix.d * dy)
 }
 
 fn moved_placement(item: &MoveItem, keep_relation: bool, dx: f64, dy: f64) -> Option<Placement> {
@@ -371,7 +457,7 @@ fn move_echo(
     let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
     let (detached, moved): (Vec<&MoveItem>, Vec<&MoveItem>) = items
         .iter()
-        .partition(|item| item.relation.is_some() && !keep_relation);
+        .partition(|item| item.relation.is_some() && !keep_relation && !item.animated);
     let mut lines: Vec<String> = detached
         .iter()
         .map(|item| echo::place(&item.id, coord(item.slide.0 + dx), coord(item.slide.1 + dy)))

@@ -25,6 +25,11 @@ METHODS = {
     "delete",
     "place",
     "select",
+    "key",
+    "clear_key",
+    "always",
+    "born_here",
+    "stagger_births",
     "tag",
     "line",
     "lines",
@@ -39,7 +44,7 @@ METHODS = {
     "arrange_grid",
 }
 # `Image` is left out: decoding a file is one long native call that cannot be stopped.
-CONSTRUCTORS = {"Rect", "Ellipse", "Line", "Text", "Code", "Group", "Stack", "grid"}
+CONSTRUCTORS = {"Rect", "Ellipse", "Line", "Text", "Code", "Group", "Stack", "grid", "cue"}
 SETTABLE = {
     "x",
     "y",
@@ -64,6 +69,8 @@ SETTABLE = {
     "align",
     "gap",
     "reserve",
+    "born",
+    "dies",
     "center",
     "left",
     "right",

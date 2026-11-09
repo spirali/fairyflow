@@ -35,6 +35,7 @@ fn relation_to(number: u64) -> Placement {
         anchor: Anchor::Right,
         dx: px(600),
         dy: Coord::ZERO,
+        held: None,
     })
 }
 
@@ -67,9 +68,11 @@ fn a_dependent_far_from_its_target_is_redrawn_with_it() {
 
     let moved = job.resolved.bounds_of(&ElementId::new("rect", 2)).unwrap();
     assert_eq!(moved.x, 750.0);
-    let region = job.region.expect("a partial frame");
-    // At 960 pixels wide, the dependent moves between 350 and 425 pixels.
-    let scale = 0.5;
-    assert!(f64::from(region.x) <= 0.0 * scale + 3.0);
-    assert!(f64::from(region.x + region.width) >= 850.0 * scale);
+    let regions = job.regions.expect("a partial frame");
+    // At 960 pixels wide, the target is near the left and the dependent far to
+    // the right, so together the rectangles must reach both.
+    let left = regions.iter().map(|r| r.x).min().unwrap();
+    let right = regions.iter().map(|r| r.x + r.width).max().unwrap();
+    assert!(left <= 3);
+    assert!(right >= 425);
 }

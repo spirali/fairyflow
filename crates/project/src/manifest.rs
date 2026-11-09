@@ -94,6 +94,18 @@ fn read_defaults(table: Option<&Table>) -> Result<Defaults, String> {
         syntax_theme: text(table, "syntax_theme")?,
         text_size: positive_coord(table, "text_size")?,
         text_color: color(table, "text_color")?,
+        transition_ms: match table.get("transition_ms") {
+            None => fallback.transition_ms,
+            Some(item) => item
+                .as_integer()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("transition_ms must be a whole number of milliseconds")?,
+        },
+        transition_ease: match table.get("transition_ease").and_then(Item::as_str) {
+            None => fallback.transition_ease,
+            Some(text) => serde_json::from_value(serde_json::Value::String(text.to_string()))
+                .map_err(|_| format!("{text} is not a known easing"))?,
+        },
     })
 }
 
@@ -315,6 +327,22 @@ fn write_defaults(document: &mut DocumentMut, defaults: &Defaults) {
     set(
         "text_color",
         defaults.text_color.map(|c| value(c.to_string())),
+    );
+    let fallback = Defaults::default();
+    set(
+        "transition_ms",
+        (defaults.transition_ms != fallback.transition_ms)
+            .then(|| value(i64::from(defaults.transition_ms))),
+    );
+    set(
+        "transition_ease",
+        (defaults.transition_ease != fallback.transition_ease).then(|| {
+            let name = serde_json::to_value(defaults.transition_ease)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default();
+            value(name)
+        }),
     );
 }
 

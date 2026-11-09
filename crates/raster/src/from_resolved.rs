@@ -29,9 +29,9 @@ fn color(value: ff2_core::Color) -> Color {
     Color::from_rgba8(r, g, b, a)
 }
 
-fn shape_box(element: &ResolvedElement, size: Bounds) -> NodeBox {
+fn shape_box((x, y): (f64, f64), size: Bounds) -> NodeBox {
     NodeBox {
-        position: Position::new(element.local.x + size.x, element.local.y + size.y),
+        position: Position::new(x + size.x, y + size.y),
         size: Size {
             width: size.w,
             height: size.h,
@@ -108,7 +108,7 @@ fn group_node(id: u64, node_box: NodeBox, alpha: f64, clip: bool, children: Vec<
 }
 
 /// The hatched area drawn in place of an image that cannot be read.
-fn placeholder(id: u64, element: &ResolvedElement) -> Node {
+fn placeholder(id: u64, element: &ResolvedElement, origin: (f64, f64)) -> Node {
     let size = element.local_bounds;
     let (w, h) = (size.w, size.h);
     let mut children = vec![build::rect(
@@ -191,7 +191,7 @@ fn placeholder(id: u64, element: &ResolvedElement) -> Node {
             corner_radius: 0.0,
         },
     ));
-    group_node(id, shape_box(element, size), 1.0, true, children)
+    group_node(id, shape_box(origin, size), 1.0, true, children)
 }
 
 struct Builder<'a> {
@@ -202,7 +202,13 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn text_node(&self, id: u64, element: &ResolvedElement, lines: Vec<crate::TextChild>) -> Node {
+    fn text_node(
+        &self,
+        id: u64,
+        element: &ResolvedElement,
+        origin: (f64, f64),
+        lines: Vec<crate::TextChild>,
+    ) -> Node {
         let size = element.local_bounds;
         let text_style = match lines.first() {
             Some(crate::TextChild::Group(group)) => group.text_style.clone(),
@@ -212,7 +218,7 @@ impl Builder<'_> {
         Node {
             id,
             kind: NodeKind::Text {
-                node_box: shape_box(element, size),
+                node_box: shape_box(origin, size),
                 keep_aspect: false,
                 wrap: None,
                 text_align: TextAlign::Left,
@@ -226,6 +232,44 @@ impl Builder<'_> {
     }
 
     fn node(&self, index: usize) -> Option<Node> {
+        let element = &self.resolved.elements[index];
+        if !element.alive {
+            return None;
+        }
+        let local = element.local;
+        let plain = local.scale_x == 1.0
+            && local.scale_y == 1.0
+            && local.rotation == 0.0
+            && local.opacity == 1.0;
+        if plain || element.kind.is_container() {
+            return self.content(index, (local.x, local.y));
+        }
+        // Any kind can be scaled, turned and faded, by wrapping it in a group.
+        let content = self.content(index, (0.0, 0.0))?;
+        let node_box = NodeBox {
+            position: Position::new(local.x, local.y),
+            size: Size {
+                width: element.local_bounds.w + element.local_bounds.x,
+                height: element.local_bounds.h + element.local_bounds.y,
+            },
+            z_level: Inheritable::Own(0.0),
+            scale_x: local.scale_x,
+            scale_y: local.scale_y,
+            rotation: local.rotation,
+            pivot_x: local.pivot_x,
+            pivot_y: local.pivot_y,
+        };
+        Some(group_node(
+            index as u64 * 100_000 + 99_999,
+            node_box,
+            local.opacity,
+            false,
+            vec![content],
+        ))
+    }
+
+    /// An element's own drawing, with its origin at `origin` in its parent.
+    fn content(&self, index: usize, (origin_x, origin_y): (f64, f64)) -> Option<Node> {
         let element = &self.resolved.elements[index];
         let id = index as u64 * 100_000 + 1;
         let size = element.local_bounds;
@@ -243,8 +287,8 @@ impl Builder<'_> {
                 corner_radius,
             } => Some(build::rect(
                 id,
-                element.local.x,
-                element.local.y,
+                origin_x,
+                origin_y,
                 size.w,
                 size.h,
                 RectStyle {
@@ -256,12 +300,12 @@ impl Builder<'_> {
             ResolvedKind::Ellipse { fill, stroke } => Some(Node {
                 id,
                 kind: NodeKind::Ellipse {
-                    node_box: shape_box(element, size),
+                    node_box: shape_box((origin_x, origin_y), size),
                     style: shape_style(fill.map(color), *stroke),
                 },
             }),
             ResolvedKind::Line { dx, dy, stroke } => {
-                let (x, y) = (element.local.x, element.local.y);
+                let (x, y) = (origin_x, origin_y);
                 Some(path_node(
                     id,
                     shape_style(None, Some(*stroke)),
@@ -270,18 +314,20 @@ impl Builder<'_> {
             }
             ResolvedKind::Text { markup } => {
                 let prepared = self.context.prepared_text(markup, defaults);
-                (!prepared.lines.is_empty())
-                    .then(|| self.text_node(id, element, prepared.lines.clone()))
+                (!prepared.lines.is_empty()).then(|| {
+                    self.text_node(id, element, (origin_x, origin_y), prepared.lines.clone())
+                })
             }
             ResolvedKind::Code { code } => {
                 let prepared = self.context.prepared_code(code, defaults);
-                (!prepared.lines.is_empty())
-                    .then(|| self.text_node(id, element, prepared.lines.clone()))
+                (!prepared.lines.is_empty()).then(|| {
+                    self.text_node(id, element, (origin_x, origin_y), prepared.lines.clone())
+                })
             }
             ResolvedKind::Image { path, found } => Some(if *found {
-                build::image(id, element.local.x, element.local.y, size.w, size.h, path)
+                build::image(id, origin_x, origin_y, size.w, size.h, path)
             } else {
-                placeholder(id, element)
+                placeholder(id, element, (origin_x, origin_y))
             }),
             ResolvedKind::Group => {
                 let local = element.local;
@@ -301,7 +347,10 @@ impl Builder<'_> {
                 Some(group_node(id, node_box, local.opacity, false, nested(self)))
             }
             ResolvedKind::Stack => {
-                let node_box = shape_box(element, Bounds::new(0.0, 0.0, size.w, size.h));
+                let node_box = shape_box(
+                    (element.local.x, element.local.y),
+                    Bounds::new(0.0, 0.0, size.w, size.h),
+                );
                 Some(group_node(id, node_box, 1.0, false, nested(self)))
             }
         }

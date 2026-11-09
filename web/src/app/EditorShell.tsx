@@ -4,6 +4,8 @@ import { useEditor } from "../connection/store";
 import { ElementTree } from "../elements/ElementTree";
 import { MarkupEditor } from "../properties/MarkupEditor";
 import { SceneList } from "../scenes/SceneList";
+import { SegmentStrip } from "../timeline/SegmentStrip";
+import { TimelinePanel } from "../timeline/TimelinePanel";
 import { Toasts } from "./Toasts";
 import { ToolBar } from "./ToolBar";
 import { useShortcuts } from "./useShortcuts";
@@ -58,8 +60,8 @@ export function EditorShell() {
       >
         <ConsolePanel />
         <div className="flex min-h-0 min-w-0 flex-col border-l border-neutral-800">
-          <InactivePanel title="Segments" className="h-[66px] shrink-0 border-b border-neutral-800" />
-          <InactivePanel title="Timeline" className="flex-1" />
+          <SegmentStrip />
+          <TimelinePanel />
         </div>
       </div>
       <Toasts />

@@ -76,7 +76,8 @@ impl PythonBackend {
                 input.current_scene,
                 input.selection,
                 input.context,
-                input.previous,
+                input.playhead,
+                input.record,
             ),
         )
     }
@@ -112,6 +113,7 @@ impl PythonBackend {
                 decoded.ops = ops;
                 decoded.allocator = allocator;
                 decoded.copy_history = copy_history;
+                decoded.playhead = document.borrow().moved_playhead();
                 decoded
             }
             Err(error) => failure(py, error, fallback),
@@ -207,6 +209,7 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         summary: None,
         copy_history: Vec::new(),
         selection: None,
+        playhead: None,
     }
 }
 
@@ -244,6 +247,7 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
             Some(value) if !value.is_none() => Some(value.extract()?),
             _ => None,
         },
+        playhead: None,
     })
 }
 

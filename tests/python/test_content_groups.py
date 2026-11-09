@@ -75,14 +75,14 @@ def test_ungrouping_a_scaled_or_rotated_group_is_refused(pair):
     assert pair.state["tree"][0]["id"] == "group1"
 
 
-def test_ungrouping_bakes_opacity_into_shapes(pair, editor):
-    pair.ok('a.fill = "#ff000080"')
+def test_ungrouping_bakes_opacity_into_children(pair, editor):
+    pair.ok("a.opacity = 0.5")
     pair.ok("g = Group(a, b)")
     pair.ok("g.opacity = 0.5")
     pair.ok("g.ungroup()")
     wait_saved()
     stored = read_scene(editor.project, "scene-1")["elements"][0]
-    assert stored["fill"] == "#ff000040"
+    assert stored["opacity"] == 0.25
 
 
 def test_a_click_selects_the_outermost_group(pair):

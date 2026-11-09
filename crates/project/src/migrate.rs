@@ -19,6 +19,8 @@ pub fn migrate_scene(value: &mut Value, mut version: u32) -> Result<(), String> 
             }
             // Version 2 only added element kinds and relative placement.
             1 => {}
+            // Version 3 only added segments, lifetimes and keyframes.
+            2 => {}
             other => return Err(format!("no migration from version {other}")),
         }
         version += 1;

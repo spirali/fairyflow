@@ -22,11 +22,11 @@ describe("toSlide", () => {
 
 describe("parseFrame", () => {
   it("reads the header in the contract's order", () => {
-    const buffer = new ArrayBuffer(24);
+    const buffer = new ArrayBuffer(28);
     const view = new DataView(buffer);
-    [7, 10, 20, 1, 1].forEach((value, i) => view.setUint32(i * 4, value, true));
+    [7, 10, 20, 1, 1, 2].forEach((value, i) => view.setUint32(i * 4, value, true));
     const frame = parseFrame(buffer);
-    expect(frame).toMatchObject({ seq: 7, x: 10, y: 20, width: 1, height: 1 });
+    expect(frame).toMatchObject({ seq: 7, x: 10, y: 20, width: 1, height: 1, remaining: 2 });
     expect(frame.pixels.length).toBe(4);
   });
 });

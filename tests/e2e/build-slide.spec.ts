@@ -128,7 +128,7 @@ test("unavailable tools cannot be used and panels are inactive", async ({ page }
   const editor = await launch();
   await open(page, editor);
   await expect(page.locator('button[title="Not available yet"]')).toHaveCount(10);
-  for (const panel of ["Properties", "Segments", "Timeline"]) {
+  for (const panel of ["Properties"]) {
     await expect(page.locator(`[data-inactive-panel="${panel}"]`)).toBeVisible();
   }
   await editor.stop();

@@ -9,6 +9,7 @@
 //! Set `FF2_BENCH_BROWSER` to the browser command. By default it uses `chromium`
 //! under Wayland with a throwaway profile.
 
+mod playback;
 mod slide;
 
 use anyhow::{Context, Result};
@@ -214,6 +215,18 @@ fn gate_passed(runs: &[Value]) -> bool {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--playback") {
+        let report = playback::run(fixtures());
+        println!("{report:#}");
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--out")
+            .and_then(|i| args.get(i + 1))
+        {
+            std::fs::write(path, format!("{report:#}\n"))?;
+        }
+        return Ok(());
+    }
     let out = args
         .iter()
         .position(|a| a == "--out")

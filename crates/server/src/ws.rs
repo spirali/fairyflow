@@ -30,6 +30,7 @@ pub enum Event {
     Rendered(Vec<u8>),
     FilesChanged(Vec<std::path::PathBuf>),
     Console(ConsoleReply),
+    Thumbnail(Box<ServerMessage>),
 }
 
 pub struct ConnectionGate {

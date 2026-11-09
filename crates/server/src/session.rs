@@ -4,17 +4,18 @@
 use crate::autosave::Autosave;
 use crate::console::ConsoleControl;
 use crate::echo;
+use crate::playback::{Tick, Timeline};
 use crate::protocol::{
-    ClientMessage, ConsoleLineKind, ElementBounds, NoticeAction, NoticeLevel, SceneRow,
-    ServerMessage, TreeRow,
+    ClientMessage, ConsoleLineKind, ElementBounds, NoticeAction, NoticeLevel, SceneRow, SegmentRow,
+    ServerMessage, TrackRow, TreeRow,
 };
 use crate::render_worker::RenderJob;
 use ff2_core::eval::Diagnostic;
-use ff2_core::eval::evaluate_after;
 use ff2_core::ids::is_available_for_new_name;
+use ff2_core::timeline::{add_cue, born_here, delete_cue, key_times};
 use ff2_core::{
-    Document, Element, ElementId, History, IdAllocator, Op, OpError, ResolvedScene, Scene, SceneId,
-    Transaction, bake_dependents,
+    Document, Element, ElementId, History, IdAllocator, Lifetime, Op, OpError, ResolvedScene,
+    Scene, SceneId, SegmentId, Transaction, bake_dependents, evaluate,
 };
 use ff2_project::{LoadedProject, ProjectFiles};
 use ff2_raster::{Region, RenderContext, frame_size};
@@ -22,10 +23,12 @@ use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(crate) use crate::gesture::Gesture;
 
+/// How long the default fade-in lasts, per the accepted design.
+const DEFAULT_FADE_MS: u32 = 300;
 /// Pixels of anti-aliasing margin around a changed area.
 const REGION_MARGIN: f64 = 2.0;
 
@@ -58,6 +61,10 @@ pub struct Session {
     pub(crate) autosave: Autosave,
     pub(crate) console: ConsoleControl,
     pub(crate) editor: Option<crate::editor::EditorSession>,
+    pub(crate) timeline: Timeline,
+    pub(crate) thumbnails: crate::thumbnails::Thumbnails,
+    next_tick: Option<Instant>,
+    diagnostics_dirty: bool,
     pub(crate) context: Arc<RenderContext>,
     context_fonts: Vec<PathBuf>,
     reported: HashSet<(SceneId, Diagnostic)>,
@@ -79,12 +86,27 @@ fn new_context(root: &std::path::Path, fonts: &[PathBuf]) -> Arc<RenderContext> 
     Arc::new(context)
 }
 
-fn tree_row(element: &Element) -> TreeRow {
+fn tree_row(scene: &Scene, element: &Element, segment: usize, parent_alive: bool) -> TreeRow {
+    let lifetime = element.lifetime();
+    let index = |id: &Option<ff2_core::SegmentId>| {
+        id.as_ref()
+            .and_then(|id| scene.segment_index(id))
+            .map(|i| i as u32)
+    };
+    let (first, last) = scene.lifetime_range(lifetime);
+    let alive = parent_alive && (first..=last).contains(&segment);
     TreeRow {
         id: element.id().to_string(),
         name: element.name().map(str::to_string),
         kind: element.kind().name().to_string(),
-        children: element.children().iter().map(tree_row).collect(),
+        children: element
+            .children()
+            .iter()
+            .map(|child| tree_row(scene, child, segment, alive))
+            .collect(),
+        born: index(&lifetime.from),
+        dies: index(&lifetime.to),
+        alive,
     }
 }
 
@@ -93,6 +115,7 @@ impl Session {
         let current_scene = project.document.scenes()[0].id().clone();
         let context_fonts = font_directories(project.files.root(), &project.document);
         let context = new_context(project.files.root(), &context_fonts);
+        let timeline = Timeline::at_start(&project.document.scenes()[0]);
         Session {
             document: project.document,
             files: project.files,
@@ -111,6 +134,10 @@ impl Session {
             autosave: Autosave::default(),
             console: ConsoleControl::default(),
             editor: None,
+            timeline,
+            thumbnails: Default::default(),
+            next_tick: None,
+            diagnostics_dirty: true,
             context,
             context_fonts,
             reported: HashSet::new(),
@@ -129,12 +156,15 @@ impl Session {
 
     /// Warns about each problem once per scene, for as long as it lasts.
     fn report_diagnostics(&mut self, resolved: &ResolvedScene) {
-        if self.gesture.is_some() || self.editor.is_some() {
+        if self.gesture.is_some() || self.editor.is_some() || self.timeline.is_playing() {
             return;
         }
         let scene = self.current_scene.clone();
-        self.reported
-            .retain(|(s, d)| s != &scene || resolved.diagnostics.contains(d));
+        // Time moving is not a reason to warn again, only a changed document is.
+        if std::mem::take(&mut self.diagnostics_dirty) {
+            self.reported
+                .retain(|(s, d)| s != &scene || resolved.diagnostics.contains(d));
+        }
         for diagnostic in &resolved.diagnostics {
             if self.reported.insert((scene.clone(), diagnostic.clone())) {
                 self.notice(NoticeLevel::Warning, &diagnostic.to_string(), None);
@@ -151,6 +181,12 @@ impl Session {
     pub fn selection(&self) -> &[ElementId] {
         &self.selection
     }
+    pub fn is_playing(&self) -> bool {
+        self.timeline.is_playing()
+    }
+    pub fn playhead_ms(&self) -> f64 {
+        self.timeline.ms()
+    }
     pub fn can_undo(&self) -> bool {
         self.history.can_undo()
     }
@@ -162,6 +198,7 @@ impl Session {
         self.needs_frame = true;
         self.outbound.clear();
         self.editor = None;
+        self.thumbnails_reset();
         self.publish_state();
         self.console_client_connected();
     }
@@ -171,6 +208,9 @@ impl Session {
             && let Some(request) = editing_request(&message)
         {
             return self.refuse(request, crate::console::BUSY);
+        }
+        if self.timeline.is_playing() && stops_playback(&message) {
+            self.stop_playback();
         }
         match message {
             ClientMessage::Viewport { width, height, dpr } => self.set_viewport(width, height, dpr),
@@ -224,6 +264,20 @@ impl Session {
             ClientMessage::EditorSetLanguage { language } => self.editor_set_language(language),
             ClientMessage::EditorCommit => self.commit_editor(),
             ClientMessage::EditorCancel => self.cancel_editor(),
+            ClientMessage::Seek { segment, ms } => self.seek(&segment, ms),
+            ClientMessage::GoSegment { index } => self.go_segment(index as usize),
+            ClientMessage::StepFrames { count } => self.step_frames(count),
+            ClientMessage::GoKey { forward } => self.go_key(forward),
+            ClientMessage::GoEdge { end } => self.go_edge(end),
+            ClientMessage::Play => self.playback_command(Timeline::play),
+            ClientMessage::Next => self.playback_command(Timeline::next),
+            ClientMessage::Back => self.playback_command(Timeline::back),
+            ClientMessage::SetRecord { on } => self.set_record(on),
+            ClientMessage::AddCue => self.add_cue(),
+            ClientMessage::RenameCue { segment, name } => self.rename_cue(&segment, name),
+            ClientMessage::DeleteCue { segment } => self.delete_cue(&segment),
+            ClientMessage::SetLifetime { id, from, to } => self.set_lifetime(&id, from, to),
+            ClientMessage::BornHere { fade } => self.born_here(fade),
             ClientMessage::FrameAck { seq } => {
                 if self.in_flight == Some(seq) {
                     self.in_flight = None;
@@ -281,7 +335,24 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        let tree = scene.elements().iter().map(tree_row).collect();
+        let segment = self.timeline.index();
+        let tree = scene
+            .elements()
+            .iter()
+            .map(|e| tree_row(scene, e, segment, true))
+            .collect();
+        let durations = scene.durations();
+        let segments = scene
+            .segments()
+            .iter()
+            .zip(&durations)
+            .map(|(s, duration)| SegmentRow {
+                id: s.id().to_string(),
+                cue: s.cue().map(str::to_string),
+                duration_ms: *duration,
+            })
+            .collect();
+        let rows = self.track_rows();
         let (width, height) = self.document.settings().resolution;
         let project_name = self
             .files
@@ -307,8 +378,12 @@ impl Session {
             resolution: [width, height],
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
+            segments,
+            current_segment: segment as u32,
+            record: self.timeline.record,
         };
         self.send(message);
+        self.send(ServerMessage::Tracks { rows });
     }
 
     pub(crate) fn request_frame(&mut self) {
@@ -327,17 +402,11 @@ impl Session {
     }
 
     pub(crate) fn resolved(&self) -> ResolvedScene {
-        let previous = self
-            .last_frame
-            .as_ref()
-            .filter(|last| last.scene == self.current_scene)
-            .map(|last| &last.resolved);
-        evaluate_after(
-            previous,
+        evaluate(
             self.displayed_scene(),
             self.document.settings(),
-            0,
-            0.0,
+            self.timeline.index(),
+            self.timeline.ms(),
             &*self.context,
         )
     }
@@ -359,9 +428,9 @@ impl Session {
         self.report_diagnostics(&resolved);
         let (frame_width, frame_height) = frame_size(&settings, target_width);
         let scale = f64::from(target_width) / f64::from(settings.resolution.0);
-        let region = match &self.last_frame {
+        let regions = match &self.last_frame {
             Some(last) if last.scene == self.current_scene && last.device_width == target_width => {
-                Some(changed_region(
+                Some(changed_regions(
                     &resolved,
                     &last.resolved,
                     scale,
@@ -375,6 +444,7 @@ impl Session {
         let bounds = self
             .selection
             .iter()
+            .filter(|id| resolved.get(id).is_some_and(|e| e.alive))
             .filter_map(|id| {
                 resolved.bounds_of(id).map(|b| ElementBounds {
                     id: id.to_string(),
@@ -390,6 +460,9 @@ impl Session {
             frame_width,
             frame_height,
             bounds,
+            segment: self.timeline.index() as u32,
+            ms: self.timeline.ms(),
+            playing: self.timeline.is_playing(),
         });
         self.last_frame = Some(LastFrame {
             scene: self.current_scene.clone(),
@@ -402,7 +475,7 @@ impl Session {
             resolved,
             settings,
             target_width,
-            region,
+            regions,
         })
     }
 
@@ -431,6 +504,8 @@ impl Session {
 
     pub(crate) fn after_change(&mut self, transaction: &Transaction) {
         self.autosave.mark(transaction);
+        self.diagnostics_dirty = true;
+        self.thumbnails_changed();
         self.settle_current_scene();
         self.publish_state();
         self.request_frame();
@@ -465,12 +540,20 @@ impl Session {
             .scene(&self.current_scene)
             .expect("the current scene exists");
         self.selection.retain(|id| scene.element(id).is_some());
+        self.timeline.settle(scene);
     }
 
     pub(crate) fn switch_scene(&mut self, id: SceneId) {
         if id != self.current_scene {
             self.current_scene = id;
             self.selection.clear();
+            let scene = self
+                .document
+                .scene(&self.current_scene)
+                .expect("the scene being opened exists");
+            self.timeline = Timeline::at_start(scene);
+            self.next_tick = None;
+            self.thumbnails_reset();
             self.settle_current_scene();
         }
     }
@@ -616,6 +699,26 @@ impl Session {
     }
 }
 
+/// Whether a message must stop playback before it takes effect.
+fn stops_playback(message: &ClientMessage) -> bool {
+    !matches!(
+        message,
+        ClientMessage::Viewport { .. }
+            | ClientMessage::FrameAck { .. }
+            | ClientMessage::HitTest { .. }
+            | ClientMessage::PointerMove { .. }
+            | ClientMessage::ConsolePreview { .. }
+            | ClientMessage::ConsoleComplete { .. }
+            | ClientMessage::ConsoleHistory
+            | ClientMessage::ConsoleInterrupt
+            | ClientMessage::Play
+            | ClientMessage::Next
+            | ClientMessage::Back
+            | ClientMessage::Select { .. }
+            | ClientMessage::SetRecord { .. }
+    )
+}
+
 /// The request name of a message that edits the document, if it does.
 fn editing_request(message: &ClientMessage) -> Option<&'static str> {
     Some(match message {
@@ -626,40 +729,52 @@ fn editing_request(message: &ClientMessage) -> Option<&'static str> {
         ClientMessage::RenameScene { .. } => "rename_scene",
         ClientMessage::MoveScene { .. } => "move_scene",
         ClientMessage::DeleteScene { .. } => "delete_scene",
+        ClientMessage::AddCue => "add_cue",
+        ClientMessage::RenameCue { .. } => "rename_cue",
+        ClientMessage::DeleteCue { .. } => "delete_cue",
+        ClientMessage::SetLifetime { .. } => "set_lifetime",
+        ClientMessage::BornHere { .. } => "born_here",
         ClientMessage::Undo => "undo",
         ClientMessage::Redo => "redo",
         _ => return None,
     })
 }
 
-fn changed_region(
+fn changed_regions(
     resolved: &ResolvedScene,
     previous: &ResolvedScene,
     scale: f64,
     frame_width: u32,
     frame_height: u32,
-) -> Region {
+) -> Vec<Region> {
     const NOTHING: Region = Region {
         x: 0,
         y: 0,
         width: 1,
         height: 1,
     };
-    let Some(area) = resolved.changed_area(previous) else {
-        return NOTHING;
-    };
-    let left = ((area.x * scale).floor() - REGION_MARGIN).max(0.0);
-    let top = ((area.y * scale).floor() - REGION_MARGIN).max(0.0);
-    let right = (((area.x + area.w) * scale).ceil() + REGION_MARGIN).min(f64::from(frame_width));
-    let bottom = (((area.y + area.h) * scale).ceil() + REGION_MARGIN).min(f64::from(frame_height));
-    if right <= left || bottom <= top {
-        return NOTHING;
-    }
-    Region {
-        x: left as u32,
-        y: top as u32,
-        width: (right - left) as u32,
-        height: (bottom - top) as u32,
+    let regions: Vec<Region> = resolved
+        .changed_areas(previous)
+        .into_iter()
+        .filter_map(|area| {
+            let left = ((area.x * scale).floor() - REGION_MARGIN).max(0.0);
+            let top = ((area.y * scale).floor() - REGION_MARGIN).max(0.0);
+            let right =
+                (((area.x + area.w) * scale).ceil() + REGION_MARGIN).min(f64::from(frame_width));
+            let bottom =
+                (((area.y + area.h) * scale).ceil() + REGION_MARGIN).min(f64::from(frame_height));
+            (right > left && bottom > top).then_some(Region {
+                x: left as u32,
+                y: top as u32,
+                width: (right - left) as u32,
+                height: (bottom - top) as u32,
+            })
+        })
+        .collect();
+    if regions.is_empty() {
+        vec![NOTHING]
+    } else {
+        regions
     }
 }
 
@@ -680,8 +795,11 @@ impl Session {
         if reload.transaction.is_empty() {
             return;
         }
+        self.stop_playback();
         self.cancel_gesture();
         self.cancel_editor();
+        self.diagnostics_dirty = true;
+        self.thumbnails_changed();
         match self
             .history
             .commit(&mut self.document, reload.transaction.clone())
@@ -696,6 +814,277 @@ impl Session {
                 let text = format!("Could not load the changed files: {error}");
                 self.notice(NoticeLevel::Warning, &text, None);
             }
+        }
+    }
+}
+
+/// One frame at 30 per second.
+const TICK: Duration = Duration::from_micros(33_333);
+
+impl Session {
+    fn current(&self) -> &Scene {
+        self.document
+            .scene(&self.current_scene)
+            .expect("the current scene exists")
+    }
+
+    fn track_rows(&self) -> Vec<TrackRow> {
+        let scene = self.current();
+        let segment = scene.segments()[self.timeline.index()].id();
+        let mut rows = Vec::new();
+        scene.walk(&mut |e| {
+            if !self.selection.is_empty() && !self.selection.contains(e.id()) {
+                return;
+            }
+            for (property, track) in e.tracks() {
+                let keys: Vec<u32> = track
+                    .iter()
+                    .filter(|k| &k.seg == segment)
+                    .map(|k| k.at)
+                    .collect();
+                if !keys.is_empty() {
+                    rows.push(TrackRow {
+                        element: e.id().to_string(),
+                        label: e.name().unwrap_or(e.id().as_str()).to_string(),
+                        property: property.name().to_string(),
+                        keys,
+                    });
+                }
+            }
+        });
+        rows
+    }
+
+    pub fn timeline_deadline(&self) -> Option<Instant> {
+        match (self.next_tick, self.thumbnail_deadline()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    pub fn timeline_tick(&mut self, now: Instant) {
+        if !self.timeline.is_playing() {
+            self.next_tick = None;
+            return;
+        }
+        let scene = self.current().clone();
+        match self.timeline.tick(&scene, now) {
+            Tick::Idle => self.next_tick = None,
+            Tick::Moved => {
+                // On a fixed grid, so that timer delays do not add up.
+                let planned = self.next_tick.unwrap_or(now) + TICK;
+                self.next_tick = Some(planned.max(now));
+                self.request_frame();
+            }
+            Tick::Finished => self.playback_ended(),
+        }
+    }
+
+    /// Clears the small differences partial frames can leave on rotated edges.
+    fn playback_ended(&mut self) {
+        self.next_tick = None;
+        self.force_full_frame();
+        self.publish_state();
+    }
+
+    pub(crate) fn stop_playback(&mut self) {
+        if self.timeline.is_playing() {
+            self.timeline.stop();
+            self.playback_ended();
+        }
+    }
+
+    fn playback_command(&mut self, command: fn(&mut Timeline, &Scene, Instant)) {
+        self.cancel_gesture();
+        self.commit_editor();
+        let scene = self.current().clone();
+        let now = Instant::now();
+        let before = self.timeline.index();
+        command(&mut self.timeline, &scene, now);
+        if self.timeline.is_playing() {
+            self.next_tick = Some(now + TICK);
+        } else {
+            self.next_tick = None;
+            self.force_full_frame();
+        }
+        if self.timeline.index() != before {
+            self.publish_state();
+        }
+        self.request_frame();
+    }
+
+    pub(crate) fn move_playhead_within_segment(&mut self, ms: u32) {
+        let scene = self.current().clone();
+        self.timeline
+            .seek(&scene, self.timeline.index(), f64::from(ms));
+        self.request_frame();
+    }
+
+    fn moved_playhead(&mut self, previous_segment: usize) {
+        if self.timeline.index() != previous_segment {
+            self.publish_state();
+        }
+        self.request_frame();
+    }
+
+    fn seek(&mut self, segment: &str, ms: f64) {
+        let scene = self.current().clone();
+        let Some(index) = SegmentId::parse(segment)
+            .ok()
+            .and_then(|id| scene.segment_index(&id))
+        else {
+            return self.refuse("seek", "unknown segment");
+        };
+        let before = self.timeline.index();
+        self.timeline.seek(&scene, index, ms);
+        self.moved_playhead(before);
+    }
+
+    fn go_segment(&mut self, index: usize) {
+        let scene = self.current().clone();
+        let before = self.timeline.index();
+        self.timeline.seek(&scene, index, f64::MAX);
+        self.moved_playhead(before);
+    }
+
+    fn step_frames(&mut self, count: i32) {
+        let scene = self.current().clone();
+        let before = self.timeline.index();
+        self.timeline.step_frames(&scene, count);
+        self.moved_playhead(before);
+    }
+
+    fn go_edge(&mut self, end: bool) {
+        let scene = self.current().clone();
+        let before = self.timeline.index();
+        self.timeline
+            .seek(&scene, before, if end { f64::MAX } else { 0.0 });
+        self.moved_playhead(before);
+    }
+
+    fn go_key(&mut self, forward: bool) {
+        let scene = self.current().clone();
+        let ids = (!self.selection.is_empty()).then(|| self.selection.clone());
+        let index = self.timeline.index();
+        let times = key_times(&scene, ids.as_deref(), index);
+        let ms = self.timeline.ms();
+        let target = if forward {
+            times.iter().copied().find(|t| f64::from(*t) > ms)
+        } else {
+            times.iter().rev().copied().find(|t| f64::from(*t) < ms)
+        };
+        if let Some(target) = target {
+            self.timeline.seek(&scene, index, f64::from(target));
+            self.request_frame();
+        }
+    }
+
+    fn set_record(&mut self, on: bool) {
+        self.timeline.record = on;
+        self.publish_state();
+    }
+
+    fn add_cue(&mut self) {
+        self.commit_editor();
+        let scene = self.current().clone();
+        match add_cue(&scene, self.timeline.index(), self.timeline.ms(), None) {
+            Ok(edit) => match self.commit(edit.ops) {
+                Ok(()) => {
+                    self.echo("cue()".to_string());
+                    if let Some(new) = edit.moved_to {
+                        let scene = self.current().clone();
+                        let index = scene.segment_index(&new).unwrap_or(0);
+                        self.timeline.seek(&scene, index, 0.0);
+                        self.publish_state();
+                        self.request_frame();
+                    }
+                }
+                Err(error) => self.refuse("add_cue", error),
+            },
+            Err(error) => self.refuse("add_cue", error),
+        }
+    }
+
+    fn segment_position(&self, segment: &str) -> Option<usize> {
+        SegmentId::parse(segment)
+            .ok()
+            .and_then(|id| self.current().segment_index(&id))
+    }
+
+    fn rename_cue(&mut self, segment: &str, name: Option<String>) {
+        let Some(index) = self.segment_position(segment) else {
+            return self.refuse("rename_cue", "unknown segment");
+        };
+        let name = name.filter(|n| !n.is_empty());
+        let op = Op::RenameCue {
+            scene: self.current_scene.clone(),
+            id: self.current().segments()[index].id().clone(),
+            name: name.clone(),
+        };
+        match self.commit(vec![op]) {
+            Ok(()) => self.echo(echo::rename_cue(index, name.as_deref())),
+            Err(error) => self.refuse("rename_cue", error),
+        }
+    }
+
+    fn delete_cue(&mut self, segment: &str) {
+        let Some(index) = self.segment_position(segment) else {
+            return self.refuse("delete_cue", "unknown segment");
+        };
+        let scene = self.current().clone();
+        let result = delete_cue(&scene, index).and_then(|ops| self.commit(ops));
+        match result {
+            Ok(()) => self.echo(echo::delete_cue(index)),
+            Err(error) => self.refuse("delete_cue", error),
+        }
+    }
+
+    fn set_lifetime(&mut self, id: &str, from: Option<u32>, to: Option<u32>) {
+        let Ok(id) = ElementId::parse(id) else {
+            return self.refuse("set_lifetime", "unknown element");
+        };
+        let scene = self.current();
+        let Some(element) = scene.element(&id) else {
+            return self.refuse("set_lifetime", "unknown element");
+        };
+        let segment = |index: Option<u32>| {
+            index.and_then(|i| scene.segments().get(i as usize).map(|s| s.id().clone()))
+        };
+        let lifetime = Lifetime {
+            from: segment(from),
+            to: segment(to),
+        };
+        let text = echo::lifetime(&id, element.lifetime(), &lifetime, from, to);
+        let op = Op::SetLifetime {
+            scene: self.current_scene.clone(),
+            id,
+            lifetime,
+        };
+        match self.commit(vec![op]) {
+            Ok(()) => self.echo(text),
+            Err(error) => self.refuse("set_lifetime", error),
+        }
+    }
+
+    fn born_here(&mut self, fade: bool) {
+        if self.selection.is_empty() {
+            return;
+        }
+        self.commit_editor();
+        let fade_ms = fade.then_some(DEFAULT_FADE_MS);
+        let scene = self.current().clone();
+        let text = echo::born_here(&self.selection, fade);
+        let result = born_here(
+            &scene,
+            &self.selection,
+            self.timeline.index(),
+            fade_ms,
+            &self.document.settings().defaults,
+        )
+        .and_then(|ops| self.commit(ops));
+        match result {
+            Ok(()) => self.echo(text),
+            Err(error) => self.refuse("born_here", error),
         }
     }
 }

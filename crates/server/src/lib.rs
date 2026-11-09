@@ -7,10 +7,12 @@ mod editor;
 mod gesture;
 pub mod instance;
 pub mod logging;
+pub mod playback;
 pub mod protocol;
 pub mod render_worker;
 mod scene_commands;
 pub mod session;
+pub mod thumbnails;
 pub mod ws;
 
 use axum::Router;
@@ -145,6 +147,11 @@ async fn run_session<B: ConsoleBackend>(
         }
     };
 
+    let thumbnail_events = events.clone();
+    let thumbnails = thumbnails::spawn(move |message| {
+        let _ = thumbnail_events.send(Event::Thumbnail(Box::new(message)));
+    });
+
     let interrupter = backend.interrupter();
     let console_events = events.clone();
     let console = spawn_console(backend, move |reply| {
@@ -164,6 +171,9 @@ async fn run_session<B: ConsoleBackend>(
             }
             _ = sleep_until(session.console_deadline()) => {
                 session.console_tick(Instant::now());
+            }
+            _ = sleep_until(session.timeline_deadline()) => {
+                session.timeline_tick(Instant::now());
             }
             event = received.recv() => {
                 let Some(event) = event else { break };
@@ -192,8 +202,16 @@ async fn run_session<B: ConsoleBackend>(
                     }
                     Event::FilesChanged(paths) => session.files_changed(&paths),
                     Event::Console(reply) => session.console_reply(reply),
+                    Event::Thumbnail(message) => {
+                        if let Some((_, sender)) = &client {
+                            let _ = sender.send(encode(&message));
+                        }
+                    }
                 }
             }
+        }
+        for job in session.take_thumbnail_jobs(Instant::now()) {
+            let _ = thumbnails.send(job);
         }
         for job in session.take_console_jobs() {
             console.send(job).expect("the console thread is running");

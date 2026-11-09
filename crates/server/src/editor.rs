@@ -4,6 +4,7 @@
 use crate::protocol::{NoticeLevel, ServerMessage};
 use crate::session::Session;
 use ff2_core::markup::{self, MarkupError};
+use ff2_core::timeline::hold_lost_tags;
 use ff2_core::{Code, ElementId, ElementKind, Op, Scene, Text};
 
 /// How many UTF-16 code units come before a byte offset, which is how the
@@ -212,12 +213,22 @@ impl Session {
             return;
         }
         let text = commit_echo(&session.element, &session.original, &session.last_valid);
-        let op = Op::SetElementKind {
+        let scene = self
+            .document
+            .scene(&self.current_scene)
+            .expect("the current scene exists");
+        let mut ops = hold_lost_tags(
+            scene,
+            &self.resolved(),
+            &session.element,
+            &session.last_valid,
+        );
+        ops.push(Op::SetElementKind {
             scene: self.current_scene.clone(),
             id: session.element,
             kind: session.last_valid,
-        };
-        match self.commit(vec![op]) {
+        });
+        match self.commit(ops) {
             Ok(()) => self.echo(text),
             Err(error) => self.refuse("editor_commit", error),
         }

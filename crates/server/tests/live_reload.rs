@@ -11,7 +11,7 @@ use support::*;
 fn scene_text(id: &str, x: u32) -> String {
     format!(
         r##"{{
-  "schema_version": 2,
+  "schema_version": 3,
   "id": "{id}",
   "elements": [
     {{
@@ -237,4 +237,51 @@ fn the_watcher_ignores_temporary_files() {
     std::thread::sleep(Duration::from_millis(100));
     fs::write(root.join("scenes/.scene-1.json.tmp"), "x").unwrap();
     assert!(received.recv_timeout(Duration::from_millis(700)).is_err());
+}
+
+#[test]
+fn cues_lifetimes_and_tracks_changed_on_disk_are_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = session_at(dir.path());
+    let id = current_id(&session);
+    let text = format!(
+        r##"{{
+  "schema_version": 3,
+  "id": "{id}",
+  "segments": [
+    {{ "id": "s1", "cue": "reveal" }},
+    {{ "id": "s2" }}
+  ],
+  "elements": [
+    {{
+      "id": "rect9",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 10,
+      "h": 10,
+      "fill": "#112233ff",
+      "corner_radius": 0,
+      "life": {{ "from": "s2" }},
+      "tracks": {{
+        "opacity": [
+          {{ "seg": "s2", "at": 0, "v": 0, "ease": "linear" }},
+          {{ "seg": "s2", "at": 300, "v": 1, "ease": "ease_out" }}
+        ]
+      }}
+    }}
+  ]
+}}
+"##
+    );
+    fs::write(scene_file(dir.path()), text).unwrap();
+    session.files_changed(&[scene_file(dir.path())]);
+    let scene = session.document().scene(session.current_scene()).unwrap();
+    assert_eq!(scene.segments().len(), 2);
+    assert_eq!(scene.durations(), vec![0, 300]);
+    assert!(session.can_undo());
+    session.handle(ClientMessage::Undo);
+    let scene = session.document().scene(session.current_scene()).unwrap();
+    assert_eq!(scene.segments().len(), 1);
+    assert!(scene.elements().is_empty());
 }

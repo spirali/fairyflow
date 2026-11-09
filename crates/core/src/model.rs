@@ -4,11 +4,12 @@
 use crate::color::Color;
 use crate::coord::{Coord, Ratio};
 use crate::eval;
-use crate::ids::{ElementId, SceneId, is_valid_element_name, is_valid_scene_name};
+use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
 use crate::markup;
 use crate::op::OpError;
+use crate::track::{self, Ease, Key, Property, Track};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Defaults {
@@ -23,6 +24,9 @@ pub struct Defaults {
     pub syntax_theme: Option<String>,
     pub text_size: Option<Coord>,
     pub text_color: Option<Color>,
+    /// How long a recorded transition takes, in milliseconds.
+    pub transition_ms: u32,
+    pub transition_ease: Ease,
 }
 
 impl Default for Defaults {
@@ -38,6 +42,8 @@ impl Default for Defaults {
             syntax_theme: None,
             text_size: None,
             text_color: None,
+            transition_ms: 500,
+            transition_ease: Ease::EaseInOut,
         }
     }
 }
@@ -279,32 +285,43 @@ impl Image {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Group {
+/// A group's own data. Its transform is on the element, as for every kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {}
+
+/// How an element is scaled, turned and faded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Transform {
     pub(crate) scale_x: Ratio,
     pub(crate) scale_y: Ratio,
     /// In degrees, to two decimals.
     pub(crate) rotation: Coord,
     pub(crate) opacity: Ratio,
-    /// The point scale and rotation turn about, in the group's coordinates.
-    /// When absent, the center of the group's contents is used. Storing it
-    /// keeps a child's move from shifting everything else in the group.
+    /// The point scale and rotation turn about, in the element's coordinates.
+    /// When absent, the center of its contents is used. Storing it keeps a
+    /// child's move from shifting everything else in a group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) pivot_x: Option<Coord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) pivot_y: Option<Coord>,
 }
 
-getters!(Group {
+getters!(Transform {
     scale_x: Ratio,
     scale_y: Ratio,
     rotation: Coord,
     opacity: Ratio
 });
 
-impl Group {
-    pub fn new(scale_x: Ratio, scale_y: Ratio, rotation: Coord, opacity: Ratio) -> Group {
-        Group {
+impl Default for Transform {
+    fn default() -> Transform {
+        Transform::identity()
+    }
+}
+
+impl Transform {
+    pub fn new(scale_x: Ratio, scale_y: Ratio, rotation: Coord, opacity: Ratio) -> Transform {
+        Transform {
             scale_x,
             scale_y,
             rotation,
@@ -314,7 +331,7 @@ impl Group {
         }
     }
 
-    pub fn with_pivot(mut self, x: Coord, y: Coord) -> Group {
+    pub fn with_pivot(mut self, x: Coord, y: Coord) -> Transform {
         self.pivot_x = Some(x);
         self.pivot_y = Some(y);
         self
@@ -324,21 +341,58 @@ impl Group {
         self.pivot_x.zip(self.pivot_y)
     }
 
-    pub fn identity() -> Group {
-        Group::new(Ratio::ONE, Ratio::ONE, Coord::ZERO, Ratio::ONE)
+    pub fn identity() -> Transform {
+        Transform::new(Ratio::ONE, Ratio::ONE, Coord::ZERO, Ratio::ONE)
     }
 
-    /// Whether the group neither scales nor rotates its children.
+    /// Whether it neither scales nor rotates.
     pub fn is_unscaled_and_unrotated(&self) -> bool {
         self.scale_x == Ratio::ONE && self.scale_y == Ratio::ONE && self.rotation == Coord::ZERO
     }
 
-    fn validate(&self) -> Result<(), OpError> {
+    pub(crate) fn validate(&self) -> Result<(), OpError> {
         check(
             self.scale_x > Ratio::ZERO
                 && self.scale_y > Ratio::ZERO
                 && (Ratio::ZERO..=Ratio::ONE).contains(&self.opacity),
         )
+    }
+}
+
+/// The span between two cues, or a scene's start or end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Segment {
+    pub(crate) id: SegmentId,
+    /// The name of the cue closing this segment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cue: Option<String>,
+}
+
+impl Segment {
+    pub fn new(id: SegmentId, cue: Option<String>) -> Segment {
+        Segment { id, cue }
+    }
+
+    pub fn id(&self) -> &SegmentId {
+        &self.id
+    }
+    pub fn cue(&self) -> Option<&str> {
+        self.cue.as_deref()
+    }
+}
+
+/// The segments an element exists in. An open end reaches the scene's edge.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lifetime {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<SegmentId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<SegmentId>,
+}
+
+impl Lifetime {
+    pub fn is_always(&self) -> bool {
+        self.from.is_none() && self.to.is_none()
     }
 }
 
@@ -434,7 +488,7 @@ impl ElementKind {
             ElementKind::Text(kind) => kind.validate(),
             ElementKind::Code(kind) => kind.validate(),
             ElementKind::Image(kind) => kind.validate(),
-            ElementKind::Group(kind) => kind.validate(),
+            ElementKind::Group(_) => Ok(()),
             ElementKind::Stack(kind) => kind.validate(),
         }
     }
@@ -491,6 +545,8 @@ pub struct Relative {
     pub anchor: Anchor,
     pub dx: Coord,
     pub dy: Coord,
+    /// Where the element stays while the tag it refers to is missing.
+    pub held: Option<(Coord, Coord)>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -507,6 +563,8 @@ struct RelativeFile {
     dx: Coord,
     #[serde(default)]
     dy: Coord,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    held: Option<(Coord, Coord)>,
 }
 
 /// The slide marker, or an element ID.
@@ -550,6 +608,7 @@ impl From<RelativeFile> for Relative {
             anchor: file.anchor,
             dx: file.dx,
             dy: file.dy,
+            held: file.held,
         }
     }
 }
@@ -572,6 +631,7 @@ impl From<Relative> for RelativeFile {
             anchor: relative.anchor,
             dx: relative.dx,
             dy: relative.dy,
+            held: relative.held,
         }
     }
 }
@@ -664,6 +724,9 @@ pub struct Element {
     pub(crate) name: Option<String>,
     pub(crate) placement: Placement,
     pub(crate) kind: ElementKind,
+    pub(crate) transform: Transform,
+    pub(crate) lifetime: Lifetime,
+    pub(crate) tracks: BTreeMap<Property, Track>,
     pub(crate) children: Vec<Element>,
 }
 
@@ -692,8 +755,28 @@ struct ElementOut<'a> {
     placement: PlacementFile,
     #[serde(flatten)]
     fields: KindFields<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scale_x: Option<Ratio>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scale_y: Option<Ratio>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rotation: Option<Coord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opacity: Option<Ratio>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pivot_x: Option<Coord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pivot_y: Option<Coord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    life: Option<&'a Lifetime>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    tracks: &'a BTreeMap<Property, Track>,
     #[serde(skip_serializing_if = "<[Element]>::is_empty")]
     children: &'a [Element],
+}
+
+fn ratio_one() -> Ratio {
+    Ratio::ONE
 }
 
 #[derive(Deserialize)]
@@ -705,6 +788,22 @@ struct ElementIn {
     placement: PlacementFile,
     #[serde(flatten)]
     kind: ElementKind,
+    #[serde(default = "ratio_one")]
+    scale_x: Ratio,
+    #[serde(default = "ratio_one")]
+    scale_y: Ratio,
+    #[serde(default)]
+    rotation: Coord,
+    #[serde(default = "ratio_one")]
+    opacity: Ratio,
+    #[serde(default)]
+    pivot_x: Option<Coord>,
+    #[serde(default)]
+    pivot_y: Option<Coord>,
+    #[serde(default)]
+    life: Lifetime,
+    #[serde(default)]
+    tracks: BTreeMap<Property, Track>,
     #[serde(default)]
     children: Vec<Element>,
 }
@@ -721,12 +820,23 @@ impl Serialize for Element {
             ElementKind::Group(kind) => KindFields::Group(kind),
             ElementKind::Stack(kind) => KindFields::Stack(kind),
         };
+        // Groups have always written these. Other kinds write what is not the default.
+        let always = matches!(self.kind, ElementKind::Group(_));
+        let transform = self.transform;
         ElementOut {
             id: &self.id,
             name: self.name.as_deref(),
             kind: self.kind.name(),
             placement: self.placement.clone().into(),
             fields,
+            scale_x: (always || transform.scale_x != Ratio::ONE).then_some(transform.scale_x),
+            scale_y: (always || transform.scale_y != Ratio::ONE).then_some(transform.scale_y),
+            rotation: (always || transform.rotation != Coord::ZERO).then_some(transform.rotation),
+            opacity: (always || transform.opacity != Ratio::ONE).then_some(transform.opacity),
+            pivot_x: transform.pivot_x,
+            pivot_y: transform.pivot_y,
+            life: (!self.lifetime.is_always()).then_some(&self.lifetime),
+            tracks: &self.tracks,
             children: &self.children,
         }
         .serialize(serializer)
@@ -741,6 +851,16 @@ impl<'de> Deserialize<'de> for Element {
             name: file.name,
             placement: file.placement.into(),
             kind: file.kind,
+            transform: Transform {
+                scale_x: file.scale_x,
+                scale_y: file.scale_y,
+                rotation: file.rotation,
+                opacity: file.opacity,
+                pivot_x: file.pivot_x,
+                pivot_y: file.pivot_y,
+            },
+            lifetime: file.life,
+            tracks: file.tracks,
             children: file.children,
         })
     }
@@ -753,8 +873,26 @@ impl Element {
             name: None,
             placement,
             kind,
+            transform: Transform::identity(),
+            lifetime: Lifetime::default(),
+            tracks: BTreeMap::new(),
             children: Vec::new(),
         }
+    }
+
+    pub fn with_transform(mut self, transform: Transform) -> Element {
+        self.transform = transform;
+        self
+    }
+
+    pub fn with_lifetime(mut self, lifetime: Lifetime) -> Element {
+        self.lifetime = lifetime;
+        self
+    }
+
+    pub fn with_track(mut self, property: Property, track: Track) -> Element {
+        self.tracks.insert(property, track);
+        self
     }
 
     pub fn with_name(mut self, name: Option<String>) -> Element {
@@ -781,6 +919,18 @@ impl Element {
     }
     pub fn children(&self) -> &[Element] {
         &self.children
+    }
+    pub fn transform(&self) -> &Transform {
+        &self.transform
+    }
+    pub fn lifetime(&self) -> &Lifetime {
+        &self.lifetime
+    }
+    pub fn tracks(&self) -> &BTreeMap<Property, Track> {
+        &self.tracks
+    }
+    pub fn track(&self, property: Property) -> Option<&[Key]> {
+        self.tracks.get(&property).map(Vec::as_slice)
     }
 
     /// This element and everything inside it, parents before children.
@@ -809,7 +959,22 @@ impl Element {
         {
             return Err(OpError::PlacementInStack);
         }
+        if matches!(self.kind, ElementKind::Stack(_))
+            && self
+                .children
+                .iter()
+                .any(|c| c.tracks.contains_key(&Property::X) || c.tracks.contains_key(&Property::Y))
+        {
+            return Err(OpError::PlacementInStack);
+        }
+        if let Some(property) = self.tracks.keys().find(|p| !p.applies_to(&self.kind)) {
+            return Err(OpError::PropertyNotOnKind(
+                property.name().to_string(),
+                self.kind.name().to_string(),
+            ));
+        }
         self.placement.validate()?;
+        self.transform.validate()?;
         self.kind.validate()
     }
 }
@@ -819,11 +984,81 @@ pub struct Scene {
     pub(crate) id: SceneId,
     pub(crate) name: String,
     pub(crate) elements: Vec<Element>,
+    pub(crate) segments: Vec<Segment>,
+}
+
+/// The one segment of a scene that has no cues.
+pub(crate) fn default_segments() -> Vec<Segment> {
+    vec![Segment::new(SegmentId::new(1), None)]
 }
 
 impl Scene {
     pub fn new(id: SceneId, name: String, elements: Vec<Element>) -> Scene {
-        Scene { id, name, elements }
+        Scene {
+            id,
+            name,
+            elements,
+            segments: default_segments(),
+        }
+    }
+
+    pub fn with_segments(mut self, segments: Vec<Segment>) -> Scene {
+        self.segments = segments;
+        self
+    }
+
+    pub fn segments(&self) -> &[Segment] {
+        &self.segments
+    }
+
+    pub fn segment_index(&self, id: &SegmentId) -> Option<usize> {
+        self.segments.iter().position(|s| &s.id == id)
+    }
+
+    pub(crate) fn segment_order(&self) -> track::SegmentOrder<'_> {
+        self.segments
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (&s.id, i))
+            .collect()
+    }
+
+    /// Each segment's length in milliseconds: the time of its latest key.
+    pub fn durations(&self) -> Vec<u32> {
+        let order = self.segment_order();
+        let mut durations = vec![0u32; self.segments.len()];
+        self.walk(&mut |e| {
+            for key in e.tracks.values().flatten() {
+                if let Some(&index) = order.get(&key.seg) {
+                    durations[index] = durations[index].max(key.at);
+                }
+            }
+        });
+        durations
+    }
+
+    /// A segment ID no segment has.
+    pub fn next_segment_id(&self) -> SegmentId {
+        let highest = self
+            .segments
+            .iter()
+            .map(|s| s.id.number())
+            .max()
+            .unwrap_or(0);
+        SegmentId::new(highest + 1)
+    }
+
+    /// The first and last segment an element's lifetime covers, as indices.
+    pub fn lifetime_range(&self, lifetime: &Lifetime) -> (usize, usize) {
+        let index = |id: &Option<SegmentId>, fallback: usize| {
+            id.as_ref()
+                .and_then(|id| self.segment_index(id))
+                .unwrap_or(fallback)
+        };
+        (
+            index(&lifetime.from, 0),
+            index(&lifetime.to, self.segments.len().saturating_sub(1)),
+        )
     }
 
     pub fn id(&self) -> &SceneId {
@@ -949,6 +1184,61 @@ impl Scene {
         }
     }
 
+    pub(crate) fn validate_lifetime(&self, lifetime: &Lifetime) -> Result<(), OpError> {
+        for id in [&lifetime.from, &lifetime.to].into_iter().flatten() {
+            if self.segment_index(id).is_none() {
+                return Err(OpError::UnknownSegment(id.to_string()));
+            }
+        }
+        let (first, last) = self.lifetime_range(lifetime);
+        if first > last {
+            return Err(OpError::LifetimeOutOfOrder);
+        }
+        Ok(())
+    }
+
+    fn validate_segments(&self) -> Result<(), OpError> {
+        let Some(last) = self.segments.last() else {
+            return Err(OpError::LastSegment);
+        };
+        if last.cue.is_some() {
+            return Err(OpError::CueOnLastSegment);
+        }
+        let mut ids = HashSet::new();
+        let mut cues: HashMap<&str, ()> = HashMap::new();
+        for segment in &self.segments {
+            if !ids.insert(&segment.id) {
+                return Err(OpError::DuplicateSegment(segment.id.to_string()));
+            }
+            if let Some(cue) = &segment.cue {
+                if !markup::is_identifier(cue) {
+                    return Err(OpError::InvalidName(cue.clone()));
+                }
+                if cues.insert(cue, ()).is_some() {
+                    return Err(OpError::NameCollision(cue.clone()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_timing(&self) -> Result<(), OpError> {
+        let order = self.segment_order();
+        let mut problem = Ok(());
+        self.walk(&mut |e| {
+            if problem.is_err() {
+                return;
+            }
+            problem = self.validate_lifetime(&e.lifetime);
+            for (property, keys) in &e.tracks {
+                if problem.is_ok() {
+                    problem = track::validate_track(*property, keys, &order);
+                }
+            }
+        });
+        problem
+    }
+
     /// Checks everything a scene must satisfy, independent of the project.
     pub fn validate(&self) -> Result<(), OpError> {
         if !is_valid_scene_name(&self.name) {
@@ -970,6 +1260,8 @@ impl Scene {
             }
         });
         problem?;
+        self.validate_segments()?;
+        self.validate_timing()?;
         for name in names {
             if !seen.insert(name.clone()) {
                 return Err(OpError::NameCollision(name));

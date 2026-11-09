@@ -22,8 +22,9 @@ pub struct ConsoleInput {
     pub allocator: IdAllocator,
     pub current_scene: SceneId,
     pub selection: Vec<ElementId>,
-    /// The current scene as last evaluated, so relations to lost tags hold still.
-    pub previous: Option<ff2_core::ResolvedScene>,
+    /// The playhead's segment position and milliseconds.
+    pub playhead: (usize, f64),
+    pub record: bool,
 }
 
 pub enum ConsoleJob {
@@ -79,6 +80,8 @@ pub struct CommandResult {
     pub copy_history: Vec<(SceneId, SceneId)>,
     /// What the command selected, if it selected anything.
     pub selection: Option<Vec<String>>,
+    /// Where the command left the playhead, if it moved it.
+    pub playhead: Option<(usize, f64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,7 +197,8 @@ impl Session {
             allocator: self.id_allocator.clone(),
             current_scene: self.current_scene.clone(),
             selection: self.selection.clone(),
-            previous: Some(self.resolved()),
+            playhead: (self.timeline.index(), self.timeline.ms()),
+            record: self.timeline.record,
         })
     }
 
@@ -474,6 +478,16 @@ impl Session {
                     self.force_full_frame();
                 }
             }
+        }
+        if let Some((index, ms)) = result.playhead {
+            let scene = self
+                .document
+                .scene(&self.current_scene)
+                .expect("the current scene exists")
+                .clone();
+            self.timeline.seek(&scene, index, ms);
+            self.publish_state();
+            self.request_frame();
         }
         if let Some(ids) = &result.selection {
             self.select(ids);

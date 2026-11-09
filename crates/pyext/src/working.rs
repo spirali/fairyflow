@@ -1,10 +1,14 @@
 //! The document as the console language sees it: a private working copy.
 
-use ff2_core::eval::evaluate_after;
 use ff2_core::ids::is_available_for_new_name;
+use ff2_core::timeline::{
+    EditContext, add_cue, born_here, delete_cue, edit_properties, hold_lost_tags, put_key, value_at,
+};
+use ff2_core::track::Value as TrackValue;
 use ff2_core::{
-    Document, Element, ElementId, ElementKind, IdAllocator, Op, OpError, Part, Placement,
-    ResolvedScene, Scene, SceneId, WorkingDocument, bake_dependents,
+    Color, Document, Ease, Element, ElementId, ElementKind, IdAllocator, Key, Lifetime, Op,
+    OpError, Part, Placement, Property, Ratio, ResolvedScene, Scene, SceneId, SegmentId, Track,
+    Transform, WorkingDocument, bake_dependents, evaluate,
 };
 use ff2_project::random::new_scene_id;
 use ff2_raster::RenderContext;
@@ -23,8 +27,9 @@ pub struct ConsoleDocument {
     context: Arc<RenderContext>,
     /// Scenes evaluated since the last edit.
     evaluated: Mutex<HashMap<SceneId, Arc<ResolvedScene>>>,
-    /// The latest evaluation of each scene, even if stale.
-    previous: Mutex<HashMap<SceneId, Arc<ResolvedScene>>>,
+    playhead: (usize, f64),
+    start_playhead: (usize, f64),
+    record: bool,
 }
 
 fn py_error(error: OpError) -> PyErr {
@@ -59,6 +64,36 @@ fn check_new_name(name: Option<&str>) -> PyResult<()> {
         }
         _ => Ok(()),
     }
+}
+
+fn property(name: &str) -> PyResult<Property> {
+    Property::ALL
+        .into_iter()
+        .find(|p| p.name() == name)
+        .ok_or_else(|| PyValueError::new_err(format!("{name} cannot be animated")))
+}
+
+fn easing(name: &str) -> PyResult<Ease> {
+    let text = name.replace('-', "_");
+    serde_json::from_value(Value::String(text))
+        .map_err(|_| PyValueError::new_err(format!("unknown easing \"{name}\"")))
+}
+
+fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
+    if property.is_color() {
+        let text = value
+            .as_str()
+            .ok_or_else(|| PyValueError::new_err(format!("{} needs a color", property.name())))?;
+        return Color::parse(text)
+            .map(TrackValue::Color)
+            .map_err(value_error);
+    }
+    let number = value
+        .as_f64()
+        .ok_or_else(|| PyValueError::new_err(format!("{} needs a number", property.name())))?;
+    Ratio::from_f64(number)
+        .map(TrackValue::Number)
+        .map_err(value_error)
 }
 
 fn parse_object(json: &str) -> PyResult<Map<String, Value>> {
@@ -132,11 +167,9 @@ impl ConsoleDocument {
         current: SceneId,
         selection: Vec<ElementId>,
         context: Arc<RenderContext>,
-        previous: Option<ResolvedScene>,
+        playhead: (usize, f64),
+        record: bool,
     ) -> ConsoleDocument {
-        let previous = previous
-            .map(|resolved| HashMap::from([(current.clone(), Arc::new(resolved))]))
-            .unwrap_or_default();
         ConsoleDocument {
             working: WorkingDocument::new(document, allocator),
             current,
@@ -144,8 +177,47 @@ impl ConsoleDocument {
             copy_history: Vec::new(),
             context,
             evaluated: Mutex::new(HashMap::new()),
-            previous: Mutex::new(previous),
+            playhead,
+            start_playhead: playhead,
+            record,
         }
+    }
+
+    /// Where the command left the playhead, if it moved it.
+    pub fn moved_playhead(&self) -> Option<(usize, f64)> {
+        (self.playhead != self.start_playhead).then_some(self.playhead)
+    }
+
+    fn edit_context(&self) -> EditContext<'_> {
+        EditContext {
+            playhead: self.playhead,
+            record: self.record,
+            defaults: &self.working.document().settings().defaults,
+            preview: false,
+        }
+    }
+
+    fn apply_all(&mut self, ops: Vec<Op>) -> PyResult<()> {
+        for op in ops {
+            self.apply(op)?;
+        }
+        Ok(())
+    }
+
+    /// Applies changes to the numbers a placement stores, under the editing rules.
+    fn edit_values(
+        &mut self,
+        scene: &SceneId,
+        edits: Vec<(ElementId, Property, TrackValue)>,
+    ) -> PyResult<()> {
+        let context = self.edit_context();
+        let edit = edit_properties(self.scene(scene)?, &edits, context).map_err(py_error)?;
+        self.apply_all(edit.ops)?;
+        if let Some(ms) = edit.moved_ms.filter(|_| *scene == self.current) {
+            self.playhead.1 = f64::from(ms);
+            self.evaluated.lock().unwrap().clear();
+        }
+        Ok(())
     }
 
     /// The collected ops, allocator state and history copies.
@@ -191,24 +263,82 @@ impl ConsoleDocument {
             return Ok(found.clone());
         }
         let target = self.scene(scene)?;
-        let previous = self.previous.lock().unwrap().get(scene).cloned();
-        let resolved = Arc::new(evaluate_after(
-            previous.as_deref(),
+        let (segment, ms) = if *scene == self.current {
+            self.playhead
+        } else {
+            (0, 0.0)
+        };
+        let resolved = Arc::new(evaluate(
             target,
             self.working.document().settings(),
-            0,
-            0.0,
+            segment,
+            ms,
             &*self.context,
         ));
         self.evaluated
             .lock()
             .unwrap()
             .insert(scene.clone(), resolved.clone());
-        self.previous
-            .lock()
-            .unwrap()
-            .insert(scene.clone(), resolved.clone());
         Ok(resolved)
+    }
+
+    /// The moment an edit in this scene happens at.
+    fn at_for(&self, scene: &SceneId) -> (usize, f64) {
+        if *scene == self.current {
+            self.playhead
+        } else {
+            (0, 0.0)
+        }
+    }
+
+    fn position_is_animated(&self, scene: &SceneId, id: &ElementId) -> PyResult<bool> {
+        let element = self
+            .scene(scene)?
+            .element(id)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        Ok(self.record
+            || element.track(Property::X).is_some()
+            || element.track(Property::Y).is_some())
+    }
+
+    fn move_animated(
+        &mut self,
+        scene: &SceneId,
+        id: &ElementId,
+        local_dx: f64,
+        local_dy: f64,
+    ) -> PyResult<()> {
+        let at = self.at_for(scene);
+        let target = self.scene(scene)?;
+        let element = target
+            .element(id)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        let slot = |p| {
+            value_at(target, element, p, at)
+                .as_number()
+                .unwrap_or_default()
+        };
+        let number = |value: f64| {
+            Ratio::from_f64(value)
+                .map(TrackValue::Number)
+                .map_err(value_error)
+        };
+        let mut edits = Vec::new();
+        if local_dx != 0.0 {
+            edits.push((
+                id.clone(),
+                Property::X,
+                number(slot(Property::X) + local_dx)?,
+            ));
+        }
+        if local_dy != 0.0 {
+            edits.push((
+                id.clone(),
+                Property::Y,
+                number(slot(Property::Y) + local_dy)?,
+            ));
+        }
+        self.edit_values(scene, edits)
     }
 
     fn insert_at(
@@ -349,10 +479,43 @@ impl ConsoleDocument {
         }
         let kind: ElementKind =
             serde_json::from_value(Value::Object(fields)).map_err(value_error)?;
+        let scene_value = scene_id(scene)?;
+        let resolved = self.resolved(&scene_value)?;
+        for op in hold_lost_tags(
+            self.scene(&scene_value)?,
+            &resolved,
+            &element_id(id)?,
+            &kind,
+        ) {
+            self.apply(op)?;
+        }
         self.apply(Op::SetElementKind {
             scene: scene_id(scene)?,
             id: element_id(id)?,
             kind,
+        })
+    }
+
+    /// Merges `changes` into an element's scale, rotation, opacity and pivot.
+    fn set_transform(&mut self, scene: &str, id: &str, changes: &str) -> PyResult<()> {
+        let element = self.find(scene, id)?;
+        let mut fields = match serde_json::to_value(element.transform()).map_err(value_error)? {
+            Value::Object(object) => object,
+            _ => unreachable!("a transform is always an object"),
+        };
+        for (key, value) in parse_object(changes)? {
+            if value.is_null() {
+                fields.remove(&key);
+            } else {
+                fields.insert(key, value);
+            }
+        }
+        let transform: Transform =
+            serde_json::from_value(Value::Object(fields)).map_err(value_error)?;
+        self.apply(Op::SetTransform {
+            scene: scene_id(scene)?,
+            id: element_id(id)?,
+            transform,
         })
     }
 
@@ -515,6 +678,338 @@ impl ConsoleDocument {
             .tag_baseline(&id_value, tag))
     }
 
+    /// The segments of a scene, as `(cue, milliseconds)`.
+    fn segments(&self, scene: &str) -> PyResult<Vec<(Option<String>, u32)>> {
+        let target = self.scene(&scene_id(scene)?)?;
+        Ok(target
+            .segments()
+            .iter()
+            .zip(target.durations())
+            .map(|(s, duration)| (s.cue().map(str::to_string), duration))
+            .collect())
+    }
+
+    fn playhead(&self) -> (usize, f64) {
+        self.playhead
+    }
+
+    fn set_playhead(&mut self, index: usize, ms: f64) -> PyResult<()> {
+        let scene = self.scene(&self.current)?;
+        if index >= scene.segments().len() {
+            return Err(PyValueError::new_err(format!(
+                "this scene has only {} segments",
+                scene.segments().len()
+            )));
+        }
+        let duration = f64::from(scene.durations()[index]);
+        self.playhead = (index, ms.clamp(0.0, duration));
+        self.evaluated.lock().unwrap().clear();
+        Ok(())
+    }
+
+    #[pyo3(signature = (name=None))]
+    fn add_cue(&mut self, name: Option<String>) -> PyResult<()> {
+        let current = self.current.clone();
+        let scene = self.scene(&current)?;
+        let (index, ms) = self.playhead;
+        let edit = add_cue(scene, index, ms, name).map_err(py_error)?;
+        self.apply_all(edit.ops)?;
+        if let Some(new) = edit.moved_to {
+            let position = self.scene(&current)?.segment_index(&new).unwrap_or(index);
+            self.playhead = (position, 0.0);
+            self.evaluated.lock().unwrap().clear();
+        }
+        Ok(())
+    }
+
+    /// Adds an empty segment at the end of the scene.
+    fn append_segment(&mut self, scene: &str) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let target = self.scene(&scene_value)?;
+        let last = target.segments().len() - 1;
+        let at = f64::from(target.durations()[last]);
+        let edit = add_cue(target, last, at, None).map_err(py_error)?;
+        self.apply_all(edit.ops)
+    }
+
+    fn delete_cue(&mut self, scene: &str, index: usize) -> PyResult<()> {
+        let ops = delete_cue(self.scene(&scene_id(scene)?)?, index).map_err(py_error)?;
+        self.apply_all(ops)
+    }
+
+    #[pyo3(signature = (scene, index, name=None))]
+    fn rename_cue(&mut self, scene: &str, index: usize, name: Option<String>) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let id = self
+            .scene(&scene_value)?
+            .segments()
+            .get(index)
+            .ok_or_else(|| PyLookupError::new_err("no such segment"))?
+            .id()
+            .clone();
+        self.apply(Op::RenameCue {
+            scene: scene_value,
+            id,
+            name,
+        })
+    }
+
+    /// The segment positions an element is born in and dies at the end of.
+    fn lifetime(&self, scene: &str, id: &str) -> PyResult<(Option<usize>, Option<usize>)> {
+        let target = self.scene(&scene_id(scene)?)?;
+        let lifetime = self.find(scene, id)?.lifetime();
+        let index =
+            |segment: &Option<SegmentId>| segment.as_ref().and_then(|s| target.segment_index(s));
+        Ok((index(&lifetime.from), index(&lifetime.to)))
+    }
+
+    #[pyo3(signature = (scene, id, from=None, to=None))]
+    fn set_lifetime(
+        &mut self,
+        scene: &str,
+        id: &str,
+        from: Option<usize>,
+        to: Option<usize>,
+    ) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let target = self.scene(&scene_value)?;
+        let segment = |index: Option<usize>| -> PyResult<Option<SegmentId>> {
+            index
+                .map(|i| {
+                    target
+                        .segments()
+                        .get(i)
+                        .map(|s| s.id().clone())
+                        .ok_or_else(|| PyValueError::new_err("that segment does not exist"))
+                })
+                .transpose()
+        };
+        let lifetime = Lifetime {
+            from: segment(from)?,
+            to: segment(to)?,
+        };
+        self.apply(Op::SetLifetime {
+            scene: scene_value,
+            id: element_id(id)?,
+            lifetime,
+        })
+    }
+
+    fn alive(&self, scene: &str, id: &str) -> PyResult<bool> {
+        let id_value = element_id(id)?;
+        let resolved = self.resolved(&scene_id(scene)?)?;
+        resolved
+            .get(&id_value)
+            .map(|e| e.alive)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))
+    }
+
+    #[pyo3(signature = (scene, id, fade_ms=None))]
+    fn born_here(&mut self, scene: &str, id: &str, fade_ms: Option<u32>) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let index = self.playhead.0;
+        let ops = born_here(
+            self.scene(&scene_value)?,
+            &[element_id(id)?],
+            index,
+            fade_ms,
+            &self.working.document().settings().defaults,
+        )
+        .map_err(py_error)?;
+        self.apply_all(ops)
+    }
+
+    /// Whether changes to these properties go through the animation rules.
+    fn is_animated(&self, scene: &str, id: &str, properties: Vec<String>) -> PyResult<bool> {
+        if self.record {
+            return Ok(true);
+        }
+        let element = self.find(scene, id)?;
+        for name in properties {
+            if element.track(property(&name)?).is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Changes properties at the playhead, from a `{property: value}` JSON object.
+    fn edit(&mut self, scene: &str, id: &str, changes: &str) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let id_value = element_id(id)?;
+        let mut edits = Vec::new();
+        for (name, value) in parse_object(changes)? {
+            let property = property(&name)?;
+            edits.push((id_value.clone(), property, track_value(property, &value)?));
+        }
+        self.edit_values(&scene_value, edits)
+    }
+
+    /// A property's value at the playhead, as JSON.
+    fn value_of(&self, scene: &str, id: &str, name: &str) -> PyResult<String> {
+        let scene_value = scene_id(scene)?;
+        let value = value_at(
+            self.scene(&scene_value)?,
+            self.find(scene, id)?,
+            property(name)?,
+            self.at_for(&scene_value),
+        );
+        serde_json::to_string(&value).map_err(value_error)
+    }
+
+    /// The numbers a placement should store to move by a distance on the slide,
+    /// and whether each axis changes.
+    fn position_slots(
+        &self,
+        scene: &str,
+        id: &str,
+        dx: f64,
+        dy: f64,
+    ) -> PyResult<(f64, f64, bool, bool)> {
+        let scene_value = scene_id(scene)?;
+        let id_value = element_id(id)?;
+        let resolved = self.resolved(&scene_value)?;
+        let (local_dx, local_dy) = resolved.delta_to_parent(&id_value, dx, dy);
+        let target = self.scene(&scene_value)?;
+        let element = self.find(scene, id)?;
+        let slot = |p| {
+            value_at(target, element, p, self.at_for(&scene_value))
+                .as_number()
+                .unwrap_or_default()
+        };
+        Ok((
+            slot(Property::X) + local_dx,
+            slot(Property::Y) + local_dy,
+            local_dx != 0.0,
+            local_dy != 0.0,
+        ))
+    }
+
+    /// Sets one key, at the playhead unless a position and time are given.
+    #[pyo3(signature = (scene, id, name, value, index=None, ms=None, ease=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn set_key(
+        &mut self,
+        scene: &str,
+        id: &str,
+        name: &str,
+        value: &str,
+        index: Option<usize>,
+        ms: Option<f64>,
+        ease: Option<&str>,
+    ) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let id_value = element_id(id)?;
+        let property = property(name)?;
+        let value: Value = serde_json::from_str(value).map_err(value_error)?;
+        let v = track_value(property, &value)?;
+        let target = self.scene(&scene_value)?;
+        let (playhead_index, playhead_ms) = self.at_for(&scene_value);
+        let segment = target
+            .segments()
+            .get(index.unwrap_or(playhead_index))
+            .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
+            .id()
+            .clone();
+        let at = ms.unwrap_or(playhead_ms);
+        if !at.is_finite() || at < 0.0 || at > f64::from(u32::MAX) {
+            return Err(PyValueError::new_err("that time is out of range"));
+        }
+        let default_ease = self.working.document().settings().defaults.transition_ease;
+        let ease = match ease {
+            Some(text) => easing(text)?,
+            None => default_ease,
+        };
+        let mut track = self
+            .find(scene, id)?
+            .track(property)
+            .map(<[Key]>::to_vec)
+            .unwrap_or_default();
+        put_key(
+            target,
+            &mut track,
+            Key {
+                seg: segment,
+                at: at.round() as u32,
+                v,
+                ease,
+            },
+            false,
+        );
+        self.apply(Op::SetTrack {
+            scene: scene_value,
+            id: id_value,
+            property,
+            track,
+        })
+    }
+
+    /// The keys of one property, as `(segment position, ms, value JSON, easing)`.
+    fn keys(
+        &self,
+        scene: &str,
+        id: &str,
+        name: &str,
+    ) -> PyResult<Vec<(usize, u32, String, String)>> {
+        let target = self.scene(&scene_id(scene)?)?;
+        let track = self.find(scene, id)?.track(property(name)?).unwrap_or(&[]);
+        track
+            .iter()
+            .map(|key| {
+                let ease = serde_json::to_value(key.ease).map_err(value_error)?;
+                Ok((
+                    target.segment_index(&key.seg).unwrap_or(0),
+                    key.at,
+                    serde_json::to_string(&key.v).map_err(value_error)?,
+                    ease.as_str().unwrap_or_default().to_string(),
+                ))
+            })
+            .collect()
+    }
+
+    /// Removes one key of a property, or its whole track.
+    #[pyo3(signature = (scene, id, name, index=None, ms=None))]
+    fn clear_key(
+        &mut self,
+        scene: &str,
+        id: &str,
+        name: &str,
+        index: Option<usize>,
+        ms: Option<f64>,
+    ) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let property = property(name)?;
+        let target = self.scene(&scene_value)?;
+        let track = self.find(scene, id)?.track(property).unwrap_or(&[]);
+        let kept: Track = match ms {
+            None => Vec::new(),
+            Some(ms) => {
+                let (playhead_index, _) = self.at_for(&scene_value);
+                let segment = target
+                    .segments()
+                    .get(index.unwrap_or(playhead_index))
+                    .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
+                    .id();
+                let at = ms.round() as u32;
+                let kept: Track = track
+                    .iter()
+                    .filter(|k| !(&k.seg == segment && k.at == at))
+                    .cloned()
+                    .collect();
+                if kept.len() == track.len() {
+                    return Err(PyLookupError::new_err("no key at that moment"));
+                }
+                kept
+            }
+        };
+        self.apply(Op::SetTrack {
+            scene: scene_value,
+            id: element_id(id)?,
+            property,
+            track: kept,
+        })
+    }
+
     /// Fixes an element so `x` and `y` report this position on the slide.
     fn place(&mut self, scene: &str, id: &str, x: f64, y: f64) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
@@ -525,6 +1020,9 @@ impl ConsoleDocument {
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
         let (from_x, from_y) = current.slide_position();
         let (dx, dy) = resolved.delta_to_parent(&id_value, x - from_x, y - from_y);
+        if self.position_is_animated(&scene_value, &id_value)? {
+            return self.move_animated(&scene_value, &id_value, dx, dy);
+        }
         let placement = Placement::at(coord(current.local.x + dx)?, coord(current.local.y + dy)?);
         self.apply(Op::SetPlacement {
             scene: scene_value,
@@ -539,6 +1037,9 @@ impl ConsoleDocument {
         let id_value = element_id(id)?;
         let resolved = self.resolved(&scene_value)?;
         let (local_dx, local_dy) = resolved.delta_to_parent(&id_value, dx, dy);
+        if self.position_is_animated(&scene_value, &id_value)? {
+            return self.move_animated(&scene_value, &id_value, local_dx, local_dy);
+        }
         let placement = match self.find(scene, id)?.placement().clone() {
             Placement::Absolute { x, y } => {
                 Placement::at(coord(x.to_f64() + local_dx)?, coord(y.to_f64() + local_dy)?)

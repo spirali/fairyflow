@@ -5,11 +5,13 @@
 //! requested while it is being computed is a real cycle.
 
 use crate::color::Color;
+use crate::coord::Coord;
 use crate::ids::ElementId;
 use crate::model::{
     Anchor, Code, Defaults, Element, ElementKind, Part, Placement, Reference, Relative, Scene,
     Settings, Stack, StackAlign, StackDirection, Stroke,
 };
+use crate::track::{Property, SegmentOrder, sample};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
@@ -19,7 +21,13 @@ const MISSING_IMAGE_SIZE: (f64, f64) = (400.0, 300.0);
 /// A line can be picked up this far from its center, in logical pixels.
 const LINE_HIT_DISTANCE: f64 = 6.0;
 /// Longer dependency chains are refused, so that evaluation cannot run out of stack.
-const MAX_DEPTH: usize = 1000;
+const MAX_DEPTH: usize = 300;
+/// A frame redraws at most this many separate rectangles.
+pub const MAX_CHANGED_RECTS: usize = 8;
+/// With more changes than this, a single rectangle is close enough, and cheaper to find.
+const MAX_RECTS_BEFORE_JOINING: usize = 64;
+/// How far a relation to a dead element may follow others to another moment.
+const MAX_MOMENT_DEPTH: usize = 4;
 
 /// A rectangle in logical slide pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -200,9 +208,21 @@ pub enum Diagnostic {
     MissingFont(String),
     UnknownLanguage(String),
     UnknownTheme(String),
-    MissingImage { path: String, reason: String },
-    MissingTag { element: ElementId, tag: String },
-    MissingLines { element: ElementId },
+    MissingImage {
+        path: String,
+        reason: String,
+    },
+    MissingTag {
+        element: ElementId,
+        tag: String,
+    },
+    MissingLines {
+        element: ElementId,
+    },
+    DeadReference {
+        element: ElementId,
+        target: ElementId,
+    },
 }
 
 impl fmt::Display for Diagnostic {
@@ -227,6 +247,10 @@ impl fmt::Display for Diagnostic {
             Diagnostic::MissingLines { element } => {
                 write!(f, "{element} does not have those lines.")
             }
+            Diagnostic::DeadReference { element, target } => write!(
+                f,
+                "{element} refers to {target}, which is not alive here, so it holds the last known position."
+            ),
         }
     }
 }
@@ -296,7 +320,7 @@ pub enum ResolvedKind {
 }
 
 impl ResolvedKind {
-    fn is_container(&self) -> bool {
+    pub fn is_container(&self) -> bool {
         matches!(self, ResolvedKind::Group | ResolvedKind::Stack)
     }
 }
@@ -332,6 +356,8 @@ pub struct ResolvedElement {
     pub painted: Bounds,
     /// This element's opacity multiplied by that of its ancestors.
     pub opacity: f64,
+    /// False outside the element's lifetime. It is still placed, but not drawn.
+    pub alive: bool,
     pub kind: ResolvedKind,
 }
 
@@ -340,6 +366,8 @@ pub struct ResolvedElement {
 pub struct ResolvedScene {
     pub elements: Vec<ResolvedElement>,
     pub diagnostics: Vec<Diagnostic>,
+    /// The segment position and milliseconds this was evaluated at.
+    pub at: (usize, f64),
     /// Tags and line boxes on the slide are computed from these.
     pub text_metrics: HashMap<ElementId, Arc<TextMetrics>>,
 }
@@ -392,7 +420,7 @@ impl ResolvedScene {
         self.elements
             .iter()
             .rev()
-            .find(|e| !e.kind.is_container() && e.hit(x, y))
+            .find(|e| e.alive && !e.kind.is_container() && e.hit(x, y))
     }
 
     /// The top-level element shown at a point, which is what a click selects.
@@ -452,6 +480,17 @@ impl ResolvedScene {
 
     /// The logical area that differs from `previous`, or `None` if nothing differs.
     pub fn changed_area(&self, previous: &ResolvedScene) -> Option<Bounds> {
+        self.changed_rects(previous)
+            .into_iter()
+            .reduce(Bounds::union)
+    }
+
+    /// The logical rectangles that differ from `previous`, at most `MAX_CHANGED_RECTS`.
+    pub fn changed_areas(&self, previous: &ResolvedScene) -> Vec<Bounds> {
+        merge_rects(self.changed_rects(previous))
+    }
+
+    fn changed_rects(&self, previous: &ResolvedScene) -> Vec<Bounds> {
         let paints = |e: &&ResolvedElement| !e.kind.is_container();
         let index = |scene: &'_ ResolvedScene| -> HashMap<ElementId, usize> {
             scene
@@ -462,23 +501,28 @@ impl ResolvedScene {
                 .collect()
         };
         let (now, before) = (index(self), index(previous));
-        let mut area: Option<Bounds> = None;
-        let mut add = |element: &ResolvedElement| {
-            area = Some(area.map_or(element.painted, |a| a.union(element.painted)));
-        };
+        let mut rects = Vec::new();
         for element in self.elements.iter().filter(paints) {
             match before.get(&element.id).map(|i| &previous.elements[*i]) {
                 Some(old) if same_appearance(old, element) => {}
                 Some(old) => {
-                    add(old);
-                    add(element);
+                    if old.alive {
+                        rects.push(old.painted);
+                    }
+                    if element.alive {
+                        rects.push(element.painted);
+                    }
                 }
-                None => add(element),
+                None => {
+                    if element.alive {
+                        rects.push(element.painted);
+                    }
+                }
             }
         }
         for old in previous.elements.iter().filter(paints) {
-            if !now.contains_key(&old.id) {
-                add(old);
+            if old.alive && !now.contains_key(&old.id) {
+                rects.push(old.painted);
             }
         }
         // Elements in a different relative order paint differently where they
@@ -493,22 +537,58 @@ impl ResolvedScene {
                 .collect()
         };
         if order(self, &before) != order(previous, &now) {
-            for element in self
-                .elements
-                .iter()
-                .chain(&previous.elements)
-                .filter(paints)
-            {
-                add(element);
+            rects.extend(
+                self.elements
+                    .iter()
+                    .chain(&previous.elements)
+                    .filter(paints)
+                    .filter(|e| e.alive)
+                    .map(|e| e.painted),
+            );
+        }
+        rects
+    }
+}
+
+fn area(b: &Bounds) -> f64 {
+    b.w * b.h
+}
+
+/// Joins rectangles while that costs little, until at most `MAX_CHANGED_RECTS` remain.
+fn merge_rects(mut rects: Vec<Bounds>) -> Vec<Bounds> {
+    if rects.len() > MAX_RECTS_BEFORE_JOINING {
+        return rects
+            .into_iter()
+            .reduce(Bounds::union)
+            .into_iter()
+            .collect();
+    }
+    loop {
+        let mut best: Option<(usize, usize, f64)> = None;
+        for i in 0..rects.len() {
+            for j in i + 1..rects.len() {
+                let wasted = area(&rects[i].union(rects[j])) - area(&rects[i]) - area(&rects[j]);
+                if best.is_none_or(|(_, _, w)| wasted < w) {
+                    best = Some((i, j, wasted));
+                }
             }
         }
-        area
+        let Some((i, j, wasted)) = best else {
+            return rects;
+        };
+        if wasted > 0.0 && rects.len() <= MAX_CHANGED_RECTS {
+            return rects;
+        }
+        let joined = rects[i].union(rects[j]);
+        rects.remove(j);
+        rects[i] = joined;
     }
 }
 
 /// Parent indices may shift while the picture stays the same.
 fn same_appearance(a: &ResolvedElement, b: &ResolvedElement) -> bool {
-    a.transform == b.transform
+    a.alive == b.alive
+        && a.transform == b.transform
         && a.local_bounds == b.local_bounds
         && a.opacity == b.opacity
         && a.kind == b.kind
@@ -545,51 +625,123 @@ struct Node<'a> {
     children: Vec<usize>,
 }
 
+/// A moment in a scene.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Moment {
+    segment: usize,
+    t: f64,
+}
+
+/// An element's values at one moment.
+#[derive(Clone, Copy)]
+struct Animated {
+    /// Replaces the placement's two numbers: `x`, `y` or the relation's offset.
+    x: Option<f64>,
+    y: Option<f64>,
+    scale_x: f64,
+    scale_y: f64,
+    rotation: f64,
+    opacity: f64,
+    pivot: Option<(f64, f64)>,
+    needs_size: bool,
+    fill: Option<Color>,
+    stroke_color: Option<Color>,
+    stroke_width: Option<f64>,
+}
+
+impl Animated {
+    fn at(element: &Element, order: &SegmentOrder<'_>, moment: Moment) -> Animated {
+        let value = |property: Property| {
+            element
+                .track(property)
+                .and_then(|track| sample(track, order, moment.segment, moment.t))
+        };
+        let number = |property, fallback: f64| {
+            value(property)
+                .and_then(crate::track::Value::as_number)
+                .unwrap_or(fallback)
+        };
+        let color = |property| value(property).and_then(crate::track::Value::as_color);
+        let transform = element.transform();
+        let pivot = transform.pivot().map(|(x, y)| (x.to_f64(), y.to_f64()));
+        let turns = !transform.is_unscaled_and_unrotated()
+            || [Property::ScaleX, Property::ScaleY, Property::Rotation]
+                .iter()
+                .any(|p| element.tracks().contains_key(p));
+        Animated {
+            x: value(Property::X).and_then(crate::track::Value::as_number),
+            y: value(Property::Y).and_then(crate::track::Value::as_number),
+            scale_x: number(Property::ScaleX, transform.scale_x().to_f64()),
+            scale_y: number(Property::ScaleY, transform.scale_y().to_f64()),
+            rotation: number(Property::Rotation, transform.rotation().to_f64()),
+            opacity: number(Property::Opacity, transform.opacity().to_f64()),
+            pivot,
+            needs_size: turns && pivot.is_none(),
+            fill: color(Property::Fill),
+            stroke_color: color(Property::StrokeColor),
+            stroke_width: value(Property::StrokeWidth).and_then(crate::track::Value::as_number),
+        }
+    }
+
+    fn stroke(&self, stored: Option<Stroke>) -> Option<Stroke> {
+        let width = self.stroke_width.and_then(|w| Coord::from_f64(w).ok());
+        match stored {
+            Some(stroke) => Some(Stroke {
+                color: self.stroke_color.unwrap_or(stroke.color),
+                width: width.filter(|w| *w > Coord::ZERO).unwrap_or(stroke.width),
+            }),
+            None => Some(Stroke {
+                color: self.stroke_color?,
+                width: width.filter(|w| *w > Coord::ZERO)?,
+            }),
+        }
+    }
+
+    fn pivot_for(&self, size: Bounds) -> (f64, f64) {
+        self.pivot.unwrap_or_else(|| size.center())
+    }
+
+    /// The transform of an element about its pivot, placed at `(x, y)`.
+    fn placed(&self, x: f64, y: f64, size: Bounds) -> Affine {
+        let translate = Affine::translate(x, y);
+        if self.scale_x == 1.0 && self.scale_y == 1.0 && self.rotation == 0.0 {
+            return translate;
+        }
+        let (cx, cy) = self.pivot_for(size);
+        translate
+            .then_inner(Affine::translate(cx, cy))
+            .then_inner(Affine::rotate_degrees(self.rotation))
+            .then_inner(Affine::scale(self.scale_x, self.scale_y))
+            .then_inner(Affine::translate(-cx, -cy))
+    }
+}
+
+/// Each laid-out child of a stack, and its position in the stack.
+type ChildPositions = Vec<(usize, (f64, f64))>;
+
+/// A segment, a time's bits, and the scene resolved at that moment.
+type OtherMoment<'a, M> = (usize, u64, Resolver<'a, M>);
+
 struct Resolver<'a, M: Measurer> {
+    scene: &'a Scene,
     nodes: Vec<Node<'a>>,
     by_id: HashMap<&'a ElementId, usize>,
     settings: &'a Settings,
     measurer: &'a M,
-    previous: Option<&'a ResolvedScene>,
+    moment: Moment,
+    moment_depth: usize,
+    animated: Vec<Animated>,
+    alive: Vec<bool>,
+    durations: Vec<u32>,
+    other_moments: Vec<OtherMoment<'a, M>>,
     size: Vec<Slot<Bounds>>,
     local: Vec<Slot<(f64, f64)>>,
     world: Vec<Slot<Affine>>,
     metrics: Vec<Option<Arc<TextMetrics>>>,
-    stack_layouts: HashMap<usize, Vec<(f64, f64)>>,
+    stack_positions: HashMap<usize, ChildPositions>,
     diagnostics: Vec<Diagnostic>,
     stack: Vec<usize>,
     cycle: Option<Vec<ElementId>>,
-}
-
-fn pivot_of(group: &crate::model::Group, size: Bounds) -> (f64, f64) {
-    group
-        .pivot()
-        .map_or_else(|| size.center(), |(x, y)| (x.to_f64(), y.to_f64()))
-}
-
-/// The transform of a group about its pivot, placed at `(x, y)`.
-fn placed(element: &Element, x: f64, y: f64, size: Bounds) -> Affine {
-    let translate = Affine::translate(x, y);
-    let ElementKind::Group(group) = element.kind() else {
-        return translate;
-    };
-    if group.is_unscaled_and_unrotated() {
-        return translate;
-    }
-    let (cx, cy) = pivot_of(group, size);
-    translate
-        .then_inner(Affine::translate(cx, cy))
-        .then_inner(Affine::rotate_degrees(group.rotation().to_f64()))
-        .then_inner(Affine::scale(
-            group.scale_x().to_f64(),
-            group.scale_y().to_f64(),
-        ))
-        .then_inner(Affine::translate(-cx, -cy))
-}
-
-/// Whether the transform of `element` depends on the size of its contents.
-fn transform_needs_size(element: &Element) -> bool {
-    matches!(element.kind(), ElementKind::Group(g) if !g.is_unscaled_and_unrotated() && g.pivot().is_none())
 }
 
 impl<'a, M: Measurer> Resolver<'a, M> {
@@ -597,7 +749,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         scene: &'a Scene,
         settings: &'a Settings,
         measurer: &'a M,
-        previous: Option<&'a ResolvedScene>,
+        moment: Moment,
+        moment_depth: usize,
     ) -> Resolver<'a, M> {
         fn add<'a>(
             nodes: &mut Vec<Node<'a>>,
@@ -628,21 +781,104 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             .map(|(i, n)| (n.element.id(), i))
             .collect();
         let count = nodes.len();
+        let order = scene.segment_order();
+        let animated: Vec<Animated> = nodes
+            .iter()
+            .map(|n| Animated::at(n.element, &order, moment))
+            .collect();
+        let mut alive = Vec::with_capacity(count);
+        for (index, node) in nodes.iter().enumerate() {
+            let (first, last) = scene.lifetime_range(node.element.lifetime());
+            let own = (first..=last).contains(&moment.segment);
+            let inherited = nodes[index].parent.is_none_or(|p: usize| alive[p]);
+            alive.push(own && inherited);
+        }
         Resolver {
+            scene,
             nodes,
             by_id,
             settings,
             measurer,
-            previous,
+            moment,
+            moment_depth,
+            animated,
+            alive,
+            durations: scene.durations(),
+            other_moments: Vec::new(),
             size: (0..count).map(|_| Slot::Empty).collect(),
             local: (0..count).map(|_| Slot::Empty).collect(),
             world: (0..count).map(|_| Slot::Empty).collect(),
             metrics: vec![None; count],
-            stack_layouts: HashMap::new(),
+            stack_positions: HashMap::new(),
             diagnostics: Vec::new(),
             stack: Vec::new(),
             cycle: None,
         }
+    }
+
+    /// The moment nearest to this one at which `node` and its ancestors are alive.
+    fn nearest_alive_moment(&self, node: usize) -> Option<Moment> {
+        let mut first = 0;
+        let mut last = self.scene.segments().len() - 1;
+        let mut current = Some(node);
+        while let Some(index) = current {
+            let (from, to) = self
+                .scene
+                .lifetime_range(self.nodes[index].element.lifetime());
+            first = first.max(from);
+            last = last.min(to);
+            current = self.nodes[index].parent;
+        }
+        if first > last {
+            return None;
+        }
+        Some(if self.moment.segment < first {
+            Moment {
+                segment: first,
+                t: 0.0,
+            }
+        } else {
+            Moment {
+                segment: last,
+                t: f64::from(self.durations[last]),
+            }
+        })
+    }
+
+    /// A target's area and baseline on the slide at another moment.
+    fn elsewhere(
+        &mut self,
+        moment: Moment,
+        target: usize,
+        part: Option<&Part>,
+    ) -> (Bounds, Option<(f64, f64)>) {
+        let key = (moment.segment, moment.t.to_bits());
+        let position = self
+            .other_moments
+            .iter()
+            .position(|(segment, t, _)| (*segment, *t) == key)
+            .unwrap_or_else(|| {
+                self.other_moments.push((
+                    key.0,
+                    key.1,
+                    Resolver::new(
+                        self.scene,
+                        self.settings,
+                        self.measurer,
+                        moment,
+                        self.moment_depth + 1,
+                    ),
+                ));
+                self.other_moments.len() - 1
+            });
+        let other = &mut self.other_moments[position].2;
+        let size = other.size(target);
+        let (rect, baseline, _) = other.part_of(target, part, size);
+        let world = other.world(target);
+        (
+            world.apply_bounds(rect),
+            baseline.map(|b| world.apply(rect.x, b)),
+        )
     }
 
     fn report_cycle(&mut self, node: usize) {
@@ -742,6 +978,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 let children = self.nodes[node].children.clone();
                 let mut area: Option<Bounds> = None;
                 for child in children {
+                    if !self.alive[child] && self.moment_depth <= MAX_MOMENT_DEPTH {
+                        continue;
+                    }
                     let bounds = self.in_parent(child);
                     area = Some(area.map_or(bounds, |a| a.union(bounds)));
                 }
@@ -756,13 +995,22 @@ impl<'a, M: Measurer> Resolver<'a, M> {
 
     /// Lays out a stack's children, recording each one's position.
     fn stack_size(&mut self, node: usize, stack: &Stack) -> Bounds {
-        let children = self.nodes[node].children.clone();
-        let boxes: Vec<Bounds> = children
+        // Without reservation, only the living take up room.
+        let laid_out: Vec<usize> = self.nodes[node]
+            .children
+            .clone()
+            .into_iter()
+            .filter(|child| {
+                stack.reserve() || self.alive[*child] || self.moment_depth > MAX_MOMENT_DEPTH
+            })
+            .collect();
+        let boxes: Vec<Bounds> = laid_out
             .iter()
             .map(|child| {
-                let element = self.nodes[*child].element;
                 let size = self.size(*child);
-                placed(element, 0.0, 0.0, size).apply_bounds(size)
+                self.animated[*child]
+                    .placed(0.0, 0.0, size)
+                    .apply_bounds(size)
             })
             .collect();
         let row = stack.direction() == StackDirection::Row;
@@ -786,7 +1034,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             });
             cursor += main(visual) + gap;
         }
-        self.stack_layouts.insert(node, positions);
+        let positions: Vec<(usize, (f64, f64))> = laid_out.into_iter().zip(positions).collect();
+        self.stack_positions.insert(node, positions);
         let length = if boxes.is_empty() { 0.0 } else { cursor - gap };
         if row {
             Bounds::new(0.0, 0.0, length, extent)
@@ -799,7 +1048,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     fn in_parent(&mut self, node: usize) -> Bounds {
         let (x, y) = self.local(node);
         let size = self.size(node);
-        placed(self.nodes[node].element, x, y, size).apply_bounds(size)
+        self.animated[node].placed(x, y, size).apply_bounds(size)
     }
 
     /// An element's position in its parent's coordinates.
@@ -828,44 +1077,36 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             && matches!(self.nodes[p].element.kind(), ElementKind::Stack(_))
         {
             self.size(p);
-            let index = self.nodes[p]
-                .children
-                .iter()
-                .position(|c| *c == node)
-                .expect("a child is listed by its parent");
             return self
-                .stack_layouts
+                .stack_positions
                 .get(&p)
-                .and_then(|l| l.get(index).copied())
-                .unwrap_or((0.0, 0.0));
+                .and_then(|l| l.iter().find(|(child, _)| *child == node))
+                .map_or((0.0, 0.0), |(_, position)| *position);
         }
-        let element = self.nodes[node].element;
-        match element.placement() {
-            Placement::Absolute { x, y } => (x.to_f64(), y.to_f64()),
+        let animated = self.animated[node];
+        match self.nodes[node].element.placement() {
+            Placement::Absolute { x, y } => (
+                animated.x.unwrap_or_else(|| x.to_f64()),
+                animated.y.unwrap_or_else(|| y.to_f64()),
+            ),
             Placement::Relative(relative) => {
                 let Some((tx, ty)) = self.target_point(node, relative) else {
-                    return self.last_position(node);
+                    let (x, y) = relative.held.unwrap_or_default();
+                    return (x.to_f64(), y.to_f64());
                 };
                 let size = self.size(node);
-                let visual = placed(element, 0.0, 0.0, size).apply_bounds(size);
+                let visual = animated.placed(0.0, 0.0, size).apply_bounds(size);
                 let (ox, oy) = visual.anchor(relative.own_anchor);
                 (
-                    tx + relative.dx.to_f64() - ox,
-                    ty + relative.dy.to_f64() - oy,
+                    tx + animated.x.unwrap_or_else(|| relative.dx.to_f64()) - ox,
+                    ty + animated.y.unwrap_or_else(|| relative.dy.to_f64()) - oy,
                 )
             }
         }
     }
 
-    /// Where an element was when its relation last resolved.
-    fn last_position(&self, node: usize) -> (f64, f64) {
-        self.previous
-            .and_then(|p| p.get(self.nodes[node].element.id()))
-            .map_or((0.0, 0.0), |e| (e.local.x, e.local.y))
-    }
-
     /// The point a relation refers to, in the coordinates of `node`'s parent.
-    /// `None` means it refers to a tag that is gone and the element should stay put.
+    /// `None` means it refers to a tag that is gone and a position is held for it.
     fn target_point(&mut self, node: usize, relative: &Relative) -> Option<(f64, f64)> {
         let parent = self.nodes[node].parent;
         let (id, part) = match &relative.reference {
@@ -880,16 +1121,30 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let Some(&target) = self.by_id.get(id) else {
             return Some((0.0, 0.0));
         };
+        // Nothing may be taken from a dead element's current moment: it is read
+        // where it was last alive, so the answer depends only on the document.
+        if !self.alive[target]
+            && self.moment_depth < MAX_MOMENT_DEPTH
+            && let Some(moment) = self.nearest_alive_moment(target)
+        {
+            self.diagnostics.push(Diagnostic::DeadReference {
+                element: self.nodes[node].element.id().clone(),
+                target: id.clone(),
+            });
+            let (rect, baseline) = self.elsewhere(moment, target, part.as_ref());
+            let point = match (relative.anchor, baseline) {
+                (Anchor::Baseline, Some(point)) => point,
+                _ => rect.anchor(relative.anchor),
+            };
+            return Some(self.world_to_parent(parent, point));
+        }
         let size = self.size(target);
         let (rect, baseline, found) = self.part_of(target, part.as_ref(), size);
-        let remembered = self
-            .previous
-            .is_some_and(|p| p.get(self.nodes[node].element.id()).is_some());
-        if !found && remembered {
+        if !found && relative.held.is_some() {
             return None;
         }
         let (x, y) = self.local(target);
-        let local = placed(self.nodes[target].element, x, y, size);
+        let local = self.animated[target].placed(x, y, size);
         let sibling = self.nodes[target].parent == parent;
         let to_space = if sibling {
             local
@@ -969,33 +1224,36 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         self.world[node] = Slot::InProgress;
         let above = self.parent_world(node);
         let (x, y) = self.local(node);
-        let element = self.nodes[node].element;
-        let size = if transform_needs_size(element) {
+        let animated = self.animated[node];
+        let size = if animated.needs_size {
             self.size(node)
         } else {
             Bounds::default()
         };
-        let value = above.then_inner(placed(element, x, y, size));
+        let value = above.then_inner(animated.placed(x, y, size));
         self.world[node] = Slot::Done(value);
         self.leave();
         value
     }
 
     fn resolve_kind(&mut self, node: usize) -> ResolvedKind {
+        let animated = self.animated[node];
         match self.nodes[node].element.kind() {
             ElementKind::Rect(rect) => ResolvedKind::Rect {
-                fill: rect.fill(),
-                stroke: rect.stroke(),
+                fill: animated.fill.unwrap_or(rect.fill()),
+                stroke: animated.stroke(rect.stroke()),
                 corner_radius: rect.corner_radius().to_f64(),
             },
             ElementKind::Ellipse(ellipse) => ResolvedKind::Ellipse {
-                fill: ellipse.fill(),
-                stroke: ellipse.stroke(),
+                fill: animated.fill.or(ellipse.fill()),
+                stroke: animated.stroke(ellipse.stroke()),
             },
             ElementKind::Line(line) => ResolvedKind::Line {
                 dx: line.dx().to_f64(),
                 dy: line.dy().to_f64(),
-                stroke: line.stroke(),
+                stroke: animated
+                    .stroke(Some(line.stroke()))
+                    .unwrap_or(line.stroke()),
             },
             ElementKind::Text(text) => ResolvedKind::Text {
                 markup: text.markup().to_string(),
@@ -1011,10 +1269,12 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 
     fn painted_margin(&mut self, node: usize) -> f64 {
+        let animated = self.animated[node];
+        let half = |stroke: Option<Stroke>| stroke.map_or(0.0, |s| s.width.to_f64() / 2.0);
         match self.nodes[node].element.kind() {
-            ElementKind::Rect(r) => r.stroke().map_or(0.0, |s| s.width.to_f64() / 2.0),
-            ElementKind::Ellipse(e) => e.stroke().map_or(0.0, |s| s.width.to_f64() / 2.0),
-            ElementKind::Line(l) => l.stroke().width.to_f64() / 2.0,
+            ElementKind::Rect(r) => half(animated.stroke(r.stroke())),
+            ElementKind::Ellipse(e) => half(animated.stroke(e.stroke())),
+            ElementKind::Line(l) => half(animated.stroke(Some(l.stroke()))),
             ElementKind::Text(_) | ElementKind::Code(_) => self
                 .text_metrics(node)
                 .map_or(0.0, |metrics| metrics.max_font_size / 4.0),
@@ -1034,15 +1294,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let (x, y) = self.local(node);
         let local_bounds = self.size(node);
         let transform = self.world(node);
-        let (mut own_opacity, mut scale_x, mut scale_y, mut rotation) = (1.0, 1.0, 1.0, 0.0);
-        let (mut pivot_x, mut pivot_y) = local_bounds.center();
-        if let ElementKind::Group(group) = element.kind() {
-            (pivot_x, pivot_y) = pivot_of(group, local_bounds);
-            own_opacity = group.opacity().to_f64();
-            scale_x = group.scale_x().to_f64();
-            scale_y = group.scale_y().to_f64();
-            rotation = group.rotation().to_f64();
-        }
+        let animated = self.animated[node];
+        let (own_opacity, scale_x, scale_y, rotation) = (
+            animated.opacity,
+            animated.scale_x,
+            animated.scale_y,
+            animated.rotation,
+        );
+        let (pivot_x, pivot_y) = animated.pivot_for(local_bounds);
         let opacity = inherited_opacity * own_opacity;
         let margin = self.painted_margin(node);
         let kind = self.resolve_kind(node);
@@ -1069,6 +1328,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             bounds: transform.apply_bounds(local_bounds),
             painted: transform.apply_bounds(local_bounds.expanded(margin)),
             opacity,
+            alive: self.alive[node],
             kind,
         });
         for child in self.nodes[node].children.clone() {
@@ -1077,8 +1337,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 }
 
-/// Resolves `scene` at a point in time. Scenes have a single state until cues
-/// arrive in M4, so `segment` and `t` have no effect yet.
+/// Resolves `scene` at a moment: a segment's position and milliseconds into it.
+/// The result depends on nothing else.
 pub fn evaluate<M: Measurer>(
     scene: &Scene,
     settings: &Settings,
@@ -1086,21 +1346,15 @@ pub fn evaluate<M: Measurer>(
     t: f64,
     measurer: &M,
 ) -> ResolvedScene {
-    evaluate_after(None, scene, settings, segment, t, measurer)
-}
-
-/// Like `evaluate`, with an earlier result of the same scene, so that a relation
-/// to a tag that has gone away keeps the position it had.
-pub fn evaluate_after<M: Measurer>(
-    previous: Option<&ResolvedScene>,
-    scene: &Scene,
-    settings: &Settings,
-    _segment: usize,
-    _t: f64,
-    measurer: &M,
-) -> ResolvedScene {
-    let mut resolver = Resolver::new(scene, settings, measurer, previous);
-    let mut out = ResolvedScene::default();
+    let moment = Moment {
+        segment: segment.min(scene.segments().len() - 1),
+        t,
+    };
+    let mut resolver = Resolver::new(scene, settings, measurer, moment, 0);
+    let mut out = ResolvedScene {
+        at: (moment.segment, moment.t),
+        ..ResolvedScene::default()
+    };
     let roots: Vec<usize> = (0..resolver.nodes.len())
         .filter(|n| resolver.nodes[*n].parent.is_none())
         .collect();
@@ -1109,9 +1363,15 @@ pub fn evaluate_after<M: Measurer>(
         resolver.emit(root, None, &outermost, 1.0, &mut out);
     }
     let mut seen = HashSet::new();
+    let from_other_moments = resolver
+        .other_moments
+        .iter()
+        .flat_map(|(_, _, other)| other.diagnostics.iter().cloned())
+        .collect::<Vec<_>>();
     out.diagnostics = resolver
         .diagnostics
         .into_iter()
+        .chain(from_other_moments)
         .filter(|d| seen.insert(d.clone()))
         .collect();
     out
@@ -1120,7 +1380,15 @@ pub fn evaluate_after<M: Measurer>(
 /// The elements of a relation cycle, if the scene has one.
 pub(crate) fn find_cycle(scene: &Scene) -> Option<Vec<ElementId>> {
     let settings = Settings::default();
-    let mut resolver = Resolver::new(scene, &settings, &NullMeasurer, None);
+    // Beyond the limit, a dead element counts as alive, so every dependency is seen.
+    let moment = Moment { segment: 0, t: 0.0 };
+    let mut resolver = Resolver::new(
+        scene,
+        &settings,
+        &NullMeasurer,
+        moment,
+        MAX_MOMENT_DEPTH + 1,
+    );
     for node in 0..resolver.nodes.len() {
         resolver.world(node);
         resolver.size(node);

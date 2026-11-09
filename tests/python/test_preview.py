@@ -160,3 +160,26 @@ def test_many_random_previews_change_nothing(editor, rects):
     assert files_of(editor.project) == before
     assert rects.state["can_undo"] == undo_before
     assert rects.value("len(scene.elements)") == "3"
+
+
+def _glow(console, text):
+    console.send(type="console_preview", text=text)
+    return [b["id"] for b in console.wait_for("console_preview")["bounds"]]
+
+
+def test_a_key_glows_and_changes_nothing(console):
+    console.ok("Rect(x=100, y=100, w=10, h=10)")
+    assert _glow(console, "rect1.key(x=5, at=0)") == ["rect1"]
+    assert console.value("rect1.keys('x')") == "[]"
+
+
+def test_a_lifetime_change_glows_and_changes_nothing(console):
+    console.ok("cue()")
+    console.ok("Rect(x=100, y=100, w=10, h=10)")
+    assert _glow(console, "rect1.born = 2") == ["rect1"]
+    assert console.value("rect1.born") == "None"
+
+
+def test_adding_a_cue_previews_without_changing_anything(console):
+    assert _glow(console, "cue()") == []
+    assert len(console.state["segments"]) == 1

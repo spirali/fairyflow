@@ -103,7 +103,7 @@ test("renaming keeps the automatic ID visible", async ({ page }) => {
   await editor.stop();
 });
 
-test("a name already in use is refused with a reason", async ({ page }) => {
+async function twoRects(page: Page) {
   const editor = await launch();
   await open(page, editor);
   await page.keyboard.press("r");
@@ -113,8 +113,42 @@ test("a name already in use is refused with a reason", async ({ page }) => {
   const field = page.getByLabel("Name");
   await field.fill("rect1");
   await field.press("Enter");
-  await expect(page.getByRole("status")).toContainText("already used");
-  await expect(elementRow(page, "rect2")).not.toContainText("rect1");
+  return { editor, field };
+}
+
+test("a name already in use is refused next to its row", async ({ page }) => {
+  const { editor, field } = await twoRects(page);
+  const error = page.getByTestId("rename-error");
+  await expect(error).toContainText("already used");
+  await expect(page.getByRole("status")).toHaveCount(0);
+  const row = (await elementRow(page, "rect2").boundingBox())!;
+  const shown = (await error.boundingBox())!;
+  expect(shown.y).toBeGreaterThanOrEqual(row.y);
+  expect(shown.y).toBeLessThan(row.y + row.height + 12);
+  expect(shown.x).toBeLessThan(row.x + row.width);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("rect1");
+  await editor.stop();
+});
+
+test("a refused name can be corrected in place", async ({ page }) => {
+  const { editor, field } = await twoRects(page);
+  await expect(page.getByTestId("rename-error")).toBeVisible();
+  await page.keyboard.insertText("title");
+  await expect(page.getByTestId("rename-error")).toHaveCount(0);
+  await field.press("Enter");
+  await expect(elementRow(page, "rect2")).toContainText("title");
+  await expect(page.getByTestId("rename-error")).toHaveCount(0);
+  await editor.stop();
+});
+
+test("Escape leaves a refused rename with the old name", async ({ page }) => {
+  const { editor, field } = await twoRects(page);
+  await expect(page.getByTestId("rename-error")).toBeVisible();
+  await field.press("Escape");
+  await expect(page.getByTestId("rename-error")).toHaveCount(0);
+  await expect(page.getByLabel("Name")).toHaveCount(0);
+  await expect(elementRow(page, "rect2")).toContainText("rect2");
   await editor.stop();
 });
 

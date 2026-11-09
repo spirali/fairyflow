@@ -21,6 +21,7 @@ ANCHORS = (
     "bottom_right",
 )
 SLIDE = "$slide"
+_TRANSFORM_DEFAULTS = {"scale_x": 1, "scale_y": 1, "rotation": 0, "opacity": 1}
 
 
 def _number(value: float) -> float | int:
@@ -78,8 +79,8 @@ class Context:
     def summary(self) -> str | None:
         parts = []
         for action, count in self.counts.items():
-            noun = "scene" if action.endswith(" scene") else "element"
-            verb = action.removesuffix(" scene")
+            noun = "scene" if action.endswith(" scene") else "cue" if action.endswith(" cue") else "element"
+            verb = action.removesuffix(" scene").removesuffix(" cue")
             parts.append(f"{verb} {count} {noun}{'' if count == 1 else 's'}")
         return ", ".join(parts) or None
 
@@ -223,17 +224,41 @@ def _field(key: str, kinds: tuple[str, ...]):
     return property(getter, setter)
 
 
+def _paint_field():
+    kinds = ("rect", "ellipse")
+
+    def getter(self):
+        self._data_of(kinds, "fill")
+        return self._value_of("fill")
+
+    def setter(self, value):
+        self._data_of(kinds, "fill")
+        if self._ctx.doc.is_animated(self._scene, self._id, ["fill"]):
+            self._edit(fill=value)
+        else:
+            self._write(fill=value)
+
+    return property(getter, setter)
+
+
 def _stroke_field(kinds: tuple[str, ...]):
+    names = ["stroke_color", "stroke_width"]
+
     def getter(self):
         stroke = self._data_of(kinds, "stroke").get("stroke")
-        return None if stroke is None else (stroke["color"], _number(stroke["width"]))
+        if stroke is None and not self._ctx.doc.is_animated(self._scene, self._id, names):
+            return None
+        return (self._value_of("stroke_color"), _number(self._value_of("stroke_width")))
 
     def setter(self, value):
         self._data_of(kinds, "stroke")
         if value is None:
             self._write(stroke=None)
+            return
+        color, width = value
+        if self._ctx.doc.is_animated(self._scene, self._id, names):
+            self._edit(stroke_color=color, stroke_width=width)
         else:
-            color, width = value
             self._write(stroke={"color": color, "width": width})
 
     return property(getter, setter)
@@ -344,7 +369,7 @@ class Element(_Anchored):
         self._set_size("h", 3, value)
 
     corner_radius = _field("corner_radius", ("rect",))
-    fill = _field("fill", ("rect", "ellipse"))
+    fill = _paint_field()
     stroke = _stroke_field(("rect", "ellipse", "line"))
     markup = _field("markup", ("text",))
     source = _field("source", ("code",))
@@ -353,7 +378,6 @@ class Element(_Anchored):
     font = _field("font", ("code",))
     size = _field("size", ("code",))
     path = _field("path", ("image",))
-    opacity = _field("opacity", ("group",))
     direction = _field("direction", ("stack",))
     align = _field("align", ("stack",))
     gap = _field("gap", ("stack",))
@@ -379,36 +403,59 @@ class Element(_Anchored):
         self._data_of(("line",), "y2")
         self._write(dy=value - self.y)
 
+    def _edit(self, **changes) -> None:
+        self._ctx.doc.edit(self._scene, self._id, json.dumps(changes))
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    def _value_of(self, name: str):
+        return json.loads(self._ctx.doc.value_of(self._scene, self._id, name))
+
+    def _hold_pivot(self, data: dict) -> dict:
+        """The pivot a group needs so that moving a child does not shift the rest."""
+        if data["kind"] != "group" or data.get("pivot_x") is not None:
+            return {}
+        x, y, w, h = self._ctx.doc.local_bounds(self._scene, self._id)
+        return {"pivot_x": x + w / 2, "pivot_y": y + h / 2}
+
     def _write_transform(self, **changes) -> None:
-        """Keeps the pivot steady while a group is transformed, and only then."""
         data = self._data()
-        merged = {**data, **changes}
+        if self._ctx.doc.is_animated(self._scene, self._id, list(changes)):
+            pivot = self._hold_pivot(data) if set(changes) - {"opacity"} else {}
+            if pivot:
+                self._ctx.doc.set_transform(self._scene, self._id, json.dumps(pivot))
+            self._edit(**changes)
+            return
+        merged = {**_TRANSFORM_DEFAULTS, **data, **changes}
         if (merged["scale_x"], merged["scale_y"], merged["rotation"]) == (1, 1, 0):
             changes |= {"pivot_x": None, "pivot_y": None}
-        elif data.get("pivot_x") is None:
-            x, y, w, h = self._ctx.doc.local_bounds(self._scene, self._id)
-            changes |= {"pivot_x": x + w / 2, "pivot_y": y + h / 2}
-        self._write(**changes)
+        else:
+            changes |= self._hold_pivot(data)
+        self._ctx.doc.set_transform(self._scene, self._id, json.dumps(changes))
+        self._ctx.touch(self._scene, self._id, "changed")
 
     @property
     def rotation(self):
-        return _number(self._data_of(("group",), "rotation")["rotation"])
+        return _number(self._value_of("rotation"))
 
     @rotation.setter
     def rotation(self, value):
-        self._data_of(("group",), "rotation")
         self._write_transform(rotation=value)
 
     @property
+    def opacity(self):
+        return _number(self._value_of("opacity"))
+
+    @opacity.setter
+    def opacity(self, value):
+        self._write_transform(opacity=value)
+
+    @property
     def scale(self):
-        data = self._data_of(("group",), "scale")
-        if data["scale_x"] == data["scale_y"]:
-            return _number(data["scale_x"])
-        return (_number(data["scale_x"]), _number(data["scale_y"]))
+        sx, sy = self._value_of("scale_x"), self._value_of("scale_y")
+        return _number(sx) if sx == sy else (_number(sx), _number(sy))
 
     @scale.setter
     def scale(self, value):
-        self._data_of(("group",), "scale")
         sx, sy = value if isinstance(value, (tuple, list)) else (value, value)
         self._write_transform(scale_x=sx, scale_y=sy)
 
@@ -437,6 +484,93 @@ class Element(_Anchored):
     def lines(self, first: int, last: int) -> Part:
         self._data_of(("code",), "lines")
         return Part(self, lines=(first, last))
+
+    def _segment(self, value) -> int:
+        return _segment_position(self._ctx, self._scene, value)
+
+    @property
+    def born(self):
+        first, _ = self._ctx.doc.lifetime(self._scene, self._id)
+        return None if first is None else first + 1
+
+    @born.setter
+    def born(self, value):
+        _, last = self._ctx.doc.lifetime(self._scene, self._id)
+        first = None if value is None else self._segment(value)
+        self._ctx.doc.set_lifetime(self._scene, self._id, first, last)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @property
+    def dies(self):
+        _, last = self._ctx.doc.lifetime(self._scene, self._id)
+        return None if last is None else last + 1
+
+    @dies.setter
+    def dies(self, value):
+        first, _ = self._ctx.doc.lifetime(self._scene, self._id)
+        last = None if value is None else self._segment(value)
+        self._ctx.doc.set_lifetime(self._scene, self._id, first, last)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @property
+    def alive(self) -> bool:
+        return self._ctx.doc.alive(self._scene, self._id)
+
+    def always(self) -> None:
+        self._ctx.doc.set_lifetime(self._scene, self._id, None, None)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    def born_here(self, fade=0.3) -> None:
+        fade_ms = None if fade is None else round(fade * 1000)
+        self._ctx.doc.born_here(self._scene, self._id, fade_ms)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    def key(self, *, at=None, segment=None, ease=None, **values) -> None:
+        unknown = set(values) - _KEYABLE
+        if unknown:
+            raise TypeError(f"{sorted(unknown)[0]} cannot be animated")
+        if not values:
+            raise TypeError("key() needs at least one property, such as x=100")
+        doc = self._ctx.doc
+        changes = dict(values)
+        if "scale" in changes:
+            scale = changes.pop("scale")
+            sx, sy = scale if isinstance(scale, (tuple, list)) else (scale, scale)
+            changes |= {"scale_x": sx, "scale_y": sy}
+        if changes.keys() & {"x", "y"}:
+            now_x, now_y = doc.position(self._scene, self._id)
+            target_x = changes.pop("x", now_x)
+            target_y = changes.pop("y", now_y)
+            slot_x, slot_y, moves_x, moves_y = doc.position_slots(
+                self._scene, self._id, target_x - now_x, target_y - now_y
+            )
+            if "x" in values or moves_x:
+                changes["x"] = slot_x
+            if "y" in values or moves_y:
+                changes["y"] = slot_y
+        if changes.keys() & {"scale_x", "scale_y", "rotation"}:
+            pivot = self._hold_pivot(self._data())
+            if pivot:
+                doc.set_transform(self._scene, self._id, json.dumps(pivot))
+        index = None if segment is None else self._segment(segment)
+        ms = None if at is None else at * 1000
+        for name, value in changes.items():
+            doc.set_key(self._scene, self._id, name, json.dumps(value), index, ms, ease)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    def keys(self, name: str) -> list:
+        found = []
+        for index, ms, value, ease in self._ctx.doc.keys(self._scene, self._id, name):
+            parsed = json.loads(value)
+            shown = _number(parsed) if isinstance(parsed, (int, float)) else parsed
+            found.append((index + 1, ms / 1000, shown, ease.replace("_", "-")))
+        return found
+
+    def clear_key(self, name: str, at=None, segment=None) -> None:
+        index = None if segment is None else self._segment(segment)
+        ms = None if at is None else at * 1000
+        self._ctx.doc.clear_key(self._scene, self._id, name, index, ms)
+        self._ctx.touch(self._scene, self._id, "changed")
 
     def place(self, x, y) -> None:
         self._ctx.doc.place(self._scene, self._id, x, y)
@@ -495,6 +629,128 @@ class Element(_Anchored):
         return f"<{self.kind} {self._id}>"
 
 
+_KEYABLE = {
+    "x",
+    "y",
+    "scale",
+    "scale_x",
+    "scale_y",
+    "rotation",
+    "opacity",
+    "fill",
+    "stroke_color",
+    "stroke_width",
+}
+
+
+def _segment_position(ctx: Context, scene: str, value) -> int:
+    """The 0-based position of a segment given as a 1-based number or a cue name."""
+    segments = ctx.doc.segments(scene)
+    if isinstance(value, str):
+        for index, (cue, _) in enumerate(segments):
+            if cue == value:
+                return index
+        raise LookupError(f"no cue called {value}")
+    if not 1 <= value <= len(segments):
+        raise ValueError(f"this scene has segments 1 to {len(segments)}, not {value}")
+    return value - 1
+
+
+class Segment:
+    __slots__ = ("_ctx", "_scene", "_index")
+
+    def __init__(self, ctx: Context, scene: str, index: int):
+        self._ctx = ctx
+        self._scene = scene
+        self._index = index
+
+    @property
+    def number(self) -> int:
+        return self._index + 1
+
+    @property
+    def cue(self) -> str | None:
+        return self._ctx.doc.segments(self._scene)[self._index][0]
+
+    @cue.setter
+    def cue(self, name: str | None):
+        self._ctx.doc.rename_cue(self._scene, self._index, name)
+        self._ctx.counts["renamed cue"] += 1
+
+    @property
+    def duration(self):
+        return _number(self._ctx.doc.segments(self._scene)[self._index][1] / 1000)
+
+    def delete_cue(self) -> None:
+        self._ctx.doc.delete_cue(self._scene, self._index)
+        self._ctx.counts["deleted cue"] += 1
+
+    def __repr__(self) -> str:
+        cue = self.cue
+        return f"<segment {self.number}{'' if cue is None else ' ' + cue}>"
+
+
+class Segments:
+    __slots__ = ("_ctx", "_scene")
+
+    def __init__(self, ctx: Context, scene: str):
+        self._ctx = ctx
+        self._scene = scene
+
+    def _count(self) -> int:
+        return len(self._ctx.doc.segments(self._scene))
+
+    def __len__(self) -> int:
+        return self._count()
+
+    def __iter__(self):
+        return (Segment(self._ctx, self._scene, i) for i in range(self._count()))
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            return Segment(self._ctx, self._scene, _segment_position(self._ctx, self._scene, key))
+        count = self._count()
+        index = key + count if key < 0 else key
+        if not 0 <= index < count:
+            raise IndexError("no such segment")
+        return Segment(self._ctx, self._scene, index)
+
+    def __repr__(self) -> str:
+        return repr(list(self))
+
+
+class Playhead:
+    """Where in the current scene's timeline commands act."""
+
+    __slots__ = ("_ctx",)
+
+    def __init__(self, ctx: Context):
+        self._ctx = ctx
+
+    @property
+    def segment(self) -> int:
+        return self._ctx.doc.playhead()[0] + 1
+
+    @segment.setter
+    def segment(self, value):
+        self.go(value, self.time)
+
+    @property
+    def time(self):
+        return _number(self._ctx.doc.playhead()[1] / 1000)
+
+    @time.setter
+    def time(self, value):
+        self.go(self.segment, value)
+
+    def go(self, segment, time=0) -> None:
+        index = _segment_position(self._ctx, self._ctx.doc.current_scene(), segment)
+        self._ctx.doc.set_playhead(index, time * 1000)
+
+    def __repr__(self) -> str:
+        return f"<playhead at segment {self.segment}, {self.time} s>"
+
+
 def _flatten(elements) -> list[Element]:
     """Accepts elements and collections mixed together."""
     flat: list[Element] = []
@@ -533,30 +789,13 @@ def _group(ctx: Context, scene: str, elements: list[Element], name) -> Element:
     return Element(ctx, scene, group)
 
 
-def _multiply_alpha(color: str, opacity: float) -> str:
-    alpha = round(int(color[7:9], 16) * opacity)
-    return f"{color[:7]}{alpha:02x}"
-
-
 def _bake_opacity(group: Element, opacity: float) -> None:
-    children = list(group.children)
-    unable = [c for c in children if c.kind in ("text", "code", "image", "stack")]
-    if unable:
-        raise ValueError(
-            f"{unable[0].id} cannot carry this group's opacity; set the group's opacity to 1 first"
+    """Every kind has an opacity of its own, so children can take the group's on."""
+    for child in group.children:
+        own = child._data().get("opacity", 1)
+        child._ctx.doc.set_transform(
+            child._scene, child._id, json.dumps({"opacity": own * opacity})
         )
-    for child in children:
-        data = child._data()
-        if data["kind"] == "group":
-            child._write(opacity=data["opacity"] * opacity)
-            continue
-        changes = {}
-        if data.get("fill"):
-            changes["fill"] = _multiply_alpha(data["fill"], opacity)
-        if data.get("stroke"):
-            stroke = data["stroke"]
-            changes["stroke"] = {**stroke, "color": _multiply_alpha(stroke["color"], opacity)}
-        child._write(**changes)
 
 
 def _ungroup(element: Element, data: dict) -> Collection:
@@ -566,6 +805,12 @@ def _ungroup(element: Element, data: dict) -> Collection:
         raise ValueError(
             "a scaled or rotated group cannot be ungrouped, because its children cannot "
             "carry those transforms; reset them first"
+        )
+    moving = {"x", "y", "scale_x", "scale_y", "rotation", "opacity"} & set(data.get("tracks", {}))
+    if is_group and moving:
+        raise ValueError(
+            "an animated group cannot be ungrouped, because its children cannot "
+            f"carry its {sorted(moving)[0]} track"
         )
     if is_group and data["opacity"] != 1:
         _bake_opacity(element, data["opacity"])
@@ -656,6 +901,41 @@ class Collection:
     def delete(self) -> None:
         for element in self._elements:
             element.delete()
+
+    def key(self, **options) -> None:
+        for element in self._elements:
+            element.key(**options)
+
+    def always(self) -> None:
+        for element in self._elements:
+            element.always()
+
+    def born_here(self, fade=0.3) -> None:
+        for element in self._elements:
+            element.born_here(fade)
+
+    def stagger_births(self, start=None, order="top", cues=False) -> None:
+        if not self._elements:
+            return
+        boxes = {e: e._box() for e in self._elements}
+        keys = {
+            "top": lambda e: (boxes[e][1], boxes[e][0]),
+            "left": lambda e: (boxes[e][0], boxes[e][1]),
+            "id": lambda e: (e._id.rstrip("0123456789"), int(e._id[len(e._id.rstrip("0123456789")):])),
+        }
+        if order not in keys:
+            raise ValueError(f"unknown order {order!r}")
+        ordered = sorted(self._elements, key=keys[order])
+        first = ordered[0]
+        ctx, scene = first._ctx, first._scene
+        begin = ctx.doc.playhead()[0] if start is None else _segment_position(ctx, scene, start)
+        needed = begin + len(ordered) - len(ctx.doc.segments(scene))
+        if needed > 0 and not cues:
+            raise ValueError(f"{needed} more segments are needed; pass cues=True to add them")
+        for _ in range(needed):
+            ctx.doc.append_segment(scene)
+        for offset, element in enumerate(ordered):
+            element.born = begin + offset + 1
 
     def group(self, name=None) -> Element:
         if not self._elements:
@@ -762,6 +1042,10 @@ class SceneRef:
     def name(self, value: str):
         self._ctx.doc.rename_scene(self._id, value)
         self._ctx.counts["renamed scene"] += 1
+
+    @property
+    def segments(self) -> Segments:
+        return Segments(self._ctx, self._id)
 
     @property
     def elements(self) -> Collection:
@@ -973,6 +1257,14 @@ class Slide(_Anchored):
         return "<slide>"
 
 
+def _cue_function(ctx: Context):
+    def cue(name=None) -> None:
+        ctx.doc.add_cue(name)
+        ctx.counts["added cue"] += 1
+
+    return cue
+
+
 def bindings(ctx: Context) -> dict:
     """The names every command starts with, for the current scene."""
     current = ctx.doc.current_scene()
@@ -982,6 +1274,8 @@ def bindings(ctx: Context) -> dict:
         "sel": Collection((Element(ctx, current, e) for e in ctx.doc.selection()), ctx),
         "project": Project(ctx),
         "slide": Slide(ctx),
+        "playhead": Playhead(ctx),
+        "cue": _cue_function(ctx),
         "grid": scene.grid,
     }
     for constructor in ("Rect", "Ellipse", "Line", "Text", "Code", "Image", "Group", "Stack"):

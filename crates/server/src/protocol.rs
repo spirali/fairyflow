@@ -99,6 +99,44 @@ pub enum ClientMessage {
     EditorSetLanguage {
         language: String,
     },
+    Seek {
+        segment: String,
+        ms: f64,
+    },
+    GoSegment {
+        index: u32,
+    },
+    StepFrames {
+        count: i32,
+    },
+    GoKey {
+        forward: bool,
+    },
+    GoEdge {
+        end: bool,
+    },
+    Play,
+    Next,
+    Back,
+    SetRecord {
+        on: bool,
+    },
+    AddCue,
+    RenameCue {
+        segment: String,
+        name: Option<String>,
+    },
+    DeleteCue {
+        segment: String,
+    },
+    SetLifetime {
+        id: String,
+        from: Option<u32>,
+        to: Option<u32>,
+    },
+    BornHere {
+        fade: bool,
+    },
     EditorCommit,
     EditorCancel,
 }
@@ -149,6 +187,28 @@ pub struct TreeRow {
     pub name: Option<String>,
     pub kind: String,
     pub children: Vec<TreeRow>,
+    /// The segment positions it is born in and dies at the end of, if not the scene's ends.
+    pub born: Option<u32>,
+    pub dies: Option<u32>,
+    pub alive: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SegmentRow {
+    pub id: String,
+    pub cue: Option<String>,
+    pub duration_ms: u32,
+}
+
+/// One animated property in the current segment.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct TrackRow {
+    pub element: String,
+    pub label: String,
+    pub property: String,
+    pub keys: Vec<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -189,12 +249,29 @@ pub enum ServerMessage {
         resolution: [u32; 2],
         can_undo: bool,
         can_redo: bool,
+        segments: Vec<SegmentRow>,
+        current_segment: u32,
+        record: bool,
+    },
+    Tracks {
+        rows: Vec<TrackRow>,
+    },
+    Thumbnail {
+        scene: String,
+        segment: String,
+        png: String,
+    },
+    EditHint {
+        text: Option<String>,
     },
     Geometry {
         seq: u32,
         frame_width: u32,
         frame_height: u32,
         bounds: Vec<ElementBounds>,
+        segment: u32,
+        ms: f64,
+        playing: bool,
     },
     Notice {
         level: NoticeLevel,

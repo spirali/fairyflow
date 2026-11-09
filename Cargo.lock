@@ -452,6 +452,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "ff2-core",
  "ff2-raster",
  "serde_json",
  "tiny-skia",

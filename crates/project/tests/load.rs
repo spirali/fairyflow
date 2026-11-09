@@ -210,9 +210,9 @@ fn migrated_files_are_written_after_an_edit() {
         .sync(&project.document, &[id].into_iter().collect())
         .unwrap();
     let text = fs::read_to_string(dir.path().join("scenes/old.json")).unwrap();
-    assert!(text.contains("\"schema_version\": 2"));
+    assert!(text.contains("\"schema_version\": 3"));
     let manifest = fs::read_to_string(dir.path().join("project.toml")).unwrap();
-    assert!(manifest.contains("schema_version = 2"));
+    assert!(manifest.contains("schema_version = 3"));
     assert!(manifest.contains("# A project in the unreleased"));
     document(dir.path());
 }
@@ -240,4 +240,39 @@ fn a_version_1_project_opens_with_no_file_changes() {
         std::fs::read(dir.path().join("scenes/first.json")).unwrap(),
         scene
     );
+}
+
+#[test]
+fn a_version_2_project_opens_with_no_file_changes() {
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/content/v2_project");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("scenes")).unwrap();
+    for file in ["project.toml", "scenes/all.json"] {
+        std::fs::copy(source.join(file), dir.path().join(file)).unwrap();
+    }
+    let manifest = std::fs::read(dir.path().join("project.toml")).unwrap();
+    let scene = std::fs::read(dir.path().join("scenes/all.json")).unwrap();
+    let project = ff2_project::open_or_create(dir.path())
+        .ok()
+        .expect("it opens");
+    assert_eq!(project.document.scenes()[0].segments().len(), 1);
+    assert_eq!(
+        std::fs::read(dir.path().join("project.toml")).unwrap(),
+        manifest
+    );
+    assert_eq!(
+        std::fs::read(dir.path().join("scenes/all.json")).unwrap(),
+        scene
+    );
+}
+
+#[test]
+fn transition_defaults_are_read_from_the_manifest() {
+    let manifest = "schema_version = 3\nresolution = [1, 1]\nscenes = [\"one\"]\n\n[defaults]\ntransition_ms = 250\ntransition_ease = \"step\"\n";
+    let dir = project(manifest, &[("one", SCENE)]);
+    let project = open_or_create(dir.path()).ok().unwrap();
+    let defaults = &project.document.settings().defaults;
+    assert_eq!(defaults.transition_ms, 250);
+    assert_eq!(defaults.transition_ease, ff2_core::Ease::Step);
 }

@@ -12,6 +12,7 @@ pub mod resources;
 mod scene;
 pub mod text_decorations;
 pub mod text_layout;
+pub mod thumbnail;
 pub mod transform;
 
 pub use color::Color;

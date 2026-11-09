@@ -4,9 +4,10 @@
 use ff2_core::format::write_scene;
 use ff2_core::model::Defaults;
 use ff2_core::{
-    Anchor, Code, Color, Coord, Document, Element, ElementId, ElementKind, Ellipse, Group, History,
-    Image, Line, Op, Part, Placement, Ratio, Rect, Reference, Relative, Scene, SceneId, Settings,
-    Stack, StackAlign, StackDirection, Stroke, Text, Transaction,
+    Anchor, Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group,
+    History, Image, Key, Lifetime, Line, Op, Part, Placement, Property, Ratio, Rect, Reference,
+    Relative, Scene, SceneId, Segment, SegmentId, Settings, Stack, StackAlign, StackDirection,
+    Stroke, Text, Transaction, Transform, Value,
 };
 use proptest::prelude::*;
 
@@ -28,7 +29,7 @@ fn rect_element(number: u64, x: i32, y: i32) -> Element {
 }
 
 fn group_kind() -> ElementKind {
-    ElementKind::Group(Group::identity())
+    ElementKind::Group(Group::default())
 }
 
 fn stack_kind() -> ElementKind {
@@ -102,6 +103,7 @@ fn any_placement() -> impl Strategy<Value = Placement> {
                 anchor,
                 dx: Coord::from_hundredths(i32::from(dx)),
                 dy: Coord::ZERO,
+                held: None,
             })
         }),
     ]
@@ -128,16 +130,53 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
         prop_oneof![Just("fn «t:x»"), Just("«bad")]
             .prop_map(|m| ElementKind::Code(Code::new(m, "rust", None, None, None))),
         Just(ElementKind::Image(Image::new("a.png", None, None))),
-        (-1i32..3, -1i32..11000, any::<i16>()).prop_map(|(s, o, r)| ElementKind::Group(
-            Group::new(
-                Ratio::from_ten_thousandths(s * 5000),
-                Ratio::ONE,
-                Coord::from_hundredths(i32::from(r)),
-                Ratio::from_ten_thousandths(o),
-            )
-        )),
+        Just(group_kind()),
         Just(stack_kind()),
     ]
+}
+
+fn any_transform() -> impl Strategy<Value = Transform> {
+    (-1i32..3, -1i32..11000, any::<i16>()).prop_map(|(s, o, r)| {
+        Transform::new(
+            Ratio::from_ten_thousandths(s * 5000),
+            Ratio::ONE,
+            Coord::from_hundredths(i32::from(r)),
+            Ratio::from_ten_thousandths(o),
+        )
+    })
+}
+
+fn any_cue() -> impl Strategy<Value = Option<String>> {
+    prop_oneof![
+        Just(None),
+        Just(Some("reveal".to_string())),
+        Just(Some("bad name".to_string())),
+    ]
+}
+
+fn any_segment() -> impl Strategy<Value = Option<SegmentId>> {
+    prop_oneof![Just(None), (1u64..5).prop_map(|n| Some(SegmentId::new(n)))]
+}
+
+fn any_lifetime() -> impl Strategy<Value = Lifetime> {
+    (any_segment(), any_segment()).prop_map(|(from, to)| Lifetime { from, to })
+}
+
+fn any_property() -> impl Strategy<Value = Property> {
+    (0usize..Property::ALL.len()).prop_map(|i| Property::ALL[i])
+}
+
+fn any_track() -> impl Strategy<Value = Vec<Key>> {
+    prop::collection::vec((1u64..4, 0u32..2000, 0i32..10000), 0..4).prop_map(|keys| {
+        keys.into_iter()
+            .map(|(segment, at, value)| Key {
+                seg: SegmentId::new(segment),
+                at,
+                v: Value::Number(Ratio::from_ten_thousandths(value)),
+                ease: Ease::Linear,
+            })
+            .collect()
+    })
 }
 
 fn scene_id(n: u8) -> SceneId {
@@ -146,7 +185,12 @@ fn scene_id(n: u8) -> SceneId {
 
 fn base_document() -> Document {
     let scenes = (0..3u8)
-        .map(|n| Scene::new(scene_id(n), format!("name{n}"), nested_elements()))
+        .map(|n| {
+            Scene::new(scene_id(n), format!("name{n}"), nested_elements()).with_segments(vec![
+                Segment::new(SegmentId::new(1), Some("first".to_string())),
+                Segment::new(SegmentId::new(2), None),
+            ])
+        })
         .collect();
     Document::new(Settings::default(), scenes).unwrap()
 }
@@ -200,6 +244,44 @@ fn any_op() -> impl Strategy<Value = Op> {
         }),
         (scene.clone(), element.clone(), any_kind())
             .prop_map(|(scene, id, kind)| Op::SetElementKind { scene, id, kind }),
+        (scene.clone(), element.clone(), any_transform()).prop_map(|(scene, id, transform)| {
+            Op::SetTransform {
+                scene,
+                id,
+                transform,
+            }
+        }),
+        (scene.clone(), element.clone(), any_lifetime()).prop_map(|(scene, id, lifetime)| {
+            Op::SetLifetime {
+                scene,
+                id,
+                lifetime,
+            }
+        }),
+        (scene.clone(), element.clone(), any_property(), any_track()).prop_map(
+            |(scene, id, property, track)| Op::SetTrack {
+                scene,
+                id,
+                property,
+                track,
+            }
+        ),
+        (scene.clone(), 0usize..4, 1u64..5, any_cue()).prop_map(|(scene, index, n, cue)| {
+            Op::InsertSegment {
+                scene,
+                index,
+                segment: Segment::new(SegmentId::new(n), cue),
+            }
+        }),
+        (scene.clone(), 1u64..5).prop_map(|(scene, n)| Op::RemoveSegment {
+            scene,
+            id: SegmentId::new(n),
+        }),
+        (scene.clone(), 1u64..5, any_cue()).prop_map(|(scene, n, name)| Op::RenameCue {
+            scene,
+            id: SegmentId::new(n),
+            name,
+        }),
         (scene.clone(), element, name).prop_map(|(scene, id, name)| Op::RenameElement {
             scene,
             id,

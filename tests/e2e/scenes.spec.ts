@@ -182,3 +182,25 @@ test("undoing a mix of scene edits restores the files byte for byte", async ({ p
   await expectFiles(editor.project, before);
   await editor.stop();
 });
+
+test("a scene name already in use is refused next to its row", async ({ page }) => {
+  const editor = await launch();
+  await open(page, editor);
+  await focusScenes(page, "scene-1");
+  await page.keyboard.press("Control+n");
+  await nameNew(page, "other");
+  await focusScenes(page, "other");
+  await page.keyboard.press("F2");
+  const field = page.getByLabel("Name");
+  await field.fill("scene-1");
+  await field.press("Enter");
+  const error = page.getByTestId("rename-error");
+  await expect(error).toContainText("already used");
+  await expect(page.getByRole("status")).toHaveCount(0);
+  await expect(page.getByLabel("Name")).toBeFocused();
+  await expect(page.getByLabel("Name")).toHaveValue("scene-1");
+  await page.keyboard.press("Escape");
+  await expect(error).toHaveCount(0);
+  await expect(sceneRow(page, "other")).toBeVisible();
+  await editor.stop();
+});

@@ -79,6 +79,35 @@ impl ElementId {
     }
 }
 
+/// A segment's stable identity within its scene, such as `s3`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SegmentId(String);
+
+impl SegmentId {
+    pub fn new(number: u64) -> SegmentId {
+        SegmentId(format!("s{number}"))
+    }
+
+    pub fn parse(text: &str) -> Result<SegmentId, IdError> {
+        match text.strip_prefix('s') {
+            Some(digits)
+                if digits.parse::<u64>().is_ok() && digits.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                Ok(SegmentId(text.to_string()))
+            }
+            _ => Err(IdError(text.to_string())),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn number(&self) -> u64 {
+        self.0[1..].parse().unwrap_or(0)
+    }
+}
+
 macro_rules! text_id_impls {
     ($type:ty) => {
         impl fmt::Display for $type {
@@ -104,6 +133,7 @@ macro_rules! text_id_impls {
 
 text_id_impls!(SceneId);
 text_id_impls!(ElementId);
+text_id_impls!(SegmentId);
 
 /// Hands out element IDs: per scene and per kind, only increasing. An ID never
 /// matches one that exists or that an undo could restore.
@@ -152,7 +182,7 @@ const RESERVED_NAMES: &[&str] = &["scene", "sel", "project", "grid", "cue", "zoo
 /// Names of console globals added after the first file format. New names are
 /// checked against these, but a file that already uses one stays valid.
 const NEWLY_RESERVED_NAMES: &[&str] = &[
-    "slide", "Ellipse", "Line", "Text", "Code", "Image", "Group", "Stack",
+    "slide", "Ellipse", "Line", "Text", "Code", "Image", "Group", "Stack", "playhead",
 ];
 
 /// Whether `name` can be given to an element now, on top of the rules a saved

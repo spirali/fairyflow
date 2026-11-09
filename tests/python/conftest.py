@@ -91,7 +91,9 @@ class ConsoleClient:
     def _next(self, timeout: float) -> dict | None:
         message = self.socket.recv(timeout=timeout)
         if isinstance(message, bytes):
-            self.send(type="frame_ack", seq=int.from_bytes(message[:4], "little"))
+            # A frame can be several messages, and only the last is acknowledged.
+            if int.from_bytes(message[20:24], "little") == 0:
+                self.send(type="frame_ack", seq=int.from_bytes(message[:4], "little"))
             return None
         parsed = json.loads(message)
         if parsed["type"] == "state":

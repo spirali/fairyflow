@@ -6,7 +6,9 @@ import type { ElementBounds } from "./generated/ElementBounds";
 import type { NoticeAction } from "./generated/NoticeAction";
 import type { NoticeLevel } from "./generated/NoticeLevel";
 import type { SceneRow } from "./generated/SceneRow";
+import type { SegmentRow } from "./generated/SegmentRow";
 import type { Tool } from "./generated/Tool";
+import type { TrackRow } from "./generated/TrackRow";
 import type { TreeRow } from "./generated/TreeRow";
 
 export interface LogLine {
@@ -29,6 +31,17 @@ export interface FrameGeometry {
   frameWidth: number;
   frameHeight: number;
   bounds: ElementBounds[];
+  segment: number;
+  ms: number;
+  playing: boolean;
+}
+
+export type RenameTarget = "element" | "scene" | "cue";
+
+export interface PendingRename {
+  target: RenameTarget;
+  id: string;
+  name: string;
 }
 
 export interface MarkupSession {
@@ -60,6 +73,16 @@ interface EditorState {
   prologueQuestion: string | null;
   markup: MarkupSession | null;
   markupProblem: EditorProblem | null;
+  segments: SegmentRow[];
+  currentSegment: number;
+  record: boolean;
+  tracks: TrackRow[];
+  thumbnails: Record<string, string>;
+  editHint: string | null;
+  /** The rename made in the interface that the server has not refused. */
+  pendingRename: PendingRename | null;
+  /** A refused rename made in the interface, shown at the item being renamed. */
+  renameError: (PendingRename & { message: string }) | null;
   appendConsoleLine(kind: ConsoleLineKind, text: string): void;
   setTool(tool: Tool): void;
   setFocusArea(area: FocusArea): void;
@@ -92,6 +115,14 @@ export const useEditor = create<EditorState>((set, get) => ({
   prologueQuestion: null,
   markup: null,
   markupProblem: null,
+  segments: [],
+  currentSegment: 0,
+  record: false,
+  tracks: [],
+  thumbnails: {},
+  editHint: null,
+  pendingRename: null,
+  renameError: null,
   appendConsoleLine: (kind, text) =>
     set({ consoleLog: [...get().consoleLog, { id: nextLine++, kind, text }].slice(-MAX_LOG) }),
   setTool: (tool) => set({ tool }),

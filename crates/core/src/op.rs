@@ -1,12 +1,18 @@
 //! The operation layer: every document change is an `Op` with a computed inverse.
 
 use crate::coord::Coord;
+use crate::coord::Ratio;
 use crate::eval::ResolvedScene;
-use crate::ids::{ElementId, SceneId, is_valid_element_name, is_valid_scene_name};
+use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
 use crate::markup::MarkupError;
-use crate::model::{Document, Element, ElementKind, Placement, Scene, Settings};
+use crate::model::{
+    Document, Element, ElementKind, Lifetime, Placement, Scene, Segment, Settings, Transform,
+};
+use crate::track::{Key, Property, Track, Value};
 use thiserror::Error;
 
+// Ops are short-lived and few, so a large variant costs nothing worth boxing for.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
     InsertElement {
@@ -40,6 +46,36 @@ pub enum Op {
         scene: SceneId,
         id: ElementId,
         kind: ElementKind,
+    },
+    SetTransform {
+        scene: SceneId,
+        id: ElementId,
+        transform: Transform,
+    },
+    SetLifetime {
+        scene: SceneId,
+        id: ElementId,
+        lifetime: Lifetime,
+    },
+    SetTrack {
+        scene: SceneId,
+        id: ElementId,
+        property: Property,
+        track: Track,
+    },
+    InsertSegment {
+        scene: SceneId,
+        index: usize,
+        segment: Segment,
+    },
+    RemoveSegment {
+        scene: SceneId,
+        id: SegmentId,
+    },
+    RenameCue {
+        scene: SceneId,
+        id: SegmentId,
+        name: Option<String>,
     },
     InsertScene {
         index: usize,
@@ -96,6 +132,28 @@ pub enum OpError {
     StillReferenced(String, String),
     #[error("an element cannot be moved inside itself")]
     IntoItself,
+    #[error("a cue cannot go at the start of a segment with animation")]
+    CueAtSegmentStart,
+    #[error("the last segment has no cue to delete")]
+    NoCueHere,
+    #[error("no segment with ID {0}")]
+    UnknownSegment(String),
+    #[error("segment {0} already exists")]
+    DuplicateSegment(String),
+    #[error("a scene must keep at least one segment")]
+    LastSegment,
+    #[error("the last segment has no closing cue")]
+    CueOnLastSegment,
+    #[error("segment {0} is still used by {1}")]
+    SegmentInUse(String, String),
+    #[error("an element cannot die before it is born")]
+    LifetimeOutOfOrder,
+    #[error("a {1} has no {0}")]
+    PropertyNotOnKind(String, String),
+    #[error("a key has a value {0} cannot take")]
+    InvalidKey(String),
+    #[error("the keys of {0} are out of order")]
+    KeysOutOfOrder(String),
     #[error("this change cannot be previewed")]
     NotPreviewable,
     #[error("the document cannot be changed while prologue.py loads")]
@@ -111,7 +169,13 @@ impl Op {
             | Op::ReparentElement { scene, .. }
             | Op::SetPlacement { scene, .. }
             | Op::RenameElement { scene, .. }
-            | Op::SetElementKind { scene, .. } => Some(scene),
+            | Op::SetElementKind { scene, .. }
+            | Op::SetTransform { scene, .. }
+            | Op::SetLifetime { scene, .. }
+            | Op::SetTrack { scene, .. }
+            | Op::InsertSegment { scene, .. }
+            | Op::RemoveSegment { scene, .. }
+            | Op::RenameCue { scene, .. } => Some(scene),
             Op::InsertScene { scene, .. } | Op::ReplaceScene { scene } => Some(scene.id()),
             Op::RemoveScene { id } | Op::MoveScene { id, .. } | Op::RenameScene { id, .. } => {
                 Some(id)
@@ -130,6 +194,12 @@ impl Op {
                 | Op::SetPlacement { .. }
                 | Op::RenameElement { .. }
                 | Op::SetElementKind { .. }
+                | Op::SetTransform { .. }
+                | Op::SetLifetime { .. }
+                | Op::SetTrack { .. }
+                | Op::InsertSegment { .. }
+                | Op::RemoveSegment { .. }
+                | Op::RenameCue { .. }
                 | Op::ReplaceScene { .. }
         )
     }
@@ -170,7 +240,19 @@ fn check_not_referenced(scene: &Scene, id: &ElementId) -> Result<(), OpError> {
     }
 }
 
-fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError> {
+fn element_using_segment(scene: &Scene, id: &SegmentId) -> Option<ElementId> {
+    let mut user = None;
+    scene.walk(&mut |e| {
+        let in_lifetime =
+            e.lifetime.from.as_ref() == Some(id) || e.lifetime.to.as_ref() == Some(id);
+        if in_lifetime || e.tracks.values().flatten().any(|k| &k.seg == id) {
+            user = Some(e.id.clone());
+        }
+    });
+    user
+}
+
+pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError> {
     let scene_id = scene.id.clone();
     match op {
         Op::InsertElement {
@@ -287,6 +369,123 @@ fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError> {
                 kind: previous,
             })
         }
+        Op::SetTransform { id, transform, .. } => {
+            transform.validate()?;
+            let mut previous = std::mem::replace(&mut scene.element_mut(&id)?.transform, transform);
+            // A transform decides whether a group's position depends on its size.
+            if let Err(error) = scene.validate_relations() {
+                std::mem::swap(&mut scene.element_mut(&id)?.transform, &mut previous);
+                return Err(error);
+            }
+            Ok(Op::SetTransform {
+                scene: scene_id,
+                id,
+                transform: previous,
+            })
+        }
+        Op::SetLifetime { id, lifetime, .. } => {
+            scene.validate_lifetime(&lifetime)?;
+            let previous = std::mem::replace(&mut scene.element_mut(&id)?.lifetime, lifetime);
+            Ok(Op::SetLifetime {
+                scene: scene_id,
+                id,
+                lifetime: previous,
+            })
+        }
+        Op::SetTrack {
+            id,
+            property,
+            track,
+            ..
+        } => {
+            let kind = &scene
+                .element(&id)
+                .ok_or_else(|| OpError::UnknownElement(id.to_string()))?
+                .kind;
+            if !property.applies_to(kind) {
+                return Err(OpError::PropertyNotOnKind(
+                    property.name().to_string(),
+                    kind.name().to_string(),
+                ));
+            }
+            let (parent, _) = position_of(scene, &id)?;
+            if property.is_position() && in_stack(scene, parent.as_ref()) {
+                return Err(OpError::PlacementInStack);
+            }
+            crate::track::validate_track(property, &track, &scene.segment_order())?;
+            let element = scene.element_mut(&id)?;
+            let previous = if track.is_empty() {
+                element.tracks.remove(&property)
+            } else {
+                element.tracks.insert(property, track)
+            };
+            if let Err(error) = scene.validate_relations() {
+                let element = scene.element_mut(&id)?;
+                match previous {
+                    Some(track) => {
+                        element.tracks.insert(property, track);
+                    }
+                    None => {
+                        element.tracks.remove(&property);
+                    }
+                }
+                return Err(error);
+            }
+            Ok(Op::SetTrack {
+                scene: scene_id,
+                id,
+                property,
+                track: previous.unwrap_or_default(),
+            })
+        }
+        Op::InsertSegment { index, segment, .. } => {
+            if index > scene.segments.len() {
+                return Err(OpError::IndexOutOfRange);
+            }
+            let id = segment.id.clone();
+            scene.segments.insert(index, segment);
+            if let Err(error) = scene.validate() {
+                scene.segments.remove(index);
+                return Err(error);
+            }
+            Ok(Op::RemoveSegment {
+                scene: scene_id,
+                id,
+            })
+        }
+        Op::RemoveSegment { id, .. } => {
+            let index = scene
+                .segment_index(&id)
+                .ok_or_else(|| OpError::UnknownSegment(id.to_string()))?;
+            if let Some(user) = element_using_segment(scene, &id) {
+                return Err(OpError::SegmentInUse(id.to_string(), user.to_string()));
+            }
+            let segment = scene.segments.remove(index);
+            if let Err(error) = scene.validate() {
+                scene.segments.insert(index, segment);
+                return Err(error);
+            }
+            Ok(Op::InsertSegment {
+                scene: scene_id,
+                index,
+                segment,
+            })
+        }
+        Op::RenameCue { id, name, .. } => {
+            let index = scene
+                .segment_index(&id)
+                .ok_or_else(|| OpError::UnknownSegment(id.to_string()))?;
+            let previous = std::mem::replace(&mut scene.segments[index].cue, name);
+            if let Err(error) = scene.validate() {
+                scene.segments[index].cue = previous;
+                return Err(error);
+            }
+            Ok(Op::RenameCue {
+                scene: scene_id,
+                id,
+                name: previous,
+            })
+        }
         _ => Err(OpError::NotPreviewable),
     }
 }
@@ -315,6 +514,35 @@ pub fn bake_dependents(scene: &Scene, resolved: &ResolvedScene, removed: &[Eleme
                 id: e.id.clone(),
                 placement: Placement::at(x, y),
             });
+            // A relation's position tracks hold its offset, so keep the motion.
+            let slot = |property| {
+                crate::timeline::value_at(scene, e, property, resolved.at)
+                    .as_number()
+                    .unwrap_or_default()
+            };
+            let shift_x = x.to_f64() - slot(Property::X);
+            let shift_y = y.to_f64() - slot(Property::Y);
+            for (property, shift) in [(Property::X, shift_x), (Property::Y, shift_y)] {
+                let Some(track) = e.tracks.get(&property) else {
+                    continue;
+                };
+                let moved = track
+                    .iter()
+                    .map(|key| {
+                        let value = key.v.as_number().unwrap_or_default() + shift;
+                        Key {
+                            v: Value::Number(Ratio::from_f64(value).unwrap_or(Ratio::ZERO)),
+                            ..key.clone()
+                        }
+                    })
+                    .collect();
+                ops.push(Op::SetTrack {
+                    scene: scene.id.clone(),
+                    id: e.id.clone(),
+                    property,
+                    track: moved,
+                });
+            }
         }
     });
     ops
@@ -329,7 +557,13 @@ impl Document {
             | Op::ReparentElement { .. }
             | Op::SetPlacement { .. }
             | Op::RenameElement { .. }
-            | Op::SetElementKind { .. } => {
+            | Op::SetElementKind { .. }
+            | Op::SetTransform { .. }
+            | Op::SetLifetime { .. }
+            | Op::SetTrack { .. }
+            | Op::InsertSegment { .. }
+            | Op::RemoveSegment { .. }
+            | Op::RenameCue { .. } => {
                 let index = self.scene_index(op.scene().expect("element ops name a scene"))?;
                 apply_element_op(&mut self.scenes[index], op)
             }

@@ -13,6 +13,9 @@ import { SceneMenu } from "./SceneMenu";
 function Row({ node, style, dragHandle }: NodeRendererProps<SceneRow>) {
   const scene = node.data;
   const current = useEditor((s) => s.currentScene === scene.id);
+  const renameError = useEditor((s) =>
+    s.renameError?.target === "scene" && s.renameError.id === scene.id ? s.renameError : null,
+  );
   return (
     <div
       ref={dragHandle}
@@ -28,9 +31,16 @@ function Row({ node, style, dragHandle }: NodeRendererProps<SceneRow>) {
       <span className="w-4 shrink-0 text-neutral-500">{node.rowIndex! + 1}</span>
       {node.isEditing ? (
         <InlineRename
-          value={scene.name}
-          onCommit={(name) => node.submit(name)}
-          onCancel={() => node.reset()}
+          value={renameError?.name ?? scene.name}
+          error={renameError?.message}
+          onCommit={(name) => {
+            useEditor.setState({ renameError: null });
+            node.submit(name);
+          }}
+          onCancel={() => {
+            useEditor.setState({ renameError: null });
+            node.reset();
+          }}
         />
       ) : (
         <span className="flex-1 truncate">{scene.name}</span>
@@ -68,6 +78,12 @@ export function SceneList() {
   const api = useRef<TreeApi<SceneRow> | null>(null);
   const size = useElementSize(container);
   const previousScene = useRef(currentScene);
+
+  // A refused name goes back into the field, to be corrected there.
+  const renameError = useEditor((s) => s.renameError);
+  useEffect(() => {
+    if (renameError?.target === "scene") void api.current?.edit(renameError.id);
+  }, [renameError]);
 
   useEffect(() => {
     renameRegistry.scene = (id) => void api.current?.edit(id);
@@ -121,7 +137,10 @@ export function SceneList() {
           indent={0}
           disableMultiSelection
           disableDrop={({ parentNode }) => !parentNode.isRoot}
-          onRename={({ id, name }) => send({ type: "rename_scene", id, name })}
+          onRename={({ id, name }) => {
+            useEditor.setState({ pendingRename: { target: "scene", id, name } });
+            send({ type: "rename_scene", id, name });
+          }}
           onMove={({ dragIds, index }) => {
             const from = scenes.findIndex((s) => s.id === dragIds[0]);
             send({ type: "move_scene", id: dragIds[0], index: index > from ? index - 1 : index });

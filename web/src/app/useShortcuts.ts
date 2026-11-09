@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
 import { addScene, duplicateScene } from "../scenes/commands";
+import { timelineKey } from "../timeline/useTimelineKeys";
 import { renameRegistry } from "./renameRegistry";
 
 function isTyping(target: EventTarget | null): boolean {
@@ -55,7 +56,7 @@ export function useShortcuts(): void {
       else if (key === "r") editor.setTool("rect");
       else if (key === "delete") deleteFocused();
       else if (key === "f2") startRename();
-      else handled = false;
+      else handled = timelineKey(event);
 
       if (handled) event.preventDefault();
     };

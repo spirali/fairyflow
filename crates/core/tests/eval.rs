@@ -6,7 +6,7 @@ use ff2_core::{
     Anchor, Bounds, Code, Color, Coord, Diagnostic, Document, Element, ElementId, ElementKind,
     Ellipse, Group, Image, Line, Op, OpError, Part, Placement, Ratio, Rect, Reference, Relative,
     Scene, SceneId, Settings, Stack, StackAlign, StackDirection, Stroke, TagMetrics, Text,
-    TextMetrics, evaluate,
+    TextMetrics, Transform, evaluate,
 };
 use std::sync::Arc;
 
@@ -85,11 +85,14 @@ fn relation(own_anchor: Anchor, id: ElementId, anchor: Anchor) -> Placement {
         anchor,
         dx: Coord::ZERO,
         dy: Coord::ZERO,
+        held: None,
     })
 }
 
-fn group(n: u64, placement: Placement, kind: Group, children: Vec<Element>) -> Element {
-    Element::new(group_id(n), placement, ElementKind::Group(kind)).with_children(children)
+fn group(n: u64, placement: Placement, transform: Transform, children: Vec<Element>) -> Element {
+    Element::new(group_id(n), placement, ElementKind::Group(Group::default()))
+        .with_transform(transform)
+        .with_children(children)
 }
 
 fn scene(elements: Vec<Element>) -> Scene {
@@ -181,6 +184,7 @@ fn a_relation_adds_its_offset() {
         anchor: Anchor::Right,
         dx: px(10),
         dy: px(-5),
+        held: None,
     });
     let out = resolve(vec![
         rect(1, at(0, 0), 100, 100),
@@ -200,6 +204,7 @@ fn a_relation_to_the_slide() {
         anchor: Anchor::Center,
         dx: Coord::ZERO,
         dy: Coord::ZERO,
+        held: None,
     });
     let out = resolve(vec![rect(1, placement, 100, 100)]);
     assert_close(
@@ -235,6 +240,7 @@ fn tags_and_lines_narrow_a_reference() {
             anchor,
             dx: Coord::ZERO,
             dy: Coord::ZERO,
+            held: None,
         })
     };
     let out = resolve(vec![
@@ -283,6 +289,7 @@ fn a_missing_tag_warns_and_uses_the_whole_element() {
         anchor: Anchor::TopLeft,
         dx: Coord::ZERO,
         dy: Coord::ZERO,
+        held: None,
     });
     let out = resolve(vec![text, rect(1, placement, 2, 2)]);
     assert_eq!(out.bounds_of(&rect_id(1)).unwrap().x, 100.0);
@@ -313,7 +320,7 @@ fn children_sit_inside_a_translated_group() {
     let out = resolve(vec![group(
         1,
         at(100, 200),
-        Group::identity(),
+        Transform::identity(),
         vec![rect(1, at(10, 20), 30, 40)],
     )]);
     assert_close(
@@ -331,7 +338,7 @@ fn group_bounds_cover_all_children() {
     let out = resolve(vec![group(
         1,
         at(0, 0),
-        Group::identity(),
+        Transform::identity(),
         vec![rect(1, at(10, 10), 10, 10), rect(2, at(100, 50), 20, 20)],
     )]);
     assert_close(
@@ -342,7 +349,7 @@ fn group_bounds_cover_all_children() {
 
 #[test]
 fn scale_keeps_the_center_of_the_group() {
-    let scaled = Group::new(
+    let scaled = Transform::new(
         Ratio::from_f64(2.0).unwrap(),
         Ratio::from_f64(2.0).unwrap(),
         Coord::ZERO,
@@ -362,7 +369,7 @@ fn scale_keeps_the_center_of_the_group() {
 
 #[test]
 fn rotation_turns_about_the_center_of_the_group() {
-    let turned = Group::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE);
+    let turned = Transform::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE);
     let out = resolve(vec![group(
         1,
         at(0, 0),
@@ -377,7 +384,7 @@ fn rotation_turns_about_the_center_of_the_group() {
 
 #[test]
 fn a_relation_to_a_rotated_group_uses_its_bounds_on_the_slide() {
-    let turned = Group::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE);
+    let turned = Transform::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE);
     let out = resolve(vec![
         group(1, at(0, 0), turned, vec![rect(1, at(100, 100), 100, 50)]),
         rect(
@@ -396,7 +403,7 @@ fn a_relation_to_a_rotated_group_uses_its_bounds_on_the_slide() {
 #[test]
 fn opacity_multiplies_down_the_tree() {
     let half = || {
-        Group::new(
+        Transform::new(
             Ratio::ONE,
             Ratio::ONE,
             Coord::ZERO,
@@ -418,7 +425,7 @@ fn painting_order_is_depth_first() {
         group(
             1,
             at(0, 0),
-            Group::identity(),
+            Transform::identity(),
             vec![rect(1, at(0, 0), 1, 1)],
         ),
         rect(2, at(0, 0), 1, 1),
@@ -430,7 +437,7 @@ fn painting_order_is_depth_first() {
 
 #[test]
 fn a_child_related_to_a_sibling_is_not_a_cycle() {
-    let turned = Group::new(Ratio::ONE, Ratio::ONE, px(45), Ratio::ONE);
+    let turned = Transform::new(Ratio::ONE, Ratio::ONE, px(45), Ratio::ONE);
     let out = resolve(vec![group(
         1,
         at(100, 0),
@@ -448,7 +455,7 @@ fn a_child_related_to_its_own_group_is_a_cycle() {
     let invalid = scene(vec![group(
         1,
         at(0, 0),
-        Group::identity(),
+        Transform::identity(),
         vec![rect(
             1,
             relation(Anchor::Left, group_id(1), Anchor::Right),
@@ -469,7 +476,7 @@ fn a_child_of_a_plain_group_may_relate_to_something_outside() {
         group(
             1,
             at(100, 100),
-            Group::identity(),
+            Transform::identity(),
             vec![rect(
                 2,
                 relation(Anchor::Left, rect_id(1), Anchor::Right),
@@ -586,7 +593,7 @@ fn hit_tests_return_the_group_for_select_and_the_leaf_for_double_click() {
     let out = resolve(vec![group(
         1,
         at(0, 0),
-        Group::identity(),
+        Transform::identity(),
         vec![rect(1, at(0, 0), 10, 10)],
     )]);
     assert_eq!(out.hit_test(5.0, 5.0), Some(&group_id(1)));
@@ -596,7 +603,7 @@ fn hit_tests_return_the_group_for_select_and_the_leaf_for_double_click() {
 
 #[test]
 fn hit_tests_follow_rotation() {
-    let turned = Group::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE);
+    let turned = Transform::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE);
     let out = resolve(vec![group(
         1,
         at(0, 0),
@@ -707,7 +714,7 @@ fn a_group_change_marks_its_children_as_changed() {
         resolve(vec![group(
             1,
             at(0, 0),
-            Group::new(
+            Transform::new(
                 Ratio::ONE,
                 Ratio::ONE,
                 Coord::ZERO,
@@ -723,7 +730,7 @@ fn a_group_change_marks_its_children_as_changed() {
 
 #[test]
 fn delta_conversion_undoes_the_parent_transform() {
-    let doubled = Group::new(
+    let doubled = Transform::new(
         Ratio::from_f64(2.0).unwrap(),
         Ratio::from_f64(2.0).unwrap(),
         Coord::ZERO,
@@ -739,39 +746,9 @@ fn delta_conversion_undoes_the_parent_transform() {
 }
 
 #[test]
-fn a_relation_to_a_vanished_tag_keeps_its_last_position() {
-    let text = Element::new(
-        ElementId::new("text", 1),
-        at(100, 100),
-        ElementKind::Text(Text::new("x")),
-    );
-    let placement = |tag: &str| {
-        Placement::Relative(Relative {
-            own_anchor: Anchor::TopLeft,
-            reference: Reference::Element {
-                id: ElementId::new("text", 1),
-                part: Some(Part::Tag(tag.to_string())),
-            },
-            anchor: Anchor::TopLeft,
-            dx: Coord::ZERO,
-            dy: Coord::ZERO,
-        })
-    };
-    let settings = Settings::default();
-    let before = scene(vec![text.clone(), rect(1, placement("who"), 2, 2)]);
-    let resolved = evaluate(&before, &settings, 0, 0.0, &Fake);
-    assert_eq!(resolved.bounds_of(&rect_id(1)).unwrap().x, 150.0);
-
-    let after = scene(vec![text, rect(1, placement("gone"), 2, 2)]);
-    let held = ff2_core::eval::evaluate_after(Some(&resolved), &after, &settings, 0, 0.0, &Fake);
-    assert_eq!(held.bounds_of(&rect_id(1)).unwrap().x, 150.0);
-    assert!(!held.diagnostics.is_empty());
-}
-
-#[test]
 fn a_stored_pivot_keeps_a_group_steady_when_a_child_moves() {
     let turned = || {
-        Group::new(
+        Transform::new(
             Ratio::from_f64(2.0).unwrap(),
             Ratio::from_f64(2.0).unwrap(),
             Coord::ZERO,
@@ -801,7 +778,8 @@ fn a_stored_pivot_keeps_a_group_steady_when_a_child_moves() {
 
 #[test]
 fn with_a_stored_pivot_a_child_of_a_turned_group_may_relate_outside() {
-    let turned = Group::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE).with_pivot(px(0), px(0));
+    let turned =
+        Transform::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE).with_pivot(px(0), px(0));
     let out = resolve(vec![
         rect(1, at(500, 500), 100, 100),
         group(
@@ -880,4 +858,48 @@ fn stacks_nest() {
         out.bounds_of(&rect_id(3)).unwrap(),
         (100.0, 120.0, 10.0, 10.0),
     );
+}
+
+fn moved_rects(pairs: &[(u64, i32, i32)]) -> Vec<Bounds> {
+    let before = resolve(
+        pairs
+            .iter()
+            .map(|(n, _, _)| rect(*n, at(0, 0), 10, 10))
+            .collect(),
+    );
+    let after = resolve(
+        pairs
+            .iter()
+            .map(|(n, x, y)| rect(*n, at(*x, *y), 10, 10))
+            .collect(),
+    );
+    after.changed_areas(&before)
+}
+
+#[test]
+fn far_apart_changes_stay_separate() {
+    let before = resolve(vec![
+        rect(1, at(0, 0), 10, 10),
+        rect(2, at(1000, 1000), 10, 10),
+    ]);
+    let after = resolve(vec![
+        rect(1, at(5, 0), 10, 10),
+        rect(2, at(1005, 1000), 10, 10),
+    ]);
+    assert_eq!(after.changed_areas(&before).len(), 2);
+    assert!(after.changed_area(&before).unwrap().w > 1000.0);
+}
+
+#[test]
+fn changed_rectangles_are_limited() {
+    let pairs: Vec<(u64, i32, i32)> = (1..=30).map(|n| (n, n as i32 * 60, 500)).collect();
+    assert!(moved_rects(&pairs).len() <= ff2_core::eval::MAX_CHANGED_RECTS);
+}
+
+#[test]
+fn overlapping_changes_are_joined() {
+    let before = resolve(vec![rect(1, at(0, 0), 100, 100)]);
+    let after = resolve(vec![rect(1, at(10, 0), 100, 100)]);
+    let areas = after.changed_areas(&before);
+    assert_eq!(areas.len(), 1);
 }

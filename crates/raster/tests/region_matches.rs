@@ -6,7 +6,7 @@ mod golden;
 
 use ff2_core::{
     Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Line, Placement, Ratio,
-    Rect, ResolvedScene, Scene, SceneId, Settings, Stroke, Text, evaluate,
+    Rect, ResolvedScene, Scene, SceneId, Settings, Stroke, Text, Transform, evaluate,
 };
 use ff2_raster::{Region, frame_size, render};
 use golden::test_context;
@@ -30,12 +30,13 @@ fn rect(n: u64, x: i32, y: i32) -> Element {
     )
 }
 
-pub fn group(kind: Group, children: Vec<Element>) -> Element {
+pub fn group(transform: Transform, children: Vec<Element>) -> Element {
     Element::new(
         ElementId::new("group", 1),
         Placement::at(px(200), px(100)),
-        ElementKind::Group(kind),
+        ElementKind::Group(Group::default()),
     )
+    .with_transform(transform)
     .with_children(children)
 }
 
@@ -88,7 +89,7 @@ fn rectangles() {
 
 #[test]
 fn a_rotated_group_with_opacity() {
-    let kind = Group::new(
+    let kind = Transform::new(
         Ratio::from_f64(1.5).unwrap(),
         Ratio::ONE,
         px(30),

@@ -57,7 +57,7 @@ export interface Frame {
   seq: number;
 }
 
-const HEADER_BYTES = 20;
+const HEADER_BYTES = 24;
 
 export function parseFrame(buffer: ArrayBuffer) {
   const view = new DataView(buffer);
@@ -67,6 +67,7 @@ export function parseFrame(buffer: ArrayBuffer) {
     y: view.getUint32(8, true),
     width: view.getUint32(12, true),
     height: view.getUint32(16, true),
+    remaining: view.getUint32(20, true),
     pixels: new Uint8ClampedArray(buffer, HEADER_BYTES),
   };
 }
@@ -86,8 +87,25 @@ export function send(message: ClientMessage): void {
 function handleMessage(message: ServerMessage): void {
   const editor = useEditor.getState();
   switch (message.type) {
+    case "tracks":
+      useEditor.setState({ tracks: message.rows });
+      break;
+    case "thumbnail":
+      if (message.scene === editor.currentScene) {
+        useEditor.setState({
+          thumbnails: { ...editor.thumbnails, [message.segment]: message.png },
+        });
+      }
+      break;
+    case "edit_hint":
+      useEditor.setState({ editHint: message.text });
+      break;
     case "state":
+      if (message.current_scene !== editor.currentScene) useEditor.setState({ thumbnails: {} });
       useEditor.setState({
+        segments: message.segments,
+        currentSegment: message.current_segment,
+        record: message.record,
         projectName: message.project_name,
         scenes: message.scenes,
         currentScene: message.current_scene,
@@ -104,6 +122,9 @@ function handleMessage(message: ServerMessage): void {
         frameWidth: message.frame_width,
         frameHeight: message.frame_height,
         bounds: message.bounds,
+        segment: message.segment,
+        ms: message.ms,
+        playing: message.playing,
       });
       break;
     case "editor_opened":
@@ -128,6 +149,14 @@ function handleMessage(message: ServerMessage): void {
       editor.addToast({ level: message.level, text: message.text, action: message.action });
       break;
     case "refused":
+      // Only edits made in the interface arrive here. A console command reports in its log.
+      if (message.request === `rename_${editor.pendingRename?.target}` && editor.pendingRename) {
+        useEditor.setState({
+          renameError: { ...editor.pendingRename, message: message.reason },
+          pendingRename: null,
+        });
+        break;
+      }
       editor.addToast({ level: "warning", text: message.reason, action: null });
       break;
     case "console_line":
@@ -173,9 +202,10 @@ export function connect(secret: string): void {
       return;
     }
     const parsed = parseFrame(event.data as ArrayBuffer);
+    // The geometry goes with the first part of a frame.
     const geometry = pendingGeometry.get(parsed.seq) ?? null;
     pendingGeometry.delete(parsed.seq);
     frameListener({ ...parsed, geometry });
-    send({ type: "frame_ack", seq: parsed.seq });
+    if (parsed.remaining === 0) send({ type: "frame_ack", seq: parsed.seq });
   };
 }

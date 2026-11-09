@@ -34,7 +34,7 @@ fn document() -> Document {
             .chain([Element::new(
                 ElementId::new("group", 1),
                 Placement::origin(),
-                ElementKind::Group(Group::identity()),
+                ElementKind::Group(Group::default()),
             )])
             .collect(),
     );

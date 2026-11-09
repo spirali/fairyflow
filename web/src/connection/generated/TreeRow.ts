@@ -3,4 +3,8 @@
 /**
  * A display projection of one element, not a scene model.
  */
-export type TreeRow = { id: string, name: string | null, kind: string, children: Array<TreeRow>, };
+export type TreeRow = { id: string, name: string | null, kind: string, children: Array<TreeRow>, 
+/**
+ * The segment positions it is born in and dies at the end of, if not the scene's ends.
+ */
+born: number | null, dies: number | null, alive: boolean, };

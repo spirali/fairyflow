@@ -1,12 +1,12 @@
-//! Deterministic reading and writing of scene files (schema version 2).
+//! Deterministic reading and writing of scene files (schema version 3).
 
 use crate::ids::SceneId;
-use crate::model::{Element, Scene};
+use crate::model::{Element, Scene, Segment, default_segments};
 use crate::op::OpError;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Error)]
 pub enum FormatError {
@@ -22,12 +22,16 @@ pub enum FormatError {
 struct SceneFileOut<'a> {
     schema_version: u32,
     id: &'a SceneId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    segments: Option<&'a [Segment]>,
     elements: &'a [Element],
 }
 
 #[derive(Deserialize)]
 struct SceneFileIn {
     id: SceneId,
+    #[serde(default)]
+    segments: Option<Vec<Segment>>,
     elements: Vec<Element>,
 }
 
@@ -36,6 +40,7 @@ pub fn write_scene(scene: &Scene) -> String {
     let file = SceneFileOut {
         schema_version: SCHEMA_VERSION,
         id: scene.id(),
+        segments: (scene.segments() != default_segments()).then_some(scene.segments()),
         elements: scene.elements(),
     };
     let mut text = serde_json::to_string_pretty(&file).expect("scenes always serialize");
@@ -46,7 +51,10 @@ pub fn write_scene(scene: &Scene) -> String {
 /// Parses a current-version scene document. `name` is the file stem.
 pub fn scene_from_value(name: &str, value: serde_json::Value) -> Result<Scene, FormatError> {
     let file: SceneFileIn = serde_json::from_value(value)?;
-    let scene = Scene::new(file.id, name.to_string(), file.elements);
+    let mut scene = Scene::new(file.id, name.to_string(), file.elements);
+    if let Some(segments) = file.segments {
+        scene = scene.with_segments(segments);
+    }
     scene.validate()?;
     Ok(scene)
 }

@@ -2,11 +2,11 @@ use ff2_core::format::{parse_scene, write_scene};
 use ff2_core::{
     Anchor, Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Line, Op,
     Part, Placement, Rect, Reference, Relative, Scene, SceneId, Stack, StackAlign, StackDirection,
-    Stroke, Text,
+    Stroke, Text, Transform,
 };
 
 const CONTRACT_EXAMPLE: &str = r##"{
-  "schema_version": 2,
+  "schema_version": 3,
   "id": "k3v9q2xa",
   "elements": [
     {
@@ -157,13 +157,14 @@ fn every_kind() -> Vec<Element> {
         Element::new(
             ElementId::new("group", 1),
             at(0, 0),
-            ElementKind::Group(Group::new(
-                ff2_core::Ratio::from_f64(1.5).unwrap(),
-                ff2_core::Ratio::ONE,
-                Coord::from_hundredths(4550),
-                ff2_core::Ratio::from_f64(0.25).unwrap(),
-            )),
+            ElementKind::Group(Group::default()),
         )
+        .with_transform(Transform::new(
+            ff2_core::Ratio::from_f64(1.5).unwrap(),
+            ff2_core::Ratio::ONE,
+            Coord::from_hundredths(4550),
+            ff2_core::Ratio::from_f64(0.25).unwrap(),
+        ))
         .with_children(vec![Element::new(
             ElementId::new("rect", 1),
             at(1, 2),
@@ -202,6 +203,7 @@ fn relative_to(id: ElementId, part: Option<Part>) -> Placement {
         anchor: Anchor::Right,
         dx: px(10),
         dy: Coord::ZERO,
+        held: None,
     })
 }
 
@@ -246,6 +248,7 @@ fn relative_placement_snapshot_and_round_trip() {
                 anchor: Anchor::Center,
                 dx: Coord::ZERO,
                 dy: Coord::from_hundredths(-250),
+                held: None,
             }),
         ),
     ];
@@ -255,7 +258,7 @@ fn relative_placement_snapshot_and_round_trip() {
 }
 
 fn scene_text(elements: &str) -> String {
-    format!(r#"{{"schema_version": 2, "id": "abc", "elements": [{elements}]}}"#)
+    format!(r#"{{"schema_version": 3, "id": "abc", "elements": [{elements}]}}"#)
 }
 
 const RECT_FIELDS: &str = r##""w": 1, "h": 1, "fill": "#ffffffff", "corner_radius": 0"##;

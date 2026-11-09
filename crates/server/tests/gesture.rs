@@ -148,11 +148,13 @@ fn delete_selection_is_one_undo_step() {
 fn frames_after_the_first_cover_only_the_changed_region() {
     let (_dir, mut session) = project();
     let first = session.next_render().unwrap();
-    assert!(first.region.is_none());
+    assert!(first.regions.is_none());
     session.handle(ClientMessage::FrameAck { seq: first.seq });
     draw(&mut session, 100.0, 100.0);
     let second = session.next_render().unwrap();
-    let region = second.region.unwrap();
+    let regions = second.regions.unwrap();
+    assert_eq!(regions.len(), 1);
+    let region = regions[0];
     assert!(region.width < 200 && region.height < 200, "{region:?}");
     assert!(session.next_render().is_none(), "one frame in flight");
 }

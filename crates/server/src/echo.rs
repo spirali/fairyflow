@@ -1,6 +1,6 @@
 //! Formats GUI edits as equivalent console commands.
 
-use ff2_core::{Coord, ElementId, Rect};
+use ff2_core::{Coord, ElementId, Lifetime, Rect};
 
 /// The expression naming these elements of the current scene.
 pub fn target(ids: &[ElementId]) -> String {
@@ -31,6 +31,41 @@ pub fn rename_element(id: &ElementId, name: Option<&str>) -> String {
         Some(name) => format!("{id}.name = \"{name}\""),
         None => format!("{id}.name = None"),
     }
+}
+
+pub fn rename_cue(index: usize, name: Option<&str>) -> String {
+    match name {
+        Some(name) => format!("scene.segments[{index}].cue = \"{name}\""),
+        None => format!("scene.segments[{index}].cue = None"),
+    }
+}
+
+pub fn delete_cue(index: usize) -> String {
+    format!("scene.segments[{index}].delete_cue()")
+}
+
+/// Fixed changes to a lifetime, with numbers as the console counts them.
+pub fn lifetime(
+    id: &ElementId,
+    old: &Lifetime,
+    new: &Lifetime,
+    from: Option<u32>,
+    to: Option<u32>,
+) -> String {
+    let number = |index: Option<u32>| index.map_or("None".to_string(), |i| (i + 1).to_string());
+    let mut lines = Vec::new();
+    if old.from != new.from {
+        lines.push(format!("{id}.born = {}", number(from)));
+    }
+    if old.to != new.to {
+        lines.push(format!("{id}.dies = {}", number(to)));
+    }
+    lines.join("\n")
+}
+
+pub fn born_here(ids: &[ElementId], fade: bool) -> String {
+    let argument = if fade { "" } else { "fade=None" };
+    format!("{}.born_here({argument})", target(ids))
 }
 
 pub fn add_scene(name: &str) -> String {

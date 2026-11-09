@@ -9,8 +9,8 @@ const PREVIOUS_HEIGHT = 234;
 
 const box = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
 const CONSOLE = "[data-testid=console]";
-const TIMELINE = '[data-inactive-panel="Timeline"]';
-const SEGMENTS = '[data-inactive-panel="Segments"]';
+const TIMELINE = '[data-panel="Timeline"]';
+const SEGMENTS = '[data-panel="Segments"]';
 
 test("the console is left of the timeline and taller than before", async ({ page }) => {
   const editor = await launch();

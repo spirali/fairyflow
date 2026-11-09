@@ -3,7 +3,7 @@ mod golden;
 
 use ff2_core::{
     Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Line, Placement,
-    Ratio, Rect, ResolvedScene, Scene, SceneId, Settings, Stroke, Text, evaluate,
+    Ratio, Rect, ResolvedScene, Scene, SceneId, Settings, Stroke, Text, Transform, evaluate,
 };
 use ff2_raster::{Region, frame_size, render};
 use golden::{assert_golden, test_context};
@@ -271,33 +271,34 @@ fn shape(n: u64, x: i32, y: i32, color: &str) -> Element {
     )
 }
 
-fn group(n: u64, x: i32, y: i32, kind: Group, children: Vec<Element>) -> Element {
+fn group(n: u64, x: i32, y: i32, transform: Transform, children: Vec<Element>) -> Element {
     Element::new(
         ElementId::new("group", n),
         at(x, y),
-        ElementKind::Group(kind),
+        ElementKind::Group(Group::default()),
     )
+    .with_transform(transform)
     .with_children(children)
 }
 
 #[test]
 fn groups_scale_rotate_and_fade() {
-    let doubled = Group::new(
+    let doubled = Transform::new(
         Ratio::from_f64(1.5).unwrap(),
         Ratio::from_f64(1.5).unwrap(),
         Coord::ZERO,
         Ratio::ONE,
     );
-    let turned = Group::new(Ratio::ONE, Ratio::ONE, px(25), Ratio::ONE);
+    let turned = Transform::new(Ratio::ONE, Ratio::ONE, px(25), Ratio::ONE);
     let faded = || {
-        Group::new(
+        Transform::new(
             Ratio::ONE,
             Ratio::ONE,
             Coord::ZERO,
             Ratio::from_f64(0.4).unwrap(),
         )
     };
-    let outer = Group::new(
+    let outer = Transform::new(
         Ratio::from_f64(0.8).unwrap(),
         Ratio::ONE,
         px(-10),
@@ -339,4 +340,80 @@ fn groups_scale_rotate_and_fade() {
             ),
         ],
     );
+}
+
+fn timed_settings() -> Settings {
+    text_settings()
+}
+
+fn two_cues() -> Vec<ff2_core::Segment> {
+    vec![
+        ff2_core::Segment::new(ff2_core::SegmentId::new(1), Some("a".to_string())),
+        ff2_core::Segment::new(ff2_core::SegmentId::new(2), Some("b".to_string())),
+        ff2_core::Segment::new(ff2_core::SegmentId::new(3), None),
+    ]
+}
+
+fn at_moment(name: &str, elements: Vec<Element>, segment: usize, t: f64) {
+    let context = test_context();
+    let settings = timed_settings();
+    let scene = scene_of(elements).with_segments(two_cues());
+    let resolved = evaluate(&scene, &settings, segment, t, &context);
+    assert_golden(name, &render(&context, &resolved, &settings, 960, None));
+}
+
+fn bullets() -> Vec<Element> {
+    let item = |n: u64, from: u64| {
+        text(n, 0, 0, &format!("Bullet line {n}")).with_lifetime(ff2_core::Lifetime {
+            from: Some(ff2_core::SegmentId::new(from)),
+            to: None,
+        })
+    };
+    vec![
+        Element::new(
+            ElementId::new("stack", 1),
+            at(200, 200),
+            ElementKind::Stack(ff2_core::Stack::new(
+                ff2_core::StackDirection::Column,
+                ff2_core::StackAlign::Start,
+                px(16),
+                true,
+            )),
+        )
+        .with_children(vec![item(1, 1), item(2, 2), item(3, 3)]),
+    ]
+}
+
+#[test]
+fn a_revealed_stack_at_each_cue() {
+    at_moment("reveal_cue1", bullets(), 0, 0.0);
+    at_moment("reveal_cue2", bullets(), 1, 0.0);
+    at_moment("reveal_cue3", bullets(), 2, 0.0);
+}
+
+fn number_key(segment: u64, ms: u32, value: f64) -> ff2_core::Key {
+    ff2_core::Key {
+        seg: ff2_core::SegmentId::new(segment),
+        at: ms,
+        v: ff2_core::Value::Number(Ratio::from_f64(value).unwrap()),
+        ease: ff2_core::Ease::Linear,
+    }
+}
+
+#[test]
+fn a_transition_midway_on_elements_that_are_not_groups() {
+    use ff2_core::Property;
+    let turned = shape(1, 300, 300, "#968ae0").with_track(
+        Property::Rotation,
+        vec![number_key(1, 0, 0.0), number_key(1, 1000, 60.0)],
+    );
+    let faded = text(1, 1000, 300, "fading").with_track(
+        Property::Opacity,
+        vec![number_key(1, 0, 0.0), number_key(1, 1000, 1.0)],
+    );
+    let scaled = shape(2, 300, 700, "#ee9933").with_track(
+        Property::ScaleX,
+        vec![number_key(1, 0, 1.0), number_key(1, 1000, 2.0)],
+    );
+    at_moment("transition_midway", vec![turned, faded, scaled], 0, 500.0);
 }

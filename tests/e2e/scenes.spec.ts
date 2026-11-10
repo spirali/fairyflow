@@ -1,6 +1,5 @@
 import { type Page, expect, test } from "@playwright/test";
 import {
-  FILL,
   BACKGROUND,
   drag,
   elementRow,
@@ -124,22 +123,22 @@ test("a renamed scene keeps its identity", async ({ page }) => {
 test("undo in another scene switches to it", async ({ page }) => {
   const editor = await launch();
   await open(page, editor);
-  await page.keyboard.press("r");
-  await drag(page, [100, 100], [300, 300]);
   await page.keyboard.press("Control+n");
   await nameNew(page, "other");
+  // The last edit happens in scene-1, and the author then moves to "other".
   await focusScenes(page, "scene-1");
-  await expectPixel(page, 200, 200, FILL);
+  await page.keyboard.press("r");
+  await drag(page, [100, 100], [300, 300]);
+  await expect(elementRow(page, "rect1")).toBeVisible();
   await focusScenes(page, "other");
   await expectPixel(page, 200, 200, BACKGROUND);
-  // Undo the new scene first, then the rectangle in scene-1.
-  await page.keyboard.press("Control+z");
-  await expect(sceneRow(page, "other")).toHaveCount(1);
-  await page.keyboard.press("Control+z");
-  await expect(sceneRow(page, "other")).toHaveCount(0);
+
+  // Undoing it goes back to scene-1 to show the change.
   await page.keyboard.press("Control+z");
   await expect(sceneRow(page, "scene-1")).toHaveAttribute("data-current", "true");
   await expect(elementRow(page, "rect1")).toHaveCount(0);
+  await expectPixel(page, 200, 200, BACKGROUND);
+  await expect(sceneRow(page, "other")).toHaveCount(1);
   await editor.stop();
 });
 

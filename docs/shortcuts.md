@@ -9,13 +9,17 @@ icon: lucide/keyboard
 | Key | Action |
 |---|---|
 | V, R | Select tool, rectangle tool |
-| Delete | Delete the selection, or the scene when the scene list is focused |
+| A, P | Arrow tool, pen (path) tool |
+| Delete | Delete the selection, or the scene when the scene list is focused. In node editing, delete the selected nodes |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+D | Duplicate the scene |
 | F2 | Rename the selected scene or element |
 | Alt+Up, Alt+Down | Move the scene |
-| Esc | Cancel a drag |
+| Esc | Cancel a drag. With the pen, finish the path open. In node editing, stop editing nodes |
+| Enter | With the pen, finish the path open. With a path or arrow selected, edit its nodes |
+| S | In node editing, switch the selected nodes between smooth and corner |
 | Alt while dragging | Keep the element's relation and change only its offset |
+| Ctrl while dragging an arrow end | Show anchor dots and attach the end to the one released on |
 | Ctrl+T or Alt+T | Wrap the selected words in a tag, in the text editor |
 | B, Shift+B | Make the selection appear in this segment, with or without a fade |
 

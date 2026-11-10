@@ -84,6 +84,10 @@ fn easing(name: &str) -> PyResult<Ease> {
 }
 
 fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
+    if property == Property::Shape {
+        let shape: ff2_core::Shape = serde_json::from_value(value.clone()).map_err(value_error)?;
+        return Ok(TrackValue::Shape(Arc::new(shape)));
+    }
     if property.is_color() {
         let text = value
             .as_str()
@@ -98,6 +102,30 @@ fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
     Ratio::from_f64(number)
         .map(TrackValue::Number)
         .map_err(value_error)
+}
+
+/// A shape passed through `map`: positions by the whole transform, handles by
+/// its linear part, rounded to stored coordinates.
+fn mapped_shape(shape: &ff2_core::Shape, map: kurbo::Affine) -> PyResult<ff2_core::Shape> {
+    let origin = map * kurbo::Point::ORIGIN;
+    let vector = |(x, y): (ff2_core::Coord, ff2_core::Coord)| -> PyResult<(ff2_core::Coord, ff2_core::Coord)> {
+        let p = map * kurbo::Point::new(x.to_f64(), y.to_f64()) - origin;
+        Ok((coord(p.x)?, coord(p.y)?))
+    };
+    let nodes = shape
+        .nodes()
+        .iter()
+        .map(|n| {
+            let p = map * n.point();
+            Ok(ff2_core::Node::new(
+                (coord(p.x)?, coord(p.y)?),
+                n.in_handle().map(vector).transpose()?,
+                n.out_handle().map(vector).transpose()?,
+                n.is_smooth(),
+            ))
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    Ok(ff2_core::Shape::new(nodes, shape.is_closed()))
 }
 
 fn parse_object(json: &str) -> PyResult<Map<String, Value>> {
@@ -234,6 +262,33 @@ impl ConsoleDocument {
             self.evaluated.lock().unwrap().clear();
         }
         Ok(())
+    }
+
+    /// The transform from an element's shape frame to the slide: a path's own
+    /// coordinates, or an arrow body's chord frame.
+    fn shape_frame(&self, scene: &SceneId, id: &ElementId) -> PyResult<kurbo::Affine> {
+        let resolved = self.resolved(scene)?;
+        let element = resolved
+            .get(id)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        let t = element.transform;
+        let world = kurbo::Affine::new([t.a, t.b, t.c, t.d, t.e, t.f]);
+        match &element.kind {
+            ff2_core::ResolvedKind::Path { .. } => Ok(world),
+            ff2_core::ResolvedKind::Arrow { chord, .. } => {
+                let frame = ff2_core::arrow::chord_frame(
+                    kurbo::Point::new(chord.0.0, chord.0.1),
+                    kurbo::Point::new(chord.1.0, chord.1.1),
+                )
+                .ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "{id} has no length, so its nodes cannot be placed"
+                    ))
+                })?;
+                Ok(world * frame)
+            }
+            _ => Err(PyValueError::new_err(format!("{id} has no nodes"))),
+        }
     }
 
     /// The collected ops, allocator state and history copies.
@@ -701,6 +756,86 @@ impl ConsoleDocument {
             .get(&id_value)
             .map(|e| e.slide_position())
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))
+    }
+
+    /// An element's shape at the playhead, on the slide, as JSON.
+    fn shape_on_slide(&self, scene: &str, id: &str) -> PyResult<String> {
+        let (scene_value, id_value) = (scene_id(scene)?, element_id(id)?);
+        let element = self.find(scene, id)?;
+        let at = self.at_for(&scene_value);
+        let current = value_at(self.scene(&scene_value)?, element, Property::Shape, at);
+        let shape = current
+            .as_shape()
+            .ok_or_else(|| PyValueError::new_err(format!("{id} has no nodes")))?;
+        let frame = self.shape_frame(&scene_value, &id_value)?;
+        serde_json::to_string(&mapped_shape(shape, frame)?).map_err(value_error)
+    }
+
+    /// A shape given on the slide, in an element's shape frame, as JSON.
+    fn shape_from_slide(&self, scene: &str, id: &str, shape: &str) -> PyResult<String> {
+        let (scene_value, id_value) = (scene_id(scene)?, element_id(id)?);
+        let shape: ff2_core::Shape = serde_json::from_str(shape).map_err(value_error)?;
+        let frame = self.shape_frame(&scene_value, &id_value)?;
+        let local = mapped_shape(&shape, frame.inverse())?;
+        serde_json::to_string(&local).map_err(value_error)
+    }
+
+    /// Changes an element's shape, given on the slide, under the editing rules.
+    fn set_shape(&mut self, scene: &str, id: &str, shape: &str) -> PyResult<()> {
+        let local = self.shape_from_slide(scene, id, shape)?;
+        let local: ff2_core::Shape = serde_json::from_str(&local).map_err(value_error)?;
+        self.edit_values(
+            &scene_id(scene)?,
+            vec![(
+                element_id(id)?,
+                Property::Shape,
+                TrackValue::Shape(Arc::new(local)),
+            )],
+        )
+    }
+
+    /// Adds a node on `segment` at `t` in the shape and every shape key.
+    fn insert_node(&mut self, scene: &str, id: &str, segment: usize, t: f64) -> PyResult<()> {
+        let element = self.find(scene, id)?.clone();
+        let ops =
+            ff2_core::timeline::insert_node(self.scene(&scene_id(scene)?)?, &element, segment, t)
+                .map_err(py_error)?;
+        self.apply_all(ops)
+    }
+
+    /// Removes node `index` from the shape and every shape key.
+    fn delete_node(&mut self, scene: &str, id: &str, index: usize) -> PyResult<()> {
+        let element = self.find(scene, id)?.clone();
+        let ops = ff2_core::timeline::delete_node(self.scene(&scene_id(scene)?)?, &element, index)
+            .map_err(py_error)?;
+        self.apply_all(ops)
+    }
+
+    /// An arrow's resolved start and end on the slide, after clipping.
+    fn arrow_points(&self, scene: &str, id: &str) -> PyResult<((f64, f64), (f64, f64))> {
+        let id_value = element_id(id)?;
+        let resolved = self.resolved(&scene_id(scene)?)?;
+        let element = resolved
+            .get(&id_value)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        let ff2_core::ResolvedKind::Arrow { start, end, .. } = &element.kind else {
+            return Err(PyValueError::new_err(format!("{id} is not an arrow")));
+        };
+        let t = element.transform;
+        Ok((t.apply(start.0, start.1), t.apply(end.0, end.1)))
+    }
+
+    /// A point on the slide in the coordinates of an element's parent.
+    fn slide_to_parent(&self, scene: &str, id: &str, x: f64, y: f64) -> PyResult<(f64, f64)> {
+        let id_value = element_id(id)?;
+        let resolved = self.resolved(&scene_id(scene)?)?;
+        let element = resolved
+            .get(&id_value)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        Ok(resolved
+            .parent_transform(element)
+            .inverse()
+            .map_or((x, y), |i| i.apply(x, y)))
     }
 
     /// An element's evaluated position in its parent.

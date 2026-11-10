@@ -62,3 +62,56 @@ fn a_moment_is_identical_forwards_backwards_and_out_of_order() {
     render(&context, &resolved, &settings, 640, None);
     assert!(reference.data() == shot(500.0).data());
 }
+
+#[test]
+fn a_shape_halfway_through_its_animation() {
+    use ff2_core::{Node, Path, Shape, Stroke};
+    use std::sync::Arc;
+    let c = |v: i32| Coord::from_pixels(v);
+    let triangle = |top: i32, width: i32| {
+        Shape::new(
+            vec![
+                Node::corner(c(0), c(400)),
+                Node::new(
+                    (c(width / 2), c(top)),
+                    Some((c(-120), c(0))),
+                    Some((c(120), c(0))),
+                    true,
+                ),
+                Node::corner(c(width), c(400)),
+            ],
+            true,
+        )
+    };
+    let key = |at: u32, shape: Shape| Key {
+        seg: SegmentId::new(1),
+        at,
+        v: Value::Shape(Arc::new(shape)),
+        ease: Ease::Linear,
+    };
+    let element = Element::new(
+        ElementId::new("path", 1),
+        Placement::at(c(500), c(200)),
+        ElementKind::Path(Path::new(
+            triangle(0, 600),
+            Some(Color::from_rgba8(150, 138, 224, 255)),
+            Some(Stroke {
+                color: Color::from_rgba8(231, 229, 254, 255),
+                width: c(6),
+            }),
+        )),
+    )
+    .with_track(
+        Property::Shape,
+        vec![key(0, triangle(0, 600)), key(1000, triangle(300, 900))],
+    );
+    let scene = Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), vec![element])
+        .with_segments(vec![Segment::new(SegmentId::new(1), None)]);
+    let settings = Settings::default();
+    let context = test_context();
+    let resolved = evaluate(&scene, &settings, 0, 500.0, &context);
+    golden::assert_golden(
+        "shape_mid_animation",
+        &render(&context, &resolved, &settings, 960, None),
+    );
+}

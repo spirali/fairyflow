@@ -139,9 +139,9 @@ def test_names_refer_to_elements_and_cannot_be_reassigned(console):
 
 def test_invalid_values_follow_the_gui_rules(console):
     make_rects(console, 1)
-    assert "not valid" in errors(console.run("rect1.w = -1"))[0]
+    assert "rect1.w: must be greater than 0" in errors(console.run("rect1.w = -1"))[0]
     assert "not a valid name" in errors(console.run("rect1.name = 'class'"))[0]
-    assert "invalid color" in errors(console.run("rect1.fill = 'nope'"))[0]
+    assert "rect1.fill: must be a CSS color" in errors(console.run("rect1.fill = 'nope'"))[0]
 
 
 def test_saved_reference_survives_a_scene_switch_and_fails_once_deleted(console):

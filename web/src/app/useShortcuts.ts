@@ -13,9 +13,38 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 function deleteFocused(): void {
-  const { focusArea, currentScene } = useEditor.getState();
+  const { focusArea, currentScene, nodeEdit } = useEditor.getState();
   if (focusArea === "scenes") send({ type: "delete_scene", id: currentScene });
+  else if (nodeEdit) send({ type: "node_command", command: "delete" });
   else send({ type: "delete_selection" });
+}
+
+/** Enter: finish the pen's path, or edit the nodes of the selected path or arrow. */
+function enterKey(): boolean {
+  const { tool, selection, nodeEdit } = useEditor.getState();
+  if (tool === "pen") {
+    send({ type: "pen_finish", close: false });
+    return true;
+  }
+  if (!nodeEdit && selection.length === 1) {
+    send({ type: "node_edit", id: selection[0] });
+    return true;
+  }
+  return false;
+}
+
+/** Escape: finish the pen's path, or leave node editing. */
+function escapeKey(): boolean {
+  const { tool, nodeEdit } = useEditor.getState();
+  if (tool === "pen") {
+    send({ type: "pen_finish", close: false });
+    return true;
+  }
+  if (nodeEdit) {
+    send({ type: "node_edit", id: null });
+    return true;
+  }
+  return false;
 }
 
 function moveCurrentScene(step: number): void {
@@ -54,6 +83,12 @@ export function useShortcuts(): void {
       else if (control || event.altKey) handled = false;
       else if (key === "v") editor.setTool("select");
       else if (key === "r") editor.setTool("rect");
+      else if (key === "a") editor.setTool("arrow");
+      else if (key === "p") editor.setTool("pen");
+      else if (key === "s" && editor.nodeEdit)
+        send({ type: "node_command", command: "toggle_smooth" });
+      else if (key === "enter" && enterKey()) handled = true;
+      else if (key === "escape" && escapeKey()) handled = true;
       else if (key === "delete") deleteFocused();
       else if (key === "f2") startRename();
       else handled = timelineKey(event);

@@ -127,7 +127,7 @@ def generate(pages: list[Page], out_dir: Path) -> list[str]:
     return missing_docstrings(pages)
 
 
-CONSTRUCTORS = ("Rect", "Ellipse", "Line", "Text", "Code", "Image", "Drawing", "Group", "Stack")
+CONSTRUCTORS = ("Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Image", "Drawing", "Group", "Stack")
 
 
 def console_pages() -> list[Page]:
@@ -142,6 +142,7 @@ def console_pages() -> list[Page]:
         "playhead": ("read-only property", None, "Where the current scene is shown. See [Playhead](playhead.md)."),
         "cue": ("function", api._cue_function(None), None),
         "grid": ("function", api.SceneRef.grid, None),
+        "Node": ("constructor", api.Node, None),
         "undo": ("function", runtime.Runtime._undo, None),
         "redo": ("function", runtime.Runtime._redo, None),
         "reload_prologue": ("function", runtime.Runtime._reload_prologue, None),
@@ -154,6 +155,7 @@ def console_pages() -> list[Page]:
         Page("element", "Element", "An element of a scene: what constructors return and what element IDs name.", cls=api.Element),
         Page("collection", "Collections", "Several elements at once: `sel`, `scene.find(...)` and generator results.", cls=api.Collection),
         Page("part", "Part", "A tag or some lines of a text or code element, for relations and highlights.", cls=api.Part),
+        Page("node", "Node", "One node of a path or arrow, from `p.nodes[i]`, and the `Node` value for `Path()`.", cls=api.NodeRef),
         Page("anchor", "Anchor", "A named point of an element, such as `box.right`, used in relations.", cls=api.Anchor),
         Page("segment", "Segment", "One span between cues, from `scene.segments`.", cls=api.Segment),
         Page("segments", "Segments", "The segments of a scene, by number or cue name.", cls=api.Segments),

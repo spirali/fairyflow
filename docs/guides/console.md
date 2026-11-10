@@ -92,12 +92,19 @@ the history. Whether to keep `.history/` in git is up to you.
 
 ## Errors
 
-A failed command shows Python's error and changes nothing:
+A failed command shows its error and changes nothing. Every function and property checks its
+arguments before doing anything, and says which one is wrong and what it expected:
+
+```python
+Rect(w="abc")
+# TypeError: Rect(): w must be a number, got 'abc' (str)
+box.opacity = 2
+# ValueError: rect1.opacity: must be between 0 and 1, got 2
+```
+
+Python's own errors, such as a misspelled argument, keep their usual form:
 
 ```python
 Rect(colour="red")
 # TypeError: SceneRef.Rect() got an unexpected keyword argument 'colour'
 ```
-
-!!! todo "Clearer errors"
-    An audit of every console function's errors for wrong argument types is planned for M6.

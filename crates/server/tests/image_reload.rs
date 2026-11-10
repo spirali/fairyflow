@@ -359,7 +359,11 @@ fn a_reload_waits_for_a_gesture_and_keeps_only_the_latest() {
     show(&mut session);
 
     down(&mut session, 550.0, 550.0, Tool::Select, false);
-    session.handle(ClientMessage::PointerMove { x: 560.0, y: 560.0 });
+    session.handle(ClientMessage::PointerMove {
+        x: 560.0,
+        y: 560.0,
+        snap: false,
+    });
     write_png(&path, 8, 8, Rgba([0, 255, 0, 255]));
     reload(&mut session, &path);
     write_png(&path, 8, 8, BLUE);
@@ -369,7 +373,11 @@ fn a_reload_waits_for_a_gesture_and_keeps_only_the_latest() {
         [255, 0, 0, 255],
         "waits (FR-009)"
     );
-    session.handle(ClientMessage::PointerUp { x: 560.0, y: 560.0 });
+    session.handle(ClientMessage::PointerUp {
+        x: 560.0,
+        y: 560.0,
+        snap: false,
+    });
     assert_eq!(first_pixel(&session, &path), [0, 0, 255, 255], "the latest");
 }
 

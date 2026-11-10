@@ -50,7 +50,7 @@ def test_a_failed_command_leaves_no_file_and_no_element(krita_console, krita_edi
 
 def test_bad_sizes_raise(krita_console):
     lines = krita_console.run("Drawing(w=0)")
-    assert any("ValueError" in text and "above 0" in text for text in errors(lines))
+    assert any("Drawing(): w must be greater than 0" in text for text in errors(lines))
 
 
 def test_drawing_is_reserved_and_not_previewed(krita_console, krita_editor):

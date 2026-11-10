@@ -9,7 +9,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 csscolorparser = { workspace = true }
 thiserror = { workspace = true }
+kurbo = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
 insta = { workspace = true }
+kurbo = { workspace = true }

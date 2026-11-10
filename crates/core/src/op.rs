@@ -142,6 +142,8 @@ pub enum OpError {
     DuplicateSegment(String),
     #[error("a scene must keep at least one segment")]
     LastSegment,
+    #[error("{0} must keep the same number of nodes in every keyframe")]
+    ShapeMismatch(String),
     #[error("the last segment has no closing cue")]
     CueOnLastSegment,
     #[error("segment {0} is still used by {1}")]
@@ -223,12 +225,13 @@ fn in_stack(scene: &Scene, parent: Option<&ElementId>) -> bool {
 fn check_not_referenced(scene: &Scene, id: &ElementId) -> Result<(), OpError> {
     let mut user = None;
     scene.walk(&mut |e| {
-        if let Placement::Relative(relative) = &e.placement
-            && let Some(target) = relative.reference.element_id()
-            && scene.is_within(target, id)
-            && !scene.is_within(&e.id, id)
-        {
-            user = Some((target.clone(), e.id.clone()));
+        for relative in e.relations() {
+            if let Some(target) = relative.reference.element_id()
+                && scene.is_within(target, id)
+                && !scene.is_within(&e.id, id)
+            {
+                user = Some((target.clone(), e.id.clone()));
+            }
         }
     });
     match user {
@@ -317,6 +320,13 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
                 return Err(OpError::PlacementInStack);
             }
             placement.validate()?;
+            crate::model::check_own_anchor(
+                &scene
+                    .element(&id)
+                    .ok_or_else(|| OpError::UnknownElement(id.to_string()))?
+                    .kind,
+                &placement,
+            )?;
             let relative = placement.is_relative();
             let mut previous = std::mem::replace(&mut scene.element_mut(&id)?.placement, placement);
             if relative && let Err(error) = scene.validate_relations() {
@@ -419,7 +429,12 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
             } else {
                 element.tracks.insert(property, track)
             };
-            if let Err(error) = scene.validate_relations() {
+            // A shape key must match the element's node count.
+            let checked = scene
+                .element_mut(&id)?
+                .validate_own()
+                .and_then(|()| scene.validate_relations());
+            if let Err(error) = checked {
                 let element = scene.element_mut(&id)?;
                 match previous {
                     Some(track) => {
@@ -496,6 +511,9 @@ pub fn bake_dependents(scene: &Scene, resolved: &ResolvedScene, removed: &[Eleme
     let inside = |id: &ElementId| removed.iter().any(|r| scene.is_within(id, r));
     let mut ops = Vec::new();
     scene.walk(&mut |e| {
+        if let Some(op) = bake_arrow_end(scene, resolved, e, &inside) {
+            ops.extend(op);
+        }
         let Placement::Relative(relative) = &e.placement else {
             return;
         };
@@ -546,6 +564,70 @@ pub fn bake_dependents(scene: &Scene, resolved: &ResolvedScene, removed: &[Eleme
         }
     });
     ops
+}
+
+/// The ops fixing an arrow's end where it is now, when its target goes.
+fn bake_arrow_end(
+    scene: &Scene,
+    resolved: &ResolvedScene,
+    e: &Element,
+    inside: &dyn Fn(&ElementId) -> bool,
+) -> Option<Vec<Op>> {
+    let ElementKind::Arrow(arrow) = &e.kind else {
+        return None;
+    };
+    let Placement::Relative(relative) = &arrow.end.placement else {
+        return None;
+    };
+    if inside(&e.id) || !relative.reference.element_id().is_some_and(inside) {
+        return None;
+    }
+    let current = resolved.get(&e.id)?;
+    let crate::eval::ResolvedKind::Arrow { end, .. } = &current.kind else {
+        return None;
+    };
+    let (wx, wy) = current.transform.apply(end.0, end.1);
+    let (px, py) = resolved
+        .parent_transform(current)
+        .inverse()
+        .map_or((wx, wy), |i| i.apply(wx, wy));
+    let (x, y) = (Coord::from_f64(px).ok()?, Coord::from_f64(py).ok()?);
+    let mut fixed = arrow.clone();
+    fixed.end.placement = Placement::at(x, y);
+    let mut ops = vec![Op::SetElementKind {
+        scene: scene.id.clone(),
+        id: e.id.clone(),
+        kind: ElementKind::Arrow(fixed),
+    }];
+    // The end's tracks held offsets from the target, so keep the motion.
+    let slot = |property| {
+        crate::timeline::value_at(scene, e, property, resolved.at)
+            .as_number()
+            .unwrap_or_default()
+    };
+    for (property, now) in [(Property::EndX, px), (Property::EndY, py)] {
+        let Some(track) = e.tracks.get(&property) else {
+            continue;
+        };
+        let shift = now - slot(property);
+        let moved = track
+            .iter()
+            .map(|key| Key {
+                v: Value::Number(
+                    Ratio::from_f64(key.v.as_number().unwrap_or_default() + shift)
+                        .unwrap_or(Ratio::ZERO),
+                ),
+                ..key.clone()
+            })
+            .collect();
+        ops.push(Op::SetTrack {
+            scene: scene.id.clone(),
+            id: e.id.clone(),
+            property,
+            track: moved,
+        });
+    }
+    Some(ops)
 }
 
 impl Document {

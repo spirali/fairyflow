@@ -150,3 +150,72 @@ test("dragging on a slide with text, code and an image meets SC-004", async ({ p
   expect(latencies.length).toBeGreaterThan(100);
   expect(under).toBeGreaterThanOrEqual(0.95);
 });
+
+test("dragging a node of a 500-node path stays within the budget (feature 008, SC-003)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const editor = await launch(tempProject());
+  await open(page, editor);
+  const prompt = page.getByTestId("console-prompt").locator(".cm-content");
+  await prompt.click();
+  // A zigzag of 500 nodes across the slide; node 250 sits at (960, 400).
+  await page.keyboard.insertText(
+    "p = Path([(i * 3.6, 0 if i % 2 else 80) for i in range(500)], x=60, y=400, stroke_width=3)\np.select()",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await expect(prompt).not.toContainText("Path(");
+  const node = await screen(page, 960, 400);
+  await page.mouse.dblclick(node.x, node.y);
+  await expect(page.getByTestId("canvas-hint")).toContainText("nodes");
+
+  await page.evaluate(() => {
+    const probe: Probe = { moves: [], latencies: [] };
+    (window as unknown as { probe: Probe }).probe = probe;
+    document.addEventListener("pointermove", () => probe.moves.push(performance.now()), true);
+    const original = CanvasRenderingContext2D.prototype.putImageData;
+    CanvasRenderingContext2D.prototype.putImageData = function (
+      this: CanvasRenderingContext2D,
+      ...args: unknown[]
+    ) {
+      (original as (...a: unknown[]) => void).apply(this, args);
+      const started = probe.moves.shift();
+      probe.moves.length = 0;
+      if (started !== undefined) {
+        requestAnimationFrame(() => probe.latencies.push(performance.now() - started));
+      }
+    } as typeof CanvasRenderingContext2D.prototype.putImageData;
+  });
+
+  const start = await screen(page, 960, 400);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  for (let i = 0; i < 300; i++) {
+    const offset = 150 * Math.sin(i / 20);
+    await page.mouse.move(start.x + offset, start.y + 100 + offset / 2);
+    await page.waitForTimeout(8);
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+
+  const latencies = await page.evaluate(
+    () => (window as unknown as { probe: Probe }).probe.latencies,
+  );
+  await editor.stop();
+  latencies.sort((a, b) => a - b);
+  const under = latencies.filter((v) => v < 30).length / latencies.length;
+  const report = {
+    nodes: 500,
+    frames: latencies.length,
+    p50: latencies[Math.floor(latencies.length * 0.5)],
+    p95: latencies[Math.floor(latencies.length * 0.95)],
+    max: latencies[latencies.length - 1],
+    fraction_under_30ms: under,
+  };
+  const out = join(repoRoot, "docs2/decisions/benchmarks");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "drag-path-nodes.json"), `${JSON.stringify(report, null, 2)}\n`);
+  console.log(report);
+  expect(latencies.length).toBeGreaterThan(80);
+  expect(under).toBeGreaterThanOrEqual(0.95);
+});

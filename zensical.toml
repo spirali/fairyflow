@@ -47,6 +47,7 @@ nav = [
         "reference/element.md",
         "reference/collection.md",
         "reference/part.md",
+        "reference/node.md",
         "reference/anchor.md",
         "reference/segment.md",
         "reference/segments.md",

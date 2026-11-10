@@ -1,12 +1,14 @@
 //! The persistent document. Fields are private to this crate, so the op layer
 //! is the only way to change a document.
 
+use crate::arrow::Arrow;
 use crate::color::Color;
 use crate::coord::{Coord, Ratio};
 use crate::eval;
 use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
 use crate::markup;
 use crate::op::OpError;
+use crate::shape::Shape;
 use crate::track::{self, Ease, Key, Property, Track};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -456,6 +458,41 @@ impl Stack {
     }
 }
 
+/// A Bézier path. Its nodes are in the element's own coordinates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Path {
+    pub(crate) shape: Shape,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fill: Option<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) stroke: Option<Stroke>,
+}
+
+impl Path {
+    pub fn new(shape: Shape, fill: Option<Color>, stroke: Option<Stroke>) -> Path {
+        Path {
+            shape,
+            fill,
+            stroke,
+        }
+    }
+
+    pub fn shape(&self) -> &Shape {
+        &self.shape
+    }
+    pub fn fill(&self) -> Option<Color> {
+        self.fill
+    }
+    pub fn stroke(&self) -> Option<Stroke> {
+        self.stroke
+    }
+
+    fn validate(&self) -> Result<(), OpError> {
+        self.shape.validate()?;
+        check(stroke_is_valid(self.stroke))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ElementKind {
@@ -467,6 +504,8 @@ pub enum ElementKind {
     Image(Image),
     Group(Group),
     Stack(Stack),
+    Path(Path),
+    Arrow(Arrow),
 }
 
 impl ElementKind {
@@ -480,6 +519,8 @@ impl ElementKind {
             ElementKind::Image(_) => "image",
             ElementKind::Group(_) => "group",
             ElementKind::Stack(_) => "stack",
+            ElementKind::Path(_) => "path",
+            ElementKind::Arrow(_) => "arrow",
         }
     }
 
@@ -505,6 +546,8 @@ impl ElementKind {
             ElementKind::Image(kind) => kind.validate(),
             ElementKind::Group(_) => Ok(()),
             ElementKind::Stack(kind) => kind.validate(),
+            ElementKind::Path(kind) => kind.validate(),
+            ElementKind::Arrow(kind) => kind.validate(),
         }
     }
 }
@@ -523,6 +566,11 @@ pub enum Anchor {
     BottomLeft,
     BottomRight,
     Baseline,
+    /// An arrow's start: its own anchor when placing it, or a point of a
+    /// referenced arrow.
+    Start,
+    /// An arrow's end, as for `Start`.
+    End,
 }
 
 /// A narrower part of a text or code element.
@@ -652,7 +700,7 @@ impl From<Relative> for RelativeFile {
 }
 
 impl Relative {
-    fn validate(&self) -> Result<(), OpError> {
+    pub(crate) fn validate(&self) -> Result<(), OpError> {
         let is_tag = matches!(
             self.reference,
             Reference::Element {
@@ -758,6 +806,8 @@ enum KindFields<'a> {
     Image(&'a Image),
     Group(&'a Group),
     Stack(&'a Stack),
+    Path(&'a Path),
+    Arrow(&'a Arrow),
 }
 
 #[derive(Serialize)]
@@ -834,6 +884,8 @@ impl Serialize for Element {
             ElementKind::Image(kind) => KindFields::Image(kind),
             ElementKind::Group(kind) => KindFields::Group(kind),
             ElementKind::Stack(kind) => KindFields::Stack(kind),
+            ElementKind::Path(kind) => KindFields::Path(kind),
+            ElementKind::Arrow(kind) => KindFields::Arrow(kind),
         };
         // Groups have always written these. Other kinds write what is not the default.
         let always = matches!(self.kind, ElementKind::Group(_));
@@ -948,6 +1000,20 @@ impl Element {
         self.tracks.get(&property).map(Vec::as_slice)
     }
 
+    /// Every relation of this element: its placement's, and an arrow end's.
+    pub fn relations(&self) -> Vec<&Relative> {
+        let mut found = Vec::new();
+        if let Placement::Relative(relative) = &self.placement {
+            found.push(relative);
+        }
+        if let ElementKind::Arrow(arrow) = &self.kind
+            && let Placement::Relative(relative) = &arrow.end.placement
+        {
+            found.push(relative);
+        }
+        found
+    }
+
     /// This element and everything inside it, parents before children.
     pub fn walk(&self, visit: &mut impl FnMut(&Element)) {
         visit(self);
@@ -982,16 +1048,62 @@ impl Element {
         {
             return Err(OpError::PlacementInStack);
         }
+        let shape_owner = match &self.kind {
+            ElementKind::Path(p) => Some((p.shape().nodes().len(), false)),
+            ElementKind::Arrow(a) => Some((a.body().nodes().len(), true)),
+            _ => None,
+        };
+        if let (Some(track), Some((count, is_arrow))) =
+            (self.tracks.get(&Property::Shape), shape_owner)
+        {
+            for key in track {
+                let Some(shape) = key.v.as_shape() else {
+                    continue;
+                };
+                if shape.nodes().len() != count {
+                    return Err(OpError::ShapeMismatch(self.id.to_string()));
+                }
+                if is_arrow {
+                    crate::arrow::validate_body(shape)?;
+                } else {
+                    shape.validate()?;
+                }
+            }
+        }
         if let Some(property) = self.tracks.keys().find(|p| !p.applies_to(&self.kind)) {
             return Err(OpError::PropertyNotOnKind(
                 property.name().to_string(),
                 self.kind.name().to_string(),
             ));
         }
+        check_own_anchor(&self.kind, &self.placement)?;
         self.placement.validate()?;
         self.transform.validate()?;
         self.kind.validate()
     }
+}
+
+/// Checks that a relation places what an element of this kind has: an
+/// arrow's start, or a box's anchor.
+pub(crate) fn check_own_anchor(kind: &ElementKind, placement: &Placement) -> Result<(), OpError> {
+    let Placement::Relative(relative) = placement else {
+        return Ok(());
+    };
+    let is_arrow = matches!(kind, ElementKind::Arrow(_));
+    let own = relative.own_anchor;
+    let ok = if is_arrow {
+        own == Anchor::Start
+    } else {
+        own != Anchor::Start && own != Anchor::End
+    };
+    if ok {
+        return Ok(());
+    }
+    Err(OpError::InvalidRelation(if is_arrow {
+        "an arrow's relation must place its start".to_string()
+    } else {
+        "only an arrow has a start and an end".to_string()
+    }))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1172,18 +1284,31 @@ impl Scene {
     pub(crate) fn validate_relations(&self) -> Result<(), OpError> {
         let mut any_relation = false;
         let mut missing = None;
+        let mut not_arrow = None;
         self.walk(&mut |e| {
-            if let Placement::Relative(relative) = &e.placement {
+            for relative in e.relations() {
                 any_relation = true;
-                if let Some(id) = relative.reference.element_id()
-                    && self.element(id).is_none()
-                {
-                    missing = Some(id.clone());
+                let Some(id) = relative.reference.element_id() else {
+                    continue;
+                };
+                match self.element(id) {
+                    None => missing = Some(id.clone()),
+                    Some(target) => {
+                        let arrow_point = matches!(relative.anchor, Anchor::Start | Anchor::End);
+                        if arrow_point && !matches!(target.kind, ElementKind::Arrow(_)) {
+                            not_arrow = Some(id.clone());
+                        }
+                    }
                 }
             }
         });
         if let Some(id) = missing {
             return Err(OpError::UnknownElement(id.to_string()));
+        }
+        if let Some(id) = not_arrow {
+            return Err(OpError::InvalidRelation(format!(
+                "{id} is not an arrow, so it has no start or end"
+            )));
         }
         if !any_relation {
             return Ok(());

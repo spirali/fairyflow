@@ -30,9 +30,16 @@ fn serve(py: Python<'_>, project: PathBuf, web_dist: PathBuf, on_ready: Py<PyAny
     .map_err(|error| PyRuntimeError::new_err(error.to_string()))
 }
 
+/// Whether the document accepts `text` as a color.
+#[pyfunction]
+fn is_color(text: &str) -> bool {
+    ff2_core::Color::parse(text).is_ok()
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<working::ConsoleDocument>()?;
     module.add_function(wrap_pyfunction!(render::render_moments, module)?)?;
+    module.add_function(wrap_pyfunction!(is_color, module)?)?;
     module.add_function(wrap_pyfunction!(serve, module)?)
 }

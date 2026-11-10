@@ -417,3 +417,151 @@ fn a_transition_midway_on_elements_that_are_not_groups() {
     );
     at_moment("transition_midway", vec![turned, faded, scaled], 0, 500.0);
 }
+
+mod paths_and_arrows {
+    use super::*;
+    use ff2_core::arrow::{Arrow, ArrowEnd, Head, HeadStyle, straight_body};
+    use ff2_core::{Anchor, Node, Path, Reference, Relative, Shape};
+
+    fn arrow(
+        n: u64,
+        start: (i32, i32),
+        end: Placement,
+        heads: (Head, Head),
+        body: Shape,
+    ) -> Element {
+        Element::new(
+            ElementId::new("arrow", n),
+            at(start.0, start.1),
+            ElementKind::Arrow(Arrow::new(
+                ArrowEnd {
+                    placement: end,
+                    gap: px(8),
+                },
+                body,
+                stroke(6, "#e7e5fe"),
+                heads.0,
+                heads.1,
+            )),
+        )
+    }
+
+    fn head(style: HeadStyle, size: i32) -> Head {
+        Head {
+            style,
+            size: px(size),
+        }
+    }
+
+    /// A body bending to the left of its direction.
+    fn bent() -> Shape {
+        Shape::new(
+            vec![
+                Node::new((px(0), px(0)), None, Some((px(300), px(-250))), false),
+                Node::new((px(1000), px(0)), Some((px(-300), px(-250))), None, false),
+            ],
+            false,
+        )
+    }
+
+    #[test]
+    fn an_attached_arrow_is_clipped_at_its_target() {
+        let target = rect(1, 1100, 350, 400, 250, true, 16);
+        let end = Placement::Relative(Relative {
+            own_anchor: Anchor::End,
+            reference: Reference::Element {
+                id: ElementId::new("rect", 1),
+                part: None,
+            },
+            anchor: Anchor::Center,
+            dx: Coord::ZERO,
+            dy: Coord::ZERO,
+            held: None,
+        });
+        assert_scene_golden(
+            "arrow_clipped",
+            vec![
+                target,
+                arrow(
+                    1,
+                    (200, 200),
+                    end,
+                    (Head::none(), Head::triangle()),
+                    straight_body(),
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn four_head_styles_on_curved_arrows() {
+        let styles = [
+            HeadStyle::None,
+            HeadStyle::Triangle,
+            HeadStyle::Chevron,
+            HeadStyle::Dot,
+        ];
+        let arrows = styles
+            .iter()
+            .enumerate()
+            .map(|(i, style)| {
+                let y = 400 + 200 * i as i32;
+                arrow(
+                    i as u64 + 1,
+                    (200, y),
+                    Placement::at(px(1700), px(y)),
+                    (head(*style, 36), head(*style, 36)),
+                    bent(),
+                )
+            })
+            .collect();
+        assert_scene_golden("arrow_heads", arrows);
+    }
+
+    #[test]
+    fn open_and_closed_paths() {
+        let open = Element::new(
+            ElementId::new("path", 1),
+            at(150, 200),
+            ElementKind::Path(Path::new(
+                Shape::new(
+                    vec![
+                        Node::corner(px(0), px(300)),
+                        Node::new(
+                            (px(250), px(0)),
+                            Some((px(-120), px(0))),
+                            Some((px(120), px(0))),
+                            true,
+                        ),
+                        Node::corner(px(500), px(300)),
+                    ],
+                    false,
+                ),
+                // An open path is never filled, even with a fill set.
+                Some(Color::parse("#968ae0").unwrap()),
+                Some(stroke(8, "#ee9933")),
+            )),
+        );
+        // A five-pointed star crosses itself; non-zero fills its middle.
+        let star: Vec<Node> = (0..5)
+            .map(|i| {
+                let a =
+                    std::f64::consts::TAU * f64::from(i * 2) / 5.0 - std::f64::consts::FRAC_PI_2;
+                Node::corner(
+                    Coord::from_f64(250.0 + 230.0 * a.cos()).unwrap(),
+                    Coord::from_f64(250.0 + 230.0 * a.sin()).unwrap(),
+                )
+            })
+            .collect();
+        let closed = Element::new(
+            ElementId::new("path", 2),
+            at(1000, 150),
+            ElementKind::Path(Path::new(
+                Shape::new(star, true),
+                Some(Color::parse("#968ae0").unwrap()),
+                Some(stroke(6, "#e7e5fe")),
+            )),
+        );
+        assert_scene_golden("paths", vec![open, closed]);
+    }
+}

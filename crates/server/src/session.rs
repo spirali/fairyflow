@@ -51,6 +51,8 @@ pub struct Session {
     current_index: usize,
     pub(crate) selection: Vec<ElementId>,
     pub(crate) gesture: Option<Gesture>,
+    /// Node editing and the pen's path in progress.
+    pub(crate) shape_editing: crate::node_edit::ShapeEditing,
     pub(crate) id_allocator: IdAllocator,
     pub(crate) viewport: Option<Viewport>,
     outbound: Vec<ServerMessage>,
@@ -161,6 +163,7 @@ impl Session {
             current_index: 0,
             selection: Vec::new(),
             gesture: None,
+            shape_editing: crate::node_edit::ShapeEditing::default(),
             id_allocator: IdAllocator::default(),
             viewport: None,
             outbound: Vec::new(),
@@ -275,9 +278,17 @@ impl Session {
                 tool,
                 extend,
                 keep_relation,
-            } => self.pointer_down(x, y, tool, extend, keep_relation),
-            ClientMessage::PointerMove { x, y } => self.pointer_move(x, y),
-            ClientMessage::PointerUp { x, y } => self.pointer_up(x, y),
+                snap,
+            } => self.pointer_down(x, y, tool, extend, keep_relation, snap),
+            ClientMessage::PointerMove { x, y, snap } => self.pointer_move(x, y, snap),
+            ClientMessage::NodeEdit { id } => {
+                let id = id.and_then(|text| ElementId::parse(&text).ok());
+                self.set_node_edit(id);
+            }
+            ClientMessage::NodeCommand { command } => self.node_command(&command),
+            ClientMessage::PenFinish { close } => self.pen_finish(close),
+            ClientMessage::ArrowToToken { tag } => self.arrow_to_token(&tag),
+            ClientMessage::PointerUp { x, y, snap } => self.pointer_up(x, y, snap),
             ClientMessage::CancelGesture => self.cancel_gesture(),
             ClientMessage::Select { ids } => self.select(&ids),
             ClientMessage::DeleteSelection => self.delete_selection(),
@@ -447,6 +458,11 @@ impl Session {
             resolution: [width, height],
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
+            node_edit: self
+                .shape_editing
+                .node_edit
+                .as_ref()
+                .map(|n| n.id.to_string()),
             segments,
             current_segment: segment as u32,
             record: self.timeline.record,
@@ -558,10 +574,16 @@ impl Session {
 
     // ---- rendering ------------------------------------------------------
 
-    fn displayed_scene(&self) -> &Scene {
+    pub(crate) fn displayed_scene(&self) -> &Scene {
         self.gesture
             .as_ref()
             .and_then(|g| g.preview.as_ref())
+            .or_else(|| {
+                self.shape_editing
+                    .pen
+                    .as_ref()
+                    .and_then(|p| p.preview.as_ref())
+            })
             .or_else(|| self.editor.as_ref().and_then(|e| e.preview.as_ref()))
             .or_else(|| self.document.scene(&self.current_scene))
             .expect("the current scene exists")
@@ -575,6 +597,32 @@ impl Session {
             self.timeline.ms(),
             &*self.context,
         )
+    }
+
+    /// Handles and guides for the frame: a selected arrow's, and anchor dots
+    /// while Ctrl-dragging an end.
+    fn overlay(&self, resolved: &ResolvedScene) -> Option<crate::protocol::Overlay> {
+        let arrow = match self.selection.as_slice() {
+            [id] => crate::arrow_edit::overlay(self.displayed_scene(), resolved, id),
+            _ => None,
+        };
+        let anchors = self
+            .gesture
+            .as_ref()
+            .map(|g| g.anchors.clone())
+            .unwrap_or_default();
+        let marquee = self.gesture.as_ref().and_then(|g| g.marquee.clone());
+        let (mode, nodes) = self
+            .shape_overlay(resolved)
+            .unwrap_or((crate::protocol::OverlayMode::Selected, Vec::new()));
+        (arrow.is_some() || !anchors.is_empty() || !nodes.is_empty() || marquee.is_some())
+            .then_some(crate::protocol::Overlay {
+                mode,
+                arrow,
+                anchors,
+                nodes,
+                marquee,
+            })
     }
 
     /// The next frame to render, if one is wanted and none is in flight. Only
@@ -621,6 +669,7 @@ impl Session {
                 })
             })
             .collect();
+        let overlay = self.overlay(&resolved);
         self.send(ServerMessage::Geometry {
             seq,
             frame_width,
@@ -629,6 +678,7 @@ impl Session {
             segment: self.timeline.index() as u32,
             ms: self.timeline.ms(),
             playing: self.timeline.is_playing(),
+            overlay,
         });
         self.last_frame = Some(LastFrame {
             scene: self.current_scene.clone(),
@@ -901,6 +951,9 @@ fn editing_request(message: &ClientMessage) -> Option<&'static str> {
         ClientMessage::SetLifetime { .. } => "set_lifetime",
         ClientMessage::BornHere { .. } => "born_here",
         ClientMessage::NewDrawing { .. } => "new_drawing",
+        ClientMessage::NodeCommand { .. } => "node_command",
+        ClientMessage::PenFinish { .. } => "pen_finish",
+        ClientMessage::ArrowToToken { .. } => "arrow_to_token",
         ClientMessage::Undo => "undo",
         ClientMessage::Redo => "redo",
         _ => return None,

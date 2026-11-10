@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+kurbo = { workspace = true }
 ff2-core = { workspace = true }
 ff2-project = { workspace = true }
 ff2-assets = { workspace = true }
@@ -25,4 +26,5 @@ toml_edit = "0.25"
 
 [dev-dependencies]
 tempfile = "3"
+kurbo = { workspace = true }
 zip = { version = "8", default-features = false, features = ["deflate"] }

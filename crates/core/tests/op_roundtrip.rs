@@ -1,6 +1,7 @@
 //! Any sequence of ops, followed by its inverses, restores the document exactly.
 //! Set `PROPTEST_CASES=10000` for the full SC-002 run.
 
+use ff2_core::arrow::{Arrow, ArrowEnd, Head, HeadStyle, straight_body};
 use ff2_core::format::write_scene;
 use ff2_core::model::Defaults;
 use ff2_core::{
@@ -9,7 +10,9 @@ use ff2_core::{
     Relative, Scene, SceneId, Segment, SegmentId, Settings, Stack, StackAlign, StackDirection,
     Stroke, Text, Transaction, Transform, Value,
 };
+use ff2_core::{Node, Path, Shape};
 use proptest::prelude::*;
+use std::sync::Arc;
 
 fn rect_kind(w: i32) -> ElementKind {
     ElementKind::Rect(Rect::new(
@@ -26,6 +29,72 @@ fn at(x: i32, y: i32) -> Placement {
 
 fn rect_element(number: u64, x: i32, y: i32) -> Element {
     Element::new(ElementId::new("rect", number), at(x, y), rect_kind(1000))
+}
+
+fn stroke() -> Stroke {
+    Stroke {
+        color: Color::from_rgba8(1, 1, 1, 255),
+        width: Coord::from_pixels(1),
+    }
+}
+
+/// A two-node shape: a path's own, or an arrow body's when `bend` is zero.
+fn shape(bend: i32) -> Shape {
+    let end = Coord::from_pixels(1000);
+    Shape::new(
+        vec![
+            Node::new(
+                (Coord::ZERO, Coord::ZERO),
+                None,
+                Some((Coord::from_pixels(300), Coord::from_hundredths(bend))),
+                false,
+            ),
+            Node::corner(end, Coord::ZERO),
+        ],
+        false,
+    )
+}
+
+fn path_kind(bend: i32, closed: bool) -> ElementKind {
+    let shape = shape(bend);
+    ElementKind::Path(Path::new(
+        Shape::new(shape.nodes().to_vec(), closed),
+        Some(Color::from_rgba8(9, 9, 9, 255)),
+        Some(stroke()),
+    ))
+}
+
+fn arrow_kind(end: Placement, bend: i32, head: HeadStyle, gap: i32) -> ElementKind {
+    ElementKind::Arrow(
+        Arrow::new(
+            ArrowEnd {
+                placement: end,
+                gap: Coord::from_hundredths(gap),
+            },
+            shape(bend),
+            stroke(),
+            Head::none(),
+            Head {
+                style: head,
+                size: Coord::from_pixels(20),
+            },
+        )
+        .with_start_gap(Coord::from_hundredths(gap)),
+    )
+}
+
+fn end_at(target: ElementId) -> Placement {
+    Placement::Relative(Relative {
+        own_anchor: Anchor::End,
+        reference: Reference::Element {
+            id: target,
+            part: None,
+        },
+        anchor: Anchor::Center,
+        dx: Coord::ZERO,
+        dy: Coord::ZERO,
+        held: None,
+    })
 }
 
 fn group_kind() -> ElementKind {
@@ -55,6 +124,21 @@ fn nested_elements() -> Vec<Element> {
         Element::new(ElementId::new("stack", 1), at(0, 0), stack_kind())
             .with_children(vec![rect_element(12, 0, 0)]),
     );
+    elements.push(Element::new(
+        ElementId::new("arrow", 1),
+        at(0, 0),
+        arrow_kind(
+            end_at(ElementId::new("rect", 1)),
+            0,
+            HeadStyle::Triangle,
+            800,
+        ),
+    ));
+    elements.push(Element::new(
+        ElementId::new("path", 1),
+        at(50, 50),
+        path_kind(4000, true),
+    ));
     elements
 }
 
@@ -64,6 +148,8 @@ fn any_element_id() -> impl Strategy<Value = ElementId> + Clone {
         (10u64..13).prop_map(|n| ElementId::new("rect", n)),
         (1u64..3).prop_map(|n| ElementId::new("group", n)),
         Just(ElementId::new("stack", 1)),
+        Just(ElementId::new("arrow", 1)),
+        Just(ElementId::new("path", 1)),
     ]
 }
 
@@ -93,12 +179,14 @@ fn any_placement() -> impl Strategy<Value = Placement> {
         Just(Anchor::Center),
         Just(Anchor::TopRight),
         Just(Anchor::Baseline),
+        Just(Anchor::End),
     ];
+    let own = prop_oneof![Just(Anchor::Left), Just(Anchor::Start)];
     prop_oneof![
         (any::<i32>(), any::<i32>()).prop_map(|(x, y)| at(x, y)),
-        (reference, anchor, any::<i16>()).prop_map(|(reference, anchor, dx)| {
+        (reference, anchor, own, any::<i16>()).prop_map(|(reference, anchor, own_anchor, dx)| {
             Placement::Relative(Relative {
-                own_anchor: Anchor::Left,
+                own_anchor,
                 reference,
                 anchor,
                 dx: Coord::from_hundredths(i32::from(dx)),
@@ -132,6 +220,22 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
         Just(ElementKind::Image(Image::new("a.png", None, None))),
         Just(group_kind()),
         Just(stack_kind()),
+        (-5000i32..5000, any::<bool>()).prop_map(|(bend, closed)| path_kind(bend, closed)),
+        (
+            prop_oneof![Just(0i32), Just(-2500), Just(7)],
+            prop_oneof![
+                Just(HeadStyle::None),
+                Just(HeadStyle::Triangle),
+                Just(HeadStyle::Chevron),
+                Just(HeadStyle::Dot)
+            ],
+            -100i32..1600,
+            prop_oneof![
+                (any::<i16>(), any::<i16>()).prop_map(|(x, y)| at(i32::from(x), i32::from(y))),
+                any_element_id().prop_map(end_at),
+            ],
+        )
+            .prop_map(|(bend, head, gap, end)| arrow_kind(end, bend, head, gap)),
     ]
 }
 
@@ -167,12 +271,20 @@ fn any_property() -> impl Strategy<Value = Property> {
 }
 
 fn any_track() -> impl Strategy<Value = Vec<Key>> {
-    prop::collection::vec((1u64..4, 0u32..2000, 0i32..10000), 0..4).prop_map(|keys| {
+    let value = prop_oneof![
+        (0i32..10000).prop_map(|v| Value::Number(Ratio::from_ten_thousandths(v))),
+        prop_oneof![Just(0i32), Just(-3000), Just(1500)]
+            .prop_map(|b| Value::Shape(Arc::new(shape(b)))),
+        Just(Value::Shape(Arc::new(
+            straight_body().subdivide(0, 0.5).unwrap()
+        ))),
+    ];
+    prop::collection::vec((1u64..4, 0u32..2000, value), 0..4).prop_map(|keys| {
         keys.into_iter()
-            .map(|(segment, at, value)| Key {
+            .map(|(segment, at, v)| Key {
                 seg: SegmentId::new(segment),
                 at,
-                v: Value::Number(Ratio::from_ten_thousandths(value)),
+                v,
                 ease: Ease::Linear,
             })
             .collect()

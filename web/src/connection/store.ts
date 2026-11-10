@@ -1,3 +1,4 @@
+import { send } from "./client";
 import { create } from "zustand";
 import type { ConsoleLineKind } from "./generated/ConsoleLineKind";
 import type { ConsoleStateName } from "./generated/ConsoleStateName";
@@ -6,6 +7,7 @@ import type { EditorProblem } from "./generated/EditorProblem";
 import type { FileStatusRow } from "./generated/FileStatusRow";
 import type { Problem } from "./generated/Problem";
 import type { ElementBounds } from "./generated/ElementBounds";
+import type { Overlay } from "./generated/Overlay";
 import type { NoticeAction } from "./generated/NoticeAction";
 import type { NoticeLevel } from "./generated/NoticeLevel";
 import type { SceneRow } from "./generated/SceneRow";
@@ -37,6 +39,7 @@ export interface FrameGeometry {
   segment: number;
   ms: number;
   playing: boolean;
+  overlay: Overlay | null;
 }
 
 export type RenameTarget = "element" | "scene" | "cue";
@@ -97,6 +100,8 @@ interface EditorState {
   segments: SegmentRow[];
   currentSegment: number;
   record: boolean;
+  /** The path or arrow in node editing, if any. */
+  nodeEdit: string | null;
   tracks: TrackRow[];
   thumbnails: Record<string, string>;
   editHint: string | null;
@@ -146,6 +151,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   segments: [],
   currentSegment: 0,
   record: false,
+  nodeEdit: null,
   tracks: [],
   thumbnails: {},
   editHint: null,
@@ -158,7 +164,12 @@ export const useEditor = create<EditorState>((set, get) => ({
   newDrawing: null,
   appendConsoleLine: (kind, text) =>
     set({ consoleLog: [...get().consoleLog, { id: nextLine++, kind, text }].slice(-MAX_LOG) }),
-  setTool: (tool) => set({ tool }),
+  setTool: (tool) =>
+    set((state) => {
+      // Leaving the pen finishes its path, open.
+      if (state.tool === "pen" && tool !== "pen") send({ type: "pen_finish", close: false });
+      return { tool };
+    }),
   setFocusArea: (focusArea) => set({ focusArea }),
   addToast: (toast) => {
     const id = nextToast++;

@@ -183,6 +183,7 @@ const RESERVED_NAMES: &[&str] = &["scene", "sel", "project", "grid", "cue", "zoo
 /// checked against these, but a file that already uses one stays valid.
 const NEWLY_RESERVED_NAMES: &[&str] = &[
     "slide", "Ellipse", "Line", "Text", "Code", "Image", "Group", "Stack", "playhead", "Drawing",
+    "Arrow", "Path", "Node",
 ];
 
 /// Whether `name` can be given to an element now, on top of the rules a saved

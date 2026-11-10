@@ -127,7 +127,7 @@ test("a project reopens exactly as it was left", async ({ page }) => {
 test("unavailable tools cannot be used and panels are inactive", async ({ page }) => {
   const editor = await launch();
   await open(page, editor);
-  await expect(page.locator('button[title="Not available yet"]')).toHaveCount(9);
+  await expect(page.locator('button[title="Not available yet"]')).toHaveCount(7);
   for (const panel of ["Properties"]) {
     await expect(page.locator(`[data-inactive-panel="${panel}"]`)).toBeVisible();
   }

@@ -4,6 +4,7 @@
 //! bounds), its `local` position in the parent, and its `world` transform. A value
 //! requested while it is being computed is a real cycle.
 
+use crate::arrow::{ArrowGeometry, EndInput, Outline};
 use crate::color::Color;
 use crate::coord::Coord;
 use crate::ids::ElementId;
@@ -83,6 +84,8 @@ impl Bounds {
             Anchor::Right => (right, cy),
             Anchor::Top => (cx, self.y),
             Anchor::Bottom | Anchor::Baseline => (cx, bottom),
+            // Only arrows have these, and validation keeps them off boxes.
+            Anchor::Start | Anchor::End => (cx, cy),
             Anchor::TopLeft => (self.x, self.y),
             Anchor::TopRight => (right, self.y),
             Anchor::BottomLeft => (self.x, bottom),
@@ -292,7 +295,7 @@ pub trait Measurer {
 }
 
 /// Reports zero sizes. The dependency graph does not depend on sizes.
-struct NullMeasurer;
+pub struct NullMeasurer;
 
 impl Measurer for NullMeasurer {
     fn text(&self, _markup: &str, _defaults: &Defaults) -> Arc<TextMetrics> {
@@ -334,6 +337,25 @@ pub enum ResolvedKind {
     },
     Group,
     Stack,
+    Path {
+        /// The curve in the element's own coordinates.
+        segments: Vec<kurbo::CubicBez>,
+        closed: bool,
+        fill: Option<Color>,
+        stroke: Option<Stroke>,
+    },
+    Arrow {
+        /// The body after trimming for clipped ends and heads, in the
+        /// element's own coordinates.
+        segments: Vec<kurbo::CubicBez>,
+        heads: Vec<crate::arrow::HeadShape>,
+        stroke: Stroke,
+        /// The resolved start and end points, in the element's coordinates.
+        start: (f64, f64),
+        end: (f64, f64),
+        /// The aim points the body's chord frame runs between.
+        chord: ((f64, f64), (f64, f64)),
+    },
 }
 
 impl ResolvedKind {
@@ -404,7 +426,9 @@ impl ResolvedElement {
     /// The position `x` and `y` report: a line's start, otherwise its top left.
     pub fn slide_position(&self) -> (f64, f64) {
         match self.kind {
-            ResolvedKind::Line { .. } => self.transform.apply(0.0, 0.0),
+            ResolvedKind::Line { .. } | ResolvedKind::Arrow { .. } => {
+                self.transform.apply(0.0, 0.0)
+            }
             _ => (self.bounds.x, self.bounds.y),
         }
     }
@@ -419,6 +443,35 @@ impl ResolvedElement {
         let Some((lx, ly)) = self.transform.inverse().map(|i| i.apply(x, y)) else {
             return false;
         };
+        let local = kurbo::Point::new(lx, ly);
+        match &self.kind {
+            ResolvedKind::Arrow {
+                segments,
+                heads,
+                stroke,
+                ..
+            } => {
+                let reach = LINE_HIT_DISTANCE.max(stroke.width.to_f64() / 2.0);
+                let near_body =
+                    crate::shape::nearest_on(segments, local).is_some_and(|n| n.distance <= reach);
+                return near_body || heads.iter().any(|h| head_contains(h, local, reach));
+            }
+            ResolvedKind::Path {
+                segments,
+                closed,
+                fill,
+                stroke,
+            } => {
+                let width = stroke.map_or(0.0, |s| s.width.to_f64());
+                let reach = LINE_HIT_DISTANCE.max(width / 2.0);
+                if *closed && fill.is_some() && crate::shape::winding_of(segments, local) != 0 {
+                    return true;
+                }
+                return crate::shape::nearest_on(segments, local)
+                    .is_some_and(|n| n.distance <= reach);
+            }
+            _ => {}
+        }
         if !self.local_bounds.contains(lx, ly) {
             return false;
         }
@@ -435,6 +488,27 @@ impl ResolvedElement {
             return nx * nx + ny * ny <= 1.0;
         }
         true
+    }
+}
+
+/// Whether a point is on a head, or within `reach` of an open one.
+fn head_contains(head: &crate::arrow::HeadShape, p: kurbo::Point, reach: f64) -> bool {
+    use crate::arrow::HeadShape;
+    let outline = |points: &[(f64, f64)]| -> Vec<kurbo::Point> {
+        points
+            .iter()
+            .map(|(x, y)| kurbo::Point::new(*x, *y))
+            .collect()
+    };
+    match head {
+        HeadShape::Polygon { points, .. } => Outline {
+            polygon: outline(points),
+        }
+        .contains(p),
+        HeadShape::Polyline { points } => outline(points)
+            .windows(2)
+            .any(|w| point_to_segment((p.x, p.y), (w[0].x, w[0].y), (w[1].x, w[1].y)) <= reach),
+        HeadShape::Circle { center, radius } => (p.x - center.0).hypot(p.y - center.1) <= *radius,
     }
 }
 
@@ -544,6 +618,9 @@ impl ResolvedScene {
         for element in self.elements.iter().filter(paints) {
             match before.get(&element.id).map(|i| &previous.elements[*i]) {
                 Some(old) if same_appearance(old, element) => {}
+                Some(old) if let Some(parts) = changed_segments(old, element) => {
+                    rects.extend(parts)
+                }
                 Some(old) => {
                     if old.alive {
                         rects.push(old.painted);
@@ -587,6 +664,52 @@ impl ResolvedScene {
         }
         rects
     }
+}
+
+/// When only some segments of a path or arrow body changed, and nothing else
+/// about it, the boxes of those segments before and after, on the slide. The
+/// area between an old and a new segment lies inside their boxes, so this also
+/// covers a closed path's fill (SC-003: a node drag on a long path stays cheap).
+fn changed_segments(old: &ResolvedElement, new: &ResolvedElement) -> Option<Vec<Bounds>> {
+    let (old_segments, new_segments, stroke) = match (&old.kind, &new.kind) {
+        (
+            ResolvedKind::Path {
+                segments: a,
+                closed: ca,
+                fill: fa,
+                stroke: sa,
+            },
+            ResolvedKind::Path {
+                segments: b,
+                closed: cb,
+                fill: fb,
+                stroke: sb,
+            },
+        ) if ca == cb && fa == fb && sa == sb => (a, b, sa.map_or(0.0, |s| s.width.to_f64())),
+        // Arrows move their heads with the body's ends, so they are redrawn whole.
+        _ => return None,
+    };
+    // The world transform covers position, scale, rotation and pivot.
+    let unchanged =
+        old.transform == new.transform && old.opacity == new.opacity && old.alive == new.alive;
+    if !unchanged || old_segments.len() != new_segments.len() {
+        return None;
+    }
+    let margin = stroke / 2.0 + 1.0;
+    let mut parts = Vec::new();
+    for (a, b) in old_segments.iter().zip(new_segments) {
+        if a == b {
+            continue;
+        }
+        for segment in [a, b] {
+            let r = kurbo::ParamCurveExtrema::bounding_box(segment);
+            let local = Bounds::new(r.x0, r.y0, r.width(), r.height()).expanded(margin);
+            if old.alive {
+                parts.push(new.transform.apply_bounds(local));
+            }
+        }
+    }
+    Some(parts)
 }
 
 fn area(b: &Bounds) -> f64 {
@@ -683,6 +806,8 @@ struct Animated {
     opacity: f64,
     pivot: Option<(f64, f64)>,
     needs_size: bool,
+    end_x: Option<f64>,
+    end_y: Option<f64>,
     fill: Option<Color>,
     stroke_color: Option<Color>,
     stroke_width: Option<f64>,
@@ -697,10 +822,10 @@ impl Animated {
         };
         let number = |property, fallback: f64| {
             value(property)
-                .and_then(crate::track::Value::as_number)
+                .and_then(|v| v.as_number())
                 .unwrap_or(fallback)
         };
-        let color = |property| value(property).and_then(crate::track::Value::as_color);
+        let color = |property| value(property).and_then(|v| v.as_color());
         let transform = element.transform();
         let pivot = transform.pivot().map(|(x, y)| (x.to_f64(), y.to_f64()));
         let turns = !transform.is_unscaled_and_unrotated()
@@ -708,17 +833,22 @@ impl Animated {
                 .iter()
                 .any(|p| element.tracks().contains_key(p));
         Animated {
-            x: value(Property::X).and_then(crate::track::Value::as_number),
-            y: value(Property::Y).and_then(crate::track::Value::as_number),
+            x: value(Property::X).and_then(|v| v.as_number()),
+            y: value(Property::Y).and_then(|v| v.as_number()),
             scale_x: number(Property::ScaleX, transform.scale_x().to_f64()),
             scale_y: number(Property::ScaleY, transform.scale_y().to_f64()),
             rotation: number(Property::Rotation, transform.rotation().to_f64()),
             opacity: number(Property::Opacity, transform.opacity().to_f64()),
             pivot,
-            needs_size: turns && pivot.is_none(),
+            // An arrow turns about its start, so it never needs its size here.
+            needs_size: turns
+                && pivot.is_none()
+                && !matches!(element.kind(), ElementKind::Arrow(_)),
+            end_x: value(Property::EndX).and_then(|v| v.as_number()),
+            end_y: value(Property::EndY).and_then(|v| v.as_number()),
             fill: color(Property::Fill),
             stroke_color: color(Property::StrokeColor),
-            stroke_width: value(Property::StrokeWidth).and_then(crate::track::Value::as_number),
+            stroke_width: value(Property::StrokeWidth).and_then(|v| v.as_number()),
         }
     }
 
@@ -770,6 +900,9 @@ struct Resolver<'a, M: Measurer> {
     moment: Moment,
     moment_depth: usize,
     animated: Vec<Animated>,
+    /// Each node's sampled `shape` track, when it has one.
+    shapes: Vec<Option<Arc<crate::shape::Shape>>>,
+    arrows: Vec<Option<Arc<ArrowGeometry>>>,
     alive: Vec<bool>,
     durations: Vec<u32>,
     other_moments: Vec<OtherMoment<'a, M>>,
@@ -825,6 +958,15 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             .iter()
             .map(|n| Animated::at(n.element, &order, moment))
             .collect();
+        let shapes = nodes
+            .iter()
+            .map(|n| {
+                n.element
+                    .track(Property::Shape)
+                    .and_then(|track| sample(track, &order, moment.segment, moment.t))
+                    .and_then(|v| v.as_shape().cloned())
+            })
+            .collect();
         let mut alive = Vec::with_capacity(count);
         for (index, node) in nodes.iter().enumerate() {
             let (first, last) = scene.lifetime_range(node.element.lifetime());
@@ -841,6 +983,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             moment,
             moment_depth,
             animated,
+            shapes,
+            arrows: vec![None; count],
             alive,
             durations: scene.durations(),
             other_moments: Vec::new(),
@@ -1026,6 +1170,17 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 area.unwrap_or_default()
             }
             ElementKind::Stack(stack) => self.stack_size(node, stack),
+            ElementKind::Path(path) => {
+                let shape = self.shapes[node].clone();
+                let shape = shape.as_deref().unwrap_or(path.shape());
+                let b = shape.bounds();
+                Bounds::new(b.x0, b.y0, b.width(), b.height())
+            }
+            ElementKind::Arrow(arrow) => {
+                let geometry = self.arrow_geometry(node, arrow);
+                let b = geometry.bounds();
+                Bounds::new(b.x0, b.y0, b.width(), b.height())
+            }
         };
         self.size[node] = Slot::Done(value);
         self.leave();
@@ -1133,9 +1288,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     let (x, y) = relative.held.unwrap_or_default();
                     return (x.to_f64(), y.to_f64());
                 };
-                let size = self.size(node);
-                let visual = animated.placed(0.0, 0.0, size).apply_bounds(size);
-                let (ox, oy) = visual.anchor(relative.own_anchor);
+                // An arrow's start is its origin, so it needs no size.
+                let (ox, oy) = if relative.own_anchor == Anchor::Start {
+                    (0.0, 0.0)
+                } else {
+                    let size = self.size(node);
+                    let visual = animated.placed(0.0, 0.0, size).apply_bounds(size);
+                    visual.anchor(relative.own_anchor)
+                };
                 (
                     tx + animated.x.unwrap_or_else(|| relative.dx.to_f64()) - ox,
                     ty + animated.y.unwrap_or_else(|| relative.dy.to_f64()) - oy,
@@ -1191,8 +1351,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             let above = self.parent_world(target);
             above.then_inner(local)
         };
-        let point = match (relative.anchor, baseline) {
-            (Anchor::Baseline, Some(baseline)) => to_space.apply(rect.x, baseline),
+        let arrow_point = match (relative.anchor, &self.arrows[target]) {
+            (Anchor::Start, Some(geometry)) => Some(geometry.start),
+            (Anchor::End, Some(geometry)) => Some(geometry.end),
+            _ => None,
+        };
+        let point = match (relative.anchor, baseline, arrow_point) {
+            (_, _, Some(p)) => to_space.apply(p.x, p.y),
+            (Anchor::Baseline, Some(baseline), _) => to_space.apply(rect.x, baseline),
             _ => to_space.apply_bounds(rect).anchor(relative.anchor),
         };
         Some(if sibling {
@@ -1200,6 +1366,132 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         } else {
             self.world_to_parent(parent, point)
         })
+    }
+
+    /// The outline a center-attached end is clipped at: the target's box (or
+    /// ellipse, or tag's box) and the transform from the target's coordinates
+    /// to those of `node`'s parent. `None` when the end is not clipped.
+    fn target_outline(
+        &mut self,
+        node: usize,
+        relative: &Relative,
+    ) -> Option<(Bounds, bool, Affine)> {
+        if relative.anchor != Anchor::Center {
+            return None;
+        }
+        let Reference::Element { id, part } = &relative.reference else {
+            return None;
+        };
+        let &target = self.by_id.get(id)?;
+        if !self.alive[target] && self.moment_depth < MAX_MOMENT_DEPTH {
+            return None;
+        }
+        let size = self.size(target);
+        let (rect, _, found) = self.part_of(target, part.as_ref(), size);
+        if !found {
+            return None;
+        }
+        let ellipse =
+            part.is_none() && matches!(self.nodes[target].element.kind(), ElementKind::Ellipse(_));
+        let (x, y) = self.local(target);
+        let local = self.animated[target].placed(x, y, size);
+        let parent = self.nodes[node].parent;
+        let to_parent = if self.nodes[target].parent == parent {
+            local
+        } else {
+            let above = self.parent_world(target);
+            let world = above.then_inner(local);
+            match parent {
+                None => world,
+                Some(p) => {
+                    let parent_world = self.world(p);
+                    parent_world.inverse()?.then_inner(world)
+                }
+            }
+        };
+        Some((rect, ellipse, to_parent))
+    }
+
+    /// An arrow resolved in its own coordinates, computed once per moment.
+    fn arrow_geometry(&mut self, node: usize, arrow: &crate::arrow::Arrow) -> Arc<ArrowGeometry> {
+        if let Some(found) = &self.arrows[node] {
+            return found.clone();
+        }
+        let animated = self.animated[node];
+        let element = self.nodes[node].element;
+        let (x, y) = self.local(node);
+        // Ends are found in the parent's coordinates and brought into the
+        // arrow's own, which turn about its start.
+        let own = animated.placed(x, y, Bounds::default());
+        let to_local = own.inverse().unwrap_or(Affine::IDENTITY);
+        let kurbo_affine = |a: Affine| kurbo::Affine::new([a.a, a.b, a.c, a.d, a.e, a.f]);
+        let outline_of = |found: Option<(Bounds, bool, Affine)>| {
+            found.map(|(rect, ellipse, to_parent)| {
+                Outline::of_box(
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    ellipse,
+                    kurbo_affine(to_local.then_inner(to_parent)),
+                )
+            })
+        };
+        let start_outline = match element.placement() {
+            Placement::Relative(relative) => {
+                let found = self.target_outline(node, relative);
+                outline_of(found)
+            }
+            Placement::Absolute { .. } => None,
+        };
+        let end = arrow.end();
+        let (end_parent, end_outline) = match &end.placement {
+            Placement::Absolute { x: ex, y: ey } => (
+                (
+                    animated.end_x.unwrap_or_else(|| ex.to_f64()),
+                    animated.end_y.unwrap_or_else(|| ey.to_f64()),
+                ),
+                None,
+            ),
+            Placement::Relative(relative) => {
+                let point = match self.target_point(node, relative) {
+                    Some((tx, ty)) => (
+                        tx + animated.end_x.unwrap_or_else(|| relative.dx.to_f64()),
+                        ty + animated.end_y.unwrap_or_else(|| relative.dy.to_f64()),
+                    ),
+                    None => {
+                        let (hx, hy) = relative.held.unwrap_or_default();
+                        (hx.to_f64(), hy.to_f64())
+                    }
+                };
+                let found = self.target_outline(node, relative);
+                (point, outline_of(found))
+            }
+        };
+        let end_local = to_local.apply(end_parent.0, end_parent.1);
+        let body = self.shapes[node].clone();
+        let body = body.as_deref().unwrap_or(arrow.body());
+        let stroke = animated
+            .stroke(Some(arrow.stroke()))
+            .unwrap_or(arrow.stroke());
+        let geometry = Arc::new(crate::arrow::geometry(
+            body,
+            &EndInput {
+                aim: kurbo::Point::ZERO,
+                outline: start_outline,
+                gap: arrow.start_gap().to_f64(),
+                head: arrow.start_head(),
+            },
+            &EndInput {
+                aim: kurbo::Point::new(end_local.0, end_local.1),
+                outline: end_outline,
+                gap: end.gap.to_f64(),
+                head: arrow.end_head(),
+            },
+            stroke.width.to_f64(),
+        ));
+        self.arrows[node] = Some(geometry.clone());
+        geometry
     }
 
     fn part_of(
@@ -1304,6 +1596,32 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             },
             ElementKind::Group(_) => ResolvedKind::Group,
             ElementKind::Stack(_) => ResolvedKind::Stack,
+            ElementKind::Path(path) => {
+                let shape = self.shapes[node].clone();
+                let shape = shape.as_deref().unwrap_or(path.shape());
+                ResolvedKind::Path {
+                    segments: shape.segments(),
+                    closed: shape.is_closed(),
+                    fill: animated.fill.or(path.fill()).filter(|_| shape.is_closed()),
+                    stroke: animated.stroke(path.stroke()),
+                }
+            }
+            ElementKind::Arrow(arrow) => {
+                let geometry = self.arrow_geometry(node, arrow);
+                ResolvedKind::Arrow {
+                    segments: geometry.segments.clone(),
+                    heads: geometry.heads.clone(),
+                    stroke: animated
+                        .stroke(Some(arrow.stroke()))
+                        .unwrap_or(arrow.stroke()),
+                    start: (geometry.start.x, geometry.start.y),
+                    end: (geometry.end.x, geometry.end.y),
+                    chord: (
+                        (geometry.chord.0.x, geometry.chord.0.y),
+                        (geometry.chord.1.x, geometry.chord.1.y),
+                    ),
+                }
+            }
         }
     }
 
@@ -1314,6 +1632,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             ElementKind::Rect(r) => half(animated.stroke(r.stroke())),
             ElementKind::Ellipse(e) => half(animated.stroke(e.stroke())),
             ElementKind::Line(l) => half(animated.stroke(Some(l.stroke()))),
+            ElementKind::Path(p) => half(animated.stroke(p.stroke())),
+            ElementKind::Arrow(a) => half(animated.stroke(Some(a.stroke()))),
             ElementKind::Text(_) | ElementKind::Code(_) => self
                 .text_metrics(node)
                 .map_or(0.0, |metrics| metrics.max_font_size / 4.0),

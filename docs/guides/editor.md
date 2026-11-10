@@ -35,12 +35,19 @@ box.select()
 ## Tools
 
 The toolbar's select tool (V) selects and drags, and the rectangle tool (R) draws rectangles.
-**New drawing** creates a Krita drawing (see [Images and drawings](images.md)).
+The arrow tool (A) draws arrows, and the pen (P) draws Bézier paths; see
+[Paths and arrows](paths-arrows.md). **New drawing** creates a Krita drawing (see
+[Images and drawings](images.md)).
+
+- **Attaching arrow ends:** hold Ctrl while drawing an arrow or dragging one of its ends. Anchor
+  dots appear on nearby elements and tags, and releasing on one attaches the end there.
+- **Node editing:** double-click a path or arrow, or press Enter with it selected, to drag its nodes
+  and handles. S switches the selected nodes between smooth and corner, Delete removes them, a
+  double-click on a segment adds a node, and Escape stops editing.
 
 !!! todo "Tools still to come"
     The ellipse, line, text, code and image tools are shown but not available yet; create those
-    elements from the console for now. The arrow and path (pen) tools arrive with
-    [paths and arrows](paths-arrows.md) in M6. Snapping while dragging is planned.
+    elements from the console for now. Snapping whole elements while dragging is planned.
 
 ## Selecting and dragging
 

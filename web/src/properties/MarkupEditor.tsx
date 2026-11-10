@@ -16,7 +16,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
-import { CodeIcon, TextTIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, CodeIcon, TextTIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
@@ -119,6 +119,23 @@ function wrapInTag(view: EditorView): boolean {
   return true;
 }
 
+/** The tag around the selection, tagging the selection first if it has none. */
+function tagForArrow(view: EditorView): string | null {
+  const text = view.state.doc.toString();
+  const { from, to } = view.state.selection.main;
+  for (const match of text.matchAll(/«([A-Za-z_][A-Za-z0-9_]*):[^»]*»/g)) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (from >= start && to <= end) return match[1];
+  }
+  if (from === to) return null;
+  const name = freeTagName(text);
+  view.dispatch({
+    changes: { from, to, insert: `«${name}:${view.state.sliceDoc(from, to)}»` },
+  });
+  return name;
+}
+
 export function MarkupEditor() {
   const session = useEditor((s) => s.markup);
   const problem = useEditor((s) => s.markupProblem);
@@ -212,6 +229,25 @@ export function MarkupEditor() {
           Done
         </button>
       </header>
+      {session.kind === "code" && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            data-testid="arrow-to-token"
+            title="Arrow to the selected token, tagging it first if needed"
+            className="btn btn-secondary flex items-center gap-1"
+            style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
+            onClick={() => {
+              const editor = view.current;
+              const tag = editor && tagForArrow(editor);
+              if (tag) send({ type: "arrow_to_token", tag });
+            }}
+          >
+            <ArrowUpRightIcon size={12} />
+            Arrow to token
+          </button>
+        </div>
+      )}
       {session.kind === "code" && (
         <label className="flex items-center gap-2 text-[11.5px] text-neutral-400">
           Language

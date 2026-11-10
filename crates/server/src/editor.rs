@@ -84,9 +84,26 @@ impl Session {
         if self.console_busy() {
             return self.refuse("open_editor_at", crate::console::BUSY);
         }
+        // In node editing, a double-click on a segment adds a node there.
+        if self.shape_editing.node_edit.is_some() && self.insert_node_at(x, y) {
+            return;
+        }
         let Some(id) = self.resolved().hit_leaf(x, y, &*self.context).cloned() else {
             return;
         };
+        let has_nodes = self
+            .document
+            .scene(&self.current_scene)
+            .and_then(|scene| scene.element(&id))
+            .is_some_and(|e| {
+                matches!(
+                    e.kind(),
+                    ff2_core::model::ElementKind::Path(_) | ff2_core::model::ElementKind::Arrow(_)
+                )
+            });
+        if has_nodes {
+            return self.set_node_edit(Some(id));
+        }
         if self.is_image(&id) {
             let bounds = self.element_bounds(&id);
             return self.open_in_program(&id, bounds);
@@ -259,6 +276,98 @@ impl Session {
         match self.commit(ops) {
             Ok(()) => self.echo(text),
             Err(error) => self.refuse("editor_commit", error),
+        }
+    }
+
+    /// Commits the editor's text and adds an arrow ending at the left of one
+    /// of its tags, as one undo step (FR-018).
+    pub(crate) fn arrow_to_token(&mut self, tag: &str) {
+        let Some(session) = self.editor.take() else {
+            return;
+        };
+        self.send(ServerMessage::EditorClosed);
+        self.request_frame();
+        let scene = self
+            .document
+            .scene(&self.current_scene)
+            .expect("the current scene exists")
+            .clone();
+        let mut ops = Vec::new();
+        let mut lines = Vec::new();
+        if session.last_valid != session.original {
+            lines.push(commit_echo(
+                &session.element,
+                &session.original,
+                &session.last_valid,
+            ));
+            ops.extend(hold_lost_tags(
+                &scene,
+                &self.resolved(),
+                &session.element,
+                &session.last_valid,
+            ));
+            ops.push(Op::SetElementKind {
+                scene: self.current_scene.clone(),
+                id: session.element.clone(),
+                kind: session.last_valid.clone(),
+            });
+        }
+        // Where the tag is once the text is committed.
+        let preview = match self.document.preview_scene(&self.current_scene, &ops) {
+            Ok(preview) => preview,
+            Err(error) => return self.refuse("arrow_to_token", error),
+        };
+        let resolved = ff2_core::evaluate(
+            &preview,
+            self.document.settings(),
+            self.timeline.index(),
+            self.timeline.ms(),
+            &*self.context,
+        );
+        let part = ff2_core::Part::Tag(tag.to_string());
+        let (Some(element_box), Some(tag_box)) = (
+            resolved.bounds_of(&session.element),
+            resolved.part_bounds(&session.element, &part),
+        ) else {
+            return self.refuse(
+                "arrow_to_token",
+                ff2_core::OpError::InvalidRelation(format!("{} has no tag {tag}", session.element)),
+            );
+        };
+        let start = crate::arrow_edit::EndChoice::Point((
+            element_box.x - 200.0,
+            tag_box.y + tag_box.h / 2.0,
+        ));
+        let end = crate::arrow_edit::EndChoice::Attached(crate::arrow_edit::AnchorTarget {
+            reference: ff2_core::Reference::Element {
+                id: session.element.clone(),
+                part: Some(part),
+            },
+            anchor: ff2_core::Anchor::Left,
+            point: (tag_box.x, tag_box.y + tag_box.h / 2.0),
+        });
+        let id = self.peek_element_id("arrow");
+        let Some(stroke) = self.pen_stroke() else {
+            return;
+        };
+        let Some(arrow) = crate::arrow_edit::new_arrow(id.clone(), &start, &end, stroke) else {
+            return;
+        };
+        ops.push(Op::InsertElement {
+            scene: self.current_scene.clone(),
+            parent: None,
+            index: preview.elements().len(),
+            element: arrow,
+        });
+        lines.push(format!("{}.arrow_to(\"{tag}\")", session.element));
+        match self.commit(ops) {
+            Ok(()) => {
+                self.echo(lines.join("\n"));
+                self.remember_element_id(&id);
+                self.selection = vec![id];
+                self.publish_state();
+            }
+            Err(error) => self.refuse("arrow_to_token", error),
         }
     }
 

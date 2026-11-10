@@ -19,6 +19,8 @@ Line(x=900, y=160, x2=1300, y2=380, stroke="white", stroke_width=6)
 Text("<text size='64'>Text with <text color='#56b6c2'>markup</text></text>", x=160, y=520)
 Code("print('hello')", language="python", x=160, y=720, size=56)
 Image("assets/bird.kra", x=1300, y=500, w=420)
+Path([(0, 0), Node(120, -90, out=(80, 0), smooth=True), (240, 0)], x=1300, y=320, stroke_width=6)
+Arrow((560, 760), (900, 900), end_head="chevron", stroke_width=4)
 ```
 
 Reference: [top-level names](reference/names.md).

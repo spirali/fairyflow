@@ -5,6 +5,27 @@ import { fitSlide } from "./geometry";
 import { SelectionOverlay } from "./SelectionOverlay";
 import { usePointerGestures } from "./usePointerGestures";
 
+/** The keys of the pen and of node editing, in the canvas's top-right info line. */
+function CanvasHint() {
+  const tool = useEditor((s) => s.tool);
+  const nodeEdit = useEditor((s) => s.nodeEdit);
+  const text =
+    tool === "pen"
+      ? "pen · click corner · drag smooth · Enter finish"
+      : nodeEdit
+        ? "nodes · Del delete · S smooth/corner · Esc done"
+        : null;
+  if (!text) return null;
+  return (
+    <div
+      data-testid="canvas-hint"
+      className="pointer-events-none absolute right-3 top-2 font-mono text-[11px] text-neutral-500"
+    >
+      {text}
+    </div>
+  );
+}
+
 /** Shows frames rendered by the server. Holds no scene data of its own. */
 export function FrameView() {
   const areaRef = useRef<HTMLDivElement>(null);
@@ -78,6 +99,7 @@ export function FrameView() {
           "radial-gradient(circle at 50% 40%, var(--color-neutral-900), var(--color-bg) 70%)",
       }}
     >
+      <CanvasHint />
       <div
         className="relative"
         data-testid="slide"

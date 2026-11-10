@@ -6,12 +6,14 @@ use crate::eval::ResolvedScene;
 use crate::ids::{ElementId, SegmentId};
 use crate::markup;
 use crate::model::{
-    Defaults, Element, ElementKind, Ellipse, Lifetime, Line, Part, Placement, Rect, Reference,
-    Scene, Segment, Stroke, Transform,
+    Defaults, Element, ElementKind, Ellipse, Lifetime, Line, Part, Path, Placement, Rect,
+    Reference, Scene, Segment, Stroke, Transform,
 };
 use crate::op::{Op, OpError, apply_element_op};
+use crate::shape::Shape;
 use crate::track::{Ease, Key, Property, Track, Value, sample};
 use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
 
 fn tag_names(kind: &ElementKind) -> HashSet<String> {
     let parsed = match kind {
@@ -45,6 +47,34 @@ pub fn hold_lost_tags(
     }
     let mut ops = Vec::new();
     scene.walk(&mut |e| {
+        if let ElementKind::Arrow(arrow) = e.kind()
+            && let Placement::Relative(relative) = &arrow.end().placement
+            && let Reference::Element {
+                id: target,
+                part: Some(Part::Tag(tag)),
+            } = &relative.reference
+            && target == id
+            && lost.contains(tag)
+            && let Some(current) = resolved.get(e.id())
+            && let crate::eval::ResolvedKind::Arrow { end, .. } = &current.kind
+        {
+            let (wx, wy) = current.transform.apply(end.0, end.1);
+            let (px, py) = resolved
+                .parent_transform(current)
+                .inverse()
+                .map_or((wx, wy), |i| i.apply(wx, wy));
+            if let (Ok(x), Ok(y)) = (Coord::from_f64(px), Coord::from_f64(py)) {
+                let mut held = arrow.clone();
+                if let Placement::Relative(r) = &mut held.end.placement {
+                    r.held = Some((x, y));
+                }
+                ops.push(Op::SetElementKind {
+                    scene: scene.id().clone(),
+                    id: e.id().clone(),
+                    kind: ElementKind::Arrow(held),
+                });
+            }
+        }
         let Placement::Relative(relative) = e.placement() else {
             return;
         };
@@ -138,12 +168,12 @@ fn split_track(
         if &key.seg == current && key.at > t {
             if !added {
                 added = true;
-                if let (Some((earlier, later)), Some(value)) = (crossing, value_at_cut) {
+                if let (Some((earlier, later)), Some(value)) = (crossing, value_at_cut.clone()) {
                     if earlier.at < t {
                         out.push(Key {
                             seg: current.clone(),
                             at: t,
-                            v: value,
+                            v: value.clone(),
                             ease: later.ease,
                         });
                     }
@@ -158,7 +188,7 @@ fn split_track(
             out.push(Key {
                 seg: new.clone(),
                 at: key.at - t,
-                v: key.v,
+                v: key.v.clone(),
                 ease: key.ease,
             });
         } else {
@@ -253,7 +283,7 @@ pub fn delete_cue(scene: &Scene, index: usize) -> Result<Vec<Op>, OpError> {
                 merged.push(Key {
                     seg,
                     at,
-                    v: key.v,
+                    v: key.v.clone(),
                     ease: key.ease,
                 });
             }
@@ -324,6 +354,8 @@ fn stroke_of(kind: &ElementKind) -> Option<Stroke> {
         ElementKind::Rect(r) => r.stroke(),
         ElementKind::Ellipse(e) => e.stroke(),
         ElementKind::Line(l) => Some(l.stroke()),
+        ElementKind::Path(p) => p.stroke(),
+        ElementKind::Arrow(a) => Some(a.stroke()),
         _ => None,
     }
 }
@@ -351,6 +383,7 @@ pub fn static_value(element: &Element, property: Property) -> Value {
         Property::Fill => match element.kind() {
             ElementKind::Rect(r) => Value::Color(r.fill()),
             ElementKind::Ellipse(e) => e.fill().map_or(transparent, Value::Color),
+            ElementKind::Path(p) => p.fill().map_or(transparent, Value::Color),
             _ => transparent,
         },
         Property::StrokeColor => {
@@ -358,6 +391,21 @@ pub fn static_value(element: &Element, property: Property) -> Value {
         }
         Property::StrokeWidth => {
             number(stroke_of(element.kind()).map_or(0.0, |s| s.width.to_f64()))
+        }
+        Property::Shape => match element.kind() {
+            ElementKind::Path(path) => Value::Shape(Arc::new(path.shape().clone())),
+            ElementKind::Arrow(arrow) => Value::Shape(Arc::new(arrow.body().clone())),
+            _ => number(0.0),
+        },
+        Property::EndX | Property::EndY => {
+            let ElementKind::Arrow(arrow) = element.kind() else {
+                return number(0.0);
+            };
+            let (x, y) = match &arrow.end().placement {
+                Placement::Absolute { x, y } => (*x, *y),
+                Placement::Relative(relative) => (relative.dx, relative.dy),
+            };
+            number(if property == Property::EndX { x } else { y }.to_f64())
         }
     }
 }
@@ -370,7 +418,7 @@ pub fn value_at(scene: &Scene, element: &Element, property: Property, at: (usize
         .unwrap_or_else(|| static_value(element, property))
 }
 
-fn coord_of(value: Value) -> Result<Coord, OpError> {
+fn coord_of(value: &Value) -> Result<Coord, OpError> {
     let number = value.as_number().ok_or(OpError::InvalidGeometry)?;
     Coord::from_f64(number).map_err(|_| OpError::InvalidGeometry)
 }
@@ -399,13 +447,54 @@ fn static_op(
             transform,
         })
     };
-    let ratio = || match value {
-        Value::Number(n) => Ok(n),
-        Value::Color(_) => Err(OpError::InvalidGeometry),
+    let ratio = || match &value {
+        Value::Number(n) => Ok(*n),
+        _ => Err(OpError::InvalidGeometry),
+    };
+    let not_on_kind = |kind: &ElementKind| {
+        Err(OpError::PropertyNotOnKind(
+            property.name().to_string(),
+            kind.name().to_string(),
+        ))
     };
     match property {
+        Property::Shape => {
+            let shape = value.as_shape().ok_or(OpError::InvalidGeometry)?;
+            match element.kind() {
+                ElementKind::Path(p) => set_kind(ElementKind::Path(Path::new(
+                    (**shape).clone(),
+                    p.fill(),
+                    p.stroke(),
+                ))),
+                ElementKind::Arrow(a) => {
+                    let mut arrow = a.clone();
+                    arrow.body = (**shape).clone();
+                    set_kind(ElementKind::Arrow(arrow))
+                }
+                other => not_on_kind(other),
+            }
+        }
+        Property::EndX | Property::EndY => {
+            let ElementKind::Arrow(a) = element.kind() else {
+                return not_on_kind(element.kind());
+            };
+            let number = coord_of(&value)?;
+            let mut arrow = a.clone();
+            let is_x = property == Property::EndX;
+            match &mut arrow.end.placement {
+                Placement::Absolute { x, y } => *(if is_x { x } else { y }) = number,
+                Placement::Relative(relative) => {
+                    *(if is_x {
+                        &mut relative.dx
+                    } else {
+                        &mut relative.dy
+                    }) = number;
+                }
+            }
+            set_kind(ElementKind::Arrow(arrow))
+        }
         Property::X | Property::Y => {
-            let number = coord_of(value)?;
+            let number = coord_of(&value)?;
             let placement = match element.placement().clone() {
                 Placement::Absolute { x, y } => {
                     if property == Property::X {
@@ -438,7 +527,7 @@ fn static_op(
             set_transform(&|t| t.scale_y = n)
         }
         Property::Rotation => {
-            let n = coord_of(value)?;
+            let n = coord_of(&value)?;
             set_transform(&|t| t.rotation = n)
         }
         Property::Opacity => {
@@ -457,10 +546,12 @@ fn static_op(
                 Some(color()?),
                 e.stroke(),
             ))),
-            other => Err(OpError::PropertyNotOnKind(
-                property.name().to_string(),
-                other.name().to_string(),
-            )),
+            ElementKind::Path(p) => set_kind(ElementKind::Path(Path::new(
+                p.shape().clone(),
+                Some(color()?),
+                p.stroke(),
+            ))),
+            other => not_on_kind(other),
         },
         Property::StrokeColor | Property::StrokeWidth => {
             let current = stroke_of(element.kind()).unwrap_or(Stroke {
@@ -474,7 +565,7 @@ fn static_op(
                 }
             } else {
                 Stroke {
-                    width: coord_of(value)?,
+                    width: coord_of(&value)?,
                     ..current
                 }
             };
@@ -493,10 +584,17 @@ fn static_op(
                 ElementKind::Line(l) => {
                     set_kind(ElementKind::Line(Line::new((l.dx(), l.dy()), stroke)))
                 }
-                other => Err(OpError::PropertyNotOnKind(
-                    property.name().to_string(),
-                    other.name().to_string(),
-                )),
+                ElementKind::Path(p) => set_kind(ElementKind::Path(Path::new(
+                    p.shape().clone(),
+                    p.fill(),
+                    Some(stroke),
+                ))),
+                ElementKind::Arrow(a) => {
+                    let mut arrow = a.clone();
+                    arrow.stroke = stroke;
+                    set_kind(ElementKind::Arrow(arrow))
+                }
+                other => not_on_kind(other),
             }
         }
     }
@@ -521,7 +619,10 @@ pub fn put_key(scene: &Scene, track: &mut Track, key: Key, keep_ease: bool) {
     }
 }
 
-fn shifted(track: &[Key], from: Value, to: Value) -> Option<(Track, f64)> {
+fn shifted(track: &[Key], from: &Value, to: &Value) -> Option<(Track, f64)> {
+    if let (Value::Shape(from), Value::Shape(to)) = (from, to) {
+        return shifted_shapes(track, from, to);
+    }
     let delta = to.as_number()? - from.as_number()?;
     let moved = track
         .iter()
@@ -533,6 +634,36 @@ fn shifted(track: &[Key], from: Value, to: Value) -> Option<(Track, f64)> {
         })
         .collect::<Option<Track>>()?;
     Some((moved, delta))
+}
+
+/// Moves every shape key by the per-node change from `from` to `to`, so the
+/// whole animation shifts as numbers do. The delta reported is the largest
+/// node move, rounded.
+fn shifted_shapes(track: &[Key], from: &Shape, to: &Shape) -> Option<(Track, f64)> {
+    if from.nodes().len() != to.nodes().len() {
+        return None;
+    }
+    let deltas: Vec<(f64, f64)> = from
+        .nodes()
+        .iter()
+        .zip(to.nodes())
+        .map(|(a, b)| ((b.x() - a.x()).to_f64(), (b.y() - a.y()).to_f64()))
+        .collect();
+    let moved = track
+        .iter()
+        .map(|k| {
+            let shape = k.v.as_shape()?;
+            Some(Key {
+                v: Value::Shape(Arc::new(shape.moved_by(&deltas))),
+                ..k.clone()
+            })
+        })
+        .collect::<Option<Track>>()?;
+    let largest = deltas
+        .iter()
+        .map(|(dx, dy)| dx.hypot(*dy))
+        .fold(0.0, f64::max);
+    Some((moved, (largest * 100.0).round() / 100.0))
 }
 
 /// The ops for changing properties at the playhead. Canvas drags and console
@@ -560,7 +691,7 @@ pub fn edit_properties(
     let current = scene.segments()[index].id().clone();
 
     for (id, property, value) in edits {
-        let (property, value) = (*property, *value);
+        let (property, value) = (*property, value.clone());
         let element = draft
             .element(id)
             .ok_or_else(|| OpError::UnknownElement(id.to_string()))?
@@ -589,7 +720,7 @@ pub fn edit_properties(
                 Key {
                     seg: current.clone(),
                     at: end,
-                    v: value,
+                    v: value.clone(),
                     ease: context.defaults.transition_ease,
                 },
                 true,
@@ -603,7 +734,7 @@ pub fn edit_properties(
                 Key {
                     seg: current.clone(),
                     at,
-                    v: value,
+                    v: value.clone(),
                     ease: context.defaults.transition_ease,
                 },
                 true,
@@ -611,9 +742,9 @@ pub fn edit_properties(
             Some(track)
         } else if let Some(mut track) = existing {
             if let Some(key) = track.iter_mut().find(|k| k.seg == current && k.at == at) {
-                key.v = value;
+                key.v = value.clone();
                 Some(track)
-            } else if let Some((moved, delta)) = shifted(&track, old, value) {
+            } else if let Some((moved, delta)) = shifted(&track, &old, &value) {
                 let sign = if delta >= 0.0 { "+" } else { "" };
                 hint = Some(format!(
                     "shifts all {} keyframes {sign}{delta}",
@@ -628,7 +759,7 @@ pub fn edit_properties(
                     .iter()
                     .rposition(|k| rank(k) <= (index, at))
                     .unwrap_or(0);
-                track[nearest].v = value;
+                track[nearest].v = value.clone();
                 Some(track)
             }
         } else {
@@ -727,4 +858,110 @@ pub fn key_times(scene: &Scene, ids: Option<&[ElementId]>, index: usize) -> BTre
         }
     });
     times
+}
+
+/// The shape a path or arrow stores, if it has one.
+pub fn static_shape(element: &Element) -> Option<&Shape> {
+    match element.kind() {
+        ElementKind::Path(p) => Some(p.shape()),
+        ElementKind::Arrow(a) => Some(a.body()),
+        _ => None,
+    }
+}
+
+/// The ops changing every shape of an element, static and keyed, the same
+/// way, as one transaction (research R-04).
+fn reshape_everywhere(
+    scene: &Scene,
+    element: &Element,
+    change: impl Fn(&Shape) -> Result<Shape, OpError>,
+) -> Result<Vec<Op>, OpError> {
+    let shape = static_shape(element).ok_or_else(|| {
+        OpError::PropertyNotOnKind("shape".to_string(), element.kind().name().to_string())
+    })?;
+    let changed = change(shape)?;
+    let set_shape = static_op(
+        scene,
+        element,
+        Property::Shape,
+        Value::Shape(Arc::new(changed)),
+    )?;
+    let Some(track) = element.track(Property::Shape) else {
+        return Ok(vec![set_shape]);
+    };
+    // Every op is checked as it applies, so the old keys go before the shape
+    // changes, and the new keys come after.
+    let mut ops = vec![
+        Op::SetTrack {
+            scene: scene.id().clone(),
+            id: element.id().clone(),
+            property: Property::Shape,
+            track: Vec::new(),
+        },
+        set_shape,
+    ];
+    {
+        let keyed = track
+            .iter()
+            .map(|key| {
+                let shape = key.v.as_shape().ok_or(OpError::InvalidGeometry)?;
+                Ok(Key {
+                    v: Value::Shape(Arc::new(change(shape)?)),
+                    ..key.clone()
+                })
+            })
+            .collect::<Result<Track, OpError>>()?;
+        ops.push(Op::SetTrack {
+            scene: scene.id().clone(),
+            id: element.id().clone(),
+            property: Property::Shape,
+            track: keyed,
+        });
+    }
+    Ok(ops)
+}
+
+/// Adds a node at parameter `t` of `segment` in an element's shape and every
+/// shape key, keeping each one's curve (FR-004, FR-020).
+pub fn insert_node(
+    scene: &Scene,
+    element: &Element,
+    segment: usize,
+    t: f64,
+) -> Result<Vec<Op>, OpError> {
+    reshape_everywhere(scene, element, |shape| shape.subdivide(segment, t))
+}
+
+/// Removes node `index` from an element's shape and every shape key. An
+/// arrow keeps its first and last nodes, which are its ends.
+pub fn delete_node(scene: &Scene, element: &Element, index: usize) -> Result<Vec<Op>, OpError> {
+    if let ElementKind::Arrow(arrow) = element.kind()
+        && (index == 0 || index + 1 == arrow.body().nodes().len())
+    {
+        return Err(OpError::InvalidGeometry);
+    }
+    reshape_everywhere(scene, element, |shape| shape.delete_node(index))
+}
+
+/// Removes several nodes at once from an element's shape and every shape key.
+pub fn delete_nodes(
+    scene: &Scene,
+    element: &Element,
+    indexes: &[usize],
+) -> Result<Vec<Op>, OpError> {
+    let mut sorted = indexes.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    if let ElementKind::Arrow(arrow) = element.kind() {
+        let last = arrow.body().nodes().len() - 1;
+        if sorted.iter().any(|&i| i == 0 || i == last) {
+            return Err(OpError::InvalidGeometry);
+        }
+    }
+    reshape_everywhere(scene, element, |shape| {
+        sorted
+            .iter()
+            .rev()
+            .try_fold(shape.clone(), |shape, &index| shape.delete_node(index))
+    })
 }

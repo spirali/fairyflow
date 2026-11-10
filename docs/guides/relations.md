@@ -68,8 +68,14 @@ b.left = a.right
 
 When you delete an element that others follow, they stay where they were.
 
+Arrow ends are relations too: `a.end = box.center` attaches an arrow's end, and an end attached at
+a `center` stops at the target's outline. An arrow's `start` and `end` are anchors other elements
+can follow, such as `label.left = a.end + (8, 0)`. On the canvas, hold Ctrl while dragging an
+arrow end to attach it to an anchor. See [Paths and arrows](paths-arrows.md).
+
 !!! todo "Snapping to anchors"
-    Creating a relation by snapping to an anchor while dragging is planned.
+    Creating a relation by snapping a whole element to an anchor while dragging is planned. Arrow
+    ends already snap with Ctrl.
 
 !!! todo "Targets outside their lifetime"
     How a relation behaves while its target is outside its lifetime is not final.

@@ -5,8 +5,10 @@ use crate::coord::Ratio;
 use crate::ids::SegmentId;
 use crate::model::ElementKind;
 use crate::op::OpError;
+use crate::shape::Shape;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// A property that can change over time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -21,10 +23,15 @@ pub enum Property {
     Fill,
     StrokeColor,
     StrokeWidth,
+    /// Every node of a path or an arrow body, keyed as one value.
+    Shape,
+    /// An arrow end's absolute position, or its relation's offset.
+    EndX,
+    EndY,
 }
 
 impl Property {
-    pub const ALL: [Property; 9] = [
+    pub const ALL: [Property; 12] = [
         Property::X,
         Property::Y,
         Property::ScaleX,
@@ -34,6 +41,9 @@ impl Property {
         Property::Fill,
         Property::StrokeColor,
         Property::StrokeWidth,
+        Property::Shape,
+        Property::EndX,
+        Property::EndY,
     ];
 
     pub fn is_color(self) -> bool {
@@ -55,29 +65,43 @@ impl Property {
             Property::Fill => "fill",
             Property::StrokeColor => "stroke_color",
             Property::StrokeWidth => "stroke_width",
+            Property::Shape => "shape",
+            Property::EndX => "end_x",
+            Property::EndY => "end_y",
         }
     }
 
     /// Whether an element of this kind has the property.
     pub fn applies_to(self, kind: &ElementKind) -> bool {
         match self {
-            Property::Fill => matches!(kind, ElementKind::Rect(_) | ElementKind::Ellipse(_)),
+            Property::Fill => matches!(
+                kind,
+                ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Path(_)
+            ),
             Property::StrokeColor | Property::StrokeWidth => matches!(
                 kind,
-                ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Line(_)
+                ElementKind::Rect(_)
+                    | ElementKind::Ellipse(_)
+                    | ElementKind::Line(_)
+                    | ElementKind::Path(_)
+                    | ElementKind::Arrow(_)
             ),
+            Property::Shape => matches!(kind, ElementKind::Path(_) | ElementKind::Arrow(_)),
+            Property::EndX | Property::EndY => matches!(kind, ElementKind::Arrow(_)),
             _ => true,
         }
     }
 
-    fn accepts(self, value: Value) -> bool {
+    fn accepts(self, value: &Value) -> bool {
         match (self, value) {
+            (Property::Shape, Value::Shape(_)) => true,
+            (Property::Shape, _) | (_, Value::Shape(_)) => false,
             (Property::Fill | Property::StrokeColor, Value::Color(_)) => true,
             (Property::Fill | Property::StrokeColor, Value::Number(_)) => false,
             (_, Value::Color(_)) => false,
-            (Property::ScaleX | Property::ScaleY, Value::Number(n)) => n > Ratio::ZERO,
-            (Property::Opacity, Value::Number(n)) => (Ratio::ZERO..=Ratio::ONE).contains(&n),
-            (Property::StrokeWidth, Value::Number(n)) => n > Ratio::ZERO,
+            (Property::ScaleX | Property::ScaleY, Value::Number(n)) => *n > Ratio::ZERO,
+            (Property::Opacity, Value::Number(n)) => (Ratio::ZERO..=Ratio::ONE).contains(n),
+            (Property::StrokeWidth, Value::Number(n)) => *n > Ratio::ZERO,
             (_, Value::Number(_)) => true,
         }
     }
@@ -107,25 +131,33 @@ impl Ease {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Value {
     Number(Ratio),
     Color(Color),
+    Shape(Arc<Shape>),
 }
 
 impl Value {
-    pub fn as_number(self) -> Option<f64> {
+    pub fn as_number(&self) -> Option<f64> {
         match self {
             Value::Number(n) => Some(n.to_f64()),
-            Value::Color(_) => None,
+            _ => None,
         }
     }
 
-    pub fn as_color(self) -> Option<Color> {
+    pub fn as_color(&self) -> Option<Color> {
         match self {
-            Value::Color(c) => Some(c),
-            Value::Number(_) => None,
+            Value::Color(c) => Some(*c),
+            _ => None,
+        }
+    }
+
+    pub fn as_shape(&self) -> Option<&Arc<Shape>> {
+        match self {
+            Value::Shape(shape) => Some(shape),
+            _ => None,
         }
     }
 }
@@ -157,7 +189,7 @@ pub(crate) fn validate_track(
         let Some(&index) = order.get(&key.seg) else {
             return Err(OpError::UnknownSegment(key.seg.to_string()));
         };
-        if !property.accepts(key.v) {
+        if !property.accepts(&key.v) {
             return Err(OpError::InvalidKey(property.name().to_string()));
         }
         let moment = (index, key.at);
@@ -169,11 +201,12 @@ pub(crate) fn validate_track(
     Ok(())
 }
 
-fn blend(a: Value, b: Value, u: f64) -> Value {
+fn blend(a: &Value, b: &Value, u: f64) -> Value {
     match (a, b) {
+        (Value::Shape(a), Value::Shape(b)) => Value::Shape(Arc::new(a.blend(b, u))),
         (Value::Number(a), Value::Number(b)) => {
             let value = a.to_f64() + (b.to_f64() - a.to_f64()) * u;
-            Value::Number(Ratio::from_f64(value).unwrap_or(a))
+            Value::Number(Ratio::from_f64(value).unwrap_or(*a))
         }
         (Value::Color(a), Value::Color(b)) => {
             let (from, to) = (a.rgba8(), b.rgba8());
@@ -187,7 +220,7 @@ fn blend(a: Value, b: Value, u: f64) -> Value {
                 channel(3),
             ))
         }
-        _ => a,
+        _ => a.clone(),
     }
 }
 
@@ -208,18 +241,18 @@ pub(crate) fn sample(
     };
     let next = track.partition_point(before);
     let Some(earlier) = next.checked_sub(1).map(|i| &track[i]) else {
-        return track.first().map(|k| k.v);
+        return track.first().map(|k| k.v.clone());
     };
     match track.get(next) {
         Some(later) if index_of(earlier) == segment && index_of(later) == segment => {
             let span = f64::from(later.at) - f64::from(earlier.at);
             let u = (t - f64::from(earlier.at)) / span;
             Some(blend(
-                earlier.v,
-                later.v,
+                &earlier.v,
+                &later.v,
                 later.ease.apply(u.clamp(0.0, 1.0)),
             ))
         }
-        _ => Some(earlier.v),
+        _ => Some(earlier.v.clone()),
     }
 }

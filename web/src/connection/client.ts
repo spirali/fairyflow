@@ -115,6 +115,7 @@ function handleMessage(message: ServerMessage): void {
         resolution: message.resolution,
         canUndo: message.can_undo,
         canRedo: message.can_redo,
+        nodeEdit: message.node_edit,
       });
       break;
     case "geometry":
@@ -126,6 +127,7 @@ function handleMessage(message: ServerMessage): void {
         segment: message.segment,
         ms: message.ms,
         playing: message.playing,
+        overlay: message.overlay,
       });
       break;
     case "editor_opened":

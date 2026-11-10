@@ -338,3 +338,113 @@ fn a_name_reserved_later_stays_valid_in_a_file() {
     );
     assert!(parse_scene("s", &scene_text(&a)).is_ok());
 }
+
+fn paths_and_arrows() -> Vec<Element> {
+    use ff2_core::arrow::{Arrow, ArrowEnd, Head, HeadStyle, straight_body};
+    use ff2_core::{Ease, Key, Node, Path, Property, SegmentId, Shape, Value};
+    use std::sync::Arc;
+    let shape = Shape::new(
+        vec![
+            Node::corner(px(0), px(0)),
+            Node::new(
+                (px(200), px(0)),
+                Some((px(-40), px(0))),
+                Some((px(40), px(0))),
+                true,
+            ),
+            Node::new((px(0), px(150)), None, Some((px(0), px(-60))), false),
+        ],
+        true,
+    );
+    let moved = Shape::new(
+        shape
+            .nodes()
+            .iter()
+            .map(|n| {
+                Node::new(
+                    (n.x(), n.y() + px(50)),
+                    n.in_handle(),
+                    n.out_handle(),
+                    n.is_smooth(),
+                )
+            })
+            .collect(),
+        true,
+    );
+    let key = |at: u32, shape: &Shape| Key {
+        seg: SegmentId::new(1),
+        at,
+        v: Value::Shape(Arc::new(shape.clone())),
+        ease: Ease::EaseInOut,
+    };
+    let path = Element::new(
+        ElementId::new("path", 1),
+        Placement::at(px(400), px(300)),
+        ElementKind::Path(Path::new(
+            shape.clone(),
+            Some(Color::from_rgba8(0x96, 0x8a, 0xe0, 255)),
+            Some(white_stroke()),
+        )),
+    )
+    .with_track(Property::Shape, vec![key(0, &shape), key(600, &moved)]);
+    let absolute = Element::new(
+        ElementId::new("arrow", 1),
+        Placement::at(px(100), px(100)),
+        ElementKind::Arrow(Arrow::new(
+            ArrowEnd::at(px(900), px(100)),
+            straight_body(),
+            white_stroke(),
+            Head::none(),
+            Head::triangle(),
+        )),
+    );
+    let attached = Element::new(
+        ElementId::new("arrow", 2),
+        Placement::Relative(Relative {
+            own_anchor: Anchor::Start,
+            reference: Reference::Element {
+                id: ElementId::new("path", 1),
+                part: None,
+            },
+            anchor: Anchor::Right,
+            dx: px(10),
+            dy: Coord::ZERO,
+            held: None,
+        }),
+        ElementKind::Arrow(Arrow::new(
+            ArrowEnd {
+                placement: Placement::Relative(Relative {
+                    own_anchor: Anchor::End,
+                    reference: Reference::Element {
+                        id: ElementId::new("arrow", 1),
+                        part: None,
+                    },
+                    anchor: Anchor::End,
+                    dx: Coord::ZERO,
+                    dy: px(20),
+                    held: None,
+                }),
+                gap: px(8),
+            },
+            straight_body(),
+            white_stroke(),
+            Head {
+                style: HeadStyle::Dot,
+                size: px(12),
+            },
+            Head {
+                style: HeadStyle::Chevron,
+                size: px(30),
+            },
+        )),
+    );
+    vec![path, absolute, attached]
+}
+
+#[test]
+fn paths_and_arrows_snapshot_and_round_trip() {
+    let text = write_scene(&scene_of(paths_and_arrows()));
+    insta::assert_snapshot!(text);
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+}

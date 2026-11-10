@@ -33,17 +33,20 @@ export function usePointerGestures() {
       tool: useEditor.getState().tool,
       extend: event.shiftKey || event.ctrlKey || event.metaKey,
       keep_relation: event.altKey,
+      snap: event.ctrlKey,
     });
   }, []);
 
   const onPointerMove = useCallback((event: PointerEvent<HTMLElement>) => {
-    if (dragging.current) send({ type: "pointer_move", ...position(event) });
+    // The pen previews its next segment without a press.
+    if (dragging.current || useEditor.getState().tool === "pen")
+      send({ type: "pointer_move", ...position(event), snap: event.ctrlKey });
   }, []);
 
   const onPointerUp = useCallback((event: PointerEvent<HTMLElement>) => {
     if (!dragging.current) return;
     dragging.current = false;
-    send({ type: "pointer_up", ...position(event) });
+    send({ type: "pointer_up", ...position(event), snap: event.ctrlKey });
   }, []);
 
   useEffect(() => {

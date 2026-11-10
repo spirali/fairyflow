@@ -24,13 +24,22 @@ pub fn down(session: &mut Session, x: f64, y: f64, tool: Tool, extend: bool) {
         tool,
         extend,
         keep_relation: false,
+        snap: false,
     });
 }
 
 pub fn drag(session: &mut Session, from: (f64, f64), to: (f64, f64), tool: Tool) {
     down(session, from.0, from.1, tool, false);
-    session.handle(ClientMessage::PointerMove { x: to.0, y: to.1 });
-    session.handle(ClientMessage::PointerUp { x: to.0, y: to.1 });
+    session.handle(ClientMessage::PointerMove {
+        x: to.0,
+        y: to.1,
+        snap: false,
+    });
+    session.handle(ClientMessage::PointerUp {
+        x: to.0,
+        y: to.1,
+        snap: false,
+    });
 }
 
 /// Draws a rectangle spanning `(x, y)` to `(x + 100, y + 100)`.

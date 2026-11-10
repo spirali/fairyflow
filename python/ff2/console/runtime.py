@@ -42,9 +42,14 @@ class _Output:
 
 def _format_error(error: BaseException) -> str:
     details = traceback.TracebackException.from_exception(error)
+    raised_by_console = bool(details.stack) and details.stack[-1].filename.startswith(CONSOLE_FILES)
     details.stack = traceback.StackSummary.from_list(
         [f for f in details.stack if not f.filename.startswith(CONSOLE_FILES)]
     )
+    # An error the console raised about its own arguments is one line: the
+    # author's command is what failed, so its frame adds nothing (FR-024).
+    if raised_by_console and all(f.filename == "<console>" for f in details.stack):
+        return "".join(details.format_exception_only()).rstrip()
     return "".join(details.format()).rstrip()
 
 

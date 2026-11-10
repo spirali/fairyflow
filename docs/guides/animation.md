@@ -64,7 +64,8 @@ box.clear_key("x")
 ```
 
 Position (`x`, `y`), `scale`, `rotation`, `opacity`, `fill`, `stroke_color` and `stroke_width` can
-be animated. The easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `step`. Values only
+be animated, and so can a path's or arrow's whole `shape` and an arrow's end, as `end_x` and
+`end_y` (its position, or its offset when attached); see [Paths and arrows](paths-arrows.md). The easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `step`. Values only
 change between keys in the same segment, and otherwise hold.
 
 ## Playback in the editor

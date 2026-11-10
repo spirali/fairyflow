@@ -40,6 +40,9 @@ tracing = "0.1"
 proptest = "1"
 insta = "1"
 
+# Bézier geometry for paths and arrows, already used by usvg and parley.
+kurbo = "0.13"
+
 # Rendering is too slow to judge unoptimized, and the browser tests measure it.
 [profile.dev.package."*"]
 opt-level = 2

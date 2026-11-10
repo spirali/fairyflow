@@ -5,6 +5,7 @@ use crate::{
     Camera, Color, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand, Position,
     RasterRenderer, Region, RenderContext, Scene, Size, Style, TextAlign,
 };
+use ff2_core::arrow::HeadShape;
 use ff2_core::eval::{Bounds, ResolvedElement};
 use ff2_core::{ResolvedKind, ResolvedScene, Settings, Stroke};
 use tiny_skia::Pixmap;
@@ -82,6 +83,96 @@ fn line_commands(start: (f64, f64), end: (f64, f64)) -> Vec<PathCommand> {
             position: Position::new(end.0, end.1),
         },
     ]
+}
+
+/// Cubic segments as path commands, offset by `origin`.
+fn cubic_commands(
+    (ox, oy): (f64, f64),
+    segments: &[ff2_core::shape::CubicSegment],
+    closed: bool,
+) -> Vec<PathCommand> {
+    let mut commands = Vec::with_capacity(segments.len() + 2);
+    let Some(first) = segments.first() else {
+        return commands;
+    };
+    commands.push(PathCommand::Move {
+        id: 0,
+        position: Position::new(first.p0.x + ox, first.p0.y + oy),
+    });
+    for s in segments {
+        // Control points are relative: the first to the segment's start, the
+        // second to its end.
+        commands.push(PathCommand::Cubic {
+            id: 0,
+            position: Position::new(s.p3.x + ox, s.p3.y + oy),
+            c1_x: s.p1.x - s.p0.x,
+            c1_y: s.p1.y - s.p0.y,
+            c2_x: s.p2.x - s.p3.x,
+            c2_y: s.p2.y - s.p3.y,
+        });
+    }
+    if closed {
+        commands.push(PathCommand::Close { id: 0 });
+    }
+    commands
+}
+
+/// The commands of a polygon or polyline, offset by `origin`.
+fn poly_commands((ox, oy): (f64, f64), points: &[(f64, f64)], closed: bool) -> Vec<PathCommand> {
+    let mut commands: Vec<PathCommand> = points
+        .iter()
+        .enumerate()
+        .map(|(i, (x, y))| {
+            let position = Position::new(x + ox, y + oy);
+            if i == 0 {
+                PathCommand::Move { id: 0, position }
+            } else {
+                PathCommand::Line { id: 0, position }
+            }
+        })
+        .collect();
+    if closed && !commands.is_empty() {
+        commands.push(PathCommand::Close { id: 0 });
+    }
+    commands
+}
+
+/// A circle as four cubic arcs, offset by `origin`.
+fn circle_commands(origin: (f64, f64), (cx, cy): (f64, f64), r: f64) -> Vec<PathCommand> {
+    let segments = ff2_core::shape::circle_segments((cx, cy), r);
+    cubic_commands(origin, &segments, true)
+}
+
+/// The paths drawing an arrow's heads.
+fn head_nodes(id: u64, origin: (f64, f64), heads: &[HeadShape], stroke: Stroke) -> Vec<Node> {
+    heads
+        .iter()
+        .enumerate()
+        .map(|(i, head)| {
+            let id = id + 1 + i as u64;
+            match head {
+                HeadShape::Polygon { points, filled } => {
+                    let fill = filled.then(|| color(stroke.color));
+                    let outline = (!filled).then_some(stroke);
+                    path_node(
+                        id,
+                        shape_style(fill, outline),
+                        poly_commands(origin, points, true),
+                    )
+                }
+                HeadShape::Polyline { points } => path_node(
+                    id,
+                    shape_style(None, Some(stroke)),
+                    poly_commands(origin, points, false),
+                ),
+                HeadShape::Circle { center, radius } => path_node(
+                    id,
+                    shape_style(Some(color(stroke.color)), None),
+                    circle_commands(origin, *center, *radius),
+                ),
+            }
+        })
+        .collect()
 }
 
 /// A group of `children`, drawn in the box's own coordinates.
@@ -311,6 +402,46 @@ impl Builder<'_> {
                     shape_style(None, Some(*stroke)),
                     line_commands((x, y), (x + dx, y + dy)),
                 ))
+            }
+            ResolvedKind::Path {
+                segments,
+                closed,
+                fill,
+                stroke,
+            } => (!segments.is_empty()).then(|| {
+                path_node(
+                    id,
+                    shape_style(fill.map(color), *stroke),
+                    cubic_commands((origin_x, origin_y), segments, *closed),
+                )
+            }),
+            ResolvedKind::Arrow {
+                segments,
+                heads,
+                stroke,
+                ..
+            } => {
+                let origin = (origin_x, origin_y);
+                let mut children = Vec::new();
+                if !segments.is_empty() {
+                    children.push(path_node(
+                        id,
+                        shape_style(None, Some(*stroke)),
+                        cubic_commands(origin, segments, false),
+                    ));
+                }
+                children.extend(head_nodes(id, origin, heads, *stroke));
+                match children.len() {
+                    0 => None,
+                    1 => children.pop(),
+                    _ => Some(group_node(
+                        id + 50,
+                        shape_box((0.0, 0.0), Bounds::default()),
+                        1.0,
+                        false,
+                        children,
+                    )),
+                }
             }
             ResolvedKind::Text { markup } => {
                 let prepared = self.context.prepared_text(markup, defaults);

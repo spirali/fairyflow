@@ -38,7 +38,7 @@ highlight is placed by a relation, it stays on the line if you move the code.
 
 ## A note attached to a token
 
-```ff2 show="cues" hl_lines="12 13 14"
+```ff2 show="cues" hl_lines="12 13 14 15 16"
 code = Code("""def area(w, h):
     «ret:return» w * h
 
@@ -50,12 +50,17 @@ mark.center = line.center
 cue()
 mark.born = 2
 
-note = Text("<text size='40' color='#f5c542'>← the result</text>", name="note")
-note.left = code.tag("ret").right + (300, 0)
+note = Text("<text size='40' color='#f5c542'>the result</text>", name="note")
+note.left = code.tag("ret").right + (440, 0)
 note.born = 2
+pointer = Arrow(note.left + (-20, 0), line.right + (16, 0), stroke="#f5c542", stroke_width=4)
+pointer.born = 2
 ```
 
-`code.tag("ret")` is the tagged `return`. Edit the code so the token moves, and the note follows.
+`code.tag("ret")` is the tagged `return`, and the note follows it. Both ends of the arrow are
+relations too, one to the note and one to the end of the line, so editing the code moves the note
+and the arrow with it. See
+[Paths and arrows](paths-arrows.md).
 
 !!! todo "Highlight properties"
     Dimming and emphasizing lines and tokens as keyframable properties of the code element is

@@ -37,6 +37,8 @@ below. While you type, the elements a command would affect glow on the canvas.*
 - **Code slides:** highlighted code with tags you can point at, attach notes to and reveal.
 - **Relations:** place an element relative to another one (`label.left = box.right + (10, 0)`),
   and it follows when the other one moves.
+- **Arrows and paths:** arrows whose ends attach to elements, tags and code lines and follow them,
+  with heads and curves, and Bézier paths drawn with the pen and animated node by node.
 - **Krita for drawing:** new drawings open in Krita, and the slide updates every time you save.
 - **Friendly to git:** one machine-written file per scene with stable ordering, and changes on disk
   load into the open editor as undoable edits.

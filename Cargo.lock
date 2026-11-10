@@ -471,6 +471,7 @@ version = "0.1.0"
 dependencies = [
  "csscolorparser",
  "insta",
+ "kurbo",
  "proptest",
  "serde",
  "serde_json",
@@ -501,6 +502,7 @@ dependencies = [
  "ff2-project",
  "ff2-raster",
  "ff2-server",
+ "kurbo",
  "pyo3",
  "serde_json",
 ]
@@ -539,6 +541,7 @@ dependencies = [
  "ff2-project",
  "ff2-raster",
  "image",
+ "kurbo",
  "serde",
  "serde_json",
  "tempfile",

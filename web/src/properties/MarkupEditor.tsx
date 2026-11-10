@@ -193,6 +193,7 @@ export function MarkupEditor() {
   return (
     <section
       data-testid="markup-editor"
+      data-docs-region="properties"
       onBlur={(event) => {
         // Moving between the text and the language box stays in the session.
         if (!event.currentTarget.contains(event.relatedTarget)) send({ type: "editor_commit" });

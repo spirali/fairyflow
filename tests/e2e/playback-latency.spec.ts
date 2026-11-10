@@ -72,7 +72,7 @@ test("playback keeps up at 30 frames per second on a rich slide (SC-004)", async
     elapsed_ms: elapsed,
     overrun_ms: elapsed - DURATION_MS,
   };
-  const out = join(repoRoot, "docs/decisions/benchmarks");
+  const out = join(repoRoot, "docs2/decisions/benchmarks");
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "playback-real-editor.json"), `${JSON.stringify(report, null, 2)}\n`);
   console.log(report);

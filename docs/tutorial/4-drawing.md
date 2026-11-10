@@ -1,0 +1,52 @@
+# 4. A drawing
+
+```python
+project.add_scene("drawing").open()
+```
+
+## Draw in Krita
+
+Click **New drawing** in the toolbar, or type:
+
+```python
+bird = Drawing("bird")
+```
+
+ff2 creates an empty `assets/bird.kra`, places it in the middle of the slide and opens it in
+Krita. Paint, press Ctrl+S in Krita, and the slide updates. Double-click the drawing later to edit
+it again.
+
+## Place and animate it
+
+Here the drawing is already painted (the documentation uses a sample file in place of Krita):
+
+```ff2
+Text("<text size='72' weight='bold'>Drawn in Krita</text>", x=140, y=110)
+bird = Image("assets/bird.kra", x=760, y=360, w=400, name="bird")
+```
+
+A drawing is an ordinary image element: it moves, appears and animates like anything else. Make
+it fly in on the next click:
+
+```ff2 animate hl_lines="3 4 5"
+Text("<text size='72' weight='bold'>Drawn in Krita</text>", x=140, y=110)
+bird = Image("assets/bird.kra", x=760, y=360, w=400, name="bird")
+cue()
+bird.key(x=-500, opacity=0, at=0)
+bird.key(x=760, opacity=1, at=1, ease="ease-out")
+```
+
+`key()` sets keyframes within the current segment: at 0 s the bird is off the slide and
+invisible, at 1 s it is in place. Press play, or use Next and Back, to watch it.
+
+## That's the talk
+
+Four scenes: a title, a list revealed point by point, a code slide and a drawing. The scene list
+on the left shows them in order. Drag to reorder them, and press Space on the canvas to play a
+segment.
+
+Read on:
+
+- [Concepts](../concepts.md): how scenes, segments, lifetimes and keyframes fit together.
+- [API tour](../api-tour.md): more of the console by task.
+- [Images and drawings](../guides/images.md): external editors, reloading and file formats.

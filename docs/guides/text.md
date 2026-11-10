@@ -1,0 +1,67 @@
+---
+icon: lucide/type
+---
+
+# Text and markup
+
+A text element is written as markup: plain words, `<text>` spans for style, and tags that mark
+parts you want to point at.
+
+```ff2
+Text("Plain and <text color='#f5c542' size='72' weight='bold'>styled</text> words", x=160, y=200)
+Text("<text size='64'>Big, <text italic='true'>italic</text> and <text font='DejaVu Sans Mono'>mono</text></text>", x=160, y=400)
+```
+
+## Styles
+
+`<text>` sets any of:
+
+| Attribute | Example |
+|---|---|
+| `color` | `color='red'`, `color='#a8a4c8'` |
+| `size` | `size='60'` (slide pixels) |
+| `font` | `font='DejaVu Sans Mono'` |
+| `weight` | `weight='bold'` |
+| `italic` | `italic='true'` |
+
+Spans nest, and inner spans override outer ones. Unset values come from the project defaults.
+
+## Line breaks
+
+Lines break only where you put a newline. There is no automatic wrapping.
+
+```ff2
+Text("""<text size='56'>First line
+Second line
+Third, a little longer line</text>""", x=160, y=240)
+```
+
+## Tags
+
+`«name:…»` marks a part of the text as a tag. The tag does not show, but its box can be pointed
+at, placed against and highlighted:
+
+```ff2
+quote = Text("<text size='64'>Simple is better than «key:complex».</text>", x=160, y=300)
+note = Text("<text size='40' color='#f5c542'>↑ this word</text>")
+note.top = quote.tag("key").bottom + (0, 20)
+```
+
+A tag also has a `baseline` anchor, for lining things up with the letters.
+
+## Special characters
+
+Write `\<`, `\«` and `\»` for the characters themselves. In Python strings, that means `"\\<"`
+or a raw string `r"\<"`.
+
+## Editing
+
+Double-click a text on the canvas to edit its markup in the Properties panel. The canvas updates as
+you type, and Ctrl+T or Alt+T wraps the selected words in a tag. From the console, set `markup`:
+
+```python
+title.markup = "<text size='96'>A better title</text>"
+```
+
+!!! todo "Math"
+    Formulas typeset with Typst are planned after the MVP.

@@ -11,6 +11,7 @@ mod gesture;
 pub mod image_reload;
 pub mod instance;
 pub mod logging;
+pub mod moments;
 pub mod playback;
 pub mod protocol;
 pub mod render_worker;

@@ -18,6 +18,7 @@ function InactivePanel({ title, className = "" }: { title: string; className?: s
   return (
     <section
       data-inactive-panel={title}
+      data-docs-region={title === "Properties" ? "properties" : undefined}
       className={`min-h-0 min-w-0 bg-surface p-[10px] text-[11px] tracking-[.06em] text-neutral-500 uppercase ${className}`}
     >
       {title}

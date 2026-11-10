@@ -15,6 +15,7 @@ export function ConsolePanel() {
   return (
     <section
       data-testid="console"
+      data-docs-region="console"
       className="relative flex min-h-0 min-w-0 flex-col gap-[6px] bg-surface p-[10px]"
     >
       <header className="flex items-center gap-2">

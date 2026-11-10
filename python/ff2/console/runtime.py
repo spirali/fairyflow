@@ -77,12 +77,17 @@ class Runtime:
             raise ValueError(f'"{name}" belongs to the console and cannot be reassigned')
 
     def _undo(self) -> None:
+        """Undoes the last change once this command has finished, as Ctrl+Z does."""
         self.ctx.request = "undo"
 
     def _redo(self) -> None:
+        """Redoes the last undone change once this command has finished, as Ctrl+Shift+Z does."""
         self.ctx.request = "redo"
 
     def _reload_prologue(self) -> None:
+        """Runs the project's prologue.py again, so your latest edits to it take effect.
+
+        Running it this way counts as approving the file's current version."""
         data = self._prologue_path().read_bytes()
         prologue.approve(self.root, data)
         self._execute_prologue(data, self.ctx.doc)

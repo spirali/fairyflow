@@ -1,0 +1,66 @@
+---
+icon: lucide/image
+---
+
+# Images and drawings
+
+## Images
+
+PNG, SVG and Krita (`.kra`) files can be placed on a slide:
+
+```ff2
+Image("assets/photo.png", x=160, y=200, w=480)
+Image("assets/shape.svg", x=760, y=200, w=400)
+Image("assets/bird.kra", x=1260, y=200, w=480)
+```
+
+`path` is relative to the project folder, or absolute, so shared logos and diagrams can live
+outside the project. With neither `w` nor `h` an image keeps its own size; with one of them it keeps
+its aspect ratio; with both it is stretched. SVG files are drawn as a flat picture, and a Krita file
+shows its merged image.
+
+An image used in several scenes is loaded once.
+
+## Reloading
+
+Images reload by themselves when another program saves them, wherever the file is. A reload is not
+an undo step, and undo never changes an image file. While a file is missing or broken, the slide
+keeps its last good version and the top bar's warning count says why.
+
+## New drawings
+
+**New drawing** in the toolbar asks for a name and a size, then creates an empty
+`assets/<name>.kra`, places it in the middle of the slide and opens it in Krita. Paint, save, and the
+drawing updates on the slide, where it moves, appears and animates like any image. From the
+console:
+
+```python
+bird = Drawing("bird")                    # 400×300, centered, opened in Krita
+cloud = Drawing("cloud", w=200, h=120, x=100, y=80, open=False)
+cloud.edit()                              # or double-click it, or "Open in Krita" in Properties
+```
+
+The file has two pixels per slide unit, so it stays sharp. A taken file name gets a number
+(`bird2.kra`), and no file is ever overwritten. Clicks pass through the transparent parts of an
+image, so pick an empty drawing in the element tree.
+
+## External editors
+
+Krita opens `.kra` and `.png` files, and Inkscape opens `.svg`. A project can choose others, as a
+program name or a program with its arguments, in `project.toml`:
+
+```toml
+[editors]
+svg = "inkscape"
+kra = ["flatpak", "run", "org.kde.krita"]
+```
+
+or from the console: `project.editors = {"svg": "inkscape"}`. A program named this way can run
+anything, so the editor asks before starting it the first time. Answers are kept on your computer in
+`~/.config/ff2/allowed-editors.toml`, outside the project.
+
+Krita installed as a snap can only open files in your home folder (not hidden folders) and on
+removable drives, and the editor says so instead of starting it.
+
+!!! todo "Layers"
+    Only a Krita file's merged image is read. Using its layers as separate elements may come later.

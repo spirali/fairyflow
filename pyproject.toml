@@ -13,7 +13,7 @@ dynamic = ["version"]
 ff2 = "ff2.__main__:main"
 
 [dependency-groups]
-dev = ["maturin>=1.9,<2.0", "pytest>=9", "websockets>=14"]
+dev = ["maturin>=1.9,<2.0", "pytest>=9", "websockets>=14", "ff2-docs"]
 
 [tool.maturin]
 manifest-path = "crates/pyext/Cargo.toml"
@@ -22,3 +22,6 @@ python-source = "python"
 features = ["pyo3/extension-module"]
 # The frontend build is generated, so it must be listed explicitly.
 include = [{ path = "python/ff2/web/**/*", format = ["wheel"] }]
+
+[tool.uv.sources]
+ff2-docs = { path = "docs-tools", editable = true }

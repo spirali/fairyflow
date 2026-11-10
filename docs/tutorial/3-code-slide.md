@@ -1,0 +1,64 @@
+# 3. A code slide
+
+```python
+project.add_scene("code").open()
+```
+
+## Highlighted code with a tag
+
+`Code` highlights source code. A *tag*, written `«name:…»`, marks a part you want to point at
+later. It does not show on the slide, and `<` and `>` in the code mean nothing special.
+
+```ff2
+code = Code("""def area(w, h):
+    «ret:return» w * h
+
+print(area(3, 4))""", language="python", x=200, y=260, size=64, name="code")
+```
+
+## A highlight that appears on a click
+
+A translucent rectangle placed on line 2 by a relation, born in the second segment:
+
+```ff2 show="cues" hl_lines="6 7 8 9 10"
+code = Code("""def area(w, h):
+    «ret:return» w * h
+
+print(area(3, 4))""", language="python", x=200, y=260, size=64, name="code")
+
+line = code.line(2)
+mark = Rect(w=line.w + 40, h=line.h + 12, fill="#f5c54233", name="mark")
+mark.center = line.center
+cue()
+mark.born = 2
+```
+
+`code.line(2)` is the second line as a *part*, with a box and anchors like an element. Because the
+highlight is placed by a relation, it stays on the line if you move the code.
+
+## A note attached to a token
+
+```ff2 show="cues" hl_lines="12 13 14"
+code = Code("""def area(w, h):
+    «ret:return» w * h
+
+print(area(3, 4))""", language="python", x=200, y=260, size=64, name="code")
+
+line = code.line(2)
+mark = Rect(w=line.w + 40, h=line.h + 12, fill="#f5c54233", name="mark")
+mark.center = line.center
+cue()
+mark.born = 2
+
+note = Text("<text size='40' color='#f5c542'>← the result</text>", name="note")
+note.left = code.tag("ret").right + (300, 0)
+note.born = 2
+```
+
+`code.tag("ret")` is the tagged `return`. Edit the code so the token moves, and the note follows.
+
+!!! todo "Highlight properties"
+    Dimming and emphasizing lines and tokens as keyframable properties of the code element is
+    planned. Until then, a rectangle placed by a relation, as here, does the job.
+
+**Next:** [a drawing](4-drawing.md).

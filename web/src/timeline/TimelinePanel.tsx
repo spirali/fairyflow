@@ -70,7 +70,7 @@ export function TimelinePanel() {
 
   const seconds = Math.ceil(length / 1000);
   return (
-    <section data-panel="Timeline" className="flex min-h-0 flex-1 flex-col bg-surface">
+    <section data-panel="Timeline" data-docs-region="timeline" className="flex min-h-0 flex-1 flex-col bg-surface">
       <header className="flex h-[36px] shrink-0 items-center gap-2 px-[10px]">
         <span className="font-medium text-neutral-100">Timeline</span>
         <span data-testid="timeline-segment" className="text-neutral-500">

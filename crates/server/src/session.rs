@@ -91,8 +91,14 @@ fn font_directories(root: &std::path::Path, document: &Document) -> Vec<PathBuf>
         .collect()
 }
 
+/// Whether the canvas may use the system's fonts. `FF2_SYSTEM_FONTS=0` limits
+/// it to the project's fonts, so documentation screenshots match on any machine.
+fn system_fonts() -> bool {
+    std::env::var("FF2_SYSTEM_FONTS").map_or(true, |value| value != "0")
+}
+
 fn new_context(root: &std::path::Path, fonts: &[PathBuf]) -> Arc<RenderContext> {
-    let context = RenderContext::new(fonts, true);
+    let context = RenderContext::new(fonts, system_fonts());
     context.set_project_root(root.to_path_buf());
     Arc::new(context)
 }

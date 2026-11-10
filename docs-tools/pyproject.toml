@@ -1,0 +1,18 @@
+[project]
+name = "ff2-docs"
+version = "0.1.0"
+description = "Builds the ff2 documentation and runs its live examples."
+authors = [{ name = "Ada Bohm" }]
+requires-python = ">=3.12"
+dependencies = [
+    "zensical>=0.0.31",
+    "pymdown-extensions>=10.0",
+    "websockets>=17",
+]
+
+[project.scripts]
+ff2-docs = "ff2_docs.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.1,<0.12.0"]
+build-backend = "uv_build"

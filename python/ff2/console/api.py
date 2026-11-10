@@ -21,6 +21,18 @@ ANCHORS = (
     "bottom_right",
 )
 SLIDE = "$slide"
+_ANCHOR_DOCS = {
+    'center': 'The middle of the box, as an anchor.',
+    'left': 'The middle of the left edge, as an anchor.',
+    'right': 'The middle of the right edge, as an anchor.',
+    'top': 'The middle of the top edge, as an anchor.',
+    'bottom': 'The middle of the bottom edge, as an anchor.',
+    'top_left': 'The top left corner, as an anchor.',
+    'top_right': 'The top right corner, as an anchor.',
+    'bottom_left': 'The bottom left corner, as an anchor.',
+    'bottom_right': 'The bottom right corner, as an anchor.',
+}
+_ANCHOR_TAIL = '\n\nRead it to point at this spot, adding an offset with `+ (dx, dy)`. On an element, assigning\nan anchor places this spot by a relation that follows its target, such as\n`label.{name} = box.right + (10, 0)`.'
 _TRANSFORM_DEFAULTS = {"scale_x": 1, "scale_y": 1, "rotation": 0, "opacity": 1}
 
 
@@ -103,10 +115,12 @@ class Anchor:
 
     @property
     def x(self):
+        """The anchor's x position on the slide, including any offset added with `+ (dx, dy)`."""
         return _number(self._point()[0] + self._dx)
 
     @property
     def y(self):
+        """The anchor's y position on the slide, including any offset added with `+ (dx, dy)`."""
         return _number(self._point()[1] + self._dy)
 
     def __add__(self, offset) -> "Anchor":
@@ -133,7 +147,7 @@ def _anchor_property(name: str):
     def setter(self, target) -> None:
         self._relate(name, target)
 
-    return property(getter, setter)
+    return property(getter, setter, doc=_ANCHOR_DOCS[name] + _ANCHOR_TAIL.format(name=name))
 
 
 for _name in ANCHORS:
@@ -185,24 +199,29 @@ class Part(_Anchored):
 
     @property
     def baseline(self) -> Anchor:
+        """The tag's baseline as an anchor, for lining things up with the text. Only tags have one."""
         if self._tag is None:
             raise AttributeError("only a tag has a baseline")
         return Anchor(self, "baseline")
 
     @property
     def x(self):
+        """The left edge of the tag or lines on the slide."""
         return _number(self._box()[0])
 
     @property
     def y(self):
+        """The top edge of the tag or lines on the slide."""
         return _number(self._box()[1])
 
     @property
     def w(self):
+        """The width of the tag or lines."""
         return _number(self._box()[2])
 
     @property
     def h(self):
+        """The height of the tag or lines."""
         return _number(self._box()[3])
 
     def __repr__(self) -> str:
@@ -211,7 +230,7 @@ class Part(_Anchored):
         return f"<lines {self._lines[0]}-{self._lines[1]} of {self._element.id}>"
 
 
-def _field(key: str, kinds: tuple[str, ...]):
+def _field(key: str, kinds: tuple[str, ...], doc: str | None = None):
     """A stored field available on some kinds of element."""
 
     def getter(self):
@@ -223,10 +242,10 @@ def _field(key: str, kinds: tuple[str, ...]):
         self._data_of(kinds, key)
         self._write(**{key: value})
 
-    return property(getter, setter)
+    return property(getter, setter, doc=doc)
 
 
-def _paint_field():
+def _paint_field(doc: str | None = None):
     kinds = ("rect", "ellipse")
 
     def getter(self):
@@ -240,10 +259,10 @@ def _paint_field():
         else:
             self._write(fill=value)
 
-    return property(getter, setter)
+    return property(getter, setter, doc=doc)
 
 
-def _stroke_field(kinds: tuple[str, ...]):
+def _stroke_field(kinds: tuple[str, ...], doc: str | None = None):
     names = ["stroke_color", "stroke_width"]
 
     def getter(self):
@@ -263,10 +282,16 @@ def _stroke_field(kinds: tuple[str, ...]):
         else:
             self._write(stroke={"color": color, "width": width})
 
-    return property(getter, setter)
+    return property(getter, setter, doc=doc)
 
 
 class Element(_Anchored):
+    """An element of a scene: a shape, text, code, image, group or stack.
+
+    Constructors return one, and every element ID (`rect3`) and name (`title`) of the current
+    scene is a global name for one. Members that only some kinds have, such as `markup` on text,
+    raise an error on other kinds.
+    """
     __slots__ = ("_ctx", "_scene", "_id")
 
     def __init__(self, ctx: Context, scene: str, element: str):
@@ -313,10 +338,12 @@ class Element(_Anchored):
 
     @property
     def id(self) -> str:
+        """The element's automatic ID, such as `rect3`. It never changes."""
         return self._id
 
     @property
     def kind(self) -> str:
+        """What the element is: `rect`, `ellipse`, `line`, `text`, `code`, `image`, `group` or `stack`."""
         return self._data()["kind"]
 
     def edit(self) -> None:
@@ -325,15 +352,20 @@ class Element(_Anchored):
 
     @property
     def scene(self) -> "SceneRef":
+        """The scene the element belongs to."""
         return SceneRef(self._ctx, self._scene)
 
     @property
     def parent(self) -> "Element | None":
+        """The group or stack that holds the element, or `None` at the top of the scene."""
         parent, _ = self._ctx.doc.locate(self._scene, self._id)
         return None if parent is None else Element(self._ctx, self._scene, parent)
 
     @property
     def x(self):
+        """The element's x position in slide pixels. Setting it fixes the element in place, replacing
+        any relation, as `place()` does.
+        """
         return _number(self._ctx.doc.position(self._scene, self._id)[0])
 
     @x.setter
@@ -342,6 +374,9 @@ class Element(_Anchored):
 
     @property
     def y(self):
+        """The element's y position in slide pixels. Setting it fixes the element in place, replacing
+        any relation, as `place()` does.
+        """
         return _number(self._ctx.doc.position(self._scene, self._id)[1])
 
     @y.setter
@@ -360,6 +395,9 @@ class Element(_Anchored):
 
     @property
     def w(self):
+        """The width of the element's box in slide pixels. Rectangles, ellipses and images can be
+        resized by setting it. Other kinds take their size from their content.
+        """
         return _number(self._box()[2])
 
     @w.setter
@@ -368,29 +406,33 @@ class Element(_Anchored):
 
     @property
     def h(self):
+        """The height of the element's box in slide pixels. Rectangles, ellipses and images can be
+        resized by setting it. Other kinds take their size from their content.
+        """
         return _number(self._box()[3])
 
     @h.setter
     def h(self, value):
         self._set_size("h", 3, value)
 
-    corner_radius = _field("corner_radius", ("rect",))
-    fill = _paint_field()
-    stroke = _stroke_field(("rect", "ellipse", "line"))
-    markup = _field("markup", ("text",))
-    source = _field("source", ("code",))
-    language = _field("language", ("code",))
-    theme = _field("theme", ("code",))
-    font = _field("font", ("code",))
-    size = _field("size", ("code",))
-    path = _field("path", ("image",))
-    direction = _field("direction", ("stack",))
-    align = _field("align", ("stack",))
-    gap = _field("gap", ("stack",))
-    reserve = _field("reserve", ("stack",))
+    corner_radius = _field("corner_radius", ("rect",), doc="A rectangle's corner radius in slide pixels.")
+    fill = _paint_field(doc='The fill color of a rectangle or ellipse, as a CSS color such as `"red"` or `"#968ae0"`.\nAnimatable with `key()`.')
+    stroke = _stroke_field(("rect", "ellipse", "line"), doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and lines.\nThe color and width animate separately as `stroke_color` and `stroke_width`.')
+    markup = _field("markup", ("text",), doc="A text element's markup: words, `<text color=… size=… font=… weight=… italic=…>` spans and\n`«name:…»` tags. Write `\\<`, `\\«` and `\\»` for the characters themselves.")
+    source = _field("source", ("code",), doc="A code element's source code, with `«name:…»` tags marking parts to point at.")
+    language = _field("language", ("code",), doc="A code element's language for highlighting, such as `python` or `rust`, or `text` for none.")
+    theme = _field("theme", ("code",), doc="A code element's highlighting theme, or `None` for the project default.")
+    font = _field("font", ("code",), doc="A code element's font family, or `None` for the project's code font.")
+    size = _field("size", ("code",), doc="A code element's font size in slide pixels, or `None` for the default.")
+    path = _field("path", ("image",), doc="An image's file, relative to the project folder or absolute. PNG, SVG and Krita files work.")
+    direction = _field("direction", ("stack",), doc="A stack's direction: `column` (top to bottom) or `row` (left to right).")
+    align = _field("align", ("stack",), doc='How a stack lines up its children across its direction: `start`, `center` or `end`.')
+    gap = _field("gap", ("stack",), doc="The space between a stack's children, in slide pixels.")
+    reserve = _field("reserve", ("stack",), doc='Whether a stack keeps room for children outside their lifetime, so revealing them one by one\nnever shifts the others. True by default.')
 
     @property
     def x2(self):
+        """A line's end point x, in slide pixels."""
         data = self._data_of(("line",), "x2")
         return _number(self.x + data["dx"])
 
@@ -401,6 +443,7 @@ class Element(_Anchored):
 
     @property
     def y2(self):
+        """A line's end point y, in slide pixels."""
         data = self._data_of(("line",), "y2")
         return _number(self.y + data["dy"])
 
@@ -441,6 +484,7 @@ class Element(_Anchored):
 
     @property
     def rotation(self):
+        """Rotation in degrees, clockwise, around the element's center. Animatable with `key()`."""
         return _number(self._value_of("rotation"))
 
     @rotation.setter
@@ -449,6 +493,9 @@ class Element(_Anchored):
 
     @property
     def opacity(self):
+        """Opacity from 0 (invisible) to 1. Animatable with `key()`. An element that is merely
+        transparent still exists; see `born` and `dies` for when it exists at all.
+        """
         return _number(self._value_of("opacity"))
 
     @opacity.setter
@@ -457,6 +504,9 @@ class Element(_Anchored):
 
     @property
     def scale(self):
+        """Scale factor, 1 by default. Set a number, or `(sx, sy)` for different horizontal and vertical
+        scales. Animatable with `key()`.
+        """
         sx, sy = self._value_of("scale_x"), self._value_of("scale_y")
         return _number(sx) if sx == sy else (_number(sx), _number(sy))
 
@@ -467,12 +517,16 @@ class Element(_Anchored):
 
     @property
     def children(self) -> Collection:
+        """The elements inside a group or stack, in order."""
         self._data_of(("group", "stack"), "children")
         ids = self._ctx.doc.children(self._scene, self._id)
         return Collection((Element(self._ctx, self._scene, e) for e in ids), self._ctx)
 
     @property
     def name(self) -> str | None:
+        """The element's own name, such as `title`, or `None`. A named element is also a global name
+        in the console. Set `None` to remove the name.
+        """
         return self._data().get("name")
 
     @name.setter
@@ -481,13 +535,19 @@ class Element(_Anchored):
         self._ctx.touch(self._scene, self._id, "renamed")
 
     def tag(self, name: str) -> Part:
+        """A tagged part of a text or code element, marked `«name:…»` in its source.
+
+        Use it in relations, such as `label.left = code1.tag("ret").right + (10, 0)`.
+        """
         self._data_of(("text", "code"), "tag")
         return Part(self, tag=name)
 
     def line(self, number: int) -> Part:
+        """One line of a code element, numbered from 1, for relations and highlights."""
         return self.lines(number, number)
 
     def lines(self, first: int, last: int) -> Part:
+        """Lines `first` to `last` of a code element, numbered from 1 and inclusive."""
         self._data_of(("code",), "lines")
         return Part(self, lines=(first, last))
 
@@ -496,6 +556,9 @@ class Element(_Anchored):
 
     @property
     def born(self):
+        """The segment in which the element appears, as a number from 1, or `None` for the start of
+        the scene. Set a number or a cue name.
+        """
         first, _ = self._ctx.doc.lifetime(self._scene, self._id)
         return None if first is None else first + 1
 
@@ -508,6 +571,9 @@ class Element(_Anchored):
 
     @property
     def dies(self):
+        """The last segment in which the element exists, as a number from 1, or `None` for the end of
+        the scene. Set a number or a cue name.
+        """
         _, last = self._ctx.doc.lifetime(self._scene, self._id)
         return None if last is None else last + 1
 
@@ -520,18 +586,32 @@ class Element(_Anchored):
 
     @property
     def alive(self) -> bool:
+        """Whether the element exists at the playhead, that is, within its lifetime."""
         return self._ctx.doc.alive(self._scene, self._id)
 
     def always(self) -> None:
+        """Makes the element exist for the whole scene again, clearing `born` and `dies`."""
         self._ctx.doc.set_lifetime(self._scene, self._id, None, None)
         self._ctx.touch(self._scene, self._id, "changed")
 
     def born_here(self, fade=0.3) -> None:
+        """Makes the element appear in the playhead's segment.
+
+        With `fade` in seconds (0.3 by default) it also fades in. Pass `fade=None` to appear at once.
+        The B key does the same in the editor, and Shift+B without the fade.
+        """
         fade_ms = None if fade is None else round(fade * 1000)
         self._ctx.doc.born_here(self._scene, self._id, fade_ms)
         self._ctx.touch(self._scene, self._id, "changed")
 
     def key(self, *, at=None, segment=None, ease=None, **values) -> None:
+        """Sets keyframes for one or more properties, such as `box.key(x=900, at=1.5)`.
+
+        `at` is seconds from the start of the segment, and `segment` a number or cue name. Both default
+        to the playhead. `ease` is `linear`, `ease-in`, `ease-out`, `ease-in-out` or `step`. The
+        animatable properties are `x`, `y`, `scale` (or `scale_x` and `scale_y`), `rotation`, `opacity`,
+        `fill`, `stroke_color` and `stroke_width`.
+        """
         unknown = set(values) - _KEYABLE
         if unknown:
             raise TypeError(f"{sorted(unknown)[0]} cannot be animated")
@@ -565,6 +645,7 @@ class Element(_Anchored):
         self._ctx.touch(self._scene, self._id, "changed")
 
     def keys(self, name: str) -> list:
+        """The keyframes of one property, as `(segment, seconds, value, ease)` tuples."""
         found = []
         for index, ms, value, ease in self._ctx.doc.keys(self._scene, self._id, name):
             parsed = json.loads(value)
@@ -573,27 +654,41 @@ class Element(_Anchored):
         return found
 
     def clear_key(self, name: str, at=None, segment=None) -> None:
+        """Removes keyframes of one property: the one at `at` seconds in `segment`, or the whole track
+        when `at` is not given.
+        """
         index = None if segment is None else self._segment(segment)
         ms = None if at is None else at * 1000
         self._ctx.doc.clear_key(self._scene, self._id, name, index, ms)
         self._ctx.touch(self._scene, self._id, "changed")
 
     def place(self, x, y) -> None:
+        """Fixes the element at `(x, y)` in slide pixels, replacing any relation."""
         self._ctx.doc.place(self._scene, self._id, x, y)
         self._ctx.touch(self._scene, self._id, "moved")
 
     def move(self, dx, dy) -> None:
+        """Moves the element by `dx`, `dy` slide pixels. On an element placed by a relation, it changes
+        the relation's offset, so the element still follows its target.
+        """
         self._ctx.doc.move_by(self._scene, self._id, dx, dy)
         self._ctx.touch(self._scene, self._id, "moved")
 
     def select(self) -> None:
+        """Selects this element on the canvas when the command finishes."""
         self._ctx.selection = [(self._scene, self._id)]
 
     def delete(self) -> None:
+        """Deletes the element, and its children if it is a group or stack."""
         self._ctx.touch(self._scene, self._id, "deleted")
         self._ctx.doc.remove_element(self._scene, self._id)
 
     def center_on_slide(self, keep=False) -> None:
+        """Moves the element to the middle of the slide.
+
+        With `keep=True` it is placed by a relation to `slide.center` instead, so it stays centered
+        when its size changes.
+        """
         w, h = self._ctx.doc.resolution()
         if keep:
             self.center = Slide(self._ctx).center
@@ -602,6 +697,7 @@ class Element(_Anchored):
         self.move(w / 2 - (box[0] + box[2] / 2), h / 2 - (box[1] + box[3] / 2))
 
     def add(self, element: "Element", index=None) -> None:
+        """Adds `element` to this stack, at the end or at position `index` from 0."""
         self._data_of(("stack",), "add")
         if element._scene != self._scene:
             raise ValueError("a stack can only hold elements of its own scene")
@@ -611,6 +707,7 @@ class Element(_Anchored):
         self._ctx.touch(self._scene, element._id, "moved")
 
     def move_child(self, element: "Element", index: int) -> None:
+        """Moves a child of this stack to position `index`, counted from 0."""
         self._data_of(("stack",), "move_child")
         parent, _ = self._ctx.doc.locate(self._scene, element._id)
         if parent != self._id:
@@ -619,6 +716,7 @@ class Element(_Anchored):
         self._ctx.touch(self._scene, element._id, "moved")
 
     def ungroup(self) -> Collection:
+        """Dissolves a group or stack, leaving its children in place. Returns the children."""
         data = self._data_of(("group", "stack"), "ungroup")
         return _ungroup(self, data)
 
@@ -663,6 +761,7 @@ def _segment_position(ctx: Context, scene: str, value) -> int:
 
 
 class Segment:
+    """A span of the timeline between two cues, or between a cue and the scene's start or end."""
     __slots__ = ("_ctx", "_scene", "_index")
 
     def __init__(self, ctx: Context, scene: str, index: int):
@@ -672,10 +771,12 @@ class Segment:
 
     @property
     def number(self) -> int:
+        """The segment's position, from 1."""
         return self._index + 1
 
     @property
     def cue(self) -> str | None:
+        """The name of the cue that ends this segment, or `None`. Set it to name or rename the cue."""
         return self._ctx.doc.segments(self._scene)[self._index][0]
 
     @cue.setter
@@ -685,9 +786,11 @@ class Segment:
 
     @property
     def duration(self):
+        """How long the segment's animation lasts, in seconds. It is 0 on a static segment."""
         return _number(self._ctx.doc.segments(self._scene)[self._index][1] / 1000)
 
     def delete_cue(self) -> None:
+        """Removes the cue that ends this segment, joining it with the next one."""
         self._ctx.doc.delete_cue(self._scene, self._index)
         self._ctx.counts["deleted cue"] += 1
 
@@ -697,6 +800,9 @@ class Segment:
 
 
 class Segments:
+    """The segments of a scene. Index by number from 0 like a list, or by cue name:
+    `scene.segments["reveal"]`.
+    """
     __slots__ = ("_ctx", "_scene")
 
     def __init__(self, ctx: Context, scene: str):
@@ -735,6 +841,7 @@ class Playhead:
 
     @property
     def segment(self) -> int:
+        """The playhead's segment, from 1. Setting it keeps the time."""
         return self._ctx.doc.playhead()[0] + 1
 
     @segment.setter
@@ -743,6 +850,7 @@ class Playhead:
 
     @property
     def time(self):
+        """The playhead's time within its segment, in seconds."""
         return _number(self._ctx.doc.playhead()[1] / 1000)
 
     @time.setter
@@ -750,6 +858,7 @@ class Playhead:
         self.go(self.segment, value)
 
     def go(self, segment, time=0) -> None:
+        """Moves the playhead to `segment` (a number from 1 or a cue name), `time` seconds in."""
         index = _segment_position(self._ctx, self._ctx.doc.current_scene(), segment)
         self._ctx.doc.set_playhead(index, time * 1000)
 
@@ -872,6 +981,11 @@ def _is_settable(name: str) -> bool:
 
 
 class Collection:
+    """Several elements at once: `sel`, the result of `scene.find()`, and what generators return.
+
+    Setting a member applies it to every element, such as `sel.fill = "red"`. Index it for one
+    element (`sel[0]`), and iterate or take `len()` like a list.
+    """
     __slots__ = ("_elements", "_ctx")
 
     def __init__(self, elements, ctx: Context):
@@ -895,32 +1009,49 @@ class Collection:
         raise AttributeError(f"a collection has no {name}")
 
     def find(self, predicate) -> "Collection":
+        """The elements for which `predicate(element)` is true, such as
+        `scene.find(lambda e: e.x > 960)`.
+        """
         return Collection((e for e in self._elements if predicate(e)), self._ctx)
 
     def select(self) -> None:
+        """Selects these elements on the canvas when the command finishes."""
         self._ctx.selection = [(e._scene, e._id) for e in self._elements]
 
     def move(self, dx, dy) -> None:
+        """Moves every element by `dx`, `dy` slide pixels."""
         for element in self._elements:
             element.move(dx, dy)
 
     def delete(self) -> None:
+        """Deletes every element."""
         for element in self._elements:
             element.delete()
 
     def key(self, **options) -> None:
+        """Sets the same keyframes on every element. Takes the arguments of `Element.key()`."""
         for element in self._elements:
             element.key(**options)
 
     def always(self) -> None:
+        """Makes every element exist for the whole scene."""
         for element in self._elements:
             element.always()
 
     def born_here(self, fade=0.3) -> None:
+        """Makes every element appear in the playhead's segment, fading in over `fade` seconds
+        (`None` for no fade).
+        """
         for element in self._elements:
             element.born_here(fade)
 
     def stagger_births(self, start=None, order="top", cues=False) -> None:
+        """Makes the elements appear one per segment, from `start` (a segment number or cue name,
+        the playhead's segment by default).
+
+        `order` is `top` (top to bottom, the default), `left` or `id`. If the scene has too few
+        segments, pass `cues=True` to add them.
+        """
         if not self._elements:
             return
         boxes = {e: e._box() for e in self._elements}
@@ -944,12 +1075,16 @@ class Collection:
             element.born = begin + offset + 1
 
     def group(self, name=None) -> Element:
+        """Puts the elements into a new group and returns it."""
         if not self._elements:
             raise ValueError("a group needs at least one element")
         first = self._elements[0]
         return _group(first._ctx, first._scene, self._elements, name)
 
     def align(self, edge: str) -> None:
+        """Lines the elements up by `edge`: `left`, `center` or `right` horizontally, or `top`,
+        `middle` or `bottom` vertically. Writes ordinary positions.
+        """
         boxes = [e._box() for e in self._elements]
         if not boxes:
             return
@@ -992,12 +1127,21 @@ class Collection:
             cursor += box[size] + gap
 
     def distribute_h(self, gap=None) -> None:
+        """Spaces the elements evenly from left to right, keeping the outer two in place, or with a
+        fixed `gap` in slide pixels.
+        """
         self._distribute(0, gap)
 
     def distribute_v(self, gap=None) -> None:
+        """Spaces the elements evenly from top to bottom, keeping the outer two in place, or with a
+        fixed `gap` in slide pixels.
+        """
         self._distribute(1, gap)
 
     def arrange_grid(self, cols: int, gap=0, at=None) -> None:
+        """Arranges the elements in a grid of `cols` columns, in reading order, with `gap` pixels
+        between cells, starting at `at` (the current top left by default). Writes ordinary positions.
+        """
         if cols < 1:
             raise ValueError("a grid needs at least one column")
         items = sorted(((e._box(), e) for e in self._elements), key=lambda p: (p[0][1], p[0][0]))
@@ -1030,6 +1174,11 @@ class Collection:
 
 
 class SceneRef:
+    """A scene: `scene` is the current one, and `project.scenes` lists them all.
+
+    The element constructors (`Rect`, `Text`, …) are also members, so `project.scenes["intro"].Rect()`
+    creates an element in another scene.
+    """
     __slots__ = ("_ctx", "_id")
 
     def __init__(self, ctx: Context, scene: str):
@@ -1038,10 +1187,12 @@ class SceneRef:
 
     @property
     def id(self) -> str:
+        """The scene's stable ID, which survives renaming."""
         return self._id
 
     @property
     def name(self) -> str:
+        """The scene's name, which is also its file name in `scenes/`. Set it to rename the scene."""
         return self._ctx.doc.scene_name(self._id)
 
     @name.setter
@@ -1051,17 +1202,23 @@ class SceneRef:
 
     @property
     def segments(self) -> Segments:
+        """The scene's segments, by number from 1 or by cue name."""
         return Segments(self._ctx, self._id)
 
     @property
     def elements(self) -> Collection:
+        """Every element at the top of the scene, in painting order."""
         ids = self._ctx.doc.element_ids(self._id)
         return Collection((Element(self._ctx, self._id, e) for e in ids), self._ctx)
 
     def find(self, predicate) -> Collection:
+        """The scene's elements for which `predicate(element)` is true, such as
+        `scene.find(lambda e: e.kind == "text")`.
+        """
         return self.elements.find(predicate)
 
     def pick(self, *names: str) -> Collection:
+        """The elements with these IDs or names, as a collection: `scene.pick("title", "rect3")`."""
         by_name = dict(self._ctx.doc.element_names(self._id))
         known = set(self._ctx.doc.all_element_ids(self._id))
         picked = []
@@ -1100,6 +1257,11 @@ class SceneRef:
         corner_radius=None,
         name=None,
     ) -> Element:
+        """Creates a rectangle with its top left at `(x, y)`, `w` by `h` slide pixels.
+
+        `fill` and `stroke` are CSS colors, `stroke_width` and `corner_radius` slide pixels. Unset
+        values come from the project defaults. `name` gives the element a name.
+        """
         defaults = self._defaults()
         return self._create(
             "rect",
@@ -1116,6 +1278,10 @@ class SceneRef:
     def Ellipse(
         self, x=0, y=0, w=200, h=100, fill=None, stroke=None, stroke_width=None, name=None
     ) -> Element:
+        """Creates an ellipse in the box with top left `(x, y)`, `w` by `h` slide pixels.
+
+        `fill` and `stroke` are CSS colors and `stroke_width` is in slide pixels.
+        """
         defaults = self._defaults()
         return self._create(
             "ellipse",
@@ -1129,6 +1295,7 @@ class SceneRef:
         )
 
     def Line(self, x=0, y=0, x2=200, y2=0, stroke=None, stroke_width=None, name=None) -> Element:
+        """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`."""
         defaults = self._defaults()
         color = stroke or defaults["stroke"] or defaults["fill"]
         width = stroke_width if stroke_width is not None else (defaults["stroke_width"] or 2)
@@ -1137,16 +1304,31 @@ class SceneRef:
         )
 
     def Text(self, markup, x=0, y=0, name=None) -> Element:
+        """Creates a text element at `(x, y)` from `markup`.
+
+        Markup is plain words plus `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>`
+        spans and `«name:…»` tags. Break lines with newlines.
+        """
         return self._create("text", x, y, name, markup=markup)
 
     def Code(
         self, source, language="text", x=0, y=0, theme=None, font=None, size=None, name=None
     ) -> Element:
+        """Creates a highlighted code element at `(x, y)`.
+
+        `language` picks the highlighting (`text` for none). `theme`, `font` and `size` override the
+        project defaults. Mark parts with `«name:…»` tags to point at them later.
+        """
         return self._create(
             "code", x, y, name, source=source, language=language, theme=theme, font=font, size=size
         )
 
     def Image(self, path, x=0, y=0, w=None, h=None, name=None) -> Element:
+        """Places an image file at `(x, y)`: PNG, SVG or Krita (`.kra`).
+
+        `path` is relative to the project folder or absolute. With neither `w` nor `h` the image keeps
+        its own size. With one of them it keeps its aspect ratio. The image reloads when the file changes.
+        """
         return self._create("image", x, y, name, path=str(path), w=w, h=h)
 
     def Drawing(self, name=None, w=400, h=300, x=None, y=None, open=True) -> Element:
@@ -1162,11 +1344,18 @@ class SceneRef:
         return element
 
     def Group(self, *elements, name=None) -> Element:
+        """Puts elements (or collections) into a new group, which moves, scales and fades them together."""
         return _group(self._ctx, self._id, _flatten(elements), name)
 
     def Stack(
         self, *elements, direction="column", align="start", gap=0, x=0, y=0, reserve=True, name=None
     ) -> Element:
+        """Creates a stack that lays out its children in a `direction` (`column` or `row`), with
+        `align` (`start`, `center` or `end`) and `gap` pixels between them, at `(x, y)`.
+
+        With `reserve` (the default), it keeps room for children outside their lifetime, so revealing
+        them one by one never shifts the layout.
+        """
         stack = self._create(
             "stack", x, y, name, direction=direction, align=align, gap=gap, reserve=reserve
         )
@@ -1175,22 +1364,32 @@ class SceneRef:
         return stack
 
     def grid(self, template, cols, rows, gap=0, at=(0, 0)) -> Collection:
+        """Copies `template` into a grid of `cols` by `rows` elements, with `gap` pixels between cells
+        and the top left at `at`. Returns all cells, the template first. The copies are ordinary
+        elements, so to change the grid, undo and run it again.
+        """
         return _grid(self._ctx, template, cols, rows, gap, at)
 
     def open(self) -> None:
+        """Shows this scene in the editor when the command finishes."""
         self._ctx.doc.scene_name(self._id)
         self._ctx.open_scene = self._id
 
     def duplicate(self, name=None, history=False) -> "SceneRef":
+        """Copies the scene after itself, under `name` or a generated one. With `history=True` the copy
+        also gets this scene's console history. Returns the copy.
+        """
         scene = self._ctx.doc.duplicate_scene(self._id, name, history)
         self._ctx.counts["duplicated scene"] += 1
         return SceneRef(self._ctx, scene)
 
     def move_to(self, index: int) -> None:
+        """Moves the scene to position `index` in the scene list, counted from 0."""
         self._ctx.doc.move_scene(self._id, index)
         self._ctx.counts["moved scene"] += 1
 
     def delete(self) -> None:
+        """Deletes the scene."""
         self._ctx.doc.delete_scene(self._id)
         self._ctx.counts["deleted scene"] += 1
 
@@ -1234,6 +1433,7 @@ class Scenes:
 
 
 class Project:
+    """The open project, as `project`."""
     __slots__ = ("_ctx",)
 
     def __init__(self, ctx: Context):
@@ -1241,10 +1441,12 @@ class Project:
 
     @property
     def scenes(self) -> Scenes:
+        """The project's scenes, in order, by position or name."""
         return Scenes(self._ctx)
 
     @property
     def resolution(self) -> tuple[int, int]:
+        """The slide size in pixels, such as `(1920, 1080)`. Every scene shares it."""
         return tuple(self._ctx.doc.resolution())
 
     @property
@@ -1265,6 +1467,7 @@ class Project:
             self._ctx.counts["changed setting"] += 1
 
     def add_scene(self, name=None) -> SceneRef:
+        """Adds an empty scene after the current one, under `name` or a generated one, and returns it."""
         scene = self._ctx.doc.add_scene(self._ctx.doc.current_scene(), name)
         self._ctx.counts["added scene"] += 1
         return SceneRef(self._ctx, scene)
@@ -1294,6 +1497,11 @@ class Slide(_Anchored):
 
 def _cue_function(ctx: Context):
     def cue(name=None) -> None:
+        """Adds a cue at the playhead, optionally named.
+
+        On a static segment it adds a new empty segment after the playhead. Inside an animated
+        segment it splits that segment at the playhead.
+        """
         ctx.doc.add_cue(name)
         ctx.counts["added cue"] += 1
 

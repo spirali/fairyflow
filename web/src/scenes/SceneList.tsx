@@ -102,6 +102,7 @@ export function SceneList() {
 
   return (
     <section
+      data-docs-region="scenes"
       className="flex h-[210px] shrink-0 flex-col gap-[6px] border-b border-neutral-800 p-[10px]"
       onPointerDownCapture={() => setFocusArea("scenes")}
     >

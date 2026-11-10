@@ -2,6 +2,7 @@
 //! console can run in this same process on its own thread.
 
 mod backend;
+mod render;
 mod working;
 
 use backend::PythonBackend;
@@ -32,5 +33,6 @@ fn serve(py: Python<'_>, project: PathBuf, web_dist: PathBuf, on_ready: Py<PyAny
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<working::ConsoleDocument>()?;
+    module.add_function(wrap_pyfunction!(render::render_moments, module)?)?;
     module.add_function(wrap_pyfunction!(serve, module)?)
 }

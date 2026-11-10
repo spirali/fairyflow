@@ -179,6 +179,7 @@ export function SegmentStrip() {
   return (
     <section
       data-panel="Segments"
+      data-docs-region="strip"
       className="flex h-[66px] shrink-0 items-center gap-[6px] border-b border-neutral-800 bg-surface px-[10px] py-[8px]"
     >
       <StripButton label="First segment" onClick={() => go(0)}>

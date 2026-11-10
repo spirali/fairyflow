@@ -61,7 +61,7 @@ test("dragging in the real editor meets SC-001", async ({ page }) => {
     max: latencies[latencies.length - 1],
     fraction_under_30ms: under,
   };
-  const out = join(repoRoot, "docs/decisions/benchmarks");
+  const out = join(repoRoot, "docs2/decisions/benchmarks");
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "drag-real-editor.json"), `${JSON.stringify(report, null, 2)}\n`);
   console.log(report);
@@ -143,7 +143,7 @@ test("dragging on a slide with text, code and an image meets SC-004", async ({ p
     max: latencies[latencies.length - 1],
     fraction_under_30ms: under,
   };
-  const out = join(repoRoot, "docs/decisions/benchmarks");
+  const out = join(repoRoot, "docs2/decisions/benchmarks");
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "drag-rich-slide.json"), `${JSON.stringify(report, null, 2)}\n`);
   console.log(report);

@@ -29,6 +29,7 @@ export function ImageProperties({ row }: { row: TreeRow }) {
   return (
     <section
       data-testid="image-properties"
+      data-docs-region="properties"
       className="flex min-h-0 min-w-0 flex-col gap-2 border-l border-neutral-800 bg-surface p-[10px]"
     >
       <header className="flex items-center gap-2">

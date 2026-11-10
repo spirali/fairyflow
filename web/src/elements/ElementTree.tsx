@@ -245,6 +245,7 @@ export function ElementTree() {
 
   return (
     <section
+      data-docs-region="tree"
       className="flex min-h-0 flex-1 flex-col gap-[6px] p-[10px]"
       onPointerDownCapture={() => setFocusArea("tree")}
     >

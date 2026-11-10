@@ -7,4 +7,12 @@ export type TreeRow = { id: string, name: string | null, kind: string, children:
 /**
  * The segment positions it is born in and dies at the end of, if not the scene's ends.
  */
-born: number | null, dies: number | null, alive: boolean, };
+born: number | null, dies: number | null, alive: boolean, 
+/**
+ * The image path, for an image element, to match `FileStatus` entries.
+ */
+file: string | null, 
+/**
+ * The program that opens the image, if one is set for its file type.
+ */
+program: string | null, };

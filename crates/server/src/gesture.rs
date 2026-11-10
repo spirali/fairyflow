@@ -90,7 +90,7 @@ impl Session {
 
     fn select_at(&mut self, x: f64, y: f64, extend: bool, keep_relation: bool) {
         let resolved = self.resolved();
-        let hit = resolved.hit_test(x, y).cloned();
+        let hit = resolved.hit_test(x, y, &*self.context).cloned();
         match hit {
             None => {
                 if !extend && !self.selection.is_empty() {
@@ -103,7 +103,7 @@ impl Session {
             Some(id) => {
                 // A child picked from the tree can be pressed on directly.
                 let pressed = resolved
-                    .hit_leaf(x, y)
+                    .hit_leaf(x, y, &*self.context)
                     .cloned()
                     .unwrap_or_else(|| id.clone());
                 let inside_selection = {

@@ -103,9 +103,14 @@ impl PythonBackend {
         self.shared.running.store(true, Ordering::SeqCst);
         let called = runtime.call_method1("run", (text, &document));
         self.clear_interrupt();
+        let created_files = document.borrow_mut().take_created();
         let result = match called {
             Ok(result) => result,
-            Err(error) => return failure(py, error, fallback),
+            Err(error) => {
+                let mut failed = failure(py, error, fallback);
+                failed.created_files = created_files;
+                return failed;
+            }
         };
         let (ops, allocator, copy_history) = document.borrow_mut().finish();
         match decode(&result) {
@@ -114,9 +119,15 @@ impl PythonBackend {
                 decoded.allocator = allocator;
                 decoded.copy_history = copy_history;
                 decoded.playhead = document.borrow().moved_playhead();
+                decoded.open_files = document.borrow_mut().take_edits();
+                decoded.created_files = created_files;
                 decoded
             }
-            Err(error) => failure(py, error, fallback),
+            Err(error) => {
+                let mut failed = failure(py, error, fallback);
+                failed.created_files = created_files;
+                failed
+            }
         }
     }
 
@@ -210,6 +221,8 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         copy_history: Vec::new(),
         selection: None,
         playhead: None,
+        open_files: Vec::new(),
+        created_files: Vec::new(),
     }
 }
 
@@ -248,6 +261,8 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
             _ => None,
         },
         playhead: None,
+        open_files: Vec::new(),
+        created_files: Vec::new(),
     })
 }
 

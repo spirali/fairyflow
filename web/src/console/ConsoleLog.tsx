@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
 import type { LogLine } from "../connection/store";
+import { ProgramQuestionContent } from "../app/ProgramQuestion";
 import { useEditor } from "../connection/store";
 
 const WARNING = "oklch(0.82 0.11 80)";
@@ -85,12 +86,15 @@ function PrologueQuestion({ path }: { path: string }) {
 export function ConsoleLog() {
   const lines = useEditor((s) => s.consoleLog);
   const question = useEditor((s) => s.prologueQuestion);
+  const programQuestion = useEditor((s) =>
+    s.programQuestion?.origin === "console" ? s.programQuestion : null,
+  );
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const element = scroller.current!;
     element.scrollTop = element.scrollHeight;
-  }, [lines, question]);
+  }, [lines, question, programQuestion]);
 
   return (
     <div
@@ -103,6 +107,11 @@ export function ConsoleLog() {
           <Line key={line.id} line={line} />
         ))}
         {question && <PrologueQuestion path={question} />}
+        {programQuestion && (
+          <div className="mt-1 font-sans" style={{ color: WARNING }}>
+            <ProgramQuestionContent question={programQuestion} />
+          </div>
+        )}
       </div>
     </div>
   );

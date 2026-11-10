@@ -23,7 +23,7 @@ function Row({ node, style, dragHandle }: NodeRendererProps<SceneRow>) {
       data-scene-row={scene.name}
       data-current={current || undefined}
       onClick={() => send({ type: "open_scene", id: scene.id })}
-      className={`group flex h-[26px] items-center gap-2 rounded-sm px-1 ${
+      className={`group flex h-[26px] cursor-default items-center gap-2 rounded-sm px-1 select-none ${
         current ? "bg-accent-800 text-accent-100" : "text-neutral-300"
       }`}
     >

@@ -225,6 +225,18 @@ pub enum Diagnostic {
     },
 }
 
+impl Diagnostic {
+    /// The element the problem belongs to, if it belongs to one.
+    pub fn element(&self) -> Option<&ElementId> {
+        match self {
+            Diagnostic::MissingTag { element, .. }
+            | Diagnostic::MissingLines { element }
+            | Diagnostic::DeadReference { element, .. } => Some(element),
+            _ => None,
+        }
+    }
+}
+
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -272,6 +284,11 @@ pub trait Measurer {
     fn code(&self, code: &Code, defaults: &Defaults) -> Arc<TextMetrics>;
     /// The native size of an image, or why it cannot be read.
     fn image_size(&self, path: &str) -> Result<(f64, f64), String>;
+    /// Whether an image has a painted pixel at `(u, v)`, each from 0 to 1
+    /// across the image. `None` when no pixels are at hand, which counts as a hit.
+    fn image_opaque_at(&self, _path: &str, _u: f64, _v: f64) -> Option<bool> {
+        None
+    }
 }
 
 /// Reports zero sizes. The dependency graph does not depend on sizes.
@@ -392,7 +409,7 @@ impl ResolvedElement {
         }
     }
 
-    fn hit(&self, x: f64, y: f64) -> bool {
+    fn hit<M: Measurer + ?Sized>(&self, x: f64, y: f64, measurer: &M) -> bool {
         if let ResolvedKind::Line { dx, dy, stroke } = &self.kind {
             let start = self.transform.apply(0.0, 0.0);
             let end = self.transform.apply(*dx, *dy);
@@ -405,6 +422,12 @@ impl ResolvedElement {
         if !self.local_bounds.contains(lx, ly) {
             return false;
         }
+        // Clicks pass through the transparent parts of an image (FR-010a).
+        if let ResolvedKind::Image { path, found: true } = &self.kind {
+            let b = &self.local_bounds;
+            let (u, v) = ((lx - b.x) / b.w, (ly - b.y) / b.h);
+            return measurer.image_opaque_at(path, u, v).unwrap_or(true);
+        }
         if matches!(self.kind, ResolvedKind::Ellipse { .. }) {
             let (cx, cy) = self.local_bounds.center();
             let nx = (lx - cx) / (self.local_bounds.w / 2.0);
@@ -416,21 +439,37 @@ impl ResolvedElement {
 }
 
 impl ResolvedScene {
-    fn hit_element(&self, x: f64, y: f64) -> Option<&ResolvedElement> {
+    fn hit_element<M: Measurer + ?Sized>(
+        &self,
+        x: f64,
+        y: f64,
+        measurer: &M,
+    ) -> Option<&ResolvedElement> {
         self.elements
             .iter()
             .rev()
-            .find(|e| e.alive && !e.kind.is_container() && e.hit(x, y))
+            .find(|e| e.alive && !e.kind.is_container() && e.hit(x, y, measurer))
     }
 
     /// The top-level element shown at a point, which is what a click selects.
-    pub fn hit_test(&self, x: f64, y: f64) -> Option<&ElementId> {
-        self.hit_element(x, y).map(|e| &e.outermost)
+    /// The measurer says which image pixels are painted.
+    pub fn hit_test<M: Measurer + ?Sized>(
+        &self,
+        x: f64,
+        y: f64,
+        measurer: &M,
+    ) -> Option<&ElementId> {
+        self.hit_element(x, y, measurer).map(|e| &e.outermost)
     }
 
     /// The innermost element at a point, which is what a double-click reaches.
-    pub fn hit_leaf(&self, x: f64, y: f64) -> Option<&ElementId> {
-        self.hit_element(x, y).map(|e| &e.id)
+    pub fn hit_leaf<M: Measurer + ?Sized>(
+        &self,
+        x: f64,
+        y: f64,
+        measurer: &M,
+    ) -> Option<&ElementId> {
+        self.hit_element(x, y, measurer).map(|e| &e.id)
     }
 
     pub fn get(&self, id: &ElementId) -> Option<&ResolvedElement> {

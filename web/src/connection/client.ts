@@ -73,6 +73,7 @@ export function parseFrame(buffer: ArrayBuffer) {
 }
 
 let socket: WebSocket | null = null;
+let elementMessages = 0;
 let frameListener: (frame: Frame) => void = () => {};
 const pendingGeometry = new Map<number, FrameGeometry>();
 
@@ -150,6 +151,10 @@ function handleMessage(message: ServerMessage): void {
       break;
     case "refused":
       // Only edits made in the interface arrive here. A console command reports in its log.
+      if (message.request === "new_drawing" && editor.newDrawing) {
+        useEditor.setState({ newDrawing: { pending: false, error: message.reason } });
+        break;
+      }
       if (message.request === `rename_${editor.pendingRename?.target}` && editor.pendingRename) {
         useEditor.setState({
           renameError: { ...editor.pendingRename, message: message.reason },
@@ -185,6 +190,37 @@ function handleMessage(message: ServerMessage): void {
       break;
     case "hit_result":
       if (message.id) promptControl.insert(message.id);
+      break;
+    case "file_status":
+      useEditor.setState({ files: Object.fromEntries(message.files.map((f) => [f.path, f])) });
+      break;
+    case "problems":
+      useEditor.setState({ problems: message.items });
+      break;
+    case "element_message":
+      useEditor.setState({
+        elementMessage: {
+          key: ++elementMessages,
+          id: message.id,
+          text: message.text,
+          bounds: message.bounds,
+        },
+      });
+      break;
+    case "drawing_created":
+      useEditor.setState({ newDrawing: null });
+      break;
+    case "confirm_program":
+      useEditor.setState({
+        programQuestion: {
+          request: message.request,
+          id: message.id,
+          extension: message.extension,
+          program: message.program,
+          origin: message.origin,
+          bounds: message.bounds,
+        },
+      });
       break;
     case "session_replaced":
       useEditor.setState({ sessionReplaced: true });

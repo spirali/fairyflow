@@ -7,14 +7,16 @@ import {
   type Icon,
   LineSegmentIcon,
   MagnifyingGlassIcon,
+  PaintBrushIcon,
   PenNibIcon,
   PlayIcon,
   RectangleIcon,
   TextTIcon,
-  WarningIcon,
 } from "@phosphor-icons/react";
 import type { Tool } from "../connection/generated/Tool";
 import { useEditor } from "../connection/store";
+import { openNewDrawing } from "./NewDrawingDialog";
+import { ProblemsButton } from "./ProblemsButton";
 
 const UNAVAILABLE = "Not available yet";
 
@@ -89,9 +91,19 @@ export function ToolBar() {
             </button>
           ),
         )}
+        <button
+          type="button"
+          data-testid="new-drawing"
+          title="New drawing (Drawing())"
+          aria-label="New drawing"
+          onClick={openNewDrawing}
+          className="grid h-[30px] w-8 place-items-center rounded-sm border border-transparent text-neutral-300 hover:bg-neutral-800"
+        >
+          <PaintBrushIcon size={16} />
+        </button>
       </div>
       <div className="flex min-w-[256px] items-center justify-end gap-2">
-        <UnavailableButton icon={WarningIcon} text="" />
+        <ProblemsButton />
         <UnavailableButton icon={MagnifyingGlassIcon} text="Commands" />
         <UnavailableButton icon={PlayIcon} text="Present" />
       </div>

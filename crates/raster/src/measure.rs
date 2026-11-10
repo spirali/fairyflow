@@ -439,4 +439,8 @@ impl Measurer for RenderContext {
         crate::image_cache::load_image_checked(self, path)
             .map(|image| (f64::from(image.width), f64::from(image.height)))
     }
+
+    fn image_opaque_at(&self, path: &str, u: f64, v: f64) -> Option<bool> {
+        crate::image_cache::image_opaque_at(self, path, u, v)
+    }
 }

@@ -24,6 +24,10 @@ pub struct ConsoleDocument {
     current: SceneId,
     selection: Vec<ElementId>,
     copy_history: Vec<(SceneId, SceneId)>,
+    /// Image elements to open once the command has succeeded.
+    edits: Vec<(SceneId, ElementId)>,
+    /// Files this command created, deleted if it fails.
+    created: Vec<std::path::PathBuf>,
     context: Arc<RenderContext>,
     /// Scenes evaluated since the last edit.
     evaluated: Mutex<HashMap<SceneId, Arc<ResolvedScene>>>,
@@ -175,12 +179,24 @@ impl ConsoleDocument {
             current,
             selection,
             copy_history: Vec::new(),
+            edits: Vec::new(),
+            created: Vec::new(),
             context,
             evaluated: Mutex::new(HashMap::new()),
             playhead,
             start_playhead: playhead,
             record,
         }
+    }
+
+    /// The files the command created.
+    pub fn take_created(&mut self) -> Vec<std::path::PathBuf> {
+        std::mem::take(&mut self.created)
+    }
+
+    /// The image elements the command asked to open.
+    pub fn take_edits(&mut self) -> Vec<(SceneId, ElementId)> {
+        std::mem::take(&mut self.edits)
     }
 
     /// Where the command left the playhead, if it moved it.
@@ -383,6 +399,49 @@ impl ConsoleDocument {
 
     fn resolution(&self) -> (u32, u32) {
         self.working.document().settings().resolution
+    }
+
+    /// The project's own editor settings, as `{extension: [program, args...]}` JSON.
+    fn editors(&self) -> PyResult<String> {
+        serde_json::to_string(&self.working.document().settings().editors).map_err(value_error)
+    }
+
+    /// Replaces the editor settings from `{extension: program or [program, args...]}` JSON.
+    fn set_editors(&mut self, json: &str) -> PyResult<()> {
+        let raw: std::collections::BTreeMap<String, serde_json::Value> =
+            serde_json::from_str(json).map_err(value_error)?;
+        let mut editors = std::collections::BTreeMap::new();
+        for (key, value) in raw {
+            let extension = ff2_core::model::normalize_extension(&key)
+                .ok_or_else(|| value_error(format!("\"{key}\" is not a file extension")))?;
+            let program: Vec<String> = match value {
+                serde_json::Value::String(name) => vec![name],
+                serde_json::Value::Array(items) => items
+                    .into_iter()
+                    .map(|item| item.as_str().map(str::to_string))
+                    .collect::<Option<_>>()
+                    .ok_or_else(|| {
+                        value_error(format!("the program for .{extension} must be text"))
+                    })?,
+                _ => {
+                    return Err(value_error(format!(
+                        "the program for .{extension} must be a name or a list"
+                    )));
+                }
+            };
+            if program.first().is_none_or(String::is_empty) {
+                return Err(value_error(format!(
+                    "the program for .{extension} is empty"
+                )));
+            }
+            editors.insert(extension, program);
+        }
+        let mut settings = self.working.document().settings().clone();
+        if settings.editors == editors {
+            return Ok(());
+        }
+        settings.editors = editors;
+        self.apply(Op::SetProjectSettings { settings })
     }
 
     /// The project's defaults, as `{name: value}` JSON.
@@ -1074,6 +1133,49 @@ impl ConsoleDocument {
             scene: scene_value,
             id: id_value,
         })
+    }
+
+    /// Writes a new, empty drawing file for a drawing to be named `name` in
+    /// `scene`, and returns its project path, its size and the position that
+    /// centers it on the slide. The element is made by the caller. A bad name
+    /// or size is refused before anything is written.
+    fn create_drawing(
+        &mut self,
+        scene: &str,
+        name: Option<String>,
+        w: f64,
+        h: f64,
+    ) -> PyResult<(String, f64, f64, f64, f64)> {
+        let settings = self.working.document().settings().clone();
+        let target = self
+            .working
+            .document()
+            .scene(&scene_id(scene)?)
+            .ok_or_else(|| value_error(format!("no scene {scene}")))?;
+        ff2_server::drawing::check_name(target, name.as_deref()).map_err(py_error)?;
+        let size = ff2_server::drawing::drawing_size(w, h).map_err(value_error)?;
+        let (x, y) = ff2_server::drawing::centered(&settings, &size);
+        let path = ff2_server::drawing::create_file(&self.context, name.as_deref(), &size)
+            .map_err(pyo3::exceptions::PyOSError::new_err)?;
+        self.created
+            .push(ff2_raster::image_cache::image_file(&self.context, &path));
+        Ok((path, size.w, size.h, x, y))
+    }
+
+    /// Asks for an image element to be opened in its program after the command.
+    fn request_edit(&mut self, scene: &str, id: &str) -> PyResult<()> {
+        let element = self.find(scene, id)?;
+        if !matches!(element.kind(), ff2_core::model::ElementKind::Image(_)) {
+            return Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                "only an image can be opened in a program, and {id} is a {}",
+                element.kind().name()
+            )));
+        }
+        let entry = (scene_id(scene)?, element_id(id)?);
+        if !self.edits.contains(&entry) {
+            self.edits.push(entry);
+        }
+        Ok(())
     }
 
     #[pyo3(signature = (scene, id, name=None))]

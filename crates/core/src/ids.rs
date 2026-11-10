@@ -182,7 +182,7 @@ const RESERVED_NAMES: &[&str] = &["scene", "sel", "project", "grid", "cue", "zoo
 /// Names of console globals added after the first file format. New names are
 /// checked against these, but a file that already uses one stays valid.
 const NEWLY_RESERVED_NAMES: &[&str] = &[
-    "slide", "Ellipse", "Line", "Text", "Code", "Image", "Group", "Stack", "playhead",
+    "slide", "Ellipse", "Line", "Text", "Code", "Image", "Group", "Stack", "playhead", "Drawing",
 ];
 
 /// Whether `name` can be given to an element now, on top of the rules a saved

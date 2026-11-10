@@ -92,3 +92,21 @@ pub fn move_scene(name: &str, index: usize) -> String {
 pub fn delete_scene(name: &str) -> String {
     format!("{}.delete()", scene(name))
 }
+
+/// Opening an image in its program.
+pub fn edit(id: &ElementId) -> String {
+    format!("{id}.edit()")
+}
+
+/// Creating a drawing from the dialog, centered on the slide.
+pub fn new_drawing(name: Option<&str>, w: f64, h: f64) -> String {
+    let size = format!(
+        "w={}, h={}",
+        Coord::from_f64(w).unwrap_or_default(),
+        Coord::from_f64(h).unwrap_or_default()
+    );
+    match name {
+        Some(name) => format!("Drawing(\"{name}\", {size})"),
+        None => format!("Drawing({size})"),
+    }
+}

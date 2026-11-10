@@ -7,6 +7,8 @@ license.workspace = true
 [dependencies]
 ff2-core = { workspace = true }
 ff2-project = { workspace = true }
+ff2-assets = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 ff2-raster = { path = "../raster", features = ["native"] }
 anyhow = { workspace = true }
 axum = { workspace = true }
@@ -19,6 +21,8 @@ tower-http = { version = "0.7", features = ["fs"] }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = "12"
+toml_edit = "0.25"
 
 [dev-dependencies]
 tempfile = "3"
+zip = { version = "8", default-features = false, features = ["deflate"] }

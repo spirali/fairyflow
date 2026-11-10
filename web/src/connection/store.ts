@@ -1,7 +1,10 @@
 import { create } from "zustand";
 import type { ConsoleLineKind } from "./generated/ConsoleLineKind";
 import type { ConsoleStateName } from "./generated/ConsoleStateName";
+import type { ConfirmOrigin } from "./generated/ConfirmOrigin";
 import type { EditorProblem } from "./generated/EditorProblem";
+import type { FileStatusRow } from "./generated/FileStatusRow";
+import type { Problem } from "./generated/Problem";
 import type { ElementBounds } from "./generated/ElementBounds";
 import type { NoticeAction } from "./generated/NoticeAction";
 import type { NoticeLevel } from "./generated/NoticeLevel";
@@ -44,6 +47,24 @@ export interface PendingRename {
   name: string;
 }
 
+export interface ElementMessage {
+  /** Distinguishes repeated messages with the same text. */
+  key: number;
+  id: string;
+  text: string;
+  bounds: ElementBounds | null;
+}
+
+/** A question whether a program the project names may start. */
+export interface ProgramQuestion {
+  request: number;
+  id: string | null;
+  extension: string;
+  program: string[];
+  origin: ConfirmOrigin;
+  bounds: ElementBounds | null;
+}
+
 export interface MarkupSession {
   id: string;
   kind: string;
@@ -83,6 +104,13 @@ interface EditorState {
   pendingRename: PendingRename | null;
   /** A refused rename made in the interface, shown at the item being renamed. */
   renameError: (PendingRename & { message: string }) | null;
+  /** Status of image files in use, by the path written on the element. */
+  files: Record<string, FileStatusRow>;
+  problems: Problem[];
+  elementMessage: ElementMessage | null;
+  programQuestion: ProgramQuestion | null;
+  /** The New drawing dialog: closed, open, or waiting for the server, with its refusal. */
+  newDrawing: { pending: boolean; error: string | null } | null;
   appendConsoleLine(kind: ConsoleLineKind, text: string): void;
   setTool(tool: Tool): void;
   setFocusArea(area: FocusArea): void;
@@ -123,6 +151,11 @@ export const useEditor = create<EditorState>((set, get) => ({
   editHint: null,
   pendingRename: null,
   renameError: null,
+  files: {},
+  problems: [],
+  elementMessage: null,
+  programQuestion: null,
+  newDrawing: null,
   appendConsoleLine: (kind, text) =>
     set({ consoleLog: [...get().consoleLog, { id: nextLine++, kind, text }].slice(-MAX_LOG) }),
   setTool: (tool) => set({ tool }),

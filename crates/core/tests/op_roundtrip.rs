@@ -305,11 +305,14 @@ fn any_op() -> impl Strategy<Value = Op> {
                 vec![rect_element(9, x, 9)],
             ),
         }),
-        (1u32..5000).prop_map(|w| Op::SetProjectSettings {
+        (1u32..5000, 0u8..3).prop_map(|(w, e)| Op::SetProjectSettings {
             settings: Settings {
                 resolution: (w, 1080),
                 defaults: Defaults::default(),
                 font_paths: vec![format!("/fonts/{w}")],
+                editors: (0..e)
+                    .map(|i| (format!("ext{i}"), vec![format!("program{w}")]))
+                    .collect(),
             },
         }),
     ]

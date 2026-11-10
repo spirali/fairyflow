@@ -15,4 +15,5 @@ toml_edit = "0.25"
 tracing = { workspace = true }
 
 [dev-dependencies]
+insta = { workspace = true }
 tempfile = "3"

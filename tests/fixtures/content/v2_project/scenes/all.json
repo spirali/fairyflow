@@ -1,0 +1,149 @@
+{
+  "schema_version": 2,
+  "id": "allkinds",
+  "elements": [
+    {
+      "id": "rect1",
+      "kind": "rect",
+      "x": 100,
+      "y": 80,
+      "w": 300,
+      "h": 160,
+      "fill": "#968ae0dc",
+      "stroke": {
+        "color": "#e7e5feff",
+        "width": 6
+      },
+      "corner_radius": 24
+    },
+    {
+      "id": "ellipse1",
+      "kind": "ellipse",
+      "x": 460,
+      "y": 80,
+      "w": 240,
+      "h": 160,
+      "fill": "#225588ff"
+    },
+    {
+      "id": "line1",
+      "kind": "line",
+      "x": 760,
+      "y": 80,
+      "dx": 200,
+      "dy": 160,
+      "stroke": {
+        "color": "#ee9933ff",
+        "width": 6
+      }
+    },
+    {
+      "id": "text1",
+      "kind": "text",
+      "x": 100,
+      "y": 300,
+      "markup": "Plain and <text color='#ee9933' size='64'>«word:big»</text>"
+    },
+    {
+      "id": "code1",
+      "kind": "code",
+      "x": 100,
+      "y": 430,
+      "source": "fn «entry:main»() {\n    let v: Vec<u8> = vec![1];\n}",
+      "language": "rust"
+    },
+    {
+      "id": "img1",
+      "kind": "image",
+      "x": 1100,
+      "y": 80,
+      "path": "gradient.png",
+      "w": 320
+    },
+    {
+      "id": "rect2",
+      "kind": "rect",
+      "at": {
+        "own_anchor": "left",
+        "ref": "text1",
+        "tag": "word",
+        "anchor": "right",
+        "dx": 20,
+        "dy": 0
+      },
+      "w": 60,
+      "h": 40,
+      "fill": "#ee9933ff",
+      "corner_radius": 0
+    },
+    {
+      "id": "group1",
+      "kind": "group",
+      "x": 1100,
+      "y": 450,
+      "scale_x": 1.5,
+      "scale_y": 1,
+      "rotation": 12,
+      "opacity": 0.7,
+      "pivot_x": 150,
+      "pivot_y": 100,
+      "children": [
+        {
+          "id": "rect3",
+          "kind": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 200,
+          "h": 120,
+          "fill": "#ffffffff",
+          "corner_radius": 0
+        },
+        {
+          "id": "text2",
+          "kind": "text",
+          "x": 20,
+          "y": 130,
+          "markup": "in a group"
+        }
+      ]
+    },
+    {
+      "id": "stack1",
+      "kind": "stack",
+      "x": 100,
+      "y": 720,
+      "direction": "row",
+      "align": "center",
+      "gap": 24,
+      "reserve": true,
+      "children": [
+        {
+          "id": "rect4",
+          "kind": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 120,
+          "h": 120,
+          "fill": "#88ccffff",
+          "corner_radius": 8
+        },
+        {
+          "id": "ellipse2",
+          "kind": "ellipse",
+          "x": 0,
+          "y": 0,
+          "w": 120,
+          "h": 60,
+          "fill": "#ee9933ff"
+        },
+        {
+          "id": "text3",
+          "kind": "text",
+          "x": 0,
+          "y": 0,
+          "markup": "stacked"
+        }
+      ]
+    }
+  ]
+}

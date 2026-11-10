@@ -1,6 +1,7 @@
 use crate::resources::RenderContext;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use tracing::debug;
 
 /// Backend-independent decoded raster image (premultiplied RGBA8888).
@@ -35,6 +36,102 @@ pub struct CachedImage {
     pub height: f32,
     /// Layer names in document order (bottom-to-top for SVG/ORA).  Empty for JPEG/PNG.
     pub image_layers: Option<Arc<Vec<String>>>,
+    /// For SVG, a small picture of which parts are painted, made when first needed.
+    pub alpha_mask: OnceLock<Option<AlphaMask>>,
+}
+
+/// The alpha channel of an image, at a reduced size.
+pub struct AlphaMask {
+    pub alpha: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The longest side of an SVG's alpha mask.
+const MASK_SIZE: f32 = 512.0;
+
+impl CachedImage {
+    pub fn new(
+        kind: CachedImageKind,
+        width: f32,
+        height: f32,
+        image_layers: Option<Arc<Vec<String>>>,
+    ) -> Self {
+        CachedImage {
+            kind,
+            width,
+            height,
+            image_layers,
+            alpha_mask: OnceLock::new(),
+        }
+    }
+
+    /// Whether the pixel at `(u, v)`, each from 0 to 1, has any alpha.
+    pub fn opaque_at(&self, u: f64, v: f64) -> Option<bool> {
+        if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
+            return Some(false);
+        }
+        let pixel = |w: u32, h: u32| {
+            let x = ((u * f64::from(w)) as u32).min(w.saturating_sub(1));
+            let y = ((v * f64::from(h)) as u32).min(h.saturating_sub(1));
+            (x, y)
+        };
+        match &self.kind {
+            CachedImageKind::Raster { pixmap } => {
+                let (x, y) = pixel(pixmap.width, pixmap.height);
+                pixmap
+                    .data
+                    .get(((y * pixmap.width + x) * 4 + 3) as usize)
+                    .map(|a| *a > 0)
+            }
+            CachedImageKind::Ora { layers } => {
+                let (x, y) = pixel(self.width.max(1.0) as u32, self.height.max(1.0) as u32);
+                Some(layers.iter().any(|layer| {
+                    let (lx, ly) = (x as i32 - layer.x, y as i32 - layer.y);
+                    let p = &layer.pixmap;
+                    lx >= 0
+                        && ly >= 0
+                        && (lx as u32) < p.width
+                        && (ly as u32) < p.height
+                        && p.data[((ly as u32 * p.width + lx as u32) * 4 + 3) as usize] > 0
+                }))
+            }
+            CachedImageKind::Svg { tree, .. } => {
+                let mask = self.alpha_mask.get_or_init(|| svg_mask(tree)).as_ref()?;
+                let (x, y) = pixel(mask.width, mask.height);
+                Some(mask.alpha[(y * mask.width + x) as usize] > 0)
+            }
+        }
+    }
+}
+
+fn svg_mask(tree: &usvg::Tree) -> Option<AlphaMask> {
+    let size = tree.size();
+    let scale = (MASK_SIZE / size.width().max(size.height())).min(1.0);
+    let width = (size.width() * scale).ceil().max(1.0) as u32;
+    let height = (size.height() * scale).ceil().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+    resvg::render(
+        tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    Some(AlphaMask {
+        alpha: pixmap
+            .data()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p[3])
+            .collect(),
+        width,
+        height,
+    })
+}
+
+/// Whether an image has a painted pixel at `(u, v)`, if it can be loaded.
+pub fn image_opaque_at(ctx: &RenderContext, path: &str, u: f64, v: f64) -> Option<bool> {
+    load_image(ctx, path)?.opaque_at(u, v)
 }
 
 /// When a file was last changed, used to retry a broken file only after an edit.
@@ -74,15 +171,58 @@ pub fn clear_image_cache(ctx: &RenderContext) {
     }
 }
 
+/// Moves every decoded image and failure record from one context to another,
+/// so a rebuilt context still shows the last good version of each file.
+pub fn carry_images(from: &RenderContext, to: &RenderContext) {
+    let taken = std::mem::take(&mut *from.images.lock().unwrap());
+    let mut target = to.images.lock().unwrap();
+    target.entries.extend(taken.entries);
+    target.failures.extend(taken.failures);
+    target.loads += taken.loads;
+}
+
 /// How many times an image has actually been read from disk.
 pub fn image_load_count(ctx: &RenderContext) -> u64 {
     ctx.images.lock().unwrap().loads
 }
 
+/// The file an image path refers to, which is also its key in the cache.
+pub fn image_file(ctx: &RenderContext, path: &str) -> PathBuf {
+    ctx.resolve_path(path)
+}
+
+fn file_key(full: &Path) -> String {
+    full.to_string_lossy().into_owned()
+}
+
+/// Reads and decodes a file without changing the cache. Each call is one read.
+pub fn decode_file(ctx: &RenderContext, full: &Path) -> Result<CachedImage, String> {
+    ctx.images.lock().unwrap().loads += 1;
+    let data = std::fs::read(full).map_err(|e| e.to_string())?;
+    decode_image(ctx, full, data)
+}
+
+/// Makes `image` the cached version of `full`, replacing any older one along
+/// with its single-layer views and any failure record. Images already handed
+/// out keep their own pixels.
+pub fn install(ctx: &RenderContext, full: &Path, image: CachedImage) {
+    let key = file_key(full);
+    let layer_prefix = format!("{key}\0");
+    let mut guard = ctx.images.lock().unwrap();
+    guard.entries.retain(|k, _| !k.starts_with(&layer_prefix));
+    guard.failures.remove(&key);
+    guard.entries.insert(key, Arc::new(image));
+}
+
+/// The cached version of `full`, if any.
+pub fn cached(ctx: &RenderContext, full: &Path) -> Option<Arc<CachedImage>> {
+    cache_get(ctx, &file_key(full))
+}
+
 /// Loads any supported image format, or returns why it cannot be shown.
 pub fn load_image_checked(ctx: &RenderContext, path: &str) -> Result<Arc<CachedImage>, String> {
     let full = ctx.resolve_path(path);
-    let key = full.to_string_lossy().into_owned();
+    let key = file_key(&full);
     if let Some(cached) = cache_get(ctx, &key) {
         return Ok(cached);
     }
@@ -95,26 +235,20 @@ pub fn load_image_checked(ctx: &RenderContext, path: &str) -> Result<Arc<CachedI
     {
         return Err(reason.clone());
     }
-    ctx.images.lock().unwrap().loads += 1;
-    let loaded = std::fs::read(&full)
-        .map_err(|e| e.to_string())
-        .and_then(|data| decode_image(ctx, &key, &full, data));
-    if let Err(reason) = &loaded {
-        ctx.images
-            .lock()
-            .unwrap()
-            .failures
-            .insert(key, (stamp, reason.clone()));
+    match decode_file(ctx, &full) {
+        Ok(image) => Ok(cache_store(ctx, key, image)),
+        Err(reason) => {
+            ctx.images
+                .lock()
+                .unwrap()
+                .failures
+                .insert(key, (stamp, reason.clone()));
+            Err(reason)
+        }
     }
-    loaded
 }
 
-fn decode_image(
-    ctx: &RenderContext,
-    key: &str,
-    full: &std::path::Path,
-    data: Vec<u8>,
-) -> Result<Arc<CachedImage>, String> {
+fn decode_image(ctx: &RenderContext, full: &Path, data: Vec<u8>) -> Result<CachedImage, String> {
     let ext = full
         .extension()
         .and_then(|e| e.to_str())
@@ -122,25 +256,19 @@ fn decode_image(
         .to_lowercase();
     const UNDECODABLE: &str = "the file could not be decoded";
     match ext.as_str() {
-        "svg" | "svgz" => load_svg_from_data(ctx, key, data).ok_or(UNDECODABLE.to_string()),
-        "png" | "jpg" | "jpeg" => {
-            load_raster_from_data(ctx, key, data).ok_or(UNDECODABLE.to_string())
-        }
-        "ora" => load_ora_from_data(ctx, key, data).ok_or(UNDECODABLE.to_string()),
+        "svg" | "svgz" => decode_svg(ctx, data).ok_or(UNDECODABLE.to_string()),
+        "png" | "jpg" | "jpeg" => decode_raster(&data).ok_or(UNDECODABLE.to_string()),
+        "ora" => decode_ora(data).ok_or(UNDECODABLE.to_string()),
         "kra" => {
             let merged = ff2_assets::kra::read_merged_image(&data).map_err(|e| e.to_string())?;
             let (width, height) = (merged.width() as f32, merged.height() as f32);
             let pixmap = image_to_raw_pixmap(image::DynamicImage::ImageRgba8(merged))
                 .ok_or(UNDECODABLE.to_string())?;
-            Ok(cache_store(
-                ctx,
-                key.to_string(),
-                CachedImage {
-                    kind: CachedImageKind::Raster { pixmap },
-                    width,
-                    height,
-                    image_layers: None,
-                },
+            Ok(CachedImage::new(
+                CachedImageKind::Raster { pixmap },
+                width,
+                height,
+                None,
             ))
         }
         other => Err(format!("the format \".{other}\" is not supported")),
@@ -152,11 +280,7 @@ pub fn load_image(ctx: &RenderContext, path: &str) -> Option<Arc<CachedImage>> {
     load_image_checked(ctx, path).ok()
 }
 
-pub fn load_svg_from_data(
-    ctx: &RenderContext,
-    path: &str,
-    data: Vec<u8>,
-) -> Option<Arc<CachedImage>> {
+fn decode_svg(ctx: &RenderContext, data: Vec<u8>) -> Option<CachedImage> {
     let opt = usvg::Options {
         fontdb: ctx.fontdb(),
         ..Default::default()
@@ -164,37 +288,31 @@ pub fn load_svg_from_data(
     let tree = usvg::Tree::from_data(&data, &opt).ok()?;
     let svg_size = tree.size();
     let image_layers = Arc::new(svg_layer_labels(&data));
-    let cached = CachedImage {
-        kind: CachedImageKind::Svg {
+    Some(CachedImage::new(
+        CachedImageKind::Svg {
             tree: Box::new(tree),
             raw_data: data,
         },
-        width: svg_size.width(),
-        height: svg_size.height(),
-        image_layers: Some(image_layers),
-    };
-    Some(cache_store(ctx, path.to_string(), cached))
+        svg_size.width(),
+        svg_size.height(),
+        Some(image_layers),
+    ))
 }
 
-fn load_raster_from_data(
-    ctx: &RenderContext,
-    path: &str,
-    data: Vec<u8>,
-) -> Option<Arc<CachedImage>> {
-    let img = image::load_from_memory(&data).ok()?;
+fn decode_raster(data: &[u8]) -> Option<CachedImage> {
+    let img = image::load_from_memory(data).ok()?;
     let width = img.width() as f32;
     let height = img.height() as f32;
     let pixmap = image_to_raw_pixmap(img)?;
-    let cached = CachedImage {
-        kind: CachedImageKind::Raster { pixmap },
+    Some(CachedImage::new(
+        CachedImageKind::Raster { pixmap },
         width,
         height,
-        image_layers: None,
-    };
-    Some(cache_store(ctx, path.to_string(), cached))
+        None,
+    ))
 }
 
-fn load_ora_from_data(ctx: &RenderContext, path: &str, data: Vec<u8>) -> Option<Arc<CachedImage>> {
+fn decode_ora(data: Vec<u8>) -> Option<CachedImage> {
     use std::io::Read;
     let cursor = std::io::Cursor::new(data);
     let mut archive = zip::ZipArchive::new(cursor).ok()?;
@@ -275,13 +393,12 @@ fn load_ora_from_data(ctx: &RenderContext, path: &str, data: Vec<u8>) -> Option<
         });
     }
 
-    let cached = CachedImage {
-        kind: CachedImageKind::Ora { layers: ora_layers },
+    Some(CachedImage::new(
+        CachedImageKind::Ora { layers: ora_layers },
         width,
         height,
-        image_layers: Some(Arc::new(image_layers)),
-    };
-    Some(cache_store(ctx, path.to_string(), cached))
+        Some(Arc::new(image_layers)),
+    ))
 }
 
 /// Convert a decoded `DynamicImage` to a `RawPixmap` with premultiplied alpha.
@@ -375,7 +492,8 @@ pub fn load_svg_layer(
     path: &str,
     layer_label: &str,
 ) -> Option<Arc<CachedImage>> {
-    let cache_key = format!("{}\0{}", path, layer_label);
+    // Keyed by the file, so installing a new version removes it.
+    let cache_key = format!("{}\0{}", file_key(&ctx.resolve_path(path)), layer_label);
     if let Some(cached) = cache_get(ctx, &cache_key) {
         return Some(cached);
     }
@@ -394,15 +512,15 @@ pub fn load_svg_layer(
     };
     let tree = usvg::Tree::from_data(&modified, &opt).ok()?;
     let svg_size = tree.size();
-    let cached = CachedImage {
-        kind: CachedImageKind::Svg {
+    let cached = CachedImage::new(
+        CachedImageKind::Svg {
             tree: Box::new(tree),
             raw_data: modified,
         },
-        width: svg_size.width(),
-        height: svg_size.height(),
-        image_layers: None,
-    };
+        svg_size.width(),
+        svg_size.height(),
+        None,
+    );
     Some(cache_store(ctx, cache_key, cached))
 }
 

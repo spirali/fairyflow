@@ -5,6 +5,9 @@ export function SelectionOverlay() {
   const geometry = useEditor((s) => s.geometry);
   const previewBounds = useEditor((s) => s.previewBounds);
   const [width, height] = useEditor((s) => s.resolution);
+  const messageBounds = useEditor(
+    (s) => s.programQuestion?.bounds ?? s.elementMessage?.bounds ?? null,
+  );
   return (
     <svg
       className="pointer-events-none absolute inset-0 h-full w-full"
@@ -32,6 +35,16 @@ export function SelectionOverlay() {
           </g>
         );
       })}
+      {messageBounds && (
+        <rect
+          data-message-anchor
+          x={messageBounds.x}
+          y={messageBounds.y}
+          width={messageBounds.w}
+          height={messageBounds.h}
+          fill="none"
+        />
+      )}
       {previewBounds.map((b) => (
         <rect
           key={b.id}

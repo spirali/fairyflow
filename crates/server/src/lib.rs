@@ -2,9 +2,13 @@
 
 mod autosave;
 pub mod console;
+pub mod drawing;
 mod echo;
 mod editor;
+pub mod external_editor;
+pub mod files;
 mod gesture;
+pub mod image_reload;
 pub mod instance;
 pub mod logging;
 pub mod playback;
@@ -134,18 +138,40 @@ async fn run_session<B: ConsoleBackend>(
     let renderer = render_worker::spawn(move |frame| {
         let _ = render_events.send(Event::Rendered(frame));
     });
-    let _watcher = match ff2_project::watcher::watch(session.files().root(), {
-        let events = events.clone();
-        move |paths| {
-            let _ = events.send(Event::FilesChanged(paths));
-        }
-    }) {
+    // One watch for project files and image files, as such watches are scarce.
+    let mut image_watcher = match ff2_project::watcher::ImageWatcher::with_project(
+        session.files().root(),
+        {
+            let events = events.clone();
+            move |paths| {
+                let _ = events.send(Event::FilesChanged(paths));
+            }
+        },
+        {
+            let events = events.clone();
+            move |paths| {
+                let _ = events.send(Event::ImagesChanged(paths));
+            }
+        },
+    ) {
         Ok(watcher) => Some(watcher),
         Err(error) => {
             tracing::warn!("cannot watch the project folder: {error}");
+            session.set_watch_problem(error);
             None
         }
     };
+    let loaded_events = events.clone();
+    let reloader = image_reload::spawn(move |loaded| {
+        let _ = loaded_events.send(Event::ImagesLoaded(loaded));
+    });
+    let mut watched_generation = None;
+    {
+        let events = events.clone();
+        session.launcher_mut().set_wake(move || {
+            let _ = events.send(Event::EditorExited);
+        });
+    }
 
     let thumbnail_events = events.clone();
     let thumbnails = thumbnails::spawn(move |message| {
@@ -201,6 +227,14 @@ async fn run_session<B: ConsoleBackend>(
                         }
                     }
                     Event::FilesChanged(paths) => session.files_changed(&paths),
+                    Event::ImagesChanged(paths) => {
+                        let _ = reloader.send(image_reload::Request {
+                            paths,
+                            context: session.render_context(),
+                        });
+                    }
+                    Event::ImagesLoaded(loaded) => session.images_loaded(loaded),
+                    Event::EditorExited => session.poll_editor_exits(),
                     Event::Console(reply) => session.console_reply(reply),
                     Event::Thumbnail(message) => {
                         if let Some((_, sender)) = &client {
@@ -209,6 +243,13 @@ async fn run_session<B: ConsoleBackend>(
                     }
                 }
             }
+        }
+        session.apply_pending_images();
+        if let Some(watcher) = &mut image_watcher
+            && watched_generation != Some(session.watched_generation())
+        {
+            watched_generation = Some(session.watched_generation());
+            watcher.set_files(&session.watched_paths());
         }
         for job in session.take_thumbnail_jobs(Instant::now()) {
             let _ = thumbnails.send(job);

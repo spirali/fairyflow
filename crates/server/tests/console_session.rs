@@ -22,6 +22,8 @@ fn result(status: CommandStatus, ops: Vec<Op>) -> CommandResult {
         copy_history: Vec::new(),
         selection: None,
         playhead: None,
+        open_files: Vec::new(),
+        created_files: Vec::new(),
     }
 }
 

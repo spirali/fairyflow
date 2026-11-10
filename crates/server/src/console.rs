@@ -82,6 +82,10 @@ pub struct CommandResult {
     pub selection: Option<Vec<String>>,
     /// Where the command left the playhead, if it moved it.
     pub playhead: Option<(usize, f64)>,
+    /// Image elements to open in their programs once the command has succeeded.
+    pub open_files: Vec<(SceneId, ElementId)>,
+    /// Files the command created, deleted again if it fails.
+    pub created_files: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,6 +278,7 @@ impl Session {
         self.console.loading_prologue = false;
         self.publish_console_state();
         self.load_deferred_files();
+        self.apply_pending_images();
         if let Some((hash, remember)) = self.console.pending_load.take() {
             self.start_prologue_load(hash, remember);
         }
@@ -425,6 +430,7 @@ impl Session {
             return self.finish_console_activity();
         }
         let active = self.console.active.clone();
+        let created = result.created_files.clone();
         if !result.output.is_empty() {
             let text = result.output.trim_end().to_string();
             self.console_line(ConsoleLineKind::Output, text);
@@ -441,6 +447,12 @@ impl Session {
                 false
             }
         };
+        if !ok {
+            // Nothing uses a file made by a command that changed nothing.
+            for file in created {
+                let _ = std::fs::remove_file(file);
+            }
+        }
         self.send(ServerMessage::ConsoleFinished { ok });
         self.finish_console_activity();
     }
@@ -466,6 +478,9 @@ impl Session {
         }
         for (from, to) in &result.copy_history {
             self.copy_history(from, to);
+        }
+        for (scene, id) in &result.open_files {
+            self.open_file_in(scene, id, crate::external_editor::Origin::Console);
         }
         match result.request {
             CommandRequest::None => {}

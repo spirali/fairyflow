@@ -2,10 +2,14 @@ import { FrameView } from "../canvas/FrameView";
 import { ConsolePanel } from "../console/ConsolePanel";
 import { useEditor } from "../connection/store";
 import { ElementTree } from "../elements/ElementTree";
+import { ImageProperties, useSelectedImage } from "../properties/ImageProperties";
 import { MarkupEditor } from "../properties/MarkupEditor";
 import { SceneList } from "../scenes/SceneList";
 import { SegmentStrip } from "../timeline/SegmentStrip";
 import { TimelinePanel } from "../timeline/TimelinePanel";
+import { ElementNotice } from "./ElementNotice";
+import { NewDrawingDialog } from "./NewDrawingDialog";
+import { ProgramQuestionPopover } from "./ProgramQuestion";
 import { Toasts } from "./Toasts";
 import { ToolBar } from "./ToolBar";
 import { useShortcuts } from "./useShortcuts";
@@ -33,6 +37,7 @@ export function EditorShell() {
   useShortcuts();
   const replaced = useEditor((s) => s.sessionReplaced);
   const markupOpen = useEditor((s) => s.markup !== null);
+  const image = useSelectedImage();
   if (replaced) return <SessionReplaced />;
 
   return (
@@ -51,6 +56,8 @@ export function EditorShell() {
       <FrameView />
       {markupOpen ? (
         <MarkupEditor />
+      ) : image ? (
+        <ImageProperties row={image} />
       ) : (
         <InactivePanel title="Properties" className="border-l border-neutral-800" />
       )}
@@ -65,6 +72,9 @@ export function EditorShell() {
         </div>
       </div>
       <Toasts />
+      <ElementNotice />
+      <ProgramQuestionPopover />
+      <NewDrawingDialog />
     </div>
   );
 }

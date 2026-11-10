@@ -139,6 +139,21 @@ pub enum ClientMessage {
     },
     EditorCommit,
     EditorCancel,
+    /// Opens an image element's file in its program, from Properties.
+    OpenInProgram {
+        id: String,
+    },
+    /// Creates a drawing from the dialog, centered on the slide, and opens it.
+    NewDrawing {
+        name: Option<String>,
+        w: f64,
+        h: f64,
+    },
+    /// Answers `ConfirmProgram`.
+    ConfirmProgramAnswer {
+        request: u32,
+        allow: bool,
+    },
 }
 
 /// A problem at a range of the editor's text, in UTF-16 code units.
@@ -191,6 +206,43 @@ pub struct TreeRow {
     pub born: Option<u32>,
     pub dies: Option<u32>,
     pub alive: bool,
+    /// The image path, for an image element, to match `FileStatus` entries.
+    pub file: Option<String>,
+    /// The program that opens the image, if one is set for its file type.
+    pub program: Option<String>,
+}
+
+/// What the session knows about one image file in use.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct FileStatusRow {
+    /// The path as written on the element.
+    pub path: String,
+    /// The program the editor started for it, while it runs.
+    pub program: Option<String>,
+    /// Opened from the editor during this session.
+    pub opened: bool,
+    /// Unix time in milliseconds of the last reload in this session.
+    pub reloaded_at_ms: Option<f64>,
+    pub problem: Option<String>,
+}
+
+/// Where a question about a program is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum ConfirmOrigin {
+    Element,
+    Console,
+}
+
+/// One entry of the top bar's problem list.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct Problem {
+    pub text: String,
+    pub element: Option<String>,
+    pub scene: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -321,4 +373,32 @@ pub enum ServerMessage {
         problem: Option<EditorProblem>,
     },
     EditorClosed,
+    FileStatus {
+        files: Vec<FileStatusRow>,
+    },
+    Problems {
+        items: Vec<Problem>,
+    },
+    /// Asks the author to allow a program the project names (FR-024a).
+    ConfirmProgram {
+        request: u32,
+        id: Option<String>,
+        extension: String,
+        program: Vec<String>,
+        origin: ConfirmOrigin,
+        /// Where the element is on the slide, when asked from the canvas.
+        bounds: Option<ElementBounds>,
+    },
+    /// A drawing asked for from the dialog was created, so the dialog can close.
+    DrawingCreated {
+        id: String,
+    },
+    /// A short message about an interactive action on an element.
+    ElementMessage {
+        id: String,
+        text: String,
+        /// Where the element is on the slide, when the action came from the
+        /// canvas. Otherwise the message goes next to the element's row.
+        bounds: Option<ElementBounds>,
+    },
 }

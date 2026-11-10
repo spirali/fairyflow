@@ -181,7 +181,7 @@ function Row({ node, style }: NodeRendererProps<TreeRow>) {
       }}
       onClick={(event) => clickRow(event, row.id)}
       onDoubleClick={() => node.edit()}
-      className={`flex h-[24px] items-center gap-2 rounded-sm px-1 ${
+      className={`flex h-[24px] cursor-default items-center gap-2 rounded-sm px-1 select-none ${
         selected
           ? "bg-accent-800 text-accent-100"
           : row.alive
@@ -205,7 +205,7 @@ function Row({ node, style }: NodeRendererProps<TreeRow>) {
         />
       ) : (
         <>
-          <span className="min-w-0 truncate">{row.name ?? row.id}</span>
+          <span className="min-w-0 shrink-0 truncate">{row.name ?? row.id}</span>
           {row.name && <span className="min-w-0 truncate text-neutral-500">{row.id}</span>}
           <span className="flex-1" />
         </>

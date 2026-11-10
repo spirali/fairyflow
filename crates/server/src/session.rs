@@ -64,10 +64,21 @@ pub struct Session {
     pub(crate) timeline: Timeline,
     pub(crate) thumbnails: crate::thumbnails::Thumbnails,
     next_tick: Option<Instant>,
-    diagnostics_dirty: bool,
+    pub(crate) diagnostics_dirty: bool,
     pub(crate) context: Arc<RenderContext>,
     context_fonts: Vec<PathBuf>,
     reported: HashSet<(SceneId, Diagnostic)>,
+    pub(crate) watched: crate::files::WatchedFiles,
+    /// The current scene's diagnostics at the last frame, for the problem list.
+    scene_diagnostics: Vec<Diagnostic>,
+    sent_problems: Option<Vec<crate::protocol::Problem>>,
+    pub(crate) launcher: crate::external_editor::Launcher,
+    /// Where each running program's open attempt came from.
+    pub(crate) running_origins: std::collections::HashMap<PathBuf, crate::external_editor::Origin>,
+    pub(crate) pending_confirmation: Option<crate::external_editor::PendingConfirmation>,
+    /// Why files cannot be watched, if they cannot.
+    watch_problem: Option<String>,
+    pub(crate) next_confirmation: u32,
 }
 
 /// The directories to load fonts from, for the project's font paths.
@@ -86,7 +97,15 @@ fn new_context(root: &std::path::Path, fonts: &[PathBuf]) -> Arc<RenderContext> 
     Arc::new(context)
 }
 
-fn tree_row(scene: &Scene, element: &Element, segment: usize, parent_alive: bool) -> TreeRow {
+type Editors = std::collections::BTreeMap<String, Vec<String>>;
+
+fn tree_row(
+    scene: &Scene,
+    element: &Element,
+    segment: usize,
+    parent_alive: bool,
+    editors: &Editors,
+) -> TreeRow {
     let lifetime = element.lifetime();
     let index = |id: &Option<ff2_core::SegmentId>| {
         id.as_ref()
@@ -102,11 +121,23 @@ fn tree_row(scene: &Scene, element: &Element, segment: usize, parent_alive: bool
         children: element
             .children()
             .iter()
-            .map(|child| tree_row(scene, child, segment, alive))
+            .map(|child| tree_row(scene, child, segment, alive, editors))
             .collect(),
         born: index(&lifetime.from),
         dies: index(&lifetime.to),
         alive,
+        file: match element.kind() {
+            ff2_core::model::ElementKind::Image(image) => Some(image.path().to_string()),
+            _ => None,
+        },
+        program: match element.kind() {
+            ff2_core::model::ElementKind::Image(image) => {
+                use crate::external_editor::{extension_of, program_for, program_name};
+                let extension = extension_of(std::path::Path::new(image.path()));
+                program_for(editors, &extension).map(|p| program_name(&p))
+            }
+            _ => None,
+        },
     }
 }
 
@@ -140,6 +171,14 @@ impl Session {
             diagnostics_dirty: true,
             context,
             context_fonts,
+            watched: Default::default(),
+            scene_diagnostics: Vec::new(),
+            sent_problems: None,
+            launcher: Default::default(),
+            running_origins: Default::default(),
+            pending_confirmation: None,
+            watch_problem: None,
+            next_confirmation: 0,
             reported: HashSet::new(),
         }
     }
@@ -148,7 +187,10 @@ impl Session {
     fn refresh_context(&mut self) {
         let fonts = font_directories(self.files.root(), &self.document);
         if fonts != self.context_fonts {
-            self.context = new_context(self.files.root(), &fonts);
+            let context = new_context(self.files.root(), &fonts);
+            // The last good version of each image survives new fonts (FR-006).
+            ff2_raster::image_cache::carry_images(&self.context, &context);
+            self.context = context;
             self.context_fonts = fonts;
             self.reported.clear();
         }
@@ -158,6 +200,10 @@ impl Session {
     fn report_diagnostics(&mut self, resolved: &ResolvedScene) {
         if self.gesture.is_some() || self.editor.is_some() || self.timeline.is_playing() {
             return;
+        }
+        if self.scene_diagnostics != resolved.diagnostics {
+            self.scene_diagnostics = resolved.diagnostics.clone();
+            self.publish_problems();
         }
         let scene = self.current_scene.clone();
         // Time moving is not a reason to warn again, only a changed document is.
@@ -193,6 +239,8 @@ impl Session {
 
     /// Prepares for a new window: it needs the state and a full frame.
     pub fn client_connected(&mut self) {
+        self.watched.resend();
+        self.sent_problems = None;
         self.in_flight = None;
         self.last_frame = None;
         self.needs_frame = true;
@@ -201,6 +249,7 @@ impl Session {
         self.thumbnails_reset();
         self.publish_state();
         self.console_client_connected();
+        self.resend_confirmation();
     }
 
     pub fn handle(&mut self, message: ClientMessage) {
@@ -256,7 +305,10 @@ impl Session {
             ClientMessage::ConsoleHistory => self.console_send_history(),
             ClientMessage::PrologueAnswer { approve } => self.prologue_answer(approve),
             ClientMessage::HitTest { x, y } => {
-                let id = self.resolved().hit_test(x, y).map(ToString::to_string);
+                let id = self
+                    .resolved()
+                    .hit_test(x, y, &*self.context)
+                    .map(ToString::to_string);
                 self.send(ServerMessage::HitResult { id });
             }
             ClientMessage::OpenEditorAt { x, y } => self.open_editor_at(x, y),
@@ -278,12 +330,23 @@ impl Session {
             ClientMessage::DeleteCue { segment } => self.delete_cue(&segment),
             ClientMessage::SetLifetime { id, from, to } => self.set_lifetime(&id, from, to),
             ClientMessage::BornHere { fade } => self.born_here(fade),
+            ClientMessage::NewDrawing { name, w, h } => self.new_drawing(name, w, h),
+            ClientMessage::ConfirmProgramAnswer { request, allow } => {
+                self.confirm_program_answer(request, allow)
+            }
+            ClientMessage::OpenInProgram { id } => {
+                if let Ok(id) = ElementId::parse(&id) {
+                    self.open_in_program(&id, None);
+                }
+            }
             ClientMessage::FrameAck { seq } => {
                 if self.in_flight == Some(seq) {
                     self.in_flight = None;
                 }
             }
         }
+        // A reload that waited for this gesture or playback can show now.
+        self.apply_pending_images();
     }
 
     fn set_viewport(&mut self, width: f64, _height: f64, dpr: f64) {
@@ -339,7 +402,7 @@ impl Session {
         let tree = scene
             .elements()
             .iter()
-            .map(|e| tree_row(scene, e, segment, true))
+            .map(|e| tree_row(scene, e, segment, true, &self.document.settings().editors))
             .collect();
         let durations = scene.durations();
         let segments = scene
@@ -384,6 +447,103 @@ impl Session {
         };
         self.send(message);
         self.send(ServerMessage::Tracks { rows });
+        self.watched.sync(&self.document, &self.context);
+        self.publish_files();
+    }
+
+    /// Sends the file status and problem list, where they changed.
+    pub(crate) fn publish_files(&mut self) {
+        if let Some(files) = self.watched.changed_rows() {
+            self.send(ServerMessage::FileStatus { files });
+        }
+        self.publish_problems();
+    }
+
+    /// The scene and first element that use a file, preferring the current scene.
+    fn element_using(&self, path: &str) -> Option<(SceneId, ElementId)> {
+        let current = self.document.scene(&self.current_scene).into_iter();
+        let others = self
+            .document
+            .scenes()
+            .iter()
+            .filter(|s| s.id() != &self.current_scene);
+        for scene in current.chain(others) {
+            let mut found = None;
+            scene.walk(&mut |element| {
+                if found.is_none()
+                    && matches!(element.kind(), ff2_core::model::ElementKind::Image(i) if i.path() == path)
+                {
+                    found = Some(element.id().clone());
+                }
+            });
+            if let Some(id) = found {
+                return Some((scene.id().clone(), id));
+            }
+        }
+        None
+    }
+
+    /// Records that files cannot be watched, so the author knows saves will not reload.
+    pub fn set_watch_problem(&mut self, error: impl std::fmt::Display) {
+        self.watch_problem = Some(format!(
+            "Files cannot be watched, so saved images and edited project files will not reload until the editor is restarted: {error}"
+        ));
+        self.publish_problems();
+    }
+
+    fn publish_problems(&mut self) {
+        use crate::protocol::Problem;
+        let mut items = Vec::new();
+        if let Some(problem) = &self.watch_problem {
+            items.push(Problem {
+                text: problem.clone(),
+                element: None,
+                scene: None,
+            });
+        }
+        let mut file_paths = HashSet::new();
+        let file_problems: Vec<(String, String)> = self
+            .watched
+            .iter()
+            .filter_map(|(_, f)| {
+                f.problem()
+                    .map(|p| (f.path.clone(), format!("{}: {p}", f.name())))
+            })
+            .collect();
+        for (path, text) in file_problems {
+            let using = self.element_using(&path);
+            items.push(Problem {
+                text,
+                element: using.as_ref().map(|(_, id)| id.to_string()),
+                scene: using.map(|(scene, _)| scene.to_string()),
+            });
+            file_paths.insert(path);
+        }
+        for diagnostic in &self.scene_diagnostics {
+            if let Diagnostic::MissingImage { path, .. } = diagnostic
+                && file_paths.contains(path)
+            {
+                continue;
+            }
+            let element = match diagnostic {
+                Diagnostic::MissingImage { path, .. } => {
+                    self.element_using(path).map(|(_, id)| id.to_string())
+                }
+                other => other.element().map(ToString::to_string),
+            };
+            let item = Problem {
+                text: diagnostic.to_string(),
+                element,
+                scene: Some(self.current_scene.to_string()),
+            };
+            if !items.contains(&item) {
+                items.push(item);
+            }
+        }
+        if self.sent_problems.as_ref() != Some(&items) {
+            self.sent_problems = Some(items.clone());
+            self.send(ServerMessage::Problems { items });
+        }
     }
 
     pub(crate) fn request_frame(&mut self) {
@@ -734,6 +894,7 @@ fn editing_request(message: &ClientMessage) -> Option<&'static str> {
         ClientMessage::DeleteCue { .. } => "delete_cue",
         ClientMessage::SetLifetime { .. } => "set_lifetime",
         ClientMessage::BornHere { .. } => "born_here",
+        ClientMessage::NewDrawing { .. } => "new_drawing",
         ClientMessage::Undo => "undo",
         ClientMessage::Redo => "redo",
         _ => return None,
@@ -885,6 +1046,7 @@ impl Session {
         self.next_tick = None;
         self.force_full_frame();
         self.publish_state();
+        self.apply_pending_images();
     }
 
     pub(crate) fn stop_playback(&mut self) {

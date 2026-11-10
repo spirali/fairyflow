@@ -34,11 +34,14 @@ impl Measurer for Fake {
         Arc::new(TextMetrics::default())
     }
     fn image_size(&self, path: &str) -> Result<(f64, f64), String> {
-        if path == "found.png" {
-            Ok((64.0, 48.0))
-        } else {
-            Err("no such file".to_string())
+        match path {
+            "found.png" | "half.png" => Ok((64.0, 48.0)),
+            _ => Err("no such file".to_string()),
         }
+    }
+    /// `half.png` is painted on its left half only. Other images have no pixels at hand.
+    fn image_opaque_at(&self, path: &str, u: f64, _v: f64) -> Option<bool> {
+        (path == "half.png").then_some(u < 0.5)
     }
 }
 
@@ -596,9 +599,9 @@ fn hit_tests_return_the_group_for_select_and_the_leaf_for_double_click() {
         Transform::identity(),
         vec![rect(1, at(0, 0), 10, 10)],
     )]);
-    assert_eq!(out.hit_test(5.0, 5.0), Some(&group_id(1)));
-    assert_eq!(out.hit_leaf(5.0, 5.0), Some(&rect_id(1)));
-    assert_eq!(out.hit_test(50.0, 50.0), None);
+    assert_eq!(out.hit_test(5.0, 5.0, &Fake), Some(&group_id(1)));
+    assert_eq!(out.hit_leaf(5.0, 5.0, &Fake), Some(&rect_id(1)));
+    assert_eq!(out.hit_test(50.0, 50.0, &Fake), None);
 }
 
 #[test]
@@ -611,8 +614,8 @@ fn hit_tests_follow_rotation() {
         vec![rect(1, at(100, 100), 100, 20)],
     )]);
     // Turned by 90 degrees about (150, 110), so the bar is now vertical.
-    assert!(out.hit_test(150.0, 70.0).is_some());
-    assert!(out.hit_test(110.0, 110.0).is_none());
+    assert!(out.hit_test(150.0, 70.0, &Fake).is_some());
+    assert!(out.hit_test(110.0, 110.0, &Fake).is_none());
 }
 
 #[test]
@@ -622,8 +625,8 @@ fn an_ellipse_is_hit_inside_its_curve_only() {
         at(0, 0),
         ElementKind::Ellipse(Ellipse::new((px(100), px(100)), None, None)),
     )]);
-    assert!(out.hit_test(50.0, 50.0).is_some());
-    assert!(out.hit_test(2.0, 2.0).is_none());
+    assert!(out.hit_test(50.0, 50.0, &Fake).is_some());
+    assert!(out.hit_test(2.0, 2.0, &Fake).is_none());
 }
 
 #[test]
@@ -633,8 +636,8 @@ fn a_line_is_hit_within_six_pixels() {
         at(0, 100),
         ElementKind::Line(Line::new((px(100), px(0)), stroke(2))),
     )]);
-    assert!(out.hit_test(50.0, 105.5).is_some());
-    assert!(out.hit_test(50.0, 107.0).is_none());
+    assert!(out.hit_test(50.0, 105.5, &Fake).is_some());
+    assert!(out.hit_test(50.0, 107.0, &Fake).is_none());
 }
 
 #[test]
@@ -902,4 +905,60 @@ fn overlapping_changes_are_joined() {
     let after = resolve(vec![rect(1, at(10, 0), 100, 100)]);
     let areas = after.changed_areas(&before);
     assert_eq!(areas.len(), 1);
+}
+
+fn image(n: u64, path: &str, placement: Placement, size: Option<(i32, i32)>) -> Element {
+    Element::new(
+        ElementId::new("img", n),
+        placement,
+        ElementKind::Image(ff2_core::model::Image::new(
+            path,
+            size.map(|(w, _)| px(w)),
+            size.map(|(_, h)| px(h)),
+        )),
+    )
+}
+
+#[test]
+fn a_click_passes_through_transparent_image_pixels_to_what_is_below() {
+    let out = resolve(vec![
+        rect(1, at(0, 0), 200, 200),
+        image(1, "half.png", at(0, 0), Some((128, 96))),
+    ]);
+    // The painted left half hits the image, the right half reaches the rectangle.
+    assert_eq!(
+        out.hit_test(20.0, 20.0, &Fake),
+        Some(&ElementId::new("img", 1))
+    );
+    assert_eq!(out.hit_test(100.0, 20.0, &Fake), Some(&rect_id(1)));
+    assert_eq!(out.hit_leaf(100.0, 20.0, &Fake), Some(&rect_id(1)));
+}
+
+#[test]
+fn an_image_in_a_group_and_turned_still_uses_its_pixels() {
+    let turned = Transform::new(Ratio::ONE, Ratio::ONE, px(180), Ratio::ONE);
+    let out = resolve(vec![group(
+        1,
+        at(0, 0),
+        turned,
+        vec![image(1, "half.png", at(0, 0), Some((128, 96)))],
+    )]);
+    // Turned half a circle, the painted half is now on the right.
+    assert_eq!(
+        out.hit_leaf(100.0, 20.0, &Fake),
+        Some(&ElementId::new("img", 1))
+    );
+    assert_eq!(out.hit_test(100.0, 20.0, &Fake), Some(&group_id(1)));
+    assert_eq!(out.hit_leaf(20.0, 20.0, &Fake), None);
+}
+
+#[test]
+fn an_image_without_pixels_at_hand_is_hit_everywhere_inside() {
+    let out = resolve(vec![image(1, "found.png", at(0, 0), None)]);
+    assert!(out.hit_test(60.0, 40.0, &Fake).is_some());
+    let missing = resolve(vec![image(2, "missing.png", at(0, 0), Some((50, 50)))]);
+    assert!(
+        missing.hit_test(40.0, 40.0, &Fake).is_some(),
+        "the placeholder stays clickable"
+    );
 }

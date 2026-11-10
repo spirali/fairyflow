@@ -29,6 +29,12 @@ pub enum Event {
     },
     Rendered(Vec<u8>),
     FilesChanged(Vec<std::path::PathBuf>),
+    /// Image files in use changed on disk.
+    ImagesChanged(Vec<std::path::PathBuf>),
+    /// Changed image files have been read.
+    ImagesLoaded(Vec<crate::image_reload::Loaded>),
+    /// A program the editor started has exited.
+    EditorExited,
     Console(ConsoleReply),
     Thumbnail(Box<ServerMessage>),
 }

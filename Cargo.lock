@@ -452,11 +452,17 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "ff2-assets",
  "ff2-core",
+ "ff2-project",
  "ff2-raster",
+ "ff2-server",
+ "image",
  "serde_json",
+ "tempfile",
  "tiny-skia",
  "tokio",
+ "zip",
 ]
 
 [[package]]
@@ -477,6 +483,7 @@ version = "0.1.0"
 dependencies = [
  "ff2-core",
  "getrandom 0.3.4",
+ "insta",
  "notify",
  "notify-debouncer-full",
  "serde_json",
@@ -527,19 +534,23 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "ff2-assets",
  "ff2-core",
  "ff2-project",
  "ff2-raster",
+ "image",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
  "tiny-skia",
  "tokio",
+ "toml_edit",
  "tower-http",
  "tracing",
  "tracing-subscriber",
  "ts-rs",
+ "zip",
 ]
 
 [[package]]

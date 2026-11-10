@@ -1,0 +1,190 @@
+//! How keys turn into values over a scene's segments.
+
+use ff2_core::eval::Measurer;
+use ff2_core::model::Defaults;
+use ff2_core::{
+    Code, Color, Coord, Ease, Element, ElementId, ElementKind, Key, Placement, Property, Ratio,
+    Rect, Scene, SceneId, Segment, SegmentId, Settings, TextMetrics, Value, evaluate,
+};
+use std::sync::Arc;
+
+struct NoText;
+
+impl Measurer for NoText {
+    fn text(&self, _: &str, _: &Defaults) -> Arc<TextMetrics> {
+        Arc::default()
+    }
+    fn code(&self, _: &Code, _: &Defaults) -> Arc<TextMetrics> {
+        Arc::default()
+    }
+    fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
+        Ok((1.0, 1.0))
+    }
+}
+
+fn key(segment: u64, at: u32, value: f64, ease: Ease) -> Key {
+    Key {
+        seg: SegmentId::new(segment),
+        at,
+        v: Value::Number(Ratio::from_f64(value).unwrap()),
+        ease,
+    }
+}
+
+fn segments(count: u64) -> Vec<Segment> {
+    (1..=count)
+        .map(|n| Segment::new(SegmentId::new(n), (n < count).then(|| format!("c{n}"))))
+        .collect()
+}
+
+fn scene_with(property: Property, track: Vec<Key>) -> Scene {
+    let rect = Element::new(
+        ElementId::new("rect", 1),
+        Placement::origin(),
+        ElementKind::Rect(Rect::new(
+            (Coord::from_pixels(10), Coord::from_pixels(10)),
+            Color::from_rgba8(0, 0, 0, 255),
+            None,
+            Coord::ZERO,
+        )),
+    )
+    .with_track(property, track);
+    Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), vec![rect]).with_segments(segments(3))
+}
+
+fn x_at(track: Vec<Key>, segment: usize, t: f64) -> f64 {
+    let scene = scene_with(Property::X, track);
+    scene.validate().unwrap();
+    let resolved = evaluate(&scene, &Settings::default(), segment, t, &NoText);
+    resolved.elements[0].bounds.x
+}
+
+fn two(ease: Ease) -> Vec<Key> {
+    vec![key(1, 0, 0.0, Ease::Linear), key(1, 1000, 100.0, ease)]
+}
+
+fn close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() < 0.01,
+        "{actual} is not {expected}"
+    );
+}
+
+#[test]
+fn every_easing_starts_and_ends_at_the_keys() {
+    for ease in [Ease::Linear, Ease::EaseIn, Ease::EaseOut, Ease::EaseInOut] {
+        close(x_at(two(ease), 0, 0.0), 0.0);
+        close(x_at(two(ease), 0, 1000.0), 100.0);
+    }
+}
+
+#[test]
+fn easings_at_their_midpoint() {
+    close(x_at(two(Ease::Linear), 0, 500.0), 50.0);
+    close(x_at(two(Ease::EaseIn), 0, 500.0), 25.0);
+    close(x_at(two(Ease::EaseOut), 0, 500.0), 75.0);
+    close(x_at(two(Ease::EaseInOut), 0, 500.0), 50.0);
+    close(x_at(two(Ease::EaseInOut), 0, 250.0), 15.625);
+}
+
+#[test]
+fn step_holds_until_the_key() {
+    close(x_at(two(Ease::Step), 0, 999.0), 0.0);
+    close(x_at(two(Ease::Step), 0, 1000.0), 100.0);
+}
+
+#[test]
+fn before_the_first_key_the_first_key_holds() {
+    let track = vec![
+        key(2, 500, 40.0, Ease::Linear),
+        key(2, 1000, 80.0, Ease::Linear),
+    ];
+    close(x_at(track.clone(), 0, 0.0), 40.0);
+    close(x_at(track, 1, 100.0), 40.0);
+}
+
+#[test]
+fn after_the_last_key_it_holds_across_segments() {
+    close(x_at(two(Ease::Linear), 0, 5000.0), 100.0);
+    close(x_at(two(Ease::Linear), 1, 0.0), 100.0);
+    close(x_at(two(Ease::Linear), 2, 300.0), 100.0);
+}
+
+#[test]
+fn there_is_no_interpolation_between_segments() {
+    let track = vec![
+        key(1, 0, 0.0, Ease::Linear),
+        key(2, 1000, 100.0, Ease::Linear),
+    ];
+    close(x_at(track.clone(), 0, 900.0), 0.0);
+    close(x_at(track.clone(), 1, 999.0), 0.0);
+    close(x_at(track, 1, 1000.0), 100.0);
+}
+
+#[test]
+fn colors_blend_per_channel() {
+    let color = |at, r| Key {
+        seg: SegmentId::new(1),
+        at,
+        v: Value::Color(Color::from_rgba8(r, 0, 0, 255)),
+        ease: Ease::Linear,
+    };
+    let scene = scene_with(Property::Fill, vec![color(0, 0), color(1000, 200)]);
+    scene.validate().unwrap();
+    let resolved = evaluate(&scene, &Settings::default(), 0, 500.0, &NoText);
+    let ff2_core::ResolvedKind::Rect { fill, .. } = resolved.elements[0].kind else {
+        panic!("expected a rectangle");
+    };
+    assert_eq!(fill.rgba8(), [100, 0, 0, 255]);
+}
+
+#[test]
+fn a_segment_lasts_until_its_latest_key() {
+    let scene = scene_with(
+        Property::X,
+        vec![
+            key(1, 300, 0.0, Ease::Linear),
+            key(1, 700, 1.0, Ease::Linear),
+            key(3, 50, 2.0, Ease::Linear),
+        ],
+    );
+    assert_eq!(scene.durations(), vec![700, 0, 50]);
+}
+
+#[test]
+fn keys_out_of_order_are_refused() {
+    let scene = scene_with(
+        Property::X,
+        vec![
+            key(1, 700, 0.0, Ease::Linear),
+            key(1, 300, 1.0, Ease::Linear),
+        ],
+    );
+    assert!(scene.validate().is_err());
+}
+
+#[test]
+fn two_keys_at_one_moment_are_refused() {
+    let scene = scene_with(
+        Property::X,
+        vec![
+            key(1, 300, 0.0, Ease::Linear),
+            key(1, 300, 1.0, Ease::Linear),
+        ],
+    );
+    assert!(scene.validate().is_err());
+}
+
+#[test]
+fn a_value_the_property_cannot_take_is_refused() {
+    let scene = scene_with(Property::Opacity, vec![key(1, 0, 2.0, Ease::Linear)]);
+    assert!(scene.validate().is_err());
+    let scene = scene_with(Property::Fill, vec![key(1, 0, 1.0, Ease::Linear)]);
+    assert!(scene.validate().is_err());
+}
+
+#[test]
+fn a_key_in_a_missing_segment_is_refused() {
+    let scene = scene_with(Property::X, vec![key(9, 0, 1.0, Ease::Linear)]);
+    assert!(scene.validate().is_err());
+}

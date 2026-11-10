@@ -79,8 +79,10 @@ class Context:
     def summary(self) -> str | None:
         parts = []
         for action, count in self.counts.items():
-            noun = "scene" if action.endswith(" scene") else "cue" if action.endswith(" cue") else "element"
-            verb = action.removesuffix(" scene").removesuffix(" cue")
+            noun = next(
+                (n for n in ("scene", "cue", "setting") if action.endswith(f" {n}")), "element"
+            )
+            verb = action.removesuffix(f" {noun}")
             parts.append(f"{verb} {count} {noun}{'' if count == 1 else 's'}")
         return ", ".join(parts) or None
 
@@ -316,6 +318,10 @@ class Element(_Anchored):
     @property
     def kind(self) -> str:
         return self._data()["kind"]
+
+    def edit(self) -> None:
+        """Opens this image's file in its program once the command has finished."""
+        self._ctx.doc.request_edit(self._scene, self._id)
 
     @property
     def scene(self) -> "SceneRef":
@@ -1143,6 +1149,18 @@ class SceneRef:
     def Image(self, path, x=0, y=0, w=None, h=None, name=None) -> Element:
         return self._create("image", x, y, name, path=str(path), w=w, h=h)
 
+    def Drawing(self, name=None, w=400, h=300, x=None, y=None, open=True) -> Element:
+        """Creates an empty drawing named `name`, saved as assets/<name>.kra,
+        `w` by `h` slide units and centered unless `x` and `y` are given, and
+        opens it in Krita unless `open` is false."""
+        path, width, height, cx, cy = self._ctx.doc.create_drawing(self._id, name, float(w), float(h))
+        element = self.Image(
+            path, cx if x is None else x, cy if y is None else y, width, height, name
+        )
+        if open:
+            element.edit()
+        return element
+
     def Group(self, *elements, name=None) -> Element:
         return _group(self._ctx, self._id, _flatten(elements), name)
 
@@ -1229,6 +1247,23 @@ class Project:
     def resolution(self) -> tuple[int, int]:
         return tuple(self._ctx.doc.resolution())
 
+    @property
+    def editors(self) -> dict:
+        """The program for each file extension the project sets. Others use the defaults."""
+        return {
+            extension: program[0] if len(program) == 1 else program
+            for extension, program in json.loads(self._ctx.doc.editors()).items()
+        }
+
+    @editors.setter
+    def editors(self, value: dict) -> None:
+        if not isinstance(value, dict):
+            raise TypeError("editors is a dict of extension to program, such as {'svg': 'inkscape'}")
+        before = self._ctx.doc.editors()
+        self._ctx.doc.set_editors(json.dumps(value))
+        if self._ctx.doc.editors() != before:
+            self._ctx.counts["changed setting"] += 1
+
     def add_scene(self, name=None) -> SceneRef:
         scene = self._ctx.doc.add_scene(self._ctx.doc.current_scene(), name)
         self._ctx.counts["added scene"] += 1
@@ -1278,7 +1313,9 @@ def bindings(ctx: Context) -> dict:
         "cue": _cue_function(ctx),
         "grid": scene.grid,
     }
-    for constructor in ("Rect", "Ellipse", "Line", "Text", "Code", "Image", "Group", "Stack"):
+    for constructor in (
+        "Rect", "Ellipse", "Line", "Text", "Code", "Image", "Drawing", "Group", "Stack"
+    ):
         names[constructor] = getattr(scene, constructor)
     for element in ctx.doc.all_element_ids(current):
         names[element] = Element(ctx, current, element)

@@ -84,10 +84,38 @@ impl Session {
         if self.console_busy() {
             return self.refuse("open_editor_at", crate::console::BUSY);
         }
-        let Some(id) = self.resolved().hit_leaf(x, y).cloned() else {
+        let Some(id) = self.resolved().hit_leaf(x, y, &*self.context).cloned() else {
             return;
         };
+        if self.is_image(&id) {
+            let bounds = self.element_bounds(&id);
+            return self.open_in_program(&id, bounds);
+        }
         self.open_editor(id);
+    }
+
+    fn is_image(&self, id: &ElementId) -> bool {
+        self.document
+            .scene(&self.current_scene)
+            .and_then(|scene| scene.element(id))
+            .is_some_and(|e| matches!(e.kind(), ff2_core::model::ElementKind::Image(_)))
+    }
+
+    /// Opens an image from the canvas or Properties, echoing the command.
+    pub(crate) fn open_in_program(
+        &mut self,
+        id: &ElementId,
+        bounds: Option<crate::protocol::ElementBounds>,
+    ) {
+        if !self.is_image(id) {
+            return;
+        }
+        self.echo(crate::echo::edit(id));
+        let origin = crate::external_editor::Origin::Element {
+            id: id.to_string(),
+            bounds,
+        };
+        self.open_file(id, origin);
     }
 
     fn open_editor(&mut self, id: ElementId) {

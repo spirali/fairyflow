@@ -3,7 +3,7 @@
 use ff2_core::format::SCHEMA_VERSION;
 use ff2_core::model::Defaults;
 use ff2_core::{Color, Coord, Document, SceneId, Settings};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use toml_edit::{Array, DocumentMut, Item, Table, Value, value};
 
 /// The values read from a manifest.
@@ -109,6 +109,66 @@ fn read_defaults(table: Option<&Table>) -> Result<Defaults, String> {
     })
 }
 
+/// The `[editors]` table: a program, or a program and its arguments, per extension.
+fn read_editors(item: Option<&Item>) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let Some(item) = item else {
+        return Ok(BTreeMap::new());
+    };
+    let table = item.as_table_like().ok_or("editors must be a table")?;
+    let mut editors = BTreeMap::new();
+    for (key, value) in table.iter() {
+        let extension = ff2_core::model::normalize_extension(key)
+            .ok_or_else(|| format!("editors: \"{key}\" is not a file extension"))?;
+        let program: Vec<String> = match value.as_value() {
+            Some(Value::String(s)) => vec![s.value().clone()],
+            Some(Value::Array(array)) => array
+                .iter()
+                .map(|v| v.as_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| format!("editors.{key} must be a list of strings"))?,
+            _ => return Err(format!("editors.{key} must be a program or a list")),
+        };
+        if program.is_empty() || program[0].is_empty() {
+            return Err(format!("editors.{key} must name a program"));
+        }
+        editors.insert(extension, program);
+    }
+    Ok(editors)
+}
+
+fn write_editors(document: &mut DocumentMut, editors: &BTreeMap<String, Vec<String>>) {
+    if editors.is_empty() {
+        document.remove("editors");
+        return;
+    }
+    if !document.contains_table("editors") {
+        document["editors"] = Item::Table(Table::new());
+    }
+    let table = document["editors"]
+        .as_table_mut()
+        .expect("editors is a table");
+    let stale: Vec<String> = table
+        .iter()
+        .map(|(k, _)| k.to_string())
+        .filter(|k| !editors.contains_key(k))
+        .collect();
+    for key in stale {
+        table.remove(&key);
+    }
+    for (extension, program) in editors {
+        let item = match program.as_slice() {
+            [one] => value(one.as_str()),
+            many => value(many.iter().map(String::as_str).collect::<Array>()),
+        };
+        let unchanged = table
+            .get(extension)
+            .is_some_and(|old| old.to_string().trim() == item.to_string().trim());
+        if !unchanged {
+            table[extension.as_str()] = item;
+        }
+    }
+}
+
 fn read_positive(value: Option<&Value>) -> Result<u32, String> {
     let n = value
         .and_then(Value::as_integer)
@@ -167,12 +227,14 @@ fn read_data(document: &DocumentMut) -> Result<ManifestData, String> {
     };
 
     let defaults = read_defaults(document.get("defaults").and_then(Item::as_table))?;
+    let editors = read_editors(document.get("editors"))?;
     Ok(ManifestData {
         schema_version,
         settings: Settings {
             resolution,
             defaults,
             font_paths,
+            editors,
         },
         scene_names,
     })
@@ -273,6 +335,9 @@ impl Manifest {
         }
         if self.current.settings.defaults != settings.defaults {
             write_defaults(&mut self.document, &settings.defaults);
+        }
+        if self.current.settings.editors != settings.editors {
+            write_editors(&mut self.document, &settings.editors);
         }
         self.current.settings = settings.clone();
     }

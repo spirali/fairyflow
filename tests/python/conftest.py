@@ -40,10 +40,13 @@ def _stop_leftover_editors() -> None:
             process.kill()
 
 
-def start_editor(project: Path, data_home: Path | None = None) -> Editor:
+def start_editor(
+    project: Path, data_home: Path | None = None, extra_environment: dict | None = None
+) -> Editor:
     environment = dict(os.environ)
     if data_home is not None:
         environment["XDG_DATA_HOME"] = str(data_home)
+    environment.update(extra_environment or {})
     process = subprocess.Popen(
         [sys.executable, "-m", "ff2", "open", str(project), "--no-browser"],
         stdout=subprocess.PIPE,

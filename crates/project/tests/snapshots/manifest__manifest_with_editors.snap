@@ -1,0 +1,13 @@
+---
+source: crates/project/tests/manifest.rs
+expression: written
+---
+# Talk for the conference
+schema_version = 3
+resolution = [1920, 1080] # full HD
+scenes = ["intro"]
+font_paths = []
+
+[editors]
+kra = "krita"
+svg = ["flatpak", "run", "inkscape"]

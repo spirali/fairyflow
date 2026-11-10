@@ -48,12 +48,26 @@ impl Default for Defaults {
     }
 }
 
+/// A file extension as the editors setting keys it: lower case, without the
+/// dot. `None` for text that is not an extension.
+pub fn normalize_extension(text: &str) -> Option<String> {
+    let extension = text.trim().trim_start_matches('.').to_lowercase();
+    let valid = !extension.is_empty()
+        && extension
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    valid.then_some(extension)
+}
+
 /// Project-wide values stored in the manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub resolution: (u32, u32),
     pub defaults: Defaults,
     pub font_paths: Vec<String>,
+    /// The program for each file extension, lower case without the dot, as a
+    /// program and its arguments. Extensions not listed use the defaults.
+    pub editors: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Settings {
@@ -62,6 +76,7 @@ impl Default for Settings {
             resolution: (1920, 1080),
             defaults: Defaults::default(),
             font_paths: Vec::new(),
+            editors: Default::default(),
         }
     }
 }

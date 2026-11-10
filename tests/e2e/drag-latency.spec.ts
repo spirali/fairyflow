@@ -77,6 +77,13 @@ test("dragging on a slide with text, code and an image meets SC-004", async ({ p
     join(repoRoot, "tests/fixtures/content/gradient.png"),
     join(root, "assets/gradient.png"),
   );
+  // Ten more files, so dragging is measured while files are watched (SC-007 of feature 006).
+  for (let i = 0; i < 10; i++) {
+    copyFileSync(
+      join(repoRoot, "tests/fixtures/content/gradient.png"),
+      join(root, `assets/watched${i}.png`),
+    );
+  }
   const editor = await launch(root);
   await open(page, editor);
   const source = Array.from({ length: 20 }, (_, i) => `let value${i} = ${i};`).join("\\n");
@@ -85,13 +92,14 @@ test("dragging on a slide with text, code and an image meets SC-004", async ({ p
     `Code("fn main() {\\n${source}\\n}", language="rust", x=900, y=100, size=26)`,
     'Image("assets/gradient.png", x=80, y=800, w=256)',
     "for i in range(50): Rect(x=80 + (i % 10) * 80, y=150 + (i // 10) * 90, w=70, h=70)",
+    'for i in range(10): Image(f"assets/watched{i}.png", x=1760, y=100 + i * 60, w=40)',
     "moving = Rect(x=500, y=800, w=120, h=120)",
   ].join("\n");
   const prompt = page.getByTestId("console-prompt").locator(".cm-content");
   await prompt.click();
   await page.keyboard.insertText(command);
   await page.keyboard.press("Shift+Enter");
-  await expect(page.getByTestId("console-log")).toContainText("created 54 elements");
+  await expect(page.getByTestId("console-log")).toContainText("created 64 elements");
 
   await page.evaluate(() => {
     const probe: Probe = { moves: [], latencies: [] };

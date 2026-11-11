@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
 
-const DANGER = "oklch(0.72 0.14 25)";
+const DANGER = "var(--color-danger)";
 
 const tagMark = Decoration.mark({ class: "cm-markup-tag" });
 const tagMatcher = new MatchDecorator({
@@ -136,7 +136,7 @@ function tagForArrow(view: EditorView): string | null {
   return name;
 }
 
-export function MarkupEditor() {
+export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
   const session = useEditor((s) => s.markup);
   const problem = useEditor((s) => s.markupProblem);
   const host = useRef<HTMLDivElement>(null);
@@ -210,12 +210,16 @@ export function MarkupEditor() {
   return (
     <section
       data-testid="markup-editor"
-      data-docs-region="properties"
+      data-docs-region={embedded ? undefined : "properties"}
       onBlur={(event) => {
         // Moving between the text and the language box stays in the session.
         if (!event.currentTarget.contains(event.relatedTarget)) send({ type: "editor_commit" });
       }}
-      className="flex min-h-0 min-w-0 flex-col gap-2 border-l border-neutral-800 bg-surface p-[10px]"
+      className={
+        embedded
+          ? "flex min-h-[200px] min-w-0 flex-col gap-2 border-t border-divider pt-3"
+          : "flex min-h-0 min-w-0 flex-col gap-2 border-l border-neutral-800 bg-surface p-[10px]"
+      }
     >
       <header className="flex items-center gap-2">
         <KindIcon size={14} className="shrink-0 text-neutral-300" />

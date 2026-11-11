@@ -5,7 +5,9 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from ff2._native import serve
+from ff2._native import init_project, serve
+
+THEMES = ("dark", "light")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -16,12 +18,60 @@ def parser() -> argparse.ArgumentParser:
     open_command.add_argument(
         "--no-browser", action="store_true", help="print the URL instead of opening a window"
     )
+    open_command.add_argument(
+        "--yes", "-y", action="store_true", help="create a missing project without asking"
+    )
+    open_command.add_argument(
+        "--theme", choices=THEMES, help="the look of a new project (default: dark)"
+    )
     return result
+
+
+def ask(question: str) -> str:
+    try:
+        return input(question).strip().lower()
+    except EOFError:
+        return ""
+
+
+def create_if_missing(folder: Path, yes: bool, theme: str | None) -> bool:
+    """Creates a project in `folder` if it has none, asking first unless `yes`. Returns whether
+    there is a project to open.
+    """
+    if (folder / "project.toml").exists():
+        return True
+    if folder.exists() and not folder.is_dir():
+        print(f"ff2: {folder} is not a folder", file=sys.stderr)
+        return False
+    if not yes:
+        if not sys.stdin.isatty():
+            print(
+                f"ff2: there is no project in {folder}; pass --yes to create one",
+                file=sys.stderr,
+            )
+            return False
+        if ask(f"There is no project in {folder}. Create one? [Y/n] ") not in ("", "y", "yes"):
+            return False
+    if theme is None:
+        theme = "dark"
+        if not yes:
+            while (answer := ask("Theme, dark or light? [dark] ")) not in ("", *THEMES):
+                print("Please answer dark or light.")
+            theme = answer or "dark"
+    try:
+        init_project(folder, theme)
+    except (RuntimeError, ValueError) as error:
+        print(f"ff2: {error}", file=sys.stderr)
+        return False
+    print(f"Created a {theme} project in {folder}.", file=sys.stderr, flush=True)
+    return True
 
 
 def main() -> int:
     args = parser().parse_args()
     web_dist = Path(__file__).parent / "web"
+    if not create_if_missing(args.folder, args.yes, args.theme):
+        return 1
 
     def on_ready(url: str, _already_running: bool) -> None:
         if args.no_browser:

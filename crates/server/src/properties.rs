@@ -1,0 +1,895 @@
+//! What the properties panel shows (research R-03): a projection of the selection built from
+//! the document and the evaluated scene, so the browser keeps no scene model.
+
+use crate::panel::{color_text, parent_content_size, parent_of};
+use crate::protocol::{
+    ChildPlacement, ChildRow, Fade, GroupView, KindCount, LifetimeView, MultiView, PanelView,
+    PositionView, PropertyRow, RelationError, RelationView, RowState, RowValue, SegmentRef,
+    SingleView, StripState,
+};
+use ff2_core::eval::{Diagnostic, ResolvedKind};
+use ff2_core::model::{ElementKind, Part, Placement, Reference, Relative};
+use ff2_core::timeline::value_at;
+use ff2_core::track::{Property, Value};
+use ff2_core::{Direction, Element, ElementId, Length, ResolvedScene, Scene};
+
+/// Everything the projection reads.
+pub struct PanelInput<'a> {
+    pub scene: &'a Scene,
+    pub resolved: &'a ResolvedScene,
+    pub selection: &'a [ElementId],
+    /// The playhead's segment position and milliseconds.
+    pub playhead: (usize, f64),
+    pub resolution: (f64, f64),
+    pub playing: bool,
+    pub busy: bool,
+}
+
+const FIXED_ANCHORS: [&str; 10] = [
+    "top_left",
+    "top",
+    "top_right",
+    "left",
+    "center",
+    "right",
+    "bottom_left",
+    "bottom",
+    "bottom_right",
+    "baseline",
+];
+
+/// What the tree calls an element: a group with a direction is a row or a column.
+pub fn shown_kind(kind: &ElementKind) -> &'static str {
+    match kind {
+        ElementKind::Group(group) => match group.direction() {
+            Some(Direction::Row) => "row",
+            Some(Direction::Column) => "column",
+            None => "group",
+        },
+        other => other.name(),
+    }
+}
+
+/// Two decimals, as files store values.
+fn round2(value: f64) -> f64 {
+    let rounded = (value * 100.0).round() / 100.0;
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+fn round4(value: f64) -> f64 {
+    let rounded = (value * 10_000.0).round() / 10_000.0;
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+struct Ctx<'a> {
+    input: &'a PanelInput<'a>,
+}
+
+impl Ctx<'_> {
+    fn scene(&self) -> &Scene {
+        self.input.scene
+    }
+
+    fn at(&self) -> (usize, f64) {
+        self.input.playhead
+    }
+
+    fn number(&self, element: &Element, property: Property) -> f64 {
+        value_at(self.scene(), element, property, self.at())
+            .as_number()
+            .unwrap_or_default()
+    }
+
+    fn color(&self, element: &Element, property: Property) -> Option<String> {
+        match value_at(self.scene(), element, property, self.at()) {
+            Value::Color(color) => Some(color_text(color)),
+            _ => None,
+        }
+    }
+
+    /// The state of one or more tracks at the playhead, and their key count.
+    fn state(&self, element: &Element, properties: &[Property]) -> (RowState, u32) {
+        let (index, ms) = self.at();
+        let segment = self.scene().segments().get(index).map(|s| s.id().clone());
+        let mut keys = 0u32;
+        let mut on_key = false;
+        for property in properties {
+            if let Some(track) = element.track(*property) {
+                keys += track.len() as u32;
+                on_key |= track.iter().any(|key| {
+                    Some(&key.seg) == segment.as_ref() && (f64::from(key.at) - ms).abs() < 0.5
+                });
+            }
+        }
+        let state = if keys == 0 {
+            RowState::Static
+        } else if on_key {
+            RowState::OnKey
+        } else {
+            RowState::Interpolated
+        };
+        (state, keys)
+    }
+}
+
+fn row(member: &str, label: &str, section: &str, value: RowValue) -> PropertyRow {
+    PropertyRow {
+        member: member.to_string(),
+        label: label.to_string(),
+        section: section.to_string(),
+        value,
+        state: RowState::Static,
+        keys: 0,
+        hint: None,
+        editable: true,
+        optional: false,
+        units: Vec::new(),
+    }
+}
+
+fn animated(mut row: PropertyRow, (state, keys): (RowState, u32)) -> PropertyRow {
+    row.state = state;
+    row.keys = keys;
+    row
+}
+
+fn number_row(member: &str, label: &str, section: &str, value: f64) -> PropertyRow {
+    row(
+        member,
+        label,
+        section,
+        RowValue::Number {
+            value: round2(value),
+        },
+    )
+}
+
+/// A width or height: pixels now, plus its relative form.
+fn length_row(
+    member: &str,
+    length: Option<Length>,
+    px: f64,
+    optional: bool,
+    relative_allowed: bool,
+) -> PropertyRow {
+    let label = member;
+    let value = match length {
+        None if optional => RowValue::Off,
+        Some(Length::Rel { fraction, offset }) => {
+            let (f, o) = (fraction.to_f64(), offset.to_f64());
+            let fill = (f - 1.0).abs() < 1e-9 && o == 0.0;
+            RowValue::Length {
+                px: round2(px),
+                rel: (!fill).then_some([round4(f), round2(o)]),
+                fill,
+            }
+        }
+        _ => RowValue::Length {
+            px: round2(px),
+            rel: None,
+            fill: false,
+        },
+    };
+    let mut result = row(member, label, "size", value);
+    result.optional = optional;
+    result.hint = match length {
+        None => Some(format!("auto · {} px", round2(px))),
+        Some(Length::Rel { .. }) => Some(format!("= {} px", round2(px))),
+        Some(Length::Px(_)) => None,
+    };
+    if relative_allowed {
+        result.units = vec!["px".into(), "fill".into(), "relative".into()];
+    }
+    result
+}
+
+fn stroke_row(ctx: &Ctx<'_>, element: &Element, present: bool, optional: bool) -> PropertyRow {
+    let value = if present {
+        RowValue::Stroke {
+            color: ctx
+                .color(element, Property::StrokeColor)
+                .unwrap_or_else(|| "#000000".into()),
+            width: round2(ctx.number(element, Property::StrokeWidth)),
+        }
+    } else {
+        RowValue::Off
+    };
+    let mut result = animated(
+        row("stroke", "stroke", "appearance", value),
+        ctx.state(element, &[Property::StrokeColor, Property::StrokeWidth]),
+    );
+    result.optional = optional;
+    result
+}
+
+fn fill_row(ctx: &Ctx<'_>, element: &Element, present: bool, optional: bool) -> PropertyRow {
+    let value = match (present, ctx.color(element, Property::Fill)) {
+        (true, Some(color)) => RowValue::Color { value: color },
+        _ => RowValue::Off,
+    };
+    let mut result = animated(
+        row("fill", "fill", "appearance", value),
+        ctx.state(element, &[Property::Fill]),
+    );
+    result.optional = optional;
+    result
+}
+
+fn head_row(member: &str, label: &str, head: ff2_core::Head) -> PropertyRow {
+    row(
+        member,
+        label,
+        "appearance",
+        RowValue::Head {
+            style: head.style.name().to_string(),
+            size: round2(head.size.to_f64()),
+        },
+    )
+}
+
+fn text_row(member: &str, value: Option<&str>, default_hint: &str) -> PropertyRow {
+    let mut result = row(
+        member,
+        member,
+        "appearance",
+        match value {
+            Some(text) => RowValue::Text {
+                value: text.to_string(),
+            },
+            None => RowValue::Off,
+        },
+    );
+    if value.is_none() {
+        result.hint = Some(default_hint.to_string());
+    }
+    result
+}
+
+/// Whether the element's parent lays it out (a row or column).
+fn in_run(scene: &Scene, id: &ElementId) -> Option<(ElementId, Direction)> {
+    let parent = parent_of(scene, id)?;
+    match parent.kind() {
+        ElementKind::Group(group) => group.direction().map(|d| (parent.id().clone(), d)),
+        _ => None,
+    }
+}
+
+fn reference_text(reference: &Reference) -> String {
+    match reference {
+        Reference::Slide => "slide".to_string(),
+        Reference::Element { id, part: None } => id.to_string(),
+        Reference::Element {
+            id,
+            part: Some(Part::Tag(tag)),
+        } => format!("{id} › «{tag}»"),
+        Reference::Element {
+            id,
+            part: Some(Part::Lines(first, last)),
+        } if first == last => format!("{id} › line {first}"),
+        Reference::Element {
+            id,
+            part: Some(Part::Lines(first, last)),
+        } => format!("{id} › lines {first}–{last}"),
+    }
+}
+
+fn relation_view(
+    ctx: &Ctx<'_>,
+    element: &Element,
+    relative: &Relative,
+    own: Option<&str>,
+    offset_properties: [Property; 2],
+) -> RelationView {
+    let dx = ctx.number(element, offset_properties[0]);
+    let dy = ctx.number(element, offset_properties[1]);
+    let coord = |v: f64| ff2_core::Coord::from_f64(v).unwrap_or(ff2_core::Coord::ZERO);
+    let expression = crate::arrow_edit::anchor_expression(
+        &relative.reference,
+        relative.anchor,
+        coord(dx),
+        coord(dy),
+    );
+    let target_is_arrow = relative
+        .reference
+        .element_id()
+        .and_then(|id| ctx.scene().element(id))
+        .is_some_and(|target| matches!(target.kind(), ElementKind::Arrow(_)));
+    let mut allowed: Vec<String> = FIXED_ANCHORS.iter().map(|a| a.to_string()).collect();
+    if target_is_arrow {
+        allowed.push("start".into());
+        allowed.push("end".into());
+    }
+    let dead = relative.reference.element_id().is_some_and(|target| {
+        ctx.input.resolved.diagnostics.iter().any(|d| {
+            matches!(d, Diagnostic::DeadReference { element: e, target: t }
+                if e == element.id() && t == target)
+        })
+    });
+    let (offset_state, _) = ctx.state(element, &offset_properties);
+    RelationView {
+        own_anchor: own.map_or_else(
+            || crate::arrow_edit::anchor_member(relative.own_anchor).into_owned(),
+            str::to_string,
+        ),
+        reference: reference_text(&relative.reference),
+        reference_expression: crate::arrow_edit::reference_expression(&relative.reference),
+        reference_id: relative.reference.element_id().map(ToString::to_string),
+        anchor: crate::arrow_edit::anchor_member(relative.anchor).into_owned(),
+        allowed_anchors: allowed,
+        offset: [round2(dx), round2(dy)],
+        offset_state,
+        expression,
+        error: dead.then_some(RelationError::DeadReference),
+    }
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-4
+}
+
+/// Fades read back from opacity keys (research R-07), with the console's rules.
+pub fn fades(scene: &Scene, element: &Element) -> (Fade, Fade) {
+    use ff2_core::timeline::{FadeSide, FadeState, fade_state};
+    let convert = |state| match state {
+        FadeState::None => Fade::None,
+        FadeState::Ms(ms) => Fade::Seconds {
+            value: f64::from(ms) / 1000.0,
+        },
+        FadeState::Custom => Fade::Custom,
+    };
+    (
+        convert(fade_state(scene, element, FadeSide::In)),
+        convert(fade_state(scene, element, FadeSide::Out)),
+    )
+}
+
+fn lifetime_view(ctx: &Ctx<'_>, element: &Element) -> LifetimeView {
+    let scene = ctx.scene();
+    let cue = |index: usize| {
+        scene
+            .segments()
+            .get(index)
+            .and_then(|s| s.cue().map(str::to_string))
+    };
+    let index_of = |id: &Option<ff2_core::SegmentId>| {
+        id.as_ref()
+            .and_then(|id| scene.segment_index(id))
+            .map(|i| SegmentRef {
+                index: i as u32,
+                cue: cue(i),
+            })
+    };
+    let lifetime = element.lifetime();
+    let (fade_in, fade_out) = fades(scene, element);
+    LifetimeView {
+        born: index_of(&lifetime.from),
+        dies: index_of(&lifetime.to),
+        fade_in,
+        fade_out,
+        segments: (0..scene.segments().len())
+            .map(|i| SegmentRef {
+                index: i as u32,
+                cue: cue(i),
+            })
+            .collect(),
+        playhead_segment: ctx.at().0 as u32,
+    }
+}
+
+fn group_view(
+    ctx: &Ctx<'_>,
+    element: &Element,
+    group: &ff2_core::model::Group,
+    px: (f64, f64),
+) -> GroupView {
+    let direction = match group.direction() {
+        Some(Direction::Row) => "row",
+        Some(Direction::Column) => "column",
+        None => "none",
+    };
+    let (fx, fy) = (
+        ctx.number(element, Property::AlignX),
+        ctx.number(element, Property::AlignY),
+    );
+    let w_state = ctx.state(element, &[Property::W]);
+    let h_state = ctx.state(element, &[Property::H]);
+    let mut align = animated(
+        row(
+            "align",
+            "align",
+            "layout",
+            RowValue::Pair {
+                value: [round4(fx), round4(fy)],
+            },
+        ),
+        ctx.state(element, &[Property::AlignX, Property::AlignY]),
+    );
+    align.section = "layout".into();
+    let runs = group.direction().is_some();
+    GroupView {
+        direction: direction.to_string(),
+        w: animated(length_row("w", group.w(), px.0, true, true), w_state),
+        h: animated(length_row("h", group.h(), px.1, true, true), h_state),
+        padding: number_row("padding", "padding", "layout", group.padding().to_f64()),
+        align,
+        gap: runs.then(|| number_row("gap", "gap", "layout", group.gap().to_f64())),
+        reserve: runs.then(|| {
+            row(
+                "reserve",
+                "reserve",
+                "layout",
+                RowValue::Bool {
+                    value: group.reserve(),
+                },
+            )
+        }),
+        children: element
+            .children()
+            .iter()
+            .map(|child| ChildRow {
+                id: child.id().to_string(),
+                name: child.name().map(str::to_string),
+                kind: shown_kind(child.kind()).to_string(),
+            })
+            .collect(),
+    }
+}
+
+fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
+    let parent = parent_of(scene, element.id())?;
+    let ElementKind::Group(group) = parent.kind() else {
+        return None;
+    };
+    let own = match element.placement() {
+        Placement::Auto { align } => *align,
+        _ => None,
+    };
+    let sized = group.w().is_some() && group.h().is_some();
+    if let Some(direction) = group.direction() {
+        let fraction = own.map(|(fx, fy)| match direction {
+            Direction::Column => fx.to_f64(),
+            Direction::Row => fy.to_f64(),
+        });
+        let cross_axis = match fraction {
+            None => "group",
+            Some(f) if close(f, 0.0) => "start",
+            Some(f) if close(f, 0.5) => "center",
+            Some(f) if close(f, 1.0) => "end",
+            Some(_) => "custom",
+        };
+        return Some(ChildPlacement {
+            parent: parent.id().to_string(),
+            mode: "in_run".into(),
+            cross_axis: Some(cross_axis.into()),
+            cross: Some(
+                match direction {
+                    Direction::Column => "x",
+                    Direction::Row => "y",
+                }
+                .into(),
+            ),
+            align_self: None,
+            parent_sized: sized,
+        });
+    }
+    let automatic = matches!(element.placement(), Placement::Auto { .. });
+    Some(ChildPlacement {
+        parent: parent.id().to_string(),
+        mode: if automatic { "automatic" } else { "explicit" }.into(),
+        cross_axis: None,
+        cross: None,
+        align_self: own.map(|(fx, fy)| [round4(fx.to_f64()), round4(fy.to_f64())]),
+        parent_sized: sized,
+    })
+}
+
+/// The rows of one element and how its position is defined.
+fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, PositionView) {
+    let scene = ctx.scene();
+    let resolved = ctx.input.resolved.get(element.id());
+    let (slide_x, slide_y) = resolved.map(|r| r.slide_position()).unwrap_or_default();
+    let px = resolved
+        .map(|r| (r.local_bounds.w, r.local_bounds.h))
+        .unwrap_or_default();
+    let run = in_run(scene, element.id());
+    let mut rows = Vec::new();
+
+    // Position.
+    let (mode, relation) = match element.placement() {
+        Placement::Relative(relative) => (
+            "relation",
+            Some(relation_view(
+                ctx,
+                element,
+                relative,
+                None,
+                [Property::X, Property::Y],
+            )),
+        ),
+        Placement::Auto { .. } if run.is_none() => ("automatic", None),
+        _ if run.is_some() => ("in_run", None),
+        _ => ("absolute", None),
+    };
+    for (member, value, property) in [("x", slide_x, Property::X), ("y", slide_y, Property::Y)] {
+        let own = ctx.state(element, &[property]);
+        let state = match mode {
+            "relation" if relation.as_ref().is_some_and(|r| r.error.is_some()) => {
+                (RowState::ErrorDeadRef, own.1)
+            }
+            "relation" => (RowState::Relation, own.1),
+            "automatic" => (RowState::Automatic, 0),
+            "in_run" => (RowState::Static, 0),
+            _ => own,
+        };
+        let mut position = animated(number_row(member, member, "position", value), state);
+        if let Some((parent, _)) = &run {
+            position.editable = false;
+            position.hint = Some(format!("placed by {parent}"));
+        } else if mode == "automatic" {
+            position.hint = Some("automatic".into());
+        }
+        rows.push(position);
+    }
+    let mut end_relation = None;
+
+    // Size and appearance, by kind.
+    match element.kind() {
+        ElementKind::Rect(rect) => {
+            rows.push(length_row("w", Some(rect.w()), px.0, false, true));
+            rows.push(length_row("h", Some(rect.h()), px.1, false, true));
+            rows.push(fill_row(ctx, element, true, false));
+            rows.push(stroke_row(ctx, element, rect.stroke().is_some(), true));
+            rows.push(number_row(
+                "corner_radius",
+                "radius",
+                "appearance",
+                rect.corner_radius().to_f64(),
+            ));
+        }
+        ElementKind::Ellipse(ellipse) => {
+            rows.push(length_row("w", Some(ellipse.w()), px.0, false, true));
+            rows.push(length_row("h", Some(ellipse.h()), px.1, false, true));
+            rows.push(fill_row(ctx, element, ellipse.fill().is_some(), true));
+            rows.push(stroke_row(ctx, element, ellipse.stroke().is_some(), true));
+        }
+        ElementKind::Line(_) => {
+            let end = match resolved.map(|r| (&r.kind, r.transform)) {
+                Some((ResolvedKind::Line { dx, dy, .. }, transform)) => transform.apply(*dx, *dy),
+                _ => (slide_x, slide_y),
+            };
+            rows.push(number_row("x2", "x2", "position", end.0));
+            rows.push(number_row("y2", "y2", "position", end.1));
+            rows.push(stroke_row(ctx, element, true, false));
+        }
+        ElementKind::Image(image) => {
+            let mut path = row(
+                "path",
+                "file",
+                "appearance",
+                RowValue::Text {
+                    value: image.path().to_string(),
+                },
+            );
+            path.section = "size".into();
+            rows.push(path);
+            for (member, length, size) in [("w", image.w(), px.0), ("h", image.h(), px.1)] {
+                let mut size_row = length_row(member, length, size, false, true);
+                if length.is_none() {
+                    size_row.value = RowValue::Length {
+                        px: round2(size),
+                        rel: None,
+                        fill: false,
+                    };
+                    size_row.state = RowState::Automatic;
+                    size_row.hint = Some("automatic".into());
+                }
+                rows.push(size_row);
+            }
+        }
+        ElementKind::Text(text) => {
+            rows.push(text_row("font", text.font(), "project default"));
+            let mut size = row(
+                "size",
+                "size",
+                "appearance",
+                text.size().map_or(RowValue::Off, |s| RowValue::Number {
+                    value: round2(s.to_f64()),
+                }),
+            );
+            if text.size().is_none() {
+                size.hint = Some("project default".into());
+            }
+            rows.push(size);
+            let mut color = row(
+                "color",
+                "color",
+                "appearance",
+                text.color().map_or(RowValue::Off, |c| RowValue::Color {
+                    value: color_text(c),
+                }),
+            );
+            color.optional = true;
+            if text.color().is_none() {
+                color.hint = Some("project default".into());
+            }
+            rows.push(color);
+        }
+        ElementKind::Code(code) => {
+            rows.push(text_row("font", code.font(), "project default"));
+            let mut size = row(
+                "size",
+                "size",
+                "appearance",
+                code.size().map_or(RowValue::Off, |s| RowValue::Number {
+                    value: round2(s.to_f64()),
+                }),
+            );
+            if code.size().is_none() {
+                size.hint = Some("project default".into());
+            }
+            rows.push(size);
+            rows.push(text_row("theme", code.theme(), "project default"));
+            rows.push(text_row("language", Some(code.language()), ""));
+        }
+        ElementKind::Path(path) => {
+            rows.push(fill_row(ctx, element, path.fill().is_some(), true));
+            rows.push(stroke_row(ctx, element, path.stroke().is_some(), true));
+            rows.push(row(
+                "closed",
+                "closed",
+                "appearance",
+                RowValue::Bool {
+                    value: path.shape().is_closed(),
+                },
+            ));
+        }
+        ElementKind::Arrow(arrow) => {
+            let end_point = match resolved.map(|r| (&r.kind, r.transform)) {
+                Some((ResolvedKind::Arrow { end, .. }, transform)) => transform.apply(end.0, end.1),
+                _ => (slide_x, slide_y),
+            };
+            let end_state = ctx.state(element, &[Property::EndX, Property::EndY]);
+            let mut end_row = row(
+                "end",
+                "end",
+                "position",
+                RowValue::Pair {
+                    value: [round2(end_point.0), round2(end_point.1)],
+                },
+            );
+            if let Placement::Relative(relative) = &arrow.end().placement {
+                let view = relation_view(
+                    ctx,
+                    element,
+                    relative,
+                    Some("end"),
+                    [Property::EndX, Property::EndY],
+                );
+                end_row.state = if view.error.is_some() {
+                    RowState::ErrorDeadRef
+                } else {
+                    RowState::Relation
+                };
+                end_row.keys = end_state.1;
+                end_relation = Some(view);
+            } else {
+                end_row = animated(end_row, end_state);
+            }
+            rows.push(end_row);
+            rows.push(head_row("start_head", "start", arrow.start_head()));
+            rows.push(head_row("end_head", "end", arrow.end_head()));
+            rows.push(number_row(
+                "start_gap",
+                "gap ‹",
+                "appearance",
+                arrow.start_gap().to_f64(),
+            ));
+            rows.push(number_row(
+                "end_gap",
+                "gap ›",
+                "appearance",
+                arrow.end().gap.to_f64(),
+            ));
+            rows.push(stroke_row(ctx, element, true, false));
+        }
+        ElementKind::Group(_) => {}
+    }
+
+    // Transform.
+    let sx = ctx.number(element, Property::ScaleX);
+    let sy = ctx.number(element, Property::ScaleY);
+    let scale_value = if close(sx, sy) {
+        RowValue::Number { value: round4(sx) }
+    } else {
+        RowValue::Pair {
+            value: [round4(sx), round4(sy)],
+        }
+    };
+    rows.push(animated(
+        row("scale", "scale", "transform", scale_value),
+        ctx.state(element, &[Property::ScaleX, Property::ScaleY]),
+    ));
+    rows.push(animated(
+        number_row(
+            "rotation",
+            "rotate",
+            "transform",
+            ctx.number(element, Property::Rotation),
+        ),
+        ctx.state(element, &[Property::Rotation]),
+    ));
+    let opacity = ctx.number(element, Property::Opacity);
+    let mut opacity_row = animated(
+        row(
+            "opacity",
+            "opacity",
+            "transform",
+            RowValue::Number {
+                value: round4(opacity),
+            },
+        ),
+        ctx.state(element, &[Property::Opacity]),
+    );
+    opacity_row.hint = Some(format!("{}%", (opacity * 100.0).round()));
+    rows.push(opacity_row);
+    let pivot = element.transform().pivot().and_then(|(x, y)| {
+        resolved.map(|r| {
+            let (px, py) = r.transform.apply(x.to_f64(), y.to_f64());
+            [round2(px), round2(py)]
+        })
+    });
+    let mut pivot_row = row(
+        "pivot",
+        "pivot",
+        "transform",
+        pivot.map_or(RowValue::Off, |value| RowValue::Pair { value }),
+    );
+    pivot_row.optional = true;
+    if pivot.is_none() {
+        pivot_row.hint = Some("center".into());
+    }
+    rows.push(pivot_row);
+
+    if ctx.input.playing {
+        for row in &mut rows {
+            row.editable = false;
+        }
+    }
+    (
+        rows,
+        PositionView {
+            mode: mode.to_string(),
+            relation,
+            end_relation,
+        },
+    )
+}
+
+fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
+    let scene = ctx.scene();
+    let (rows, position) = element_rows(ctx, element);
+    let resolved = ctx.input.resolved.get(element.id());
+    let px = resolved
+        .map(|r| (r.local_bounds.w, r.local_bounds.h))
+        .unwrap_or_default();
+    let group = match element.kind() {
+        ElementKind::Group(group) => {
+            let mut view = group_view(ctx, element, group, px);
+            if ctx.input.playing {
+                for row in [&mut view.w, &mut view.h, &mut view.padding, &mut view.align] {
+                    row.editable = false;
+                }
+            }
+            Some(view)
+        }
+        _ => None,
+    };
+    SingleView {
+        id: element.id().to_string(),
+        name: element.name().map(str::to_string),
+        kind: shown_kind(element.kind()).to_string(),
+        alive: resolved.is_none_or(|r| r.alive),
+        rows,
+        position,
+        lifetime: lifetime_view(ctx, element),
+        group,
+        child: child_placement(scene, element),
+    }
+}
+
+fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
+    let scene = ctx.scene();
+    let mut kinds: Vec<KindCount> = Vec::new();
+    for element in elements {
+        let kind = shown_kind(element.kind());
+        match kinds.iter_mut().find(|k| k.kind == kind) {
+            Some(entry) => entry.count += 1,
+            None => kinds.push(KindCount {
+                kind: kind.to_string(),
+                count: 1,
+            }),
+        }
+    }
+    let all_rows: Vec<Vec<PropertyRow>> = elements.iter().map(|e| element_rows(ctx, e).0).collect();
+    let mut rows = Vec::new();
+    if let Some((first, rest)) = all_rows.split_first() {
+        for candidate in first {
+            if matches!(candidate.member.as_str(), "x" | "y" | "end" | "pivot") {
+                continue;
+            }
+            let others: Option<Vec<&PropertyRow>> = rest
+                .iter()
+                .map(|rows| {
+                    rows.iter().find(|r| {
+                        r.member == candidate.member && same_kind(&r.value, &candidate.value)
+                    })
+                })
+                .collect();
+            let Some(others) = others else {
+                continue;
+            };
+            let mut shared = candidate.clone();
+            shared.hint = None;
+            if others.iter().any(|other| other.value != candidate.value) {
+                shared.value = RowValue::Mixed;
+                shared.state = RowState::Mixed;
+            } else if others.iter().any(|other| other.state != candidate.state) {
+                shared.state = RowState::Mixed;
+            }
+            shared.keys = 0;
+            shared.units.clear();
+            rows.push(shared);
+        }
+    }
+    let count = elements.len() as u32;
+    let placed = elements.iter().find_map(|e| {
+        in_run(scene, e.id()).map(|(parent, _)| format!("{} is placed by {parent}", e.id()))
+    });
+    let need =
+        |minimum: u32| (count < minimum).then(|| format!("select at least {minimum} elements"));
+    let strip = StripState {
+        align: placed.clone().or_else(|| need(2)),
+        distribute: placed.clone().or_else(|| need(3)),
+        center: placed,
+    };
+    MultiView {
+        ids: elements.iter().map(|e| e.id().to_string()).collect(),
+        count,
+        kinds,
+        rows,
+        strip,
+    }
+}
+
+/// Whether two values are of the same type, so they can share a row.
+fn same_kind(a: &RowValue, b: &RowValue) -> bool {
+    std::mem::discriminant(a) == std::mem::discriminant(b)
+        || matches!(a, RowValue::Off)
+        || matches!(b, RowValue::Off)
+}
+
+/// What the panel shows for the selection.
+pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
+    let ctx = Ctx { input };
+    let elements: Vec<&Element> = input
+        .selection
+        .iter()
+        .filter_map(|id| input.scene.element(id))
+        .collect();
+    let (single, multi) = match elements.as_slice() {
+        [] => (None, None),
+        [one] => (Some(single_view(&ctx, one)), None),
+        many => (None, Some(multi_view(&ctx, many))),
+    };
+    PanelView {
+        single,
+        multi,
+        read_only: input.playing,
+        busy: input.busy,
+    }
+}
+
+/// The box a child's relative sizes measure, for tests and the unit menu.
+pub fn content_box(input: &PanelInput<'_>, id: &ElementId) -> (f64, f64) {
+    parent_content_size(input.scene, input.resolved, input.resolution, id)
+}

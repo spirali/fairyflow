@@ -24,13 +24,17 @@ export function useSelectedImage(): TreeRow | null {
 }
 
 /** The Properties panel for an image: its file, status and problem. */
-export function ImageProperties({ row }: { row: TreeRow }) {
+export function ImageProperties({ row, embedded = false }: { row: TreeRow; embedded?: boolean }) {
   const file = useFileStatus(row.file);
   return (
     <section
       data-testid="image-properties"
-      data-docs-region="properties"
-      className="flex min-h-0 min-w-0 flex-col gap-2 border-l border-neutral-800 bg-surface p-[10px]"
+      data-docs-region={embedded ? undefined : "properties"}
+      className={
+        embedded
+          ? "flex min-w-0 flex-col gap-2 border-t border-divider pt-3"
+          : "flex min-h-0 min-w-0 flex-col gap-2 border-l border-neutral-800 bg-surface p-[10px]"
+      }
     >
       <header className="flex items-center gap-2">
         <ImageIcon size={14} className="shrink-0 text-neutral-300" />

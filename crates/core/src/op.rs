@@ -1,5 +1,6 @@
 //! The operation layer: every document change is an `Op` with a computed inverse.
 
+use crate::color::Color;
 use crate::coord::Coord;
 use crate::coord::Ratio;
 use crate::eval::ResolvedScene;
@@ -95,6 +96,11 @@ pub enum Op {
     ReplaceScene {
         scene: Scene,
     },
+    /// Sets a scene's own background, or `None` for the project's.
+    SetSceneBackground {
+        id: SceneId,
+        background: Option<Color>,
+    },
     SetProjectSettings {
         settings: Settings,
     },
@@ -120,13 +126,15 @@ pub enum OpError {
     DuplicateScene(String),
     #[error("elements depend on each other in a cycle: {0}")]
     ReferenceCycle(String),
+    #[error("give {0} a fixed size (w and h) to place, align or size its children by it")]
+    NeedsFixedSize(String),
     #[error("{0}")]
     InvalidMarkup(MarkupError),
     #[error("{0}")]
     InvalidRelation(String),
     #[error("a {0} cannot contain other elements")]
     CannotHaveChildren(String),
-    #[error("a stack positions its children, so a child cannot be placed")]
+    #[error("a row or column positions its children, so a child cannot be placed")]
     PlacementInStack,
     #[error("{0} is still used by the relation of {1}")]
     StillReferenced(String, String),
@@ -179,9 +187,10 @@ impl Op {
             | Op::RemoveSegment { scene, .. }
             | Op::RenameCue { scene, .. } => Some(scene),
             Op::InsertScene { scene, .. } | Op::ReplaceScene { scene } => Some(scene.id()),
-            Op::RemoveScene { id } | Op::MoveScene { id, .. } | Op::RenameScene { id, .. } => {
-                Some(id)
-            }
+            Op::RemoveScene { id }
+            | Op::MoveScene { id, .. }
+            | Op::RenameScene { id, .. }
+            | Op::SetSceneBackground { id, .. } => Some(id),
             Op::SetProjectSettings { .. } => None,
         }
     }
@@ -203,6 +212,7 @@ impl Op {
                 | Op::RemoveSegment { .. }
                 | Op::RenameCue { .. }
                 | Op::ReplaceScene { .. }
+                | Op::SetSceneBackground { .. }
         )
     }
 }
@@ -218,7 +228,7 @@ fn position_of(scene: &Scene, id: &ElementId) -> Result<(Option<ElementId>, usiz
 fn in_stack(scene: &Scene, parent: Option<&ElementId>) -> bool {
     parent
         .and_then(|id| scene.element(id))
-        .is_some_and(|p| matches!(p.kind, ElementKind::Stack(_)))
+        .is_some_and(|p| p.kind.lays_out())
 }
 
 /// Refuses removing `id` while something outside it still relates to it.
@@ -316,7 +326,9 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
         }
         Op::SetPlacement { id, placement, .. } => {
             let (parent, _) = position_of(scene, &id)?;
-            if in_stack(scene, parent.as_ref()) {
+            // A row or column places its children, so a relation there would be ignored. A stored
+            // position or an own alignment is kept for when the child leaves, or used across.
+            if in_stack(scene, parent.as_ref()) && placement.is_relative() {
                 return Err(OpError::PlacementInStack);
             }
             placement.validate()?;
@@ -327,9 +339,10 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
                     .kind,
                 &placement,
             )?;
-            let relative = placement.is_relative();
             let mut previous = std::mem::replace(&mut scene.element_mut(&id)?.placement, placement);
-            if relative && let Err(error) = scene.validate_relations() {
+            // Not only relations: an automatic placement makes a position depend on the
+            // element's size, which can close a cycle through relations inside it.
+            if let Err(error) = scene.validate_relations() {
                 std::mem::swap(&mut scene.element_mut(&id)?.placement, &mut previous);
                 return Err(error);
             }
@@ -691,6 +704,14 @@ impl Document {
                 }
                 let previous = std::mem::replace(&mut self.scenes[index].name, name);
                 Ok(Op::RenameScene { id, name: previous })
+            }
+            Op::SetSceneBackground { id, background } => {
+                let index = self.scene_index(&id)?;
+                let previous = std::mem::replace(&mut self.scenes[index].background, background);
+                Ok(Op::SetSceneBackground {
+                    id,
+                    background: previous,
+                })
             }
             Op::ReplaceScene { scene } => {
                 let index = self.scene_index(scene.id())?;

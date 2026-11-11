@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 
 const PLAIN: &str = r#"# Talk for the conference
-schema_version = 3
+schema_version = 4
 resolution = [1920, 1080] # full HD
 scenes = ["intro"]
 font_paths = []

@@ -45,7 +45,9 @@ METHODS = {
 }
 # `Image` is left out: decoding a file is one long native call that cannot be stopped.
 # `Drawing` and `edit` are left out because they act outside the editor.
-CONSTRUCTORS = {"Rect", "Ellipse", "Line", "Text", "Code", "Group", "Stack", "grid", "cue"}
+CONSTRUCTORS = {
+    "Rect", "Ellipse", "Line", "Text", "Code", "Group", "Row", "Column", "Col", "grid", "cue",
+}
 SETTABLE = {
     "x",
     "y",

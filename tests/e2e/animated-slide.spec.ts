@@ -7,7 +7,7 @@ import { focusCanvas, log, run, thumb, value } from "./support/timeline";
 const code = Array.from({ length: 8 }, (_, i) => `let value${i} = ${i};`).join("\\n");
 
 const SLIDE = `title = Text("Animated", x=100, y=40, name="title")
-bullets = Stack(*[Text(f"Bullet {i}") for i in range(1, 6)], gap=8, x=100, y=140, name="bullets")
+bullets = Column(*[Text(f"Bullet {i}") for i in range(1, 6)], gap=8, x=100, y=140, align="start", name="bullets")
 listing = Code("${code}", language="rust", x=800, y=200, size=26, name="listing")
 picture = Image("assets/gradient.png", x=100, y=720, w=256, name="picture")
 box = Rect(x=800, y=200, w=500, h=40, fill="#ee993355", name="box")

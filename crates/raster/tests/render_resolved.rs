@@ -371,11 +371,11 @@ fn bullets() -> Vec<Element> {
     };
     vec![
         Element::new(
-            ElementId::new("stack", 1),
+            ElementId::new("column", 1),
             at(200, 200),
-            ElementKind::Stack(ff2_core::Stack::new(
-                ff2_core::StackDirection::Column,
-                ff2_core::StackAlign::Start,
+            ElementKind::Group(ff2_core::Group::run(
+                ff2_core::Direction::Column,
+                ff2_core::Ratio::from_ten_thousandths(0),
                 px(16),
                 true,
             )),
@@ -385,7 +385,7 @@ fn bullets() -> Vec<Element> {
 }
 
 #[test]
-fn a_revealed_stack_at_each_cue() {
+fn a_revealed_column_at_each_cue() {
     at_moment("reveal_cue1", bullets(), 0, 0.0);
     at_moment("reveal_cue2", bullets(), 1, 0.0);
     at_moment("reveal_cue3", bullets(), 2, 0.0);
@@ -564,4 +564,342 @@ mod paths_and_arrows {
         );
         assert_scene_golden("paths", vec![open, closed]);
     }
+}
+
+fn render_one(kind: Text) -> (ff2_core::Bounds, Vec<u8>) {
+    let context = test_context();
+    let settings = text_settings();
+    let scene = scene_of(vec![Element::new(
+        ElementId::new("text", 1),
+        at(100, 100),
+        ElementKind::Text(kind),
+    )]);
+    let resolved = evaluate(&scene, &settings, 0, 0.0, &context);
+    let bounds = resolved.elements[0].local_bounds;
+    let pixels = render(&context, &resolved, &settings, 480, None)
+        .data()
+        .to_vec();
+    (bounds, pixels)
+}
+
+#[test]
+fn a_base_style_matches_the_same_span() {
+    let base = Text::new("Hello <text color='#88ccff'>there</text>").styled(
+        Some(Color::parse("#ee9933").unwrap()),
+        Some("DejaVu Sans Mono".to_string()),
+        Some(px(72)),
+    );
+    let span = Text::new(
+        "<text color='#ee9933' font='DejaVu Sans Mono' size='72'>Hello \
+         <text color='#88ccff'>there</text></text>",
+    );
+    let (base_bounds, base_pixels) = render_one(base);
+    let (span_bounds, span_pixels) = render_one(span);
+    assert_eq!(base_bounds, span_bounds);
+    assert!(
+        base_pixels == span_pixels,
+        "a base style renders like a wrapping span"
+    );
+    let (plain_bounds, _) = render_one(Text::new("Hello <text color='#88ccff'>there</text>"));
+    assert!(
+        plain_bounds.h < base_bounds.h,
+        "the base size changes the measured box"
+    );
+}
+
+#[test]
+fn a_scene_background_overrides_the_project_one() {
+    let context = test_context();
+    let settings = Settings::default();
+    let green = Color::parse("#00ff00").unwrap();
+    let scene = scene_of(vec![]).with_background(Some(green));
+    let resolved = evaluate(&scene, &settings, 0, 0.0, &context);
+    let pixmap = render(&context, &resolved, &settings, 96, None);
+    assert_eq!(&pixmap.data()[..4], &[0, 255, 0, 255]);
+    let plain = evaluate(&scene_of(vec![]), &settings, 0, 0.0, &context);
+    let pixmap = render(&context, &plain, &settings, 96, None);
+    assert_ne!(&pixmap.data()[..4], &[0, 255, 0, 255]);
+}
+
+// ---- Feature 011: automatic placement ------------------------------------------------------
+
+fn auto() -> Placement {
+    Placement::Auto { align: None }
+}
+
+#[test]
+fn centered_column_and_row() {
+    let half = ff2_core::Ratio::from_ten_thousandths(5000);
+    let column = Element::new(
+        ElementId::new("column", 1),
+        auto(),
+        ElementKind::Group(ff2_core::Group::run(
+            ff2_core::Direction::Column,
+            half,
+            px(16),
+            true,
+        )),
+    )
+    .with_children(vec![
+        Element::new(
+            ElementId::new("text", 1),
+            auto(),
+            ElementKind::Text(Text::new("<text size='64'>Hello</text>")),
+        ),
+        Element::new(
+            ElementId::new("text", 2),
+            auto(),
+            ElementKind::Text(Text::new("<text size='64'>World, centered</text>")),
+        ),
+    ]);
+    let row = Element::new(
+        ElementId::new("row", 1),
+        Placement::Auto {
+            align: Some((half, ff2_core::Ratio::from_ten_thousandths(9000))),
+        },
+        ElementKind::Group(ff2_core::Group::run(
+            ff2_core::Direction::Row,
+            half,
+            px(40),
+            true,
+        )),
+    )
+    .with_children(vec![
+        shape(1, 0, 0, "#e0a050"),
+        shape(2, 0, 0, "#50a0e0"),
+        shape(3, 0, 0, "#a0e050"),
+    ]);
+    let corner = Element::new(
+        ElementId::new("text", 3),
+        Placement::Auto {
+            align: Some((
+                ff2_core::Ratio::from_ten_thousandths(10000),
+                ff2_core::Ratio::from_ten_thousandths(0),
+            )),
+        },
+        ElementKind::Text(Text::new("top right")),
+    );
+    assert_scene_golden("auto_centered", vec![column, row, corner]);
+}
+
+fn fraction(value: f64) -> ff2_core::Ratio {
+    ff2_core::Ratio::from_f64(value).unwrap()
+}
+
+fn card(children: Vec<Element>, align: (f64, f64)) -> Element {
+    let group = ff2_core::Group::default()
+        .with_size(Some(px(800).into()), Some(px(440).into()))
+        .with_padding(px(40))
+        .with_align((fraction(align.0), fraction(align.1)));
+    let background = Element::new(
+        ElementId::new("rect", 9),
+        at(0, 0),
+        ElementKind::Rect(Rect::new(
+            (px(800), px(440)),
+            Color::parse("#2a2b3d").unwrap(),
+            None,
+            px(24),
+        )),
+    );
+    let mut all = vec![background];
+    all.extend(children);
+    Element::new(
+        ElementId::new("group", 1),
+        at(560, 320),
+        ElementKind::Group(group),
+    )
+    .with_children(all)
+}
+
+#[test]
+fn sized_card_with_padding_and_aligned_children() {
+    let corner = |n: u64, fx: f64, fy: f64, label: &str| {
+        Element::new(
+            ElementId::new("text", n),
+            Placement::Auto {
+                align: Some((fraction(fx), fraction(fy))),
+            },
+            ElementKind::Text(Text::new(format!("<text size='36'>{label}</text>"))),
+        )
+    };
+    assert_scene_golden(
+        "card_aligned",
+        vec![card(
+            vec![
+                Element::new(
+                    ElementId::new("text", 1),
+                    auto(),
+                    ElementKind::Text(Text::new("<text size='64'>Centered</text>")),
+                ),
+                corner(2, 0.0, 0.0, "top left"),
+                corner(3, 1.0, 1.0, "bottom right"),
+            ],
+            (0.5, 0.5),
+        )],
+    );
+}
+
+#[test]
+fn sized_column_aligned_to_the_top() {
+    let column = ff2_core::Group::run(ff2_core::Direction::Column, fraction(0.5), px(16), true)
+        .with_align((fraction(0.5), fraction(0.0)))
+        .with_size(Some(px(600).into()), Some(px(900).into()))
+        .with_padding(px(30));
+    let frame = Element::new(
+        ElementId::new("rect", 9),
+        at(660, 90),
+        ElementKind::Rect(Rect::new(
+            (px(600), px(900)),
+            Color::parse("#2a2b3d").unwrap(),
+            None,
+            Coord::ZERO,
+        )),
+    );
+    let element = Element::new(
+        ElementId::new("column", 1),
+        at(660, 90),
+        ElementKind::Group(column),
+    )
+    .with_children(vec![shape(1, 0, 0, "#e0a050"), shape(2, 0, 0, "#50a0e0")]);
+    assert_scene_golden("column_top", vec![frame, element]);
+}
+
+#[test]
+fn a_group_halfway_through_growing_and_realigning() {
+    let keys = |from: f64, to: f64| {
+        vec![
+            ff2_core::Key {
+                seg: ff2_core::SegmentId::new(2),
+                at: 0,
+                v: ff2_core::Value::Number(fraction(from)),
+                ease: ff2_core::Ease::Linear,
+            },
+            ff2_core::Key {
+                seg: ff2_core::SegmentId::new(2),
+                at: 1000,
+                v: ff2_core::Value::Number(fraction(to)),
+                ease: ff2_core::Ease::Linear,
+            },
+        ]
+    };
+    let group = ff2_core::Group::default().with_size(Some(px(300).into()), Some(px(200).into()));
+    let element = Element::new(
+        ElementId::new("group", 1),
+        at(100, 400),
+        ElementKind::Group(group),
+    )
+    .with_children(vec![Element::new(
+        ElementId::new("rect", 1),
+        auto(),
+        shape(1, 0, 0, "#50a0e0").kind().clone(),
+    )])
+    .with_track(ff2_core::Property::W, keys(300.0, 1500.0))
+    .with_track(ff2_core::Property::AlignX, keys(0.0, 1.0));
+    at_moment("group_growing_halfway", vec![element], 1, 500.0);
+}
+
+fn rel(f: f64, offset: i32) -> ff2_core::Length {
+    ff2_core::Length::Rel {
+        fraction: fraction(f),
+        offset: px(offset),
+    }
+}
+
+#[test]
+fn fill_background_hugging_text() {
+    let background = |n: u64| {
+        Element::new(
+            ElementId::new("rect", n),
+            auto(),
+            ElementKind::Rect(Rect::new(
+                (ff2_core::Length::FILL, ff2_core::Length::FILL),
+                Color::parse("#2a2b3d").unwrap(),
+                None,
+                px(16),
+            )),
+        )
+    };
+    let text = |n: u64, markup: &str| {
+        Element::new(
+            ElementId::new("text", n),
+            auto(),
+            ElementKind::Text(Text::new(markup)),
+        )
+    };
+    // Relative sizes measure the usable area without padding, so the padding goes on an inner group.
+    let label = |n: u64, markup: &str, x: i32, y: i32| {
+        let inner = Element::new(
+            ElementId::new("group", n + 10),
+            auto(),
+            ElementKind::Group(ff2_core::Group::default().with_padding(px(24))),
+        )
+        .with_children(vec![text(n, markup)]);
+        Element::new(
+            ElementId::new("group", n),
+            at(x, y),
+            ElementKind::Group(ff2_core::Group::default()),
+        )
+        .with_children(vec![background(n), inner])
+    };
+    // With the padding on the same group, "fill" covers only the text.
+    let direct = Element::new(
+        ElementId::new("group", 9),
+        at(200, 800),
+        ElementKind::Group(ff2_core::Group::default().with_padding(px(24))),
+    )
+    .with_children(vec![
+        background(9),
+        text(9, "<text size='56'>Fill without padding</text>"),
+    ]);
+    assert_scene_golden(
+        "fill_hugs_text",
+        vec![
+            label(1, "<text size='56'>Short</text>", 200, 200),
+            label(2, "<text size='56'>A much longer label</text>", 200, 500),
+            direct,
+        ],
+    );
+}
+
+#[test]
+fn relative_widths_in_a_sized_group() {
+    let group = ff2_core::Group::default()
+        .with_size(Some(px(1200).into()), Some(px(600).into()))
+        .with_padding(px(40))
+        .with_align((fraction(0.0), fraction(0.0)));
+    let bar = |n: u64, f: f64, offset: i32, y: i32, color: &str| {
+        Element::new(
+            ElementId::new("rect", n),
+            Placement::Auto {
+                align: Some((fraction(0.0), fraction(y as f64 / 100.0))),
+            },
+            ElementKind::Rect(Rect::new(
+                (rel(f, offset), px(80)),
+                Color::parse(color).unwrap(),
+                None,
+                Coord::ZERO,
+            )),
+        )
+    };
+    let frame = Element::new(
+        ElementId::new("rect", 9),
+        at(360, 240),
+        ElementKind::Rect(Rect::new(
+            (px(1200), px(600)),
+            Color::parse("#2a2b3d").unwrap(),
+            None,
+            Coord::ZERO,
+        )),
+    );
+    let element = Element::new(
+        ElementId::new("group", 1),
+        at(360, 240),
+        ElementKind::Group(group),
+    )
+    .with_children(vec![
+        bar(1, 1.0, 0, 0, "#e0a050"),
+        bar(2, 0.5, 0, 50, "#50a0e0"),
+        bar(3, 1.0, -200, 100, "#a0e050"),
+    ]);
+    assert_scene_golden("relative_widths", vec![frame, element]);
 }

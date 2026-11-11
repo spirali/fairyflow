@@ -108,7 +108,7 @@ class Runtime:
             with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
                 exec(compile(text, "<console>", "exec"), self.namespace)
             self._check_bindings()
-            if self.ctx.request and doc.op_count() > 0:
+            if self.ctx.request in ("undo", "redo") and doc.op_count() > 0:
                 raise ValueError(f"{self.ctx.request}() cannot be combined with other edits")
             result["summary"] = self.ctx.summary()
             result["request"] = self.ctx.request

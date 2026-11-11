@@ -65,6 +65,8 @@ pub enum CommandRequest {
     Undo,
     Redo,
     Open(SceneId),
+    /// Open project.toml in its program, after the command's edits.
+    EditSettings,
 }
 
 #[derive(Debug, Clone)]
@@ -167,6 +169,8 @@ pub(crate) struct ConsoleControl {
     pending_load: Option<(String, bool)>,
     /// The command being run and the scene current when it started.
     active: Option<(String, SceneId)>,
+    /// Set while the running command came from the properties panel: the request to answer.
+    panel_request: Option<u32>,
     loading_prologue: bool,
     preview_seq: u64,
     preview_in_flight: bool,
@@ -221,6 +225,11 @@ impl Session {
             ConsoleState::Abandoned => ConsoleStateName::Abandoned,
         };
         self.send(ServerMessage::ConsoleState { state });
+        // The next frame publishes the panel's view anyway; evaluating for it now would only
+        // delay that frame.
+        if !self.frame_requested() {
+            self.publish_properties();
+        }
     }
 
     pub(crate) fn console_client_connected(&mut self) {
@@ -275,6 +284,10 @@ impl Session {
     fn finish_console_activity(&mut self) {
         self.console.state = ConsoleState::Idle;
         self.console.active = None;
+        self.console.panel_request = None;
+        if self.panel_pending.take().is_some() {
+            self.request_frame();
+        }
         self.console.loading_prologue = false;
         self.publish_console_state();
         self.load_deferred_files();
@@ -303,6 +316,33 @@ impl Session {
             input: self.console_input(),
         };
         self.console.jobs.push(job);
+    }
+
+    /// Runs a command made from a properties-panel change (research R-01). It is echoed as a
+    /// GUI action when it succeeds; when it fails, its error goes back to the panel field.
+    pub(crate) fn console_run_panel(&mut self, text: String, request: u32) {
+        if self.console.state != ConsoleState::Idle {
+            return self.send(ServerMessage::PropertyError {
+                request,
+                text: BUSY.to_string(),
+            });
+        }
+        self.clear_preview();
+        self.cancel_gesture();
+        self.commit_editor();
+        self.console.state = ConsoleState::Running;
+        self.console.active = Some((text.clone(), self.current_scene.clone()));
+        self.console.panel_request = Some(request);
+        let job = ConsoleJob::Run {
+            text,
+            input: self.console_input(),
+        };
+        self.console.jobs.push(job);
+    }
+
+    /// Announces a panel command's running state, once its preview frame is requested.
+    pub(crate) fn publish_console_state_for_panel(&mut self) {
+        self.publish_console_state();
     }
 
     pub(crate) fn console_interrupt(&mut self) {
@@ -431,6 +471,9 @@ impl Session {
         }
         let active = self.console.active.clone();
         let created = result.created_files.clone();
+        if let Some(request) = self.console.panel_request {
+            return self.panel_command_finished(result, active, request);
+        }
         if !result.output.is_empty() {
             let text = result.output.trim_end().to_string();
             self.console_line(ConsoleLineKind::Output, text);
@@ -455,6 +498,82 @@ impl Session {
         }
         self.send(ServerMessage::ConsoleFinished { ok });
         self.finish_console_activity();
+    }
+
+    fn panel_command_finished(
+        &mut self,
+        result: CommandResult,
+        active: Option<(String, SceneId)>,
+        request: u32,
+    ) {
+        let created = result.created_files.clone();
+        let text = active.map(|(text, _)| text).unwrap_or_default();
+        let pending = self.panel_pending.take();
+        if pending.is_some() {
+            self.request_frame();
+        }
+        let ok = match result.status {
+            CommandStatus::Ok => {
+                let summary = result.summary.clone();
+                let ops = result.ops.clone();
+                let mut plain = result;
+                plain.summary = None;
+                let ok = self.command_succeeded(plain, None);
+                // The preview already shows exactly this, so no new frame is needed.
+                if ok
+                    && pending
+                        .as_ref()
+                        .is_some_and(|scene| scene == self.current())
+                {
+                    self.skip_frame();
+                }
+                if ok {
+                    self.echo(text);
+                    self.send(ServerMessage::PropertyApplied { request });
+                    // A side effect worth knowing about, such as relations removed when a
+                    // direction is turned on, is shown as a notice with Undo.
+                    if let Some(summary) = summary
+                        && !ops.is_empty()
+                        && summary.contains("removed")
+                    {
+                        self.notice(
+                            crate::protocol::NoticeLevel::Info,
+                            &summary,
+                            Some(crate::protocol::NoticeAction::Undo),
+                        );
+                    }
+                } else {
+                    self.send(ServerMessage::PropertyError {
+                        request,
+                        text: "The change could not be applied".to_string(),
+                    });
+                }
+                ok
+            }
+            CommandStatus::Interrupted => {
+                self.send(ServerMessage::PropertyError {
+                    request,
+                    text: "Interrupted".to_string(),
+                });
+                false
+            }
+            CommandStatus::Error => {
+                let text = result.error.unwrap_or_else(|| "Error".to_string());
+                let line = text.lines().last().unwrap_or("Error").to_string();
+                self.send(ServerMessage::PropertyError {
+                    request,
+                    text: line,
+                });
+                false
+            }
+        };
+        if !ok {
+            for file in created {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+        self.finish_console_activity();
+        self.publish_properties();
     }
 
     /// Applies a successful run. Returns false if its changes could not be committed.
@@ -486,6 +605,9 @@ impl Session {
             CommandRequest::None => {}
             CommandRequest::Undo => self.undo(),
             CommandRequest::Redo => self.redo(),
+            CommandRequest::EditSettings => {
+                self.open_project_settings(crate::external_editor::Origin::Console);
+            }
             CommandRequest::Open(scene) => {
                 if self.document.scene(&scene).is_some() {
                     self.switch_scene(scene);

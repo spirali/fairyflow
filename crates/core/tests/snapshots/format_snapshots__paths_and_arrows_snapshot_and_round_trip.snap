@@ -1,0 +1,209 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 4,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "path1",
+      "kind": "path",
+      "x": 400,
+      "y": 300,
+      "shape": {
+        "closed": true,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 200,
+            "y": 0,
+            "in": [
+              -40,
+              0
+            ],
+            "out": [
+              40,
+              0
+            ],
+            "smooth": true
+          },
+          {
+            "x": 0,
+            "y": 150,
+            "out": [
+              0,
+              -60
+            ]
+          }
+        ]
+      },
+      "fill": "#968ae0ff",
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "tracks": {
+        "shape": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": {
+              "closed": true,
+              "nodes": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 200,
+                  "y": 0,
+                  "in": [
+                    -40,
+                    0
+                  ],
+                  "out": [
+                    40,
+                    0
+                  ],
+                  "smooth": true
+                },
+                {
+                  "x": 0,
+                  "y": 150,
+                  "out": [
+                    0,
+                    -60
+                  ]
+                }
+              ]
+            },
+            "ease": "ease_in_out"
+          },
+          {
+            "seg": "s1",
+            "at": 600,
+            "v": {
+              "closed": true,
+              "nodes": [
+                {
+                  "x": 0,
+                  "y": 50
+                },
+                {
+                  "x": 200,
+                  "y": 50,
+                  "in": [
+                    -40,
+                    0
+                  ],
+                  "out": [
+                    40,
+                    0
+                  ],
+                  "smooth": true
+                },
+                {
+                  "x": 0,
+                  "y": 200,
+                  "out": [
+                    0,
+                    -60
+                  ]
+                }
+              ]
+            },
+            "ease": "ease_in_out"
+          }
+        ]
+      }
+    },
+    {
+      "id": "arrow1",
+      "kind": "arrow",
+      "x": 100,
+      "y": 100,
+      "end": {
+        "x": 900,
+        "y": 100,
+        "gap": 8
+      },
+      "body": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 1000,
+            "y": 0
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "start_head": {
+        "style": "none",
+        "size": 20
+      },
+      "end_head": {
+        "style": "triangle",
+        "size": 20
+      },
+      "start_gap": 8
+    },
+    {
+      "id": "arrow2",
+      "kind": "arrow",
+      "at": {
+        "own_anchor": "start",
+        "ref": "path1",
+        "anchor": "right",
+        "dx": 10,
+        "dy": 0
+      },
+      "end": {
+        "at": {
+          "own_anchor": "end",
+          "ref": "arrow1",
+          "anchor": "end",
+          "dx": 0,
+          "dy": 20
+        },
+        "gap": 8
+      },
+      "body": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 1000,
+            "y": 0
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "start_head": {
+        "style": "dot",
+        "size": 12
+      },
+      "end_head": {
+        "style": "chevron",
+        "size": 30
+      },
+      "start_gap": 8
+    }
+  ]
+}

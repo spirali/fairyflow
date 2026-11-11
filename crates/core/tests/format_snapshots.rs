@@ -1,12 +1,11 @@
 use ff2_core::format::{parse_scene, write_scene};
 use ff2_core::{
     Anchor, Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Line, Op,
-    Part, Placement, Rect, Reference, Relative, Scene, SceneId, Stack, StackAlign, StackDirection,
-    Stroke, Text, Transform,
+    Part, Placement, Rect, Reference, Relative, Scene, SceneId, Stroke, Text, Transform,
 };
 
 const CONTRACT_EXAMPLE: &str = r##"{
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "k3v9q2xa",
   "elements": [
     {
@@ -176,11 +175,11 @@ fn every_kind() -> Vec<Element> {
             )),
         )]),
         Element::new(
-            ElementId::new("stack", 1),
+            ElementId::new("column", 1),
             at(100, 100),
-            ElementKind::Stack(Stack::new(
-                StackDirection::Column,
-                StackAlign::Start,
+            ElementKind::Group(ff2_core::Group::run(
+                ff2_core::Direction::Column,
+                ff2_core::Ratio::from_ten_thousandths(0),
                 px(24),
                 true,
             )),
@@ -258,7 +257,7 @@ fn relative_placement_snapshot_and_round_trip() {
 }
 
 fn scene_text(elements: &str) -> String {
-    format!(r#"{{"schema_version": 3, "id": "abc", "elements": [{elements}]}}"#)
+    format!(r#"{{"schema_version": 4, "id": "abc", "elements": [{elements}]}}"#)
 }
 
 const RECT_FIELDS: &str = r##""w": 1, "h": 1, "fill": "#ffffffff", "corner_radius": 0"##;
@@ -314,7 +313,7 @@ fn an_unknown_kind_is_invalid() {
 }
 
 #[test]
-fn only_groups_and_stacks_have_children() {
+fn only_groups_have_children() {
     let inner = format!(r#"{{"id": "rect2", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}}}"#);
     let outer = format!(
         r#"{{"id": "rect1", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}, "children": [{inner}]}}"#
@@ -444,6 +443,75 @@ fn paths_and_arrows() -> Vec<Element> {
 #[test]
 fn paths_and_arrows_snapshot_and_round_trip() {
     let text = write_scene(&scene_of(paths_and_arrows()));
+    insta::assert_snapshot!(text);
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+}
+
+fn ratio(value: f64) -> ff2_core::Ratio {
+    ff2_core::Ratio::from_f64(value).unwrap()
+}
+
+fn auto(align: Option<(f64, f64)>) -> Placement {
+    Placement::Auto {
+        align: align.map(|(x, y)| (ratio(x), ratio(y))),
+    }
+}
+
+fn rel(fraction: f64, offset: i32) -> ff2_core::Length {
+    ff2_core::Length::Rel {
+        fraction: ratio(fraction),
+        offset: px(offset),
+    }
+}
+
+/// Feature 011: sized groups, padding, alignment, automatic placement and relative lengths.
+fn layout_v2() -> Vec<Element> {
+    let fill = Color::from_rgba8(10, 20, 30, 255);
+    let card = Group::default()
+        .with_size(Some(px(800).into()), Some(px(400).into()))
+        .with_padding(px(40));
+    let column = Group::run(ff2_core::Direction::Column, ratio(0.0), px(12), false)
+        .with_align((ratio(0.0), ratio(0.25)));
+    vec![
+        Element::new(
+            ElementId::new("group", 1),
+            Placement::at(px(100), px(100)),
+            ElementKind::Group(card),
+        )
+        .with_children(vec![
+            Element::new(
+                ElementId::new("rect", 1),
+                auto(None),
+                ElementKind::Rect(Rect::new(
+                    (ff2_core::Length::FILL, rel(1.0, -40)),
+                    fill,
+                    None,
+                    Coord::ZERO,
+                )),
+            ),
+            Element::new(
+                ElementId::new("text", 1),
+                auto(Some((1.0, 0.0))),
+                ElementKind::Text(Text::new("corner")),
+            ),
+        ]),
+        Element::new(
+            ElementId::new("column", 1),
+            auto(None),
+            ElementKind::Group(column),
+        )
+        .with_children(vec![Element::new(
+            ElementId::new("img", 1),
+            Placement::origin(),
+            ElementKind::Image(Image::new("a.png", None, None).sized(Some(rel(0.5, 0)), None)),
+        )]),
+    ]
+}
+
+#[test]
+fn layout_v2_snapshot_and_round_trip() {
+    let text = write_scene(&scene_of(layout_v2()));
     insta::assert_snapshot!(text);
     let parsed = parse_scene("demo", &text).unwrap();
     assert_eq!(write_scene(&parsed), text);

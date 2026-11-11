@@ -3,6 +3,7 @@ import {
   CircleIcon,
   CodeIcon,
   CursorIcon,
+  GearSixIcon,
   ImageIcon,
   type Icon,
   LineSegmentIcon,
@@ -13,6 +14,7 @@ import {
   RectangleIcon,
   TextTIcon,
 } from "@phosphor-icons/react";
+import { send } from "../connection/client";
 import type { Tool } from "../connection/generated/Tool";
 import { useEditor } from "../connection/store";
 import { openNewDrawing } from "./NewDrawingDialog";
@@ -104,6 +106,16 @@ export function ToolBar() {
       </div>
       <div className="flex min-w-[256px] items-center justify-end gap-2">
         <ProblemsButton />
+        <button
+          type="button"
+          data-testid="project-settings"
+          title="Project settings (opens project.toml)"
+          aria-label="Project settings"
+          onClick={() => send({ type: "open_project_settings" })}
+          className="grid h-[28px] w-8 place-items-center rounded-sm text-neutral-300 hover:bg-neutral-800"
+        >
+          <GearSixIcon size={14} />
+        </button>
         <UnavailableButton icon={MagnifyingGlassIcon} text="Commands" />
         <UnavailableButton icon={PlayIcon} text="Present" />
       </div>

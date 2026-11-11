@@ -415,8 +415,22 @@ fn write_defaults(document: &mut DocumentMut, defaults: &Defaults) {
 pub fn new_manifest_text(scene_name: &str, settings: &Settings) -> String {
     let (width, height) = settings.resolution;
     let defaults = &settings.defaults;
-    format!(
-        "schema_version = {SCHEMA_VERSION}\nresolution = [{width}, {height}]\nscenes = [\"{scene_name}\"]\nfont_paths = []\n\n[defaults]\nbackground = \"{}\"\nfill = \"{}\"\nstroke_width = {}\ncorner_radius = {}\n",
-        defaults.background, defaults.fill, defaults.stroke_width, defaults.corner_radius,
-    )
+    let mut text = format!(
+        "schema_version = {SCHEMA_VERSION}\nresolution = [{width}, {height}]\nscenes = [\"{scene_name}\"]\nfont_paths = []\n\n[defaults]\nbackground = \"{}\"\nfill = \"{}\"\n",
+        defaults.background, defaults.fill,
+    );
+    if let Some(stroke) = defaults.stroke {
+        text.push_str(&format!("stroke = \"{stroke}\"\n"));
+    }
+    text.push_str(&format!(
+        "stroke_width = {}\ncorner_radius = {}\n",
+        defaults.stroke_width, defaults.corner_radius
+    ));
+    if let Some(color) = defaults.text_color {
+        text.push_str(&format!("text_color = \"{color}\"\n"));
+    }
+    if let Some(theme) = &defaults.syntax_theme {
+        text.push_str(&format!("syntax_theme = \"{theme}\"\n"));
+    }
+    text
 }

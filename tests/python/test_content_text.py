@@ -96,3 +96,22 @@ def test_an_empty_text_has_no_size(console):
 def test_a_member_of_another_kind_is_refused(console):
     console.ok('t = Text("a", x=0, y=0)')
     assert errors(console.run("t.fill"))
+
+
+def test_a_base_style_is_stored_and_resizes_the_text(console, editor):
+    console.ok('t = Text("Hello", x=10, y=20)')
+    small = float(console.value("t.h"))
+    console.ok('t.color = "red"')
+    console.ok("t.size = 120")
+    console.ok('t.font = "DejaVu Sans Mono"')
+    assert float(console.value("t.h")) > small
+    assert console.value("t.color") == "'#ff0000ff'"
+    wait_saved()
+    stored = read_scene(editor.project, "scene-1")["elements"][0]
+    assert (stored["color"], stored["size"], stored["font"]) == ("#ff0000ff", 120, "DejaVu Sans Mono")
+    assert stored["markup"] == "Hello"
+    console.ok("t.size = None")
+    console.ok("t.font = None")
+    assert float(console.value("t.h")) == small
+    assert errors(console.run('t.color = "nope"'))
+    assert errors(console.run("t.size = -1"))

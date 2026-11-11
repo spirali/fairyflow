@@ -31,14 +31,39 @@ font_paths = ["../fonts"]       # relative to the project, or absolute
 [defaults]
 background = "#14151fff"
 fill = "#968ae0ff"
+stroke = "#ffffffff"            # optional; used when an outline width is set
 stroke_width = 0
 corner_radius = 0
 font = "DejaVu Sans"
 code_font = "DejaVu Sans Mono"
+syntax_theme = "base16-ocean.dark"
+text_color = "#ffffffff"
+text_size = 48
 
 [editors]
 svg = "inkscape"
+toml = "gedit"                  # opens project.toml from the settings button
 ```
+
+Every `[defaults]` entry except `background`, `fill`, `stroke_width` and `corner_radius` is
+optional. The gear button in the top bar, or `project.edit()` in the console, opens
+`project.toml` in the program set for `toml` under `[editors]`, or else in the system's default
+program for it. Saved changes apply at once (see [Changes on disk](#changes-on-disk)).
+
+From the console, `project.background = "white"` changes the default background, and
+`scene.background = "green"` gives one scene its own; set it to `None` to use the project's again.
+A scene's own background is stored in its scene file.
+
+## Creating a project
+
+`ff2 open` on a folder without a project asks before creating one, and asks for a theme:
+
+- **dark** (the default): a dark background with white text;
+- **light**: a white background with black shapes, outlines and text, and code highlighting meant
+  for a light background.
+
+Without a terminal, pass `--yes` to create the project without asking. `--theme dark` or
+`--theme light` picks the theme without asking.
 
 ## Scene files
 

@@ -27,7 +27,13 @@ fn a_movement_under_four_screen_pixels_makes_a_default_rectangle() {
     let ff2_core::ElementKind::Rect(rect) = scene.elements()[0].kind() else {
         panic!("expected a rectangle");
     };
-    assert_eq!((rect.w().to_f64(), rect.h().to_f64()), (200.0, 100.0));
+    assert_eq!(
+        (
+            rect.w().px().unwrap().to_f64(),
+            rect.h().px().unwrap().to_f64()
+        ),
+        (200.0, 100.0)
+    );
     assert_eq!(rect_position(&session, "rect1").0, 507.0);
 }
 

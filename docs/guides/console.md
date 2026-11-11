@@ -53,10 +53,20 @@ Every command starts with these names:
 | `slide` | The slide's own box, for relations |
 | `playhead` | Where the current scene is shown |
 | `cue()`, `grid()` | Add a cue, copy an element into a grid |
+| `Collection(…)` | Several elements as one, to set a member on all of them |
 | `undo()`, `redo()` | Step the undo history, as Ctrl+Z and Ctrl+Shift+Z do |
 | `reload_prologue()` | Run `prologue.py` again after editing it |
 | `Rect`, `Text`, … | Element constructors |
 | `rect3`, `title`, … | Every element ID and name of the current scene |
+
+`scene.find(predicate)` searches the top-level elements, and `scene.find(predicate, deep=True)`
+also searches inside groups, rows and columns. `scene.all_elements` and `group.descendants` list nested
+elements too:
+
+```python
+texts = scene.find(lambda e: e.kind == "text", deep=True)
+texts.color = "white"
+```
 
 Element IDs and names become names from the next command on. Within one cell, use the value a
 constructor returns. See the [API reference](../reference/index.md) for everything else.

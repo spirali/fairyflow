@@ -10,7 +10,7 @@ from conftest import start_editor, stop_editor
 
 def run_cli(*arguments):
     return subprocess.run(
-        [sys.executable, "-m", "ff2", "open", *map(str, arguments), "--no-browser"],
+        [sys.executable, "-m", "ff2", "open", *map(str, arguments), "--no-browser", "--yes"],
         capture_output=True,
         text=True,
         timeout=30,
@@ -75,3 +75,49 @@ def test_a_too_new_project_is_refused(tmp_path):
     assert result.returncode == 1
     assert "newer" in result.stderr
     assert (project / "project.toml").read_text() == manifest
+
+
+# ---- Creating a project ------------------------------------------------------
+
+
+def test_a_missing_project_is_not_created_without_a_terminal_or_yes(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-m", "ff2", "open", str(tmp_path / "talk"), "--no-browser"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        stdin=subprocess.DEVNULL,
+    )
+    assert result.returncode == 1
+    assert "--yes" in result.stderr
+    assert not (tmp_path / "talk").exists()
+
+
+def test_yes_and_a_theme_create_a_light_project(tmp_path):
+    from ff2.__main__ import create_if_missing
+
+    assert create_if_missing(tmp_path / "talk", True, "light")
+    manifest = (tmp_path / "talk" / "project.toml").read_text()
+    assert 'background = "#ffffffff"' in manifest
+    assert 'fill = "#000000ff"' in manifest
+    assert 'text_color = "#000000ff"' in manifest
+    assert (tmp_path / "talk" / "scenes").is_dir()
+
+
+def test_the_prompt_asks_to_create_and_for_a_theme(tmp_path, monkeypatch):
+    from ff2 import __main__ as cli
+
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
+    answers = iter(["", "blue", "light"])
+    monkeypatch.setattr("builtins.input", lambda _question: next(answers))
+    assert cli.create_if_missing(tmp_path / "talk", False, None)
+    assert 'background = "#ffffffff"' in (tmp_path / "talk" / "project.toml").read_text()
+
+
+def test_answering_no_creates_nothing(tmp_path, monkeypatch):
+    from ff2 import __main__ as cli
+
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr("builtins.input", lambda _question: "n")
+    assert not cli.create_if_missing(tmp_path / "talk", False, None)
+    assert not (tmp_path / "talk").exists()

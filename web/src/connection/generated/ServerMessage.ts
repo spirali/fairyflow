@@ -8,6 +8,7 @@ import type { FileStatusRow } from "./FileStatusRow";
 import type { NoticeAction } from "./NoticeAction";
 import type { NoticeLevel } from "./NoticeLevel";
 import type { Overlay } from "./Overlay";
+import type { PanelView } from "./PanelView";
 import type { Problem } from "./Problem";
 import type { SceneRow } from "./SceneRow";
 import type { SegmentRow } from "./SegmentRow";
@@ -18,7 +19,12 @@ export type ServerMessage = { "type": "state", project_name: string, scenes: Arr
 /**
  * The path or arrow in node editing, if any.
  */
-node_edit: string | null, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "edit_hint", text: string | null, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, overlay: Overlay | null, } | { "type": "notice", level: NoticeLevel, text: string, action: NoticeAction | null, } | { "type": "refused", request: string, reason: string, } | { "type": "session_replaced" } | { "type": "console_line", kind: ConsoleLineKind, text: string, } | { "type": "console_state", state: ConsoleStateName, } | { "type": "console_finished", ok: boolean, } | { "type": "console_preview", bounds: Array<ElementBounds>, } | { "type": "console_completions", from: number, items: Array<string>, } | { "type": "console_history", scene: string, entries: Array<string>, } | { "type": "prologue_question", path: string, } | { "type": "hit_result", id: string | null, } | { "type": "editor_opened", id: string, kind: string, source: string, language: string, languages: Array<string>, } | { "type": "editor_error", problem: EditorProblem | null, } | { "type": "editor_closed" } | { "type": "file_status", files: Array<FileStatusRow>, } | { "type": "problems", items: Array<Problem>, } | { "type": "confirm_program", request: number, id: string | null, extension: string, program: Array<string>, origin: ConfirmOrigin, 
+node_edit: string | null, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "edit_hint", text: string | null, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, overlay: Overlay | null, } | { "type": "notice", level: NoticeLevel, text: string, action: NoticeAction | null, } | { "type": "refused", request: string, reason: string, } | { "type": "session_replaced" } | { "type": "console_line", kind: ConsoleLineKind, text: string, } | { "type": "console_state", state: ConsoleStateName, } | { "type": "console_finished", ok: boolean, } | { "type": "console_preview", bounds: Array<ElementBounds>, } | { "type": "console_completions", from: number, items: Array<string>, } | { "type": "console_history", scene: string, entries: Array<string>, } | { "type": "prologue_question", path: string, } | { "type": "hit_result", id: string | null, 
+/**
+ * When picking: the tag or code line under the pointer, as a console expression
+ * such as `code1.tag("ret")` or `code1.line(3)`.
+ */
+part: string | null, } | { "type": "properties", view: PanelView, } | { "type": "property_error", request: number, text: string, } | { "type": "property_applied", request: number, } | { "type": "editor_opened", id: string, kind: string, source: string, language: string, languages: Array<string>, } | { "type": "editor_error", problem: EditorProblem | null, } | { "type": "editor_closed" } | { "type": "file_status", files: Array<FileStatusRow>, } | { "type": "problems", items: Array<Problem>, } | { "type": "confirm_program", request: number, id: string | null, extension: string, program: Array<string>, origin: ConfirmOrigin, 
 /**
  * Where the element is on the slide, when asked from the canvas.
  */

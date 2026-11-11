@@ -443,8 +443,10 @@ impl Builder<'_> {
                     )),
                 }
             }
-            ResolvedKind::Text { markup } => {
-                let prepared = self.context.prepared_text(markup, defaults);
+            ResolvedKind::Text { text } => {
+                let prepared = self
+                    .context
+                    .prepared_text(text.markup(), &text.defaults_for(defaults));
                 (!prepared.lines.is_empty()).then(|| {
                     self.text_node(id, element, (origin_x, origin_y), prepared.lines.clone())
                 })
@@ -477,13 +479,6 @@ impl Builder<'_> {
                 };
                 Some(group_node(id, node_box, local.opacity, false, nested(self)))
             }
-            ResolvedKind::Stack => {
-                let node_box = shape_box(
-                    (element.local.x, element.local.y),
-                    Bounds::new(0.0, 0.0, size.w, size.h),
-                );
-                Some(group_node(id, node_box, 1.0, false, nested(self)))
-            }
         }
     }
 }
@@ -508,7 +503,7 @@ fn display_scene(context: &RenderContext, resolved: &ResolvedScene, settings: &S
     build::scene(
         f64::from(width),
         f64::from(height),
-        color(settings.defaults.background),
+        color(resolved.background.unwrap_or(settings.defaults.background)),
         nodes,
     )
 }

@@ -245,7 +245,7 @@ def start(source: str, prologue: str | None = None) -> Session:
     log = folder / "editor.log"
     with open(log, "w") as log_file:
         process = subprocess.Popen(
-            [sys.executable, "-m", "ff2", "open", str(project), "--no-browser"],
+            [sys.executable, "-m", "ff2", "open", str(project), "--no-browser", "--yes"],
             stdout=subprocess.PIPE,
             stderr=log_file,
             text=True,

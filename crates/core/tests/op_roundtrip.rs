@@ -7,8 +7,8 @@ use ff2_core::model::Defaults;
 use ff2_core::{
     Anchor, Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group,
     History, Image, Key, Lifetime, Line, Op, Part, Placement, Property, Ratio, Rect, Reference,
-    Relative, Scene, SceneId, Segment, SegmentId, Settings, Stack, StackAlign, StackDirection,
-    Stroke, Text, Transaction, Transform, Value,
+    Relative, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text, Transaction, Transform,
+    Value,
 };
 use ff2_core::{Node, Path, Shape};
 use proptest::prelude::*;
@@ -101,16 +101,16 @@ fn group_kind() -> ElementKind {
     ElementKind::Group(Group::default())
 }
 
-fn stack_kind() -> ElementKind {
-    ElementKind::Stack(Stack::new(
-        StackDirection::Row,
-        StackAlign::Center,
+fn column_kind() -> ElementKind {
+    ElementKind::Group(ff2_core::Group::run(
+        ff2_core::Direction::Row,
+        ff2_core::Ratio::from_ten_thousandths(5000),
         Coord::from_pixels(4),
         true,
     ))
 }
 
-/// A tree with a group and a stack at the top level and a group inside a group.
+/// A tree with a group and a row at the top level and a group inside a group.
 fn nested_elements() -> Vec<Element> {
     let mut elements: Vec<Element> = (0..4).map(|i| rect_element(i, 100, 100)).collect();
     elements.push(
@@ -121,7 +121,7 @@ fn nested_elements() -> Vec<Element> {
         ]),
     );
     elements.push(
-        Element::new(ElementId::new("stack", 1), at(0, 0), stack_kind())
+        Element::new(ElementId::new("row", 1), at(0, 0), column_kind())
             .with_children(vec![rect_element(12, 0, 0)]),
     );
     elements.push(Element::new(
@@ -147,7 +147,7 @@ fn any_element_id() -> impl Strategy<Value = ElementId> + Clone {
         (0u64..8).prop_map(|n| ElementId::new("rect", n)),
         (10u64..13).prop_map(|n| ElementId::new("rect", n)),
         (1u64..3).prop_map(|n| ElementId::new("group", n)),
-        Just(ElementId::new("stack", 1)),
+        Just(ElementId::new("row", 1)),
         Just(ElementId::new("arrow", 1)),
         Just(ElementId::new("path", 1)),
     ]
@@ -157,7 +157,7 @@ fn any_parent() -> impl Strategy<Value = Option<ElementId>> {
     prop_oneof![
         Just(None),
         (1u64..3).prop_map(|n| Some(ElementId::new("group", n))),
-        Just(Some(ElementId::new("stack", 1))),
+        Just(Some(ElementId::new("row", 1))),
         Just(Some(ElementId::new("rect", 1))),
     ]
 }
@@ -184,6 +184,13 @@ fn any_placement() -> impl Strategy<Value = Placement> {
     let own = prop_oneof![Just(Anchor::Left), Just(Anchor::Start)];
     prop_oneof![
         (any::<i32>(), any::<i32>()).prop_map(|(x, y)| at(x, y)),
+        Just(Placement::Auto { align: None }),
+        (-1i32..12000, any::<i16>()).prop_map(|(x, y)| Placement::Auto {
+            align: Some((
+                Ratio::from_ten_thousandths(x),
+                Ratio::from_ten_thousandths(i32::from(y)),
+            )),
+        }),
         (reference, anchor, own, any::<i16>()).prop_map(|(reference, anchor, own_anchor, dx)| {
             Placement::Relative(Relative {
                 own_anchor,
@@ -219,7 +226,20 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
             .prop_map(|m| ElementKind::Code(Code::new(m, "rust", None, None, None))),
         Just(ElementKind::Image(Image::new("a.png", None, None))),
         Just(group_kind()),
-        Just(stack_kind()),
+        Just(column_kind()),
+        any_group(),
+        (-2i32..20000, -500i32..500).prop_map(|(f, offset)| ElementKind::Rect(Rect::new(
+            (
+                ff2_core::Length::Rel {
+                    fraction: Ratio::from_ten_thousandths(f),
+                    offset: Coord::from_hundredths(offset),
+                },
+                Coord::from_pixels(5),
+            ),
+            Color::from_rgba8(1, 2, 3, 255),
+            None,
+            Coord::ZERO,
+        ))),
         (-5000i32..5000, any::<bool>()).prop_map(|(bend, closed)| path_kind(bend, closed)),
         (
             prop_oneof![Just(0i32), Just(-2500), Just(7)],
@@ -237,6 +257,55 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
         )
             .prop_map(|(bend, head, gap, end)| arrow_kind(end, bend, head, gap)),
     ]
+}
+
+/// Groups with every combination of direction, alignment, size and padding, valid or not.
+fn any_group() -> impl Strategy<Value = ElementKind> {
+    let direction = prop_oneof![
+        Just(None),
+        Just(Some(ff2_core::Direction::Row)),
+        Just(Some(ff2_core::Direction::Column)),
+    ];
+    let length = prop_oneof![
+        Just(None),
+        (-100i32..90000).prop_map(|v| Some(ff2_core::Length::Px(Coord::from_hundredths(v)))),
+        (0i32..10000).prop_map(|f| Some(ff2_core::Length::Rel {
+            fraction: Ratio::from_ten_thousandths(f),
+            offset: Coord::ZERO,
+        })),
+    ];
+    (
+        direction,
+        -1i32..10001,
+        length.clone(),
+        length,
+        -100i32..5000,
+        -1i32..3000,
+        any::<bool>(),
+    )
+        .prop_map(|(direction, align, w, h, padding, gap, reserve)| {
+            let mut group = Group::default()
+                .with_direction(direction)
+                .with_align((
+                    Ratio::from_ten_thousandths(align),
+                    Ratio::from_ten_thousandths(5000),
+                ))
+                .with_size(w, h)
+                .with_padding(Coord::from_hundredths(padding));
+            if direction.is_some() {
+                let cross = group.cross_align();
+                group = Group::run(
+                    direction.unwrap(),
+                    cross,
+                    Coord::from_hundredths(gap),
+                    reserve,
+                )
+                .with_align(group.align())
+                .with_size(w, h)
+                .with_padding(Coord::from_hundredths(padding));
+            }
+            ElementKind::Group(group)
+        })
 }
 
 fn any_transform() -> impl Strategy<Value = Transform> {
@@ -410,6 +479,12 @@ fn any_op() -> impl Strategy<Value = Op> {
         scene.clone().prop_map(|id| Op::RemoveScene { id }),
         (scene.clone(), 0usize..5).prop_map(|(id, index)| Op::MoveScene { id, index }),
         (scene.clone(), scene_name).prop_map(|(id, name)| Op::RenameScene { id, name }),
+        (scene.clone(), proptest::option::of(any::<u8>())).prop_map(|(id, shade)| {
+            Op::SetSceneBackground {
+                id,
+                background: shade.map(|v| Color::from_rgba8(v, v, v, 255)),
+            }
+        }),
         (any::<u8>(), any::<i32>()).prop_map(|(n, x)| Op::ReplaceScene {
             scene: Scene::new(
                 scene_id(n),

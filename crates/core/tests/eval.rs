@@ -5,8 +5,7 @@ use ff2_core::model::Defaults;
 use ff2_core::{
     Anchor, Bounds, Code, Color, Coord, Diagnostic, Document, Element, ElementId, ElementKind,
     Ellipse, Group, Image, Line, Op, OpError, Part, Placement, Ratio, Rect, Reference, Relative,
-    Scene, SceneId, Settings, Stack, StackAlign, StackDirection, Stroke, TagMetrics, Text,
-    TextMetrics, Transform, evaluate,
+    Scene, SceneId, Settings, Stroke, TagMetrics, Text, TextMetrics, Transform, evaluate,
 };
 use std::sync::Arc;
 
@@ -454,7 +453,7 @@ fn a_child_related_to_a_sibling_is_not_a_cycle() {
 }
 
 #[test]
-fn a_child_related_to_its_own_group_is_a_cycle() {
+fn a_child_related_to_its_own_unsized_group_is_refused_with_the_fix() {
     let invalid = scene(vec![group(
         1,
         at(0, 0),
@@ -466,10 +465,10 @@ fn a_child_related_to_its_own_group_is_a_cycle() {
             10,
         )],
     )]);
-    assert!(matches!(
+    assert_eq!(
         invalid.validate(),
-        Err(OpError::ReferenceCycle(_))
-    ));
+        Err(OpError::NeedsFixedSize("group1".to_string()))
+    );
 }
 
 #[test]
@@ -515,6 +514,41 @@ fn a_direct_cycle_is_refused_during_apply() {
 }
 
 #[test]
+fn making_a_group_automatic_is_refused_when_it_closes_a_cycle() {
+    // rect3 follows rect2 inside group2, so group1's size depends on where rect2 is; centering
+    // group1 would make rect2's position depend on group1's size.
+    let mut document = Document::new(
+        Settings::default(),
+        vec![scene(vec![group(
+            1,
+            at(0, 0),
+            Transform::identity(),
+            vec![
+                rect(3, relation(Anchor::Left, rect_id(2), Anchor::Center), 1, 1),
+                group(
+                    2,
+                    at(5, 5),
+                    Transform::identity(),
+                    vec![rect(2, at(2, 2), 2, 2)],
+                ),
+            ],
+        )])],
+    )
+    .unwrap();
+    let before = document.clone();
+    let result = document.apply(Op::SetPlacement {
+        scene: SceneId::parse("abc").unwrap(),
+        id: group_id(1),
+        placement: Placement::Auto { align: None },
+    });
+    assert!(
+        matches!(result, Err(OpError::ReferenceCycle(_))),
+        "{result:?}"
+    );
+    assert_eq!(document, before);
+}
+
+#[test]
 fn a_very_long_chain_is_refused_instead_of_overflowing() {
     // Each element depends on the next, so resolving the first walks the whole chain.
     let mut elements: Vec<Element> = (0..5000)
@@ -548,20 +582,20 @@ fn removing_a_referenced_element_is_refused() {
     assert!(matches!(result, Err(OpError::StillReferenced(..))));
 }
 
-fn stack(direction: StackDirection, align: StackAlign, children: Vec<Element>) -> Element {
+fn run(direction: ff2_core::Direction, align: ff2_core::Ratio, children: Vec<Element>) -> Element {
     Element::new(
-        ElementId::new("stack", 1),
+        ElementId::new("column", 1),
         at(100, 100),
-        ElementKind::Stack(Stack::new(direction, align, px(10), true)),
+        ElementKind::Group(ff2_core::Group::run(direction, align, px(10), true)),
     )
     .with_children(children)
 }
 
 #[test]
-fn a_column_stack_lays_out_its_children() {
-    let out = resolve(vec![stack(
-        StackDirection::Column,
-        StackAlign::Center,
+fn a_column_lays_out_its_children() {
+    let out = resolve(vec![run(
+        ff2_core::Direction::Column,
+        ff2_core::Ratio::from_ten_thousandths(5000),
         vec![rect(1, at(999, 999), 100, 20), rect(2, at(0, 0), 40, 30)],
     )]);
     assert_close(
@@ -573,16 +607,16 @@ fn a_column_stack_lays_out_its_children() {
         (130.0, 130.0, 40.0, 30.0),
     );
     assert_close(
-        out.bounds_of(&ElementId::new("stack", 1)).unwrap(),
+        out.bounds_of(&ElementId::new("column", 1)).unwrap(),
         (100.0, 100.0, 100.0, 60.0),
     );
 }
 
 #[test]
-fn a_row_stack_aligns_to_the_end() {
-    let out = resolve(vec![stack(
-        StackDirection::Row,
-        StackAlign::End,
+fn a_row_aligns_to_the_end() {
+    let out = resolve(vec![run(
+        ff2_core::Direction::Row,
+        ff2_core::Ratio::from_ten_thousandths(10000),
         vec![rect(1, at(0, 0), 10, 50), rect(2, at(0, 0), 10, 20)],
     )]);
     assert_close(
@@ -801,10 +835,10 @@ fn with_a_stored_pivot_a_child_of_a_turned_group_may_relate_outside() {
 }
 
 #[test]
-fn a_column_stack_aligns_to_start() {
-    let out = resolve(vec![stack(
-        StackDirection::Column,
-        StackAlign::Start,
+fn a_column_aligns_to_start() {
+    let out = resolve(vec![run(
+        ff2_core::Direction::Column,
+        ff2_core::Ratio::from_ten_thousandths(0),
         vec![rect(1, at(0, 0), 100, 20), rect(2, at(0, 0), 40, 30)],
     )]);
     assert_close(
@@ -814,10 +848,10 @@ fn a_column_stack_aligns_to_start() {
 }
 
 #[test]
-fn a_row_stack_centers_across_its_axis() {
-    let out = resolve(vec![stack(
-        StackDirection::Row,
-        StackAlign::Center,
+fn a_row_centers_across_its_axis() {
+    let out = resolve(vec![run(
+        ff2_core::Direction::Row,
+        ff2_core::Ratio::from_ten_thousandths(5000),
         vec![rect(1, at(0, 0), 10, 50), rect(2, at(0, 0), 10, 20)],
     )]);
     assert_close(
@@ -827,30 +861,34 @@ fn a_row_stack_centers_across_its_axis() {
 }
 
 #[test]
-fn a_stack_without_children_has_no_size() {
-    let out = resolve(vec![stack(StackDirection::Row, StackAlign::Start, vec![])]);
+fn a_run_without_children_has_no_size() {
+    let out = resolve(vec![run(
+        ff2_core::Direction::Row,
+        ff2_core::Ratio::from_ten_thousandths(0),
+        vec![],
+    )]);
     assert_close(
-        out.bounds_of(&ElementId::new("stack", 1)).unwrap(),
+        out.bounds_of(&ElementId::new("column", 1)).unwrap(),
         (100.0, 100.0, 0.0, 0.0),
     );
 }
 
 #[test]
-fn stacks_nest() {
+fn rows_and_columns_nest() {
     let inner = Element::new(
-        ElementId::new("stack", 2),
+        ElementId::new("column", 2),
         at(0, 0),
-        ElementKind::Stack(Stack::new(
-            StackDirection::Row,
-            StackAlign::Start,
+        ElementKind::Group(ff2_core::Group::run(
+            ff2_core::Direction::Row,
+            ff2_core::Ratio::from_ten_thousandths(0),
             px(5),
             true,
         )),
     )
     .with_children(vec![rect(1, at(0, 0), 10, 10), rect(2, at(0, 0), 10, 10)]);
-    let out = resolve(vec![stack(
-        StackDirection::Column,
-        StackAlign::Start,
+    let out = resolve(vec![run(
+        ff2_core::Direction::Column,
+        ff2_core::Ratio::from_ten_thousandths(0),
         vec![inner, rect(3, at(0, 0), 10, 10)],
     )]);
     assert_close(
@@ -960,5 +998,406 @@ fn an_image_without_pixels_at_hand_is_hit_everywhere_inside() {
     assert!(
         missing.hit_test(40.0, 40.0, &Fake).is_some(),
         "the placeholder stays clickable"
+    );
+}
+
+fn fraction(x: f64, y: f64) -> Anchor {
+    Anchor::Fraction(Ratio::from_f64(x).unwrap(), Ratio::from_f64(y).unwrap())
+}
+
+#[test]
+fn fraction_anchors_match_named_ones_and_interpolate() {
+    // The target spans x 100..300 and y 100..200. The element is 20 by 10.
+    let cases = [
+        (fraction(0.0, 0.0), (100.0, 100.0)),
+        (fraction(0.5, 0.5), (200.0, 150.0)),
+        (fraction(1.0, 1.0), (300.0, 200.0)),
+        (fraction(0.25, 0.1), (150.0, 110.0)),
+    ];
+    for (anchor, (x, y)) in cases {
+        let out = resolve(vec![
+            rect(1, at(100, 100), 200, 100),
+            rect(2, relation(Anchor::TopLeft, rect_id(1), anchor), 20, 10),
+        ]);
+        assert_close(out.bounds_of(&rect_id(2)).unwrap(), (x, y, 20.0, 10.0));
+    }
+    // As an own anchor: the element's quarter point lands on the target's.
+    let out = resolve(vec![
+        rect(1, at(100, 100), 200, 100),
+        rect(
+            2,
+            relation(fraction(0.25, 0.0), rect_id(1), fraction(0.25, 0.0)),
+            20,
+            10,
+        ),
+    ]);
+    assert_close(
+        out.bounds_of(&rect_id(2)).unwrap(),
+        (145.0, 100.0, 20.0, 10.0),
+    );
+}
+
+#[test]
+fn a_fraction_anchor_is_stored_as_a_pair() {
+    let text = serde_json::to_string(&fraction(0.25, 1.0)).unwrap();
+    assert_eq!(text, r#"{"fraction":[0.25,1]}"#);
+    let back: Anchor = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, fraction(0.25, 1.0));
+}
+
+// ---- Feature 011, US1: automatic placement ------------------------------------------------
+
+fn auto() -> Placement {
+    Placement::Auto { align: None }
+}
+
+fn auto_at(x: f64, y: f64) -> Placement {
+    Placement::Auto {
+        align: Some((Ratio::from_f64(x).unwrap(), Ratio::from_f64(y).unwrap())),
+    }
+}
+
+fn column(n: u64, placement: Placement, gap: i32, children: Vec<Element>) -> Element {
+    Element::new(
+        ElementId::new("column", n),
+        placement,
+        ElementKind::Group(Group::run(
+            ff2_core::Direction::Column,
+            Ratio::from_ten_thousandths(5000),
+            px(gap),
+            true,
+        )),
+    )
+    .with_children(children)
+}
+
+#[test]
+fn a_top_level_automatic_element_is_centered_on_the_slide() {
+    let out = resolve(vec![rect(1, auto(), 100, 50)]);
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (910.0, 515.0, 100.0, 50.0),
+    );
+}
+
+#[test]
+fn an_own_alignment_places_it_by_fractions_of_the_slide() {
+    let out = resolve(vec![rect(1, auto_at(0.0, 1.0), 100, 50)]);
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (0.0, 1030.0, 100.0, 50.0),
+    );
+}
+
+#[test]
+fn an_automatic_column_is_centered_and_stays_centered_when_a_child_grows() {
+    let children = |w: i32| vec![rect(1, auto(), w, 80), rect(2, auto(), 100, 80)];
+    let out = resolve(vec![column(1, auto(), 20, children(200))]);
+    assert_close(
+        out.bounds_of(&ElementId::new("column", 1)).unwrap(),
+        (860.0, 450.0, 200.0, 180.0),
+    );
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (860.0, 450.0, 200.0, 80.0),
+    );
+    assert_close(
+        out.bounds_of(&rect_id(2)).unwrap(),
+        (910.0, 550.0, 100.0, 80.0),
+    );
+    let out = resolve(vec![column(1, auto(), 20, children(600))]);
+    assert_close(
+        out.bounds_of(&ElementId::new("column", 1)).unwrap(),
+        (660.0, 450.0, 600.0, 180.0),
+    );
+}
+
+#[test]
+fn a_free_groups_automatic_child_sits_at_the_groups_alignment() {
+    let group = Element::new(
+        group_id(1),
+        at(100, 100),
+        ElementKind::Group(Group::default()),
+    )
+    .with_children(vec![rect(1, at(0, 0), 400, 200), rect(2, auto(), 100, 50)]);
+    let out = resolve(vec![group]);
+    assert_close(
+        out.bounds_of(&rect_id(2)).unwrap(),
+        (250.0, 175.0, 100.0, 50.0),
+    );
+    assert_close(
+        out.bounds_of(&group_id(1)).unwrap(),
+        (100.0, 100.0, 400.0, 200.0),
+    );
+}
+
+#[test]
+fn a_childs_own_alignment_overrides_the_cross_axis_of_a_column() {
+    let out = resolve(vec![column(
+        1,
+        at(0, 0),
+        0,
+        vec![
+            rect(1, at(0, 0), 200, 10),
+            rect(2, auto_at(1.0, 0.0), 50, 10),
+        ],
+    )]);
+    assert_close(
+        out.bounds_of(&rect_id(2)).unwrap(),
+        (150.0, 10.0, 50.0, 10.0),
+    );
+}
+
+// ---- Feature 011, US2: sized groups, padding and overlays ---------------------------------
+
+fn sized(w: Option<i32>, h: Option<i32>, padding: i32) -> Group {
+    Group::default()
+        .with_size(w.map(|v| px(v).into()), h.map(|v| px(v).into()))
+        .with_padding(px(padding))
+}
+
+#[test]
+fn a_sized_groups_box_does_not_depend_on_its_children() {
+    let group = Element::new(
+        group_id(1),
+        at(100, 100),
+        ElementKind::Group(sized(Some(800), Some(400), 0)),
+    )
+    .with_children(vec![rect(1, at(-50, 20), 2000, 10)]);
+    let out = resolve(vec![group]);
+    assert_close(
+        out.bounds_of(&group_id(1)).unwrap(),
+        (100.0, 100.0, 800.0, 400.0),
+    );
+}
+
+#[test]
+fn automatic_children_align_inside_the_padded_box() {
+    let card = |align: (f64, f64)| {
+        let group = sized(Some(800), Some(400), 40).with_align((
+            Ratio::from_f64(align.0).unwrap(),
+            Ratio::from_f64(align.1).unwrap(),
+        ));
+        Element::new(group_id(1), at(100, 100), ElementKind::Group(group))
+            .with_children(vec![rect(1, auto(), 100, 50)])
+    };
+    let out = resolve(vec![card((0.5, 0.5))]);
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (450.0, 275.0, 100.0, 50.0),
+    );
+    let out = resolve(vec![card((0.0, 0.0))]);
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (140.0, 140.0, 100.0, 50.0),
+    );
+    let out = resolve(vec![card((1.0, 1.0))]);
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (760.0, 410.0, 100.0, 50.0),
+    );
+}
+
+#[test]
+fn an_unsized_group_overlays_its_automatic_children() {
+    // Explicit rect at (0, 0) 300 × 100; automatic ones 200 × 50 and 100 × 150 overlay on top.
+    let group = Element::new(
+        group_id(1),
+        at(10, 10),
+        ElementKind::Group(sized(None, None, 10)),
+    )
+    .with_children(vec![
+        rect(1, at(0, 0), 300, 100),
+        rect(2, auto(), 200, 50),
+        rect(3, auto(), 100, 150),
+    ]);
+    let out = resolve(vec![group]);
+    // Content box: (0, 0, 300, 150); with padding 10 the group is 320 × 170 around it.
+    assert_close(
+        out.bounds_of(&group_id(1)).unwrap(),
+        (0.0, 0.0, 320.0, 170.0),
+    );
+    assert_close(
+        out.bounds_of(&rect_id(2)).unwrap(),
+        (60.0, 60.0, 200.0, 50.0),
+    );
+    assert_close(
+        out.bounds_of(&rect_id(3)).unwrap(),
+        (110.0, 10.0, 100.0, 150.0),
+    );
+}
+
+#[test]
+fn a_sized_column_starts_at_the_top_and_centers_across() {
+    let column = Group::run(
+        ff2_core::Direction::Column,
+        Ratio::from_ten_thousandths(5000),
+        px(10),
+        true,
+    )
+    .with_align((Ratio::from_ten_thousandths(5000), Ratio::ZERO))
+    .with_size(Some(px(600).into()), Some(px(900).into()));
+    let element = Element::new(
+        ElementId::new("column", 1),
+        at(0, 0),
+        ElementKind::Group(column),
+    )
+    .with_children(vec![
+        rect(1, at(0, 0), 200, 100),
+        rect(2, at(0, 0), 100, 100),
+    ]);
+    let out = resolve(vec![element]);
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (200.0, 0.0, 200.0, 100.0),
+    );
+    assert_close(
+        out.bounds_of(&rect_id(2)).unwrap(),
+        (250.0, 110.0, 100.0, 100.0),
+    );
+    let bottom = Group::run(ff2_core::Direction::Column, Ratio::ZERO, px(10), true)
+        .with_align((Ratio::ZERO, Ratio::ONE))
+        .with_size(None, Some(px(900).into()));
+    let element = Element::new(
+        ElementId::new("column", 1),
+        at(0, 0),
+        ElementKind::Group(bottom),
+    )
+    .with_children(vec![
+        rect(1, at(0, 0), 200, 100),
+        rect(2, at(0, 0), 100, 100),
+    ]);
+    let out = resolve(vec![element]);
+    assert_close(
+        out.bounds_of(&rect_id(2)).unwrap(),
+        (0.0, 800.0, 100.0, 100.0),
+    );
+    assert_close(
+        out.bounds_of(&ElementId::new("column", 1)).unwrap(),
+        (0.0, 0.0, 200.0, 900.0),
+    );
+}
+
+#[test]
+fn a_group_sized_on_one_axis_grows_on_the_other() {
+    let group = Element::new(
+        group_id(1),
+        at(0, 0),
+        ElementKind::Group(sized(Some(500), None, 0)),
+    )
+    .with_children(vec![rect(1, auto(), 100, 300)]);
+    let out = resolve(vec![group]);
+    assert_close(
+        out.bounds_of(&group_id(1)).unwrap(),
+        (0.0, 0.0, 500.0, 300.0),
+    );
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (200.0, 0.0, 100.0, 300.0),
+    );
+}
+
+// ---- Feature 011, US3: relative sizes -------------------------------------------------------
+
+fn rel(fraction: f64, offset: i32) -> ff2_core::Length {
+    ff2_core::Length::Rel {
+        fraction: Ratio::from_f64(fraction).unwrap(),
+        offset: px(offset),
+    }
+}
+
+fn rel_rect(n: u64, placement: Placement, w: ff2_core::Length, h: ff2_core::Length) -> Element {
+    Element::new(
+        rect_id(n),
+        placement,
+        ElementKind::Rect(Rect::new(
+            (w, h),
+            Color::from_rgba8(1, 2, 3, 255),
+            None,
+            Coord::ZERO,
+        )),
+    )
+}
+
+#[test]
+fn relative_sizes_fill_a_sized_groups_content_box() {
+    let group = Element::new(
+        group_id(1),
+        at(100, 100),
+        ElementKind::Group(sized(Some(600), Some(300), 20)),
+    )
+    .with_children(vec![
+        rel_rect(1, auto(), rel(1.0, 0), rel(1.0, 0)),
+        rel_rect(2, auto(), rel(0.5, 0), rel(1.0, -40)),
+    ]);
+    let out = resolve(vec![group]);
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (120.0, 120.0, 560.0, 260.0),
+    );
+    assert_close(
+        out.bounds_of(&rect_id(2)).unwrap(),
+        (260.0, 140.0, 280.0, 220.0),
+    );
+}
+
+#[test]
+fn a_fill_background_hugs_the_other_children_plus_padding() {
+    let group = Element::new(
+        group_id(1),
+        at(0, 0),
+        ElementKind::Group(sized(None, None, 20)),
+    )
+    .with_children(vec![
+        rel_rect(1, auto(), rel(1.0, 0), rel(1.0, 0)),
+        rect(2, auto(), 200, 80),
+    ]);
+    let out = resolve(vec![group]);
+    assert_close(
+        out.bounds_of(&group_id(1)).unwrap(),
+        (-20.0, -20.0, 240.0, 120.0),
+    );
+    assert_close(out.bounds_of(&rect_id(1)).unwrap(), (0.0, 0.0, 200.0, 80.0));
+}
+
+#[test]
+fn top_level_relative_sizes_use_the_slide() {
+    let out = resolve(vec![rel_rect(1, at(0, 0), rel(0.5, 0), rel(0.25, 10))]);
+    assert_close(
+        out.bounds_of(&rect_id(1)).unwrap(),
+        (0.0, 0.0, 960.0, 280.0),
+    );
+}
+
+#[test]
+fn a_relative_size_of_nothing_is_reported() {
+    let out = resolve(vec![rel_rect(1, at(0, 0), rel(0.0, 0), rel(1.0, 0))]);
+    assert!(
+        out.diagnostics
+            .iter()
+            .any(|d| matches!(d, Diagnostic::EmptySize { .. }))
+    );
+}
+
+#[test]
+fn a_column_stretches_relative_widths_to_its_widest_child() {
+    let column = Element::new(
+        ElementId::new("column", 1),
+        at(0, 0),
+        ElementKind::Group(Group::run(
+            ff2_core::Direction::Column,
+            Ratio::ZERO,
+            px(0),
+            true,
+        )),
+    )
+    .with_children(vec![
+        rect(1, at(0, 0), 300, 20),
+        rel_rect(2, at(0, 0), rel(1.0, 0), px(10).into()),
+    ]);
+    let out = resolve(vec![column]);
+    assert_close(
+        out.bounds_of(&rect_id(2)).unwrap(),
+        (0.0, 20.0, 300.0, 10.0),
     );
 }

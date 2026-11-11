@@ -340,3 +340,29 @@ def test_history_survives_a_restart(tmp_path):
     assert history(client) == ["a = 1"]
     client.close()
     stop_editor(second)
+
+
+def test_a_scene_background_is_stored_and_undone(console, editor):
+    from conftest import read_scene, wait_saved
+
+    assert console.value("scene.background") == "None"
+    console.ok('scene.background = "green"')
+    assert console.value("scene.background") == "'#008000ff'"
+    wait_saved()
+    assert read_scene(editor.project, "scene-1")["background"] == "#008000ff"
+    console.ok("undo()")
+    assert console.value("scene.background") == "None"
+    console.ok('scene.background = "white"')
+    console.ok("scene.background = None")
+    wait_saved()
+    assert "background" not in read_scene(editor.project, "scene-1")
+    assert [l["text"] for l in console.run('scene.background = "nope"') if l["kind"] == "error"]
+
+
+def test_the_project_background_is_written_to_project_toml(console, editor):
+    from conftest import wait_saved
+
+    console.ok('project.background = "white"')
+    assert console.value("project.background") == "'#ffffffff'"
+    wait_saved()
+    assert 'background = "#ffffffff"' in (editor.project / "project.toml").read_text()

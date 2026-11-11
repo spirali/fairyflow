@@ -152,6 +152,8 @@ pub enum ClientMessage {
     OpenInProgram {
         id: String,
     },
+    /// Opens project.toml in its program (the top bar's settings button).
+    OpenProjectSettings,
     /// Creates a drawing from the dialog, centered on the slide, and opens it.
     NewDrawing {
         name: Option<String>,
@@ -180,6 +182,97 @@ pub enum ClientMessage {
     ArrowToToken {
         tag: String,
     },
+    /// A change from the properties panel, run as a console command.
+    PanelEdit {
+        request: u32,
+        targets: Vec<String>,
+        change: Change,
+    },
+    /// Starts a live preview of a property (a label drag, held arrow keys, a color picker).
+    PanelGestureBegin {
+        targets: Vec<String>,
+        member: String,
+    },
+    PanelGestureUpdate {
+        value: EditValue,
+    },
+    /// Ends the preview by running the last value as one console command.
+    PanelGestureEnd {
+        request: u32,
+    },
+    PanelGestureCancel,
+    /// Asks for the hint an edit would show, without making it.
+    PropertyPreview {
+        targets: Vec<String>,
+        member: String,
+        value: EditValue,
+    },
+    /// While on, canvas clicks answer with `HitResult` (with the part) instead of selecting.
+    PickMode {
+        on: bool,
+    },
+    /// Moves the playhead to the next key of one property.
+    GoPropertyKey {
+        id: String,
+        member: String,
+    },
+}
+
+/// A value typed into the panel.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, TS)]
+#[serde(untagged)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum EditValue {
+    Bool(bool),
+    Number(f64),
+    Pair([f64; 2]),
+    Text(String),
+    /// `None` in the console: unset, automatic, or back to the default.
+    Null(Option<()>),
+}
+
+/// What a panel edit changes. The server turns it into a console command.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum Change {
+    /// `el.member = value`.
+    Set { member: String, value: EditValue },
+    /// An optional property on (with its default) or off (`None`).
+    Switch { member: String, on: bool },
+    /// A length's unit: `px`, `fill` or `relative`.
+    Unit { member: String, unit: String },
+    /// Removes every key of one property.
+    ClearTrack { member: String },
+    /// Changes a relation: its anchor on the reference, the reference, or the offset.
+    /// `own` is the element's own anchor (`left`, …), or `start`/`end` for an arrow end.
+    Relation {
+        own: String,
+        anchor: Option<String>,
+        reference: Option<String>,
+        offset: Option<[f64; 2]>,
+    },
+    /// A relation typed as a console expression, such as `box1.right + (10, 0)`.
+    Expression { own: String, text: String },
+    /// Replaces a relation by the absolute position it has now.
+    Bake { own: String },
+    /// A child's own alignment in its group: `start`, `center`, `end`, `group`, or
+    /// fractions with `x`/`y`.
+    ChildAlign {
+        choice: Option<String>,
+        x: Option<f64>,
+        y: Option<f64>,
+    },
+    /// Moves a child of the selected group to a place in its list.
+    MoveChild { child: String, index: u32 },
+    /// A button of the multi-selection strip.
+    Strip {
+        action: String,
+        gap: Option<f64>,
+        keep: Option<bool>,
+    },
+    /// A fade-in or fade-out in seconds, or none.
+    Fade { side: String, seconds: Option<f64> },
 }
 
 /// A problem at a range of the editor's text, in UTF-16 code units.
@@ -468,6 +561,22 @@ pub enum ServerMessage {
     },
     HitResult {
         id: Option<String>,
+        /// When picking: the tag or code line under the pointer, as a console expression
+        /// such as `code1.tag("ret")` or `code1.line(3)`.
+        part: Option<String>,
+    },
+    /// What the properties panel shows.
+    Properties {
+        view: Box<PanelView>,
+    },
+    /// A panel change was refused; `text` is the console's message.
+    PropertyError {
+        request: u32,
+        text: String,
+    },
+    /// A panel change was applied.
+    PropertyApplied {
+        request: u32,
     },
     EditorOpened {
         id: String,
@@ -508,4 +617,243 @@ pub enum ServerMessage {
         /// canvas. Otherwise the message goes next to the element's row.
         bounds: Option<ElementBounds>,
     },
+}
+
+// ---- properties panel ---------------------------------------------------
+
+/// What the properties panel shows: one element, several, or nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, TS, Default)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct PanelView {
+    pub single: Option<SingleView>,
+    pub multi: Option<MultiView>,
+    /// During playback: values follow the playhead and cannot be edited.
+    pub read_only: bool,
+    /// A console command is running, so changes are refused.
+    pub busy: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SingleView {
+    pub id: String,
+    pub name: Option<String>,
+    /// As the tree shows it: `rect`, `row`, `column`, `group`, …
+    pub kind: String,
+    pub alive: bool,
+    pub rows: Vec<PropertyRow>,
+    pub position: PositionView,
+    pub lifetime: LifetimeView,
+    pub group: Option<GroupView>,
+    pub child: Option<ChildPlacement>,
+}
+
+/// One property, with its value at the playhead and how it is defined.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct PropertyRow {
+    /// The console member: `w`, `fill`, `start_head`, …
+    pub member: String,
+    pub label: String,
+    /// `position`, `size`, `appearance` or `transform`; a divider separates them.
+    pub section: String,
+    pub value: RowValue,
+    pub state: RowState,
+    /// Keys on this property's track in the scene.
+    pub keys: u32,
+    pub hint: Option<String>,
+    pub editable: bool,
+    /// Has an on/off switch.
+    pub optional: bool,
+    /// For lengths: the units the menu offers.
+    pub units: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum RowValue {
+    Number {
+        value: f64,
+    },
+    Text {
+        value: String,
+    },
+    Color {
+        value: String,
+    },
+    /// Pixels, `rel(f, offset)` or `fill`; `px` is the size now.
+    Length {
+        px: f64,
+        rel: Option<[f64; 2]>,
+        fill: bool,
+    },
+    Pair {
+        value: [f64; 2],
+    },
+    Choice {
+        value: String,
+        options: Vec<String>,
+    },
+    Bool {
+        value: bool,
+    },
+    Stroke {
+        color: String,
+        width: f64,
+    },
+    Head {
+        style: String,
+        size: f64,
+    },
+    /// An optional property that is not set.
+    Off,
+    /// Several elements with different values.
+    Mixed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum RowState {
+    Static,
+    OnKey,
+    Interpolated,
+    Relation,
+    Automatic,
+    Mixed,
+    ErrorCycle,
+    ErrorDeadRef,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct PositionView {
+    /// `absolute`, `relation`, `automatic` or `in_run` (placed by a row or column).
+    pub mode: String,
+    pub relation: Option<RelationView>,
+    /// For arrows: the end's relation, when attached.
+    pub end_relation: Option<RelationView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct RelationView {
+    /// `left`, `center`, …, or `start`/`end` for an arrow end.
+    pub own_anchor: String,
+    /// `rect1`, `code1 › «ret»`, `code1 › line 3`, `slide`.
+    pub reference: String,
+    /// The reference as a console expression: `rect1`, `code1.tag("ret")`, `slide`.
+    pub reference_expression: String,
+    pub reference_id: Option<String>,
+    pub anchor: String,
+    pub allowed_anchors: Vec<String>,
+    pub offset: [f64; 2],
+    pub offset_state: RowState,
+    /// As the console writes it: `rect1.right + (10, 0)`.
+    pub expression: String,
+    pub error: Option<RelationError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum RelationError {
+    Cycle { path: Vec<String> },
+    DeadReference,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SegmentRef {
+    pub index: u32,
+    pub cue: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum Fade {
+    None,
+    Seconds {
+        value: f64,
+    },
+    /// Opacity is animated in another way.
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct LifetimeView {
+    pub born: Option<SegmentRef>,
+    pub dies: Option<SegmentRef>,
+    pub fade_in: Fade,
+    pub fade_out: Fade,
+    pub segments: Vec<SegmentRef>,
+    pub playhead_segment: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct GroupView {
+    /// `none`, `row` or `column`.
+    pub direction: String,
+    pub w: PropertyRow,
+    pub h: PropertyRow,
+    pub padding: PropertyRow,
+    pub align: PropertyRow,
+    pub gap: Option<PropertyRow>,
+    pub reserve: Option<PropertyRow>,
+    pub children: Vec<ChildRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ChildRow {
+    pub id: String,
+    pub name: Option<String>,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ChildPlacement {
+    pub parent: String,
+    /// `in_run`, `automatic` or `explicit`.
+    pub mode: String,
+    /// In a row or column: `start`, `center`, `end`, `group` (no own alignment), or `custom`.
+    pub cross_axis: Option<String>,
+    /// In a row or column: which axis the cross axis is, `x` (column) or `y` (row).
+    pub cross: Option<String>,
+    /// For an automatic child of a sized group: its own alignment, if any.
+    pub align_self: Option<[f64; 2]>,
+    /// The parent has a fixed size, so the child can be aligned in it.
+    pub parent_sized: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct KindCount {
+    pub kind: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct MultiView {
+    pub ids: Vec<String>,
+    pub count: u32,
+    pub kinds: Vec<KindCount>,
+    /// The properties every selected element has.
+    pub rows: Vec<PropertyRow>,
+    pub strip: StripState,
+}
+
+/// Why each group of strip buttons is disabled, or `None` when enabled.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct StripState {
+    pub align: Option<String>,
+    pub distribute: Option<String>,
+    pub center: Option<String>,
 }

@@ -30,6 +30,26 @@ fn serve(py: Python<'_>, project: PathBuf, web_dist: PathBuf, on_ready: Py<PyAny
     .map_err(|error| PyRuntimeError::new_err(error.to_string()))
 }
 
+/// Creates a new project in `folder` with a `theme`'s defaults: `dark` or `light`.
+#[pyfunction]
+fn init_project(folder: PathBuf, theme: &str) -> PyResult<()> {
+    let defaults = match theme {
+        "dark" => ff2_core::model::Defaults::dark(),
+        "light" => ff2_core::model::Defaults::light(),
+        other => {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "unknown theme {other:?}: use dark or light"
+            )));
+        }
+    };
+    let settings = ff2_core::Settings {
+        defaults,
+        ..ff2_core::Settings::default()
+    };
+    ff2_project::load::create_project_with(&folder, &settings)
+        .map_err(|error| PyRuntimeError::new_err(error.to_string()))
+}
+
 /// Whether the document accepts `text` as a color.
 #[pyfunction]
 fn is_color(text: &str) -> bool {
@@ -41,5 +61,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<working::ConsoleDocument>()?;
     module.add_function(wrap_pyfunction!(render::render_moments, module)?)?;
     module.add_function(wrap_pyfunction!(is_color, module)?)?;
+    module.add_function(wrap_pyfunction!(init_project, module)?)?;
     module.add_function(wrap_pyfunction!(serve, module)?)
 }

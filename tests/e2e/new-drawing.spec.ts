@@ -17,7 +17,7 @@ test("the New drawing dialog creates a named image, opens it, and undoes in one 
   const dialog = page.getByTestId("new-drawing-dialog");
   await expect(dialog.getByLabel("Width")).toHaveValue("400");
   await expect(dialog.getByLabel("Height")).toHaveValue("300");
-  await dialog.getByLabel("Name").fill("bird");
+  await dialog.getByLabel("Name", { exact: true }).fill("bird");
   await expect(page.getByTestId("new-drawing-file")).toHaveText("File: assets/bird.kra");
   await page.keyboard.press("Enter");
 
@@ -34,13 +34,13 @@ test("the New drawing dialog creates a named image, opens it, and undoes in one 
 
   // A used name is refused in the dialog, which stays open.
   await page.getByTestId("new-drawing").click();
-  await dialog.getByLabel("Name").fill("bird");
+  await dialog.getByLabel("Name", { exact: true }).fill("bird");
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(page.getByTestId("new-drawing-error")).toHaveText('the name "bird" is already used');
   await expect(dialog).toBeVisible();
 
   // Without a name, the file is numbered.
-  await dialog.getByLabel("Name").fill("");
+  await dialog.getByLabel("Name", { exact: true }).fill("");
   await dialog.getByLabel("Width").fill("200");
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog).toHaveCount(0);
@@ -60,7 +60,7 @@ test("Escape closes the dialog without creating anything", async ({ page }) => {
   const editor = await launch(root);
   await open(page, editor);
   await page.getByTestId("new-drawing").click();
-  await page.getByTestId("new-drawing-dialog").getByLabel("Name").fill("bird");
+  await page.getByTestId("new-drawing-dialog").getByLabel("Name", { exact: true }).fill("bird");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("new-drawing-dialog")).toHaveCount(0);
   expect(existsSync(join(root, "assets"))).toBe(false);

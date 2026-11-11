@@ -8,7 +8,7 @@ This tutorial builds a short talk of four slides, one per part:
 
 1. [A title slide](1-title-slide.md): text, shapes and a relation that keeps the subtitle under
    the title.
-2. [A list revealed point by point](2-reveal-list.md): a stack of bullets and cues.
+2. [A list revealed point by point](2-reveal-list.md): a column of bullets and cues.
 3. [A code slide](3-code-slide.md): highlighted code, a highlight that appears on a click, and a
    note attached to a token.
 4. [A drawing](4-drawing.md): an image painted in Krita, placed and animated.

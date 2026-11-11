@@ -6,10 +6,10 @@ Add a second scene and open it:
 project.add_scene("why").open()
 ```
 
-## A stack of bullets
+## A column of bullets
 
-A *stack* lays out its children in a column (or a row), with a gap between them. Add a bullet and
-the others make room.
+A *column* lays out its children top to bottom (a *row* does it left to right), with a gap between
+them. Add a bullet and the others make room.
 
 ```ff2
 Text("<text size='72' weight='bold'>Why slides need cues</text>", x=140, y=110)
@@ -18,7 +18,7 @@ points = [
     Text("<text size='48'>• Reveal one point at a time</text>"),
     Text("<text size='48'>• Go back without surprises</text>"),
 ]
-bullets = Stack(*points, gap=28, x=180, y=300, name="bullets")
+bullets = Column(*points, gap=28, x=180, y=300, align="start", name="bullets")
 ```
 
 ## Cues
@@ -35,7 +35,7 @@ points = [
     Text("<text size='48'>• Reveal one point at a time</text>"),
     Text("<text size='48'>• Go back without surprises</text>"),
 ]
-bullets = Stack(*points, gap=28, x=180, y=300, name="bullets")
+bullets = Column(*points, gap=28, x=180, y=300, align="start", name="bullets")
 cue()
 bullets.children.stagger_births(cues=True)
 ```
@@ -43,7 +43,7 @@ bullets.children.stagger_births(cues=True)
 The first `cue()` leaves the heading alone on the first click. The pictures show the slide at
 each cue: that is where playback pauses.
 
-The stack keeps room for every bullet from the start, so revealing one never shifts the others.
+The column keeps room for every bullet from the start, so revealing one never shifts the others.
 To see the playback, press the Right arrow key on the canvas: Right plays to the next cue, Left
 plays back.
 

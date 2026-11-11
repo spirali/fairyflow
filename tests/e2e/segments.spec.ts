@@ -47,7 +47,7 @@ test("cues are added, renamed and deleted, echoing each", async ({ page }) => {
 
   await thumb(page, 0).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rename cue" }).click();
-  await page.getByLabel("Name").fill("reveal");
+  await page.getByLabel("Name", { exact: true }).fill("reveal");
   await page.keyboard.press("Enter");
   await expect(thumb(page, 0).locator("[data-segment-label]")).toHaveText("1 reveal");
   await expect(log(page).locator('[data-kind="echo"]').last()).toHaveText(
@@ -85,13 +85,13 @@ test("a cue name already in use is refused next to its thumbnail", async ({ page
   await run(page, 'cue("one")\ncue("two")');
   await thumb(page, 1).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rename cue" }).click();
-  await page.getByLabel("Name").fill("one");
+  await page.getByLabel("Name", { exact: true }).fill("one");
   await page.keyboard.press("Enter");
   const error = page.getByTestId("rename-error");
   await expect(error).toContainText("already used");
   await expect(page.getByRole("status")).toHaveCount(0);
-  await expect(page.getByLabel("Name")).toHaveValue("one");
-  await page.getByLabel("Name").fill("three");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("one");
+  await page.getByLabel("Name", { exact: true }).fill("three");
   await expect(error).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(thumb(page, 1).locator("[data-segment-label]")).toHaveText("2 three");

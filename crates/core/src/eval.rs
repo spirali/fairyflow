@@ -9,8 +9,8 @@ use crate::color::Color;
 use crate::coord::Coord;
 use crate::ids::ElementId;
 use crate::model::{
-    Anchor, Code, Defaults, Element, ElementKind, Part, Placement, Reference, Relative, Scene,
-    Settings, Stack, StackAlign, StackDirection, Stroke,
+    Anchor, Code, Defaults, Direction, Element, ElementKind, Group, Length, Part, Placement,
+    Reference, Relative, Scene, Settings, Stroke, Text,
 };
 use crate::track::{Property, SegmentOrder, sample};
 use std::collections::{HashMap, HashSet};
@@ -70,7 +70,7 @@ impl Bounds {
         }
     }
 
-    fn center(self) -> (f64, f64) {
+    pub fn center(self) -> (f64, f64) {
         (self.x + self.w / 2.0, self.y + self.h / 2.0)
     }
 
@@ -90,6 +90,9 @@ impl Bounds {
             Anchor::TopRight => (right, self.y),
             Anchor::BottomLeft => (self.x, bottom),
             Anchor::BottomRight => (right, bottom),
+            Anchor::Fraction(fx, fy) => {
+                (self.x + self.w * fx.to_f64(), self.y + self.h * fy.to_f64())
+            }
         }
     }
 }
@@ -226,6 +229,10 @@ pub enum Diagnostic {
         element: ElementId,
         target: ElementId,
     },
+    /// A relative size worked out to nothing.
+    EmptySize {
+        element: ElementId,
+    },
 }
 
 impl Diagnostic {
@@ -234,7 +241,8 @@ impl Diagnostic {
         match self {
             Diagnostic::MissingTag { element, .. }
             | Diagnostic::MissingLines { element }
-            | Diagnostic::DeadReference { element, .. } => Some(element),
+            | Diagnostic::DeadReference { element, .. }
+            | Diagnostic::EmptySize { element } => Some(element),
             _ => None,
         }
     }
@@ -265,6 +273,10 @@ impl fmt::Display for Diagnostic {
             Diagnostic::DeadReference { element, target } => write!(
                 f,
                 "{element} refers to {target}, which is not alive here, so it holds the last known position."
+            ),
+            Diagnostic::EmptySize { element } => write!(
+                f,
+                "{element} has a relative size that works out to nothing, so it is not shown."
             ),
         }
     }
@@ -326,7 +338,7 @@ pub enum ResolvedKind {
         stroke: Stroke,
     },
     Text {
-        markup: String,
+        text: Text,
     },
     Code {
         code: Code,
@@ -336,7 +348,6 @@ pub enum ResolvedKind {
         found: bool,
     },
     Group,
-    Stack,
     Path {
         /// The curve in the element's own coordinates.
         segments: Vec<kurbo::CubicBez>,
@@ -360,7 +371,7 @@ pub enum ResolvedKind {
 
 impl ResolvedKind {
     pub fn is_container(&self) -> bool {
-        matches!(self, ResolvedKind::Group | ResolvedKind::Stack)
+        matches!(self, ResolvedKind::Group)
     }
 }
 
@@ -409,6 +420,8 @@ pub struct ResolvedScene {
     pub at: (usize, f64),
     /// Tags and line boxes on the slide are computed from these.
     pub text_metrics: HashMap<ElementId, Arc<TextMetrics>>,
+    /// The scene's own background, or `None` for the project's.
+    pub background: Option<Color>,
 }
 
 fn point_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -811,6 +824,11 @@ struct Animated {
     fill: Option<Color>,
     stroke_color: Option<Color>,
     stroke_width: Option<f64>,
+    /// A group's animated size and alignment.
+    w: Option<f64>,
+    h: Option<f64>,
+    align_x: Option<f64>,
+    align_y: Option<f64>,
 }
 
 impl Animated {
@@ -849,6 +867,10 @@ impl Animated {
             fill: color(Property::Fill),
             stroke_color: color(Property::StrokeColor),
             stroke_width: value(Property::StrokeWidth).and_then(|v| v.as_number()),
+            w: value(Property::W).and_then(|v| v.as_number()),
+            h: value(Property::H).and_then(|v| v.as_number()),
+            align_x: value(Property::AlignX).and_then(|v| v.as_number()),
+            align_y: value(Property::AlignY).and_then(|v| v.as_number()),
         }
     }
 
@@ -911,6 +933,10 @@ struct Resolver<'a, M: Measurer> {
     world: Vec<Slot<Affine>>,
     metrics: Vec<Option<Arc<TextMetrics>>>,
     stack_positions: HashMap<usize, ChildPositions>,
+    /// Each free group's content box: what its automatically placed children align in.
+    content: HashMap<usize, Bounds>,
+    /// The room each group gives children with relative sizes.
+    rooms: HashMap<usize, (f64, f64)>,
     diagnostics: Vec<Diagnostic>,
     stack: Vec<usize>,
     cycle: Option<Vec<ElementId>>,
@@ -993,6 +1019,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             world: (0..count).map(|_| Slot::Empty).collect(),
             metrics: vec![None; count],
             stack_positions: HashMap::new(),
+            content: HashMap::new(),
+            rooms: HashMap::new(),
             diagnostics: Vec::new(),
             stack: Vec::new(),
             cycle: None,
@@ -1098,7 +1126,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         }
         let defaults = &self.settings.defaults;
         let measured = match self.nodes[node].element.kind() {
-            ElementKind::Text(text) => self.measurer.text(text.markup(), defaults),
+            ElementKind::Text(text) => self
+                .measurer
+                .text(text.markup(), &text.defaults_for(defaults)),
             ElementKind::Code(code) => self.measurer.code(code, defaults),
             _ => return None,
         };
@@ -1108,11 +1138,25 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         Some(measured)
     }
 
-    fn image_size(&mut self, image: &crate::model::Image) -> (f64, f64, Option<String>) {
+    fn image_size(
+        &mut self,
+        node: usize,
+        image: &crate::model::Image,
+    ) -> (f64, f64, Option<String>) {
         let native = self.measurer.image_size(image.path());
         let (nw, nh) = *native.as_ref().unwrap_or(&MISSING_IMAGE_SIZE);
         let aspect = nh / nw;
-        let (w, h) = match (image.w().map(|v| v.to_f64()), image.h().map(|v| v.to_f64())) {
+        let (pw, ph) = if image.w().is_some_and(Length::is_relative)
+            || image.h().is_some_and(Length::is_relative)
+        {
+            self.room(node)
+        } else {
+            self.slide_size()
+        };
+        let (w, h) = match (
+            image.w().map(|v| v.resolve(pw)),
+            image.h().map(|v| v.resolve(ph)),
+        ) {
             (Some(w), Some(h)) => (w, h),
             (Some(w), None) => (w, w * aspect),
             (None, Some(h)) => (h / aspect, h),
@@ -1137,8 +1181,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         self.size[node] = Slot::InProgress;
         let element = self.nodes[node].element;
         let value = match element.kind() {
-            ElementKind::Rect(r) => Bounds::new(0.0, 0.0, r.w().to_f64(), r.h().to_f64()),
-            ElementKind::Ellipse(e) => Bounds::new(0.0, 0.0, e.w().to_f64(), e.h().to_f64()),
+            ElementKind::Rect(r) => {
+                let (w, h) = self.lengths(node, r.w(), r.h());
+                Bounds::new(0.0, 0.0, w, h)
+            }
+            ElementKind::Ellipse(e) => {
+                let (w, h) = self.lengths(node, e.w(), e.h());
+                Bounds::new(0.0, 0.0, w, h)
+            }
             ElementKind::Line(line) => {
                 let (dx, dy) = (line.dx().to_f64(), line.dy().to_f64());
                 Bounds::new(dx.min(0.0), dy.min(0.0), dx.abs(), dy.abs())
@@ -1148,7 +1198,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 Bounds::new(0.0, 0.0, metrics.w, metrics.h)
             }
             ElementKind::Image(image) => {
-                let (w, h, problem) = self.image_size(image);
+                let (w, h, problem) = self.image_size(node, image);
                 if let Some(reason) = problem {
                     self.diagnostics.push(Diagnostic::MissingImage {
                         path: image.path().to_string(),
@@ -1157,19 +1207,22 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 }
                 Bounds::new(0.0, 0.0, w, h)
             }
-            ElementKind::Group(_) => {
-                let children = self.nodes[node].children.clone();
-                let mut area: Option<Bounds> = None;
-                for child in children {
-                    if !self.alive[child] && self.moment_depth <= MAX_MOMENT_DEPTH {
-                        continue;
-                    }
-                    let bounds = self.in_parent(child);
-                    area = Some(area.map_or(bounds, |a| a.union(bounds)));
-                }
-                area.unwrap_or_default()
+            ElementKind::Group(group) if group.direction().is_some() => self.run_size(node, group),
+            ElementKind::Group(group) => {
+                // Sized axes come from the group; the others from its content plus padding.
+                let (w, h) = self.group_dims(node, group);
+                let padding = group.padding().to_f64();
+                let content = self.content_box(node);
+                let (x, w) = match w {
+                    Some(w) => (0.0, w),
+                    None => (content.x - padding, content.w + 2.0 * padding),
+                };
+                let (y, h) = match h {
+                    Some(h) => (0.0, h),
+                    None => (content.y - padding, content.h + 2.0 * padding),
+                };
+                Bounds::new(x, y, w, h)
             }
-            ElementKind::Stack(stack) => self.stack_size(node, stack),
             ElementKind::Path(path) => {
                 let shape = self.shapes[node].clone();
                 let shape = shape.as_deref().unwrap_or(path.shape());
@@ -1187,8 +1240,121 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         value
     }
 
-    /// Lays out a stack's children, recording each one's position.
-    fn stack_size(&mut self, node: usize, stack: &Stack) -> Bounds {
+    /// The slide's size in pixels.
+    fn slide_size(&self) -> (f64, f64) {
+        let (w, h) = self.settings.resolution;
+        (f64::from(w), f64::from(h))
+    }
+
+    /// A width and height in pixels.
+    fn lengths(&mut self, node: usize, w: Length, h: Length) -> (f64, f64) {
+        let (pw, ph) = if w.is_relative() || h.is_relative() {
+            self.room(node)
+        } else {
+            (0.0, 0.0)
+        };
+        let (w, h) = (w.resolve(pw), h.resolve(ph));
+        if w <= 0.0 || h <= 0.0 {
+            self.diagnostics.push(Diagnostic::EmptySize {
+                element: self.nodes[node].element.id().clone(),
+            });
+            return (w.max(0.0), h.max(0.0));
+        }
+        (w, h)
+    }
+
+    /// Whether an element's width or height is relative to its parent.
+    fn is_relative_sized(&self, node: usize) -> bool {
+        let both = |w: Option<Length>, h: Option<Length>| {
+            w.is_some_and(Length::is_relative) || h.is_some_and(Length::is_relative)
+        };
+        match self.nodes[node].element.kind() {
+            ElementKind::Rect(r) => both(Some(r.w()), Some(r.h())),
+            ElementKind::Ellipse(e) => both(Some(e.w()), Some(e.h())),
+            ElementKind::Image(image) => both(image.w(), image.h()),
+            ElementKind::Group(group) => both(group.w(), group.h()),
+            _ => false,
+        }
+    }
+
+    /// The room relative sizes of `node` are measured against: its parent's content box, or
+    /// the slide at the top level.
+    fn room(&mut self, node: usize) -> (f64, f64) {
+        match self.nodes[node].parent {
+            None => self.slide_size(),
+            Some(parent) => self.content_room(parent),
+        }
+    }
+
+    /// The room a group gives children with relative sizes, measured without them (R-05).
+    fn content_room(&mut self, node: usize) -> (f64, f64) {
+        if let Some(found) = self.rooms.get(&node) {
+            return *found;
+        }
+        let ElementKind::Group(group) = self.nodes[node].element.kind() else {
+            return (0.0, 0.0);
+        };
+        let value = match group.direction() {
+            None => {
+                let content = self.content_box(node);
+                (content.w, content.h)
+            }
+            Some(direction) => {
+                let (w, h) = self.group_dims(node, group);
+                let padding = group.padding().to_f64();
+                let row = direction == Direction::Row;
+                let children = self.nodes[node].children.clone();
+                let mut widest = 0.0f64;
+                for child in children {
+                    if self.is_relative_sized(child) {
+                        continue;
+                    }
+                    let size = self.size(child);
+                    let visual = self.animated[child]
+                        .placed(0.0, 0.0, size)
+                        .apply_bounds(size);
+                    widest = widest.max(if row { visual.h } else { visual.w });
+                }
+                let inner = |size: Option<f64>| size.map(|s| s - 2.0 * padding);
+                if row {
+                    (inner(w).unwrap_or(0.0), inner(h).unwrap_or(widest))
+                } else {
+                    (inner(w).unwrap_or(widest), inner(h).unwrap_or(0.0))
+                }
+            }
+        };
+        self.rooms.insert(node, value);
+        value
+    }
+
+    /// A group's fixed width and height in pixels, where it has them.
+    fn group_dims(&mut self, node: usize, group: &Group) -> (Option<f64>, Option<f64>) {
+        let relative = group.w().is_some_and(Length::is_relative)
+            || group.h().is_some_and(Length::is_relative);
+        let (pw, ph) = if relative {
+            self.room(node)
+        } else {
+            (0.0, 0.0)
+        };
+        let animated = self.animated[node];
+        (
+            animated.w.or_else(|| group.w().map(|w| w.resolve(pw))),
+            animated.h.or_else(|| group.h().map(|h| h.resolve(ph))),
+        )
+    }
+
+    /// A group's alignment fractions at this moment.
+    fn group_align(&self, node: usize, group: &Group) -> (f64, f64) {
+        let animated = self.animated[node];
+        let (fx, fy) = group.align();
+        (
+            animated.align_x.unwrap_or_else(|| fx.to_f64()),
+            animated.align_y.unwrap_or_else(|| fy.to_f64()),
+        )
+    }
+
+    /// Lays out the children of a row or a column, recording each one's position.
+    fn run_size(&mut self, node: usize, stack: &Group) -> Bounds {
         // Without reservation, only the living take up room.
         let laid_out: Vec<usize> = self.nodes[node]
             .children
@@ -1207,19 +1373,37 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     .apply_bounds(size)
             })
             .collect();
-        let row = stack.direction() == StackDirection::Row;
+        let row = stack.direction() == Some(Direction::Row);
+        let align = self.group_align(node, stack);
+        let group_fraction = if row { align.1 } else { align.0 };
         let main = |b: &Bounds| if row { b.w } else { b.h };
         let cross = |b: &Bounds| if row { b.h } else { b.w };
         let gap = stack.gap().to_f64();
-        let extent = boxes.iter().map(cross).fold(0.0, f64::max);
-        let mut cursor = 0.0;
+        let padding = stack.padding().to_f64();
+        let (w, h) = self.group_dims(node, stack);
+        let (main_size, cross_size) = if row { (w, h) } else { (h, w) };
+        let length: f64 =
+            boxes.iter().map(main).sum::<f64>() + gap * boxes.len().saturating_sub(1) as f64;
+        // Across the run: the box's room when sized, else the widest child.
+        let extent = match cross_size {
+            Some(size) => size - 2.0 * padding,
+            None => boxes.iter().map(cross).fold(0.0, f64::max),
+        };
+        // Along it: the whole run moves inside a sized box by the alignment.
+        let main_fraction = if row { align.0 } else { align.1 };
+        let start =
+            padding + main_size.map_or(0.0, |size| (size - 2.0 * padding - length) * main_fraction);
+        let mut cursor = start;
         let mut positions = Vec::with_capacity(boxes.len());
-        for visual in &boxes {
-            let offset = match stack.align() {
-                StackAlign::Start => 0.0,
-                StackAlign::Center => (extent - cross(visual)) / 2.0,
-                StackAlign::End => extent - cross(visual),
+        for (visual, child) in boxes.iter().zip(&laid_out) {
+            // A child's own alignment overrides the run's across its direction.
+            let fraction = match self.nodes[*child].element.placement() {
+                Placement::Auto {
+                    align: Some((fx, fy)),
+                } => if row { fy } else { fx }.to_f64(),
+                _ => group_fraction,
             };
+            let offset = padding + (extent - cross(visual)) * fraction;
             // Places the child so its visible box, not its origin, lands in the slot.
             positions.push(if row {
                 (cursor - visual.x, offset - visual.y)
@@ -1230,11 +1414,12 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         }
         let positions: Vec<(usize, (f64, f64))> = laid_out.into_iter().zip(positions).collect();
         self.stack_positions.insert(node, positions);
-        let length = if boxes.is_empty() { 0.0 } else { cursor - gap };
+        let along = main_size.unwrap_or(length + 2.0 * padding);
+        let across = cross_size.unwrap_or(extent + 2.0 * padding);
         if row {
-            Bounds::new(0.0, 0.0, length, extent)
+            Bounds::new(0.0, 0.0, along, across)
         } else {
-            Bounds::new(0.0, 0.0, extent, length)
+            Bounds::new(0.0, 0.0, across, along)
         }
     }
 
@@ -1268,7 +1453,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     fn compute_local(&mut self, node: usize) -> (f64, f64) {
         let parent = self.nodes[node].parent;
         if let Some(p) = parent
-            && matches!(self.nodes[p].element.kind(), ElementKind::Stack(_))
+            && self.nodes[p].element.kind().lays_out()
         {
             self.size(p);
             return self
@@ -1301,6 +1486,95 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     ty + animated.y.unwrap_or_else(|| relative.dy.to_f64()) - oy,
                 )
             }
+            Placement::Auto { align } => {
+                let own = *align;
+                let (area, group_align) = match parent {
+                    None => {
+                        let (w, h) = self.slide_size();
+                        (Bounds::new(0.0, 0.0, w, h), (0.5, 0.5))
+                    }
+                    Some(p) => {
+                        let ElementKind::Group(group) = self.nodes[p].element.kind() else {
+                            return (animated.x.unwrap_or(0.0), animated.y.unwrap_or(0.0));
+                        };
+                        let group_align = self.group_align(p, group);
+                        (self.content_box(p), group_align)
+                    }
+                };
+                let (fx, fy) = own.map_or(group_align, |(fx, fy)| (fx.to_f64(), fy.to_f64()));
+                let size = self.size(node);
+                let visual = animated.placed(0.0, 0.0, size).apply_bounds(size);
+                let x = area.x + fx * (area.w - visual.w) - visual.x;
+                let y = area.y + fy * (area.h - visual.h) - visual.y;
+                (animated.x.unwrap_or(x), animated.y.unwrap_or(y))
+            }
+        }
+    }
+
+    /// The box a free group's automatically placed children align in: its explicitly placed
+    /// children, overlaid with room for the widest and tallest automatic one.
+    fn content_box(&mut self, node: usize) -> Bounds {
+        if let Some(found) = self.content.get(&node) {
+            return *found;
+        }
+        let (w, h, padding) = match self.nodes[node].element.kind() {
+            ElementKind::Group(group) => {
+                let (w, h) = self.group_dims(node, group);
+                (w, h, group.padding().to_f64())
+            }
+            _ => (None, None, 0.0),
+        };
+        // A sized box never looks at its children, so they may be placed relative to it.
+        let measured = if w.is_some() && h.is_some() {
+            Bounds::default()
+        } else {
+            self.measure_children(node)
+        };
+        let value = Bounds::new(
+            if w.is_some() { padding } else { measured.x },
+            if h.is_some() { padding } else { measured.y },
+            w.map_or(measured.w, |w| w - 2.0 * padding),
+            h.map_or(measured.h, |h| h - 2.0 * padding),
+        );
+        self.content.insert(node, value);
+        value
+    }
+
+    /// The union of a free group's explicitly placed children, overlaid with room for the widest
+    /// and tallest automatically placed one at its origin.
+    fn measure_children(&mut self, node: usize) -> Bounds {
+        let children = self.nodes[node].children.clone();
+        let mut area: Option<Bounds> = None;
+        let (mut widest, mut tallest, mut any_auto) = (0.0f64, 0.0f64, false);
+        for child in children {
+            if !self.alive[child] && self.moment_depth <= MAX_MOMENT_DEPTH {
+                continue;
+            }
+            // Children sized relative to the group are stretched to what the others measure.
+            if self.is_relative_sized(child) {
+                continue;
+            }
+            if matches!(
+                self.nodes[child].element.placement(),
+                Placement::Auto { .. }
+            ) {
+                let size = self.size(child);
+                let visual = self.animated[child]
+                    .placed(0.0, 0.0, size)
+                    .apply_bounds(size);
+                widest = widest.max(visual.w);
+                tallest = tallest.max(visual.h);
+                any_auto = true;
+            } else {
+                let bounds = self.in_parent(child);
+                area = Some(area.map_or(bounds, |a| a.union(bounds)));
+            }
+        }
+        let overlay = Bounds::new(0.0, 0.0, widest, tallest);
+        match (area, any_auto) {
+            (Some(a), true) => a.union(overlay),
+            (Some(a), false) => a,
+            (None, _) => overlay,
         }
     }
 
@@ -1442,10 +1716,11 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 let found = self.target_outline(node, relative);
                 outline_of(found)
             }
-            Placement::Absolute { .. } => None,
+            Placement::Absolute { .. } | Placement::Auto { .. } => None,
         };
         let end = arrow.end();
         let (end_parent, end_outline) = match &end.placement {
+            Placement::Auto { .. } => ((0.0, 0.0), None),
             Placement::Absolute { x: ex, y: ey } => (
                 (
                     animated.end_x.unwrap_or_else(|| ex.to_f64()),
@@ -1586,16 +1861,13 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     .stroke(Some(line.stroke()))
                     .unwrap_or(line.stroke()),
             },
-            ElementKind::Text(text) => ResolvedKind::Text {
-                markup: text.markup().to_string(),
-            },
+            ElementKind::Text(text) => ResolvedKind::Text { text: text.clone() },
             ElementKind::Code(code) => ResolvedKind::Code { code: code.clone() },
             ElementKind::Image(image) => ResolvedKind::Image {
                 path: image.path().to_string(),
-                found: self.image_size(image).2.is_none(),
+                found: self.image_size(node, image).2.is_none(),
             },
             ElementKind::Group(_) => ResolvedKind::Group,
-            ElementKind::Stack(_) => ResolvedKind::Stack,
             ElementKind::Path(path) => {
                 let shape = self.shapes[node].clone();
                 let shape = shape.as_deref().unwrap_or(path.shape());
@@ -1712,6 +1984,7 @@ pub fn evaluate<M: Measurer>(
     let mut resolver = Resolver::new(scene, settings, measurer, moment, 0);
     let mut out = ResolvedScene {
         at: (moment.segment, moment.t),
+        background: scene.background(),
         ..ResolvedScene::default()
     };
     let roots: Vec<usize> = (0..resolver.nodes.len())

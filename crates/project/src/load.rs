@@ -94,14 +94,29 @@ pub fn parse_manifest_file(
 }
 
 fn create_project(root: &Path) -> Result<(), ProjectError> {
+    create_project_with(root, &Settings::default())
+}
+
+/// Creates a new project in `root` with `settings`, such as a theme's defaults. The folder is
+/// created if needed. Refuses a folder that already has a project.
+pub fn create_project_with(root: &Path, settings: &Settings) -> Result<(), ProjectError> {
+    if root.exists() && !root.is_dir() {
+        return Err(ProjectError::NotAFolder(root.to_path_buf()));
+    }
+    let manifest_path = root.join(MANIFEST_FILE);
+    if manifest_path.exists() {
+        return Err(invalid(
+            &manifest_path,
+            "a project already exists here".to_string(),
+        ));
+    }
     let scenes = root.join(SCENES_DIR);
     fs::create_dir_all(&scenes).map_err(|e| io_error(&scenes, e))?;
     let name = "scene-1";
     let scene = Scene::new(new_scene_id(), name.to_string(), Vec::new());
     let path = scene_path(root, name);
     write_atomic(&path, write_scene(&scene).as_bytes()).map_err(|e| io_error(&path, e))?;
-    let manifest_path = root.join(MANIFEST_FILE);
-    let text = manifest::new_manifest_text(name, &Settings::default());
+    let text = manifest::new_manifest_text(name, settings);
     write_atomic(&manifest_path, text.as_bytes()).map_err(|e| io_error(&manifest_path, e))
 }
 

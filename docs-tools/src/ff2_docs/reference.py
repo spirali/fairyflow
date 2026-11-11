@@ -127,7 +127,7 @@ def generate(pages: list[Page], out_dir: Path) -> list[str]:
     return missing_docstrings(pages)
 
 
-CONSTRUCTORS = ("Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Image", "Drawing", "Group", "Stack")
+CONSTRUCTORS = ("Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Image", "Drawing", "Group", "Row", "Column", "Col")
 
 
 def console_pages() -> list[Page]:
@@ -143,6 +143,8 @@ def console_pages() -> list[Page]:
         "cue": ("function", api._cue_function(None), None),
         "grid": ("function", api.SceneRef.grid, None),
         "Node": ("constructor", api.Node, None),
+        "rel": ("constructor", api.rel, None),
+        "Collection": ("constructor", None, "`Collection(elements)` builds a collection from an iterable of elements and collections, such as `Collection(e for e in scene.all_elements if e.kind == \"text\")`, so a member can be set on all of them at once. See [Collections](collection.md)."),
         "undo": ("function", runtime.Runtime._undo, None),
         "redo": ("function", runtime.Runtime._redo, None),
         "reload_prologue": ("function", runtime.Runtime._reload_prologue, None),

@@ -28,10 +28,16 @@ pub enum Property {
     /// An arrow end's absolute position, or its relation's offset.
     EndX,
     EndY,
+    /// A group's fixed width and height, in slide pixels.
+    W,
+    H,
+    /// A group's alignment fractions.
+    AlignX,
+    AlignY,
 }
 
 impl Property {
-    pub const ALL: [Property; 12] = [
+    pub const ALL: [Property; 16] = [
         Property::X,
         Property::Y,
         Property::ScaleX,
@@ -44,6 +50,10 @@ impl Property {
         Property::Shape,
         Property::EndX,
         Property::EndY,
+        Property::W,
+        Property::H,
+        Property::AlignX,
+        Property::AlignY,
     ];
 
     pub fn is_color(self) -> bool {
@@ -68,6 +78,10 @@ impl Property {
             Property::Shape => "shape",
             Property::EndX => "end_x",
             Property::EndY => "end_y",
+            Property::W => "w",
+            Property::H => "h",
+            Property::AlignX => "align_x",
+            Property::AlignY => "align_y",
         }
     }
 
@@ -88,6 +102,9 @@ impl Property {
             ),
             Property::Shape => matches!(kind, ElementKind::Path(_) | ElementKind::Arrow(_)),
             Property::EndX | Property::EndY => matches!(kind, ElementKind::Arrow(_)),
+            Property::W | Property::H | Property::AlignX | Property::AlignY => {
+                matches!(kind, ElementKind::Group(_))
+            }
             _ => true,
         }
     }
@@ -101,7 +118,9 @@ impl Property {
             (_, Value::Color(_)) => false,
             (Property::ScaleX | Property::ScaleY, Value::Number(n)) => *n > Ratio::ZERO,
             (Property::Opacity, Value::Number(n)) => (Ratio::ZERO..=Ratio::ONE).contains(n),
-            (Property::StrokeWidth, Value::Number(n)) => *n > Ratio::ZERO,
+            (Property::StrokeWidth | Property::W | Property::H, Value::Number(n)) => {
+                *n > Ratio::ZERO
+            }
             (_, Value::Number(_)) => true,
         }
     }

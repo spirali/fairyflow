@@ -2,8 +2,7 @@ import { FrameView } from "../canvas/FrameView";
 import { ConsolePanel } from "../console/ConsolePanel";
 import { useEditor } from "../connection/store";
 import { ElementTree } from "../elements/ElementTree";
-import { ImageProperties, useSelectedImage } from "../properties/ImageProperties";
-import { MarkupEditor } from "../properties/MarkupEditor";
+import { PropertiesPanel } from "../properties/PropertiesPanel";
 import { SceneList } from "../scenes/SceneList";
 import { SegmentStrip } from "../timeline/SegmentStrip";
 import { TimelinePanel } from "../timeline/TimelinePanel";
@@ -13,18 +12,6 @@ import { ProgramQuestionPopover } from "./ProgramQuestion";
 import { Toasts } from "./Toasts";
 import { ToolBar } from "./ToolBar";
 import { useShortcuts } from "./useShortcuts";
-
-function InactivePanel({ title, className = "" }: { title: string; className?: string }) {
-  return (
-    <section
-      data-inactive-panel={title}
-      data-docs-region={title === "Properties" ? "properties" : undefined}
-      className={`min-h-0 min-w-0 bg-surface p-[10px] text-[11px] tracking-[.06em] text-neutral-500 uppercase ${className}`}
-    >
-      {title}
-    </section>
-  );
-}
 
 export function SessionReplaced() {
   return (
@@ -37,8 +24,6 @@ export function SessionReplaced() {
 export function EditorShell() {
   useShortcuts();
   const replaced = useEditor((s) => s.sessionReplaced);
-  const markupOpen = useEditor((s) => s.markup !== null);
-  const image = useSelectedImage();
   if (replaced) return <SessionReplaced />;
 
   return (
@@ -55,13 +40,7 @@ export function EditorShell() {
         <ElementTree />
       </aside>
       <FrameView />
-      {markupOpen ? (
-        <MarkupEditor />
-      ) : image ? (
-        <ImageProperties row={image} />
-      ) : (
-        <InactivePanel title="Properties" className="border-l border-neutral-800" />
-      )}
+      <PropertiesPanel />
       <div
         className="col-span-2 grid min-h-0 border-t border-neutral-800"
         style={{ gridTemplateColumns: "1fr 1.55fr" }}

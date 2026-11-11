@@ -1,0 +1,394 @@
+"""The console audit (feature 008, FR-023 to FR-026): wrong arguments for every public member.
+
+`CASES` maps each member, written `Class.name()` for functions, `Class.name=` for settable
+properties and `Class.name` for read-only ones, to the calls that must fail. Each call is a
+template with `{bad}`, the argument it is about (or `None` for a setter), and the bad values to try.
+`NO_ARGUMENTS` lists members that take nothing, so the coverage check knows they were considered.
+"""
+
+# Objects every case can use, made once per editor.
+SETUP = """
+box = Rect(100, 100, 200, 100, name="box")
+other = Rect(400, 100, 100, 100, name="other")
+words = Text("Hello «who:world»", x=100, y=400)
+snippet = Code("fn «f:main»() {}", "rust", x=100, y=600)
+line1 = Line(0, 0, 100, 0)
+oval = Ellipse(600, 100)
+pile = Column(Rect(800, 100, 50, 50), Rect(800, 200, 50, 50), x=0, y=0, align="start")
+team = Group(Rect(1000, 100, 50, 50), Rect(1100, 100, 50, 50))
+wave = Path([(0, 0), (100, 0), (100, 100)], x=1200, y=600)
+pointer = Arrow((100, 900), box.center)
+cue("two")
+""".strip()
+
+# A snapshot of the whole document, compared before and after each case.
+FINGERPRINT = (
+    "print(repr([(s, d.element_json(s, e)) for d in [scene._ctx.doc] for s in d.scene_ids() "
+    "for e in d.all_element_ids(s)] + [d.segments(s) for d in [scene._ctx.doc] "
+    "for s in d.scene_ids()]))"
+)
+
+NUMBER = ['"abc"', "None", "True", "[1]"]
+# A position may be left out (None) for automatic placement.
+POSITION = ['"abc"', "True", "[1]"]
+POSITIVE = NUMBER + ["-5", "0"]
+NON_NEGATIVE = NUMBER + ["-5"]
+FRACTION = NUMBER + ["-0.5", "2"]
+INTEGER = ['"abc"', "None", "True", "1.5"]
+COLOR = ["42", '"notacolor"']
+OPTIONAL_COLOR = COLOR
+POINT = ['"ab"', "(1,)", '(1, "a")', "None", "42"]
+ANCHOR_OR_POINT = ['"ab"', "(1,)", "None", "42"]
+ANCHOR = ["(1, 2)", '"ab"', "None", "42"]
+ELEMENT = ["42", '"box"', "None"]
+TEXT = ["42", "None"]
+OPTIONAL_TEXT = ["42", "[1]"]
+BOOLEAN = ['"yes"', "1", "None"]
+SEGMENT = ['"nosuchcue"', "99", "1.5", "True"]
+STROKE = ['"red"', "(1, 2)", '("red",)', '("red", "wide")', '("red", -1)']
+HEAD = ['"arrowish"', "42", '("dot", "big")', '("dot", -1)']
+HANDLE = ['"ab"', "(1,)", "42"]
+NAME = ["42", '"has space"']
+INDEX_NODES = ['"a"', "None", "99", "1.5"]
+
+CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
+    # ---- constructors ----
+    "SceneRef.Rect()": [
+        ("Rect(x={bad})", "x", POSITION),
+        ("Rect(y={bad})", "y", POSITION),
+        ("Rect(w={bad})", "w", POSITIVE + ['"wide"']),
+        ("Rect(h={bad})", "h", POSITIVE),
+        ("Rect(fill={bad})", "fill", COLOR),
+        ("Rect(stroke={bad})", "stroke", COLOR),
+        ("Rect(stroke_width={bad})", "stroke_width", ['"abc"', "True", "-5"]),
+        ("Rect(corner_radius={bad})", "corner_radius", ['"abc"', "True", "-5"]),
+        ("Rect(name={bad})", "name", NAME),
+    ],
+    "SceneRef.Ellipse()": [
+        ("Ellipse(x={bad})", "x", POSITION),
+        ("Ellipse(y={bad})", "y", POSITION),
+        ("Ellipse(w={bad})", "w", POSITIVE),
+        ("Ellipse(h={bad})", "h", POSITIVE),
+        ("Ellipse(fill={bad})", "fill", COLOR),
+        ("Ellipse(stroke={bad})", "stroke", COLOR),
+        ("Ellipse(stroke_width={bad})", "stroke_width", ['"abc"', "True", "-5"]),
+        ("Ellipse(name={bad})", "name", NAME),
+    ],
+    "SceneRef.Line()": [
+        ("Line(x={bad})", "x", POSITION),
+        ("Line(y={bad})", "y", POSITION),
+        ("Line(x2={bad})", "x2", NUMBER),
+        ("Line(y2={bad})", "y2", NUMBER),
+        ("Line(stroke={bad})", "stroke", COLOR),
+        ("Line(stroke_width={bad})", "stroke_width", ['"abc"', "True", "-5", "0"]),
+        ("Line(name={bad})", "name", NAME),
+    ],
+    "SceneRef.Path()": [
+        ("Path({bad})", "nodes", ["42", "None", "[(0, 0)]", '[(0, 0), "ab"]']),
+        ("Path([(0, 0), (1, 1)], closed={bad})", "closed", BOOLEAN),
+        ("Path([(0, 0), (1, 1)], x={bad})", "x", POSITION),
+        ("Path([(0, 0), (1, 1)], y={bad})", "y", POSITION),
+        ("Path([(0, 0), (1, 1)], fill={bad})", "fill", COLOR),
+        ("Path([(0, 0), (1, 1)], stroke={bad})", "stroke", COLOR),
+        ("Path([(0, 0), (1, 1)], stroke_width={bad})", "stroke_width", ['"abc"', "True", "-5", "0"]),
+        ("Path([(0, 0), (1, 1)], name={bad})", "name", NAME),
+    ],
+    "SceneRef.Arrow()": [
+        ("Arrow({bad}, (1, 1))", "start", ANCHOR_OR_POINT),
+        ("Arrow((0, 0), {bad})", "end", ANCHOR_OR_POINT),
+        ("Arrow((0, 0), (1, 1), start_head={bad})", "start_head", ['"arrowish"', "42"]),
+        ("Arrow((0, 0), (1, 1), end_head={bad})", "end_head", ['"arrowish"', "42"]),
+        ("Arrow((0, 0), (1, 1), head_size={bad})", "head_size", POSITIVE),
+        ("Arrow((0, 0), (1, 1), stroke={bad})", "stroke", COLOR),
+        ("Arrow((0, 0), (1, 1), stroke_width={bad})", "stroke_width", ['"abc"', "True", "-5", "0"]),
+        ("Arrow((0, 0), (1, 1), curve={bad})", "curve", ['"abc"', "True", "[1]"]),
+        ("Arrow((0, 0), (1, 1), name={bad})", "name", NAME),
+    ],
+    "SceneRef.Text()": [
+        ("Text({bad})", "markup", TEXT),
+        ('Text("a", x={bad})', "x", POSITION),
+        ('Text("a", y={bad})', "y", POSITION),
+        ('Text("a", name={bad})', "name", NAME),
+    ],
+    "SceneRef.Code()": [
+        ("Code({bad})", "source", TEXT),
+        ('Code("a", language={bad})', "language", TEXT),
+        ('Code("a", x={bad})', "x", POSITION),
+        ('Code("a", y={bad})', "y", POSITION),
+        ('Code("a", theme={bad})', "theme", OPTIONAL_TEXT),
+        ('Code("a", font={bad})', "font", OPTIONAL_TEXT),
+        ('Code("a", size={bad})', "size", ['"abc"', "True", "-5", "0"]),
+        ('Code("a", name={bad})', "name", NAME),
+    ],
+    "SceneRef.Image()": [
+        ("Image({bad})", "path", TEXT),
+        ('Image("a.png", x={bad})', "x", POSITION),
+        ('Image("a.png", y={bad})', "y", POSITION),
+        ('Image("a.png", w={bad})', "w", ['"abc"', "True", "-5", "0"]),
+        ('Image("a.png", h={bad})', "h", ['"abc"', "True", "-5", "0"]),
+        ('Image("a.png", name={bad})', "name", NAME),
+    ],
+    "SceneRef.Drawing()": [
+        ("Drawing(name={bad})", "name", NAME),
+        ("Drawing(w={bad})", "w", POSITIVE),
+        ("Drawing(h={bad})", "h", POSITIVE),
+        ("Drawing(x={bad})", "x", ['"abc"', "True"]),
+        ("Drawing(y={bad})", "y", ['"abc"', "True"]),
+        ("Drawing(open={bad})", "open", BOOLEAN),
+    ],
+    "SceneRef.Group()": [
+        ("Group({bad})", "elements", ELEMENT),
+        ("Group(other, name={bad})", "name", NAME),
+        ("Group(direction={bad})", "direction", ['"up"', "42"]),
+        ("Group(align={bad})", "align", ['"middle"', "(1, 2, 3)", '"x"']),
+        ("Group(gap={bad})", "gap", NON_NEGATIVE),
+        ("Group(reserve={bad})", "reserve", BOOLEAN),
+        ("Group(padding={bad})", "padding", NON_NEGATIVE),
+        ("Group(x={bad}, y=0)", "x", POSITION),
+        ("Group(x=0, y={bad})", "y", POSITION),
+        ("Group(x={bad})", "y", ["5"]),
+    ],
+    "SceneRef.Row()": [
+        ("Row({bad})", "elements", ELEMENT),
+        ("Row(align={bad})", "align", ['"middle"', "[1]"]),
+        ("Row(gap={bad})", "gap", NON_NEGATIVE),
+        ("Row(name={bad})", "name", NAME),
+    ],
+    "SceneRef.Column()": [
+        ("Column({bad})", "elements", ELEMENT),
+        ("Column(align={bad})", "align", ['"middle"', "[1]"]),
+        ("Column(gap={bad})", "gap", NON_NEGATIVE),
+        ("Column(y={bad})", "x", ["5"]),
+    ],
+    "Node()": [
+        ("Node({bad}, 0)", "x", NUMBER),
+        ("Node(0, {bad})", "y", NUMBER),
+        ("Node(0, 0, in_={bad})", "in_", HANDLE),
+        ("Node(0, 0, out={bad})", "out", HANDLE),
+        ("Node(0, 0, smooth={bad})", "smooth", BOOLEAN),
+    ],
+    # ---- the scene ----
+    "SceneRef.grid()": [
+        ("grid({bad}, 2, 2)", "template", ELEMENT),
+        ("grid(other, {bad}, 2)", "cols", INTEGER + ["0"]),
+        ("grid(other, 2, {bad})", "rows", INTEGER + ["0"]),
+        ("grid(other, 2, 2, gap={bad})", "gap", NUMBER),
+        ("grid(other, 2, 2, at={bad})", "at", POINT),
+    ],
+    "SceneRef.find()": [
+        ("scene.find({bad})", "predicate", ["42", "None"]),
+        ("scene.find(lambda e: True, deep={bad})", "deep", BOOLEAN),
+    ],
+    "SceneRef.pick()": [("scene.pick({bad})", "names", ["42", "None"])],
+    "SceneRef.duplicate()": [
+        ("scene.duplicate(name={bad})", "name", ["42"]),
+        ("scene.duplicate(history={bad})", "history", BOOLEAN),
+    ],
+    "SceneRef.move_to()": [("scene.move_to({bad})", "index", INTEGER + ["99"])],
+    "SceneRef.name=": [("scene.name = {bad}", None, ["42", "None", '"has space"'])],
+    "SceneRef.background=": [("scene.background = {bad}", None, OPTIONAL_COLOR)],
+    # ---- elements ----
+    "Element.add()": [
+        ("pile.add({bad})", "element", ELEMENT),
+        ("pile.add(other, index={bad})", "index", ['"abc"', "True", "1.5", "99"]),
+    ],
+    "Element.move_child()": [
+        ("pile.move_child({bad}, 0)", "element", ELEMENT),
+        ("pile.move_child(pile.children[0], {bad})", "index", INTEGER + ["99"]),
+    ],
+    "Element.arrow_to()": [('snippet.arrow_to({bad})', "tag", ["42", "None"])],
+    "Element.born=": [("box.born = {bad}", None, SEGMENT)],
+    "Element.dies=": [("box.dies = {bad}", None, SEGMENT)],
+    "Element.born_here()": [("box.born_here(fade={bad})", "fade", ['"abc"', "True", "-1"])],
+    "Element.center_on_slide()": [("box.center_on_slide(keep={bad})", "keep", BOOLEAN)],
+    "Element.align_to()": [
+        ("box.align_to(x={bad})", "x", ['"abc"', "True", "[1]"]),
+        ("box.align_to(y={bad})", "y", ['"abc"', "True", "[1]"]),
+        ("box.align_to(x=0.5, to={bad})", "to", ["42", '"box"', "(1, 2)"]),
+        ("pile.children[0].align_to(y={bad})", "y", ["1", "0.5"]),
+    ],
+    "Element.at()": [("box.at({bad}, 0)", "fx", NUMBER), ("box.at(0, {bad})", "fy", NUMBER)],
+    "Part.at()": [('snippet.tag("f").at({bad}, 0)', "fx", NUMBER)],
+    "Slide.at()": [("slide.at(0, {bad})", "fy", NUMBER)],
+    "Element.clear_key()": [
+        ("box.clear_key({bad})", "name", ["42", '"nosuch"']),
+        ('box.clear_key("x", at={bad})', "at", ['"abc"', "True", "-1"]),
+        ('box.clear_key("x", segment={bad})', "segment", SEGMENT[:1] + ["99"]),
+    ],
+    "Element.closed=": [("wave.closed = {bad}", None, BOOLEAN)],
+    "Element.corner_radius=": [("box.corner_radius = {bad}", None, NON_NEGATIVE)],
+    "Element.delete_node()": [("wave.delete_node({bad})", "i", INDEX_NODES)],
+    "Element.insert_node()": [
+        ("wave.insert_node({bad})", "segment", INDEX_NODES),
+        ("wave.insert_node(0, t={bad})", "t", FRACTION),
+    ],
+    "Element.direction=": [("pile.direction = {bad}", None, ['"up"', "42"])],
+    "Element.align=": [("pile.align = {bad}", None, ['"middle"', "(1, 2, 3)", "None"])],
+    "Element.gap=": [("pile.gap = {bad}", None, NON_NEGATIVE)],
+    "Element.reserve=": [("pile.reserve = {bad}", None, BOOLEAN)],
+    "Element.end=": [("pointer.end = {bad}", None, ANCHOR_OR_POINT)],
+    "Element.start=": [("pointer.start = {bad}", None, ANCHOR_OR_POINT)],
+    "Element.end_gap=": [("pointer.end_gap = {bad}", None, NON_NEGATIVE)],
+    "Element.start_gap=": [("pointer.start_gap = {bad}", None, NON_NEGATIVE)],
+    "Element.end_head=": [("pointer.end_head = {bad}", None, HEAD)],
+    "Element.start_head=": [("pointer.start_head = {bad}", None, HEAD)],
+    "Element.fill=": [("box.fill = {bad}", None, COLOR + ["None"])],
+    "Element.stroke=": [("box.stroke = {bad}", None, STROKE)],
+    "Element.font=": [("snippet.font = {bad}", None, OPTIONAL_TEXT)],
+    "Element.theme=": [("snippet.theme = {bad}", None, OPTIONAL_TEXT)],
+    "Element.language=": [("snippet.language = {bad}", None, TEXT)],
+    "Element.size=": [("snippet.size = {bad}", None, ['"abc"', "True", "-5", "0"])],
+    "Element.source=": [("snippet.source = {bad}", None, TEXT)],
+    "Element.markup=": [("words.markup = {bad}", None, TEXT)],
+    "Element.color=": [("words.color = {bad}", None, OPTIONAL_COLOR)],
+    "Element.path=": [("box.path = {bad}", None, ['"a.png"'])],
+    "Element.w=": [("box.w = {bad}", None, POSITIVE), ("team.w = {bad}", None, ['"abc"', "True", "-5", "0"])],
+    "Element.h=": [("box.h = {bad}", None, POSITIVE), ("team.h = {bad}", None, ['"abc"', "True", "-5", "0"])],
+    "Element.padding=": [("team.padding = {bad}", None, NON_NEGATIVE), ("box.padding = {bad}", None, ["4"])],
+    "Element.x=": [("box.x = {bad}", None, NUMBER)],
+    "Element.y=": [("box.y = {bad}", None, NUMBER)],
+    "Element.x2=": [("line1.x2 = {bad}", None, NUMBER)],
+    "Element.y2=": [("line1.y2 = {bad}", None, NUMBER)],
+    "Element.opacity=": [("box.opacity = {bad}", None, FRACTION)],
+    "Element.rotation=": [("box.rotation = {bad}", None, NUMBER)],
+    "Element.scale=": [("box.scale = {bad}", None, POSITIVE + ['("a", 1)', "(1, 2, 3)"])],
+    "Element.pivot=": [("box.pivot = {bad}", None, ['"ab"', "(1,)", '(1, "a")', "42"])],
+    # box has no relation, so even a good offset is refused, naming the fix.
+    "Element.offset=": [("box.offset = {bad}", None, ['"ab"', "(1,)", '(1, "a")', "(1, 2)"])],
+    "Element.start_offset=": [("pointer.start_offset = {bad}", None, ['"ab"', "(1,)", "(1, 2)"])],
+    "Element.end_offset=": [("pointer.end_offset = {bad}", None, ['"ab"', "(1,)"])],
+    "Element.fade_in=": [("box.fade_in = {bad}", None, ['"abc"', "True", "[1]", "-1"])],
+    # box is at the top level, so it has no parent to align in.
+    "Element.align_self=": [
+        ("pile.children[0].align_self = {bad}", None, ['"abc"', "(1,)", '("a", 1)', "(None, None)"]),
+        ("box.align_self = {bad}", None, ["(0, 1)"]),
+    ],
+    "Element.fade_out=": [("box.fade_out = {bad}", None, ['"abc"', "True", "[1]", "-1"])],
+    "Element.name=": [("box.name = {bad}", None, ["42", '"has space"'])],
+    "Element.key()": [
+        ("box.key(x={bad})", "x", NUMBER),
+        ("box.key(opacity={bad})", "opacity", FRACTION),
+        ("box.key(fill={bad})", "fill", COLOR),
+        ("team.key(w={bad})", "w", ['"abc"', "True", "-5", "0"]),
+        ("team.key(align={bad})", "align", ['"middle"', "(1, 2, 3)", "None"]),
+        ("box.key(x=1, at={bad})", "at", ['"abc"', "True", "-1"]),
+        ("box.key(x=1, ease={bad})", "ease", ['"wobbly"', "42"]),
+        ("box.key(x=1, segment={bad})", "segment", ['"nosuchcue"', "99"]),
+        ("box.key({bad})", "name", ['"nosuch"', "42"]),
+        ("wave.key(shape={bad})", "shape", ['"ab"', "[(0, 0)]", "42"]),
+    ],
+    "Element.keys()": [("box.keys({bad})", "name", ["42", '"nosuch"'])],
+    "Element.line()": [("snippet.line({bad})", "number", INTEGER + ["0", "99"])],
+    "Element.lines()": [
+        ("snippet.lines({bad}, 1)", "first", INTEGER + ["0"]),
+        ("snippet.lines(1, {bad})", "last", INTEGER + ["0"]),
+    ],
+    "Element.tag()": [("snippet.tag({bad})", "name", ["42", "None", '"missing"'])],
+    "Element.move()": [
+        ("box.move({bad}, 0)", "dx", NUMBER),
+        ("box.move(0, {bad})", "dy", NUMBER),
+    ],
+    "Element.place()": [
+        ("box.place({bad}, 0)", "x", NUMBER),
+        ("box.place(0, {bad})", "y", NUMBER),
+    ],
+    # The nine anchors assign relations.
+    **{
+        f"Element.{anchor}=": [(f"box.{anchor} = {{bad}}", None, ANCHOR)]
+        for anchor in (
+            "center", "left", "right", "top", "bottom",
+            "top_left", "top_right", "bottom_left", "bottom_right",
+        )
+    },
+    # ---- parts, anchors and the slide cannot be placed ----
+    **{
+        f"Part.{anchor}=": [(f'snippet.tag("f").{anchor} = {{bad}}', None, ["box.right", "(1, 2)"])]
+        for anchor in (
+            "center", "left", "right", "top", "bottom",
+            "top_left", "top_right", "bottom_left", "bottom_right",
+        )
+    },
+    **{
+        f"Slide.{anchor}=": [(f"slide.{anchor} = {{bad}}", None, ["box.right", "(1, 2)"])]
+        for anchor in (
+            "center", "left", "right", "top", "bottom",
+            "top_left", "top_right", "bottom_left", "bottom_right",
+        )
+    },
+    "Anchor.__add__()": [("box.right + {bad}", "offset", ['"ab"', "(1,)", "None", "42"])],
+    # ---- nodes ----
+    "NodeRef.x=": [("wave.nodes[0].x = {bad}", None, NUMBER)],
+    "NodeRef.y=": [("wave.nodes[0].y = {bad}", None, NUMBER)],
+    "NodeRef.in_=": [("wave.nodes[1].in_ = {bad}", None, HANDLE)],
+    "NodeRef.out=": [("wave.nodes[1].out = {bad}", None, HANDLE)],
+    "NodeRef.smooth=": [("wave.nodes[1].smooth = {bad}", None, BOOLEAN)],
+    "NodeRef.move()": [
+        ("wave.nodes[0].move({bad}, 0)", "dx", NUMBER),
+        ("wave.nodes[0].move(0, {bad})", "dy", NUMBER),
+    ],
+    "NodeList.__getitem__()": [("wave.nodes[{bad}]", "index", INDEX_NODES)],
+    # ---- collections ----
+    "Collection.__getitem__()": [("scene.elements[{bad}]", "index", ['"a"', "None", "999"])],
+    "Collection.align()": [("scene.pick('box', 'other').align({bad})", "edge", ['"diagonal"', "42"])],
+    "Collection.center_on_slide()": [
+        ("scene.pick('box', 'other').center_on_slide(keep={bad})", "keep", ['"yes"', "1", "None"]),
+    ],
+    "Collection.arrange_grid()": [
+        ("scene.pick('box', 'other').arrange_grid({bad})", "cols", INTEGER + ["0"]),
+        ("scene.pick('box', 'other').arrange_grid(2, gap={bad})", "gap", NUMBER),
+        ("scene.pick('box', 'other').arrange_grid(2, at={bad})", "at", ['"ab"', "(1,)", '(1, "a")', "42"]),
+    ],
+    "Collection.born_here()": [("scene.pick('box').born_here(fade={bad})", "fade", ['"abc"', "True", "-1"])],
+    "Collection.distribute_h()": [("scene.pick('box', 'other').distribute_h(gap={bad})", "gap", ['"abc"', "True"])],
+    "Collection.distribute_v()": [("scene.pick('box', 'other').distribute_v(gap={bad})", "gap", ['"abc"', "True"])],
+    "Collection.find()": [("scene.elements.find({bad})", "predicate", ["42", "None"])],
+    "Collection.group()": [("scene.pick('box', 'other').group(name={bad})", "name", NAME)],
+    "Collection.key()": [("scene.pick('box').key(x={bad})", "x", NUMBER)],
+    "Collection.move()": [
+        ("scene.pick('box').move({bad}, 0)", "dx", NUMBER),
+        ("scene.pick('box').move(0, {bad})", "dy", NUMBER),
+    ],
+    "Collection.stagger_births()": [
+        ("scene.pick('box', 'other').stagger_births(start={bad})", "start", ['"nosuchcue"', "99"]),
+        ("scene.pick('box', 'other').stagger_births(order={bad})", "order", ['"diagonal"', "42"]),
+        ("scene.pick('box', 'other').stagger_births(cues={bad})", "cues", BOOLEAN),
+    ],
+    # ---- segments, the playhead, scenes, the project ----
+    "Segment.cue=": [("scene.segments[1].cue = {bad}", None, ["42", '"has space"'])],
+    "Segments.__getitem__()": [("scene.segments[{bad}]", "key", ['"nosuchcue"', "None", "99"])],
+    "Playhead.go()": [
+        ("playhead.go({bad})", "segment", SEGMENT),
+        ("playhead.go(1, {bad})", "time", ['"abc"', "True", "-1"]),
+    ],
+    "Playhead.segment=": [("playhead.segment = {bad}", None, SEGMENT)],
+    "Playhead.time=": [("playhead.time = {bad}", None, ['"abc"', "None", "True", "-1"])],
+    "Scenes.__getitem__()": [("project.scenes[{bad}]", "key", ['"nosuchscene"', "None", "99"])],
+    "Project.add_scene()": [("project.add_scene(name={bad})", "name", ["42", '"has space"'])],
+    "Project.background=": [("project.background = {bad}", None, COLOR + ["None"])],
+    "Project.editors=": [("project.editors = {bad}", None, ["42", '{"kra": 42}', '{"kra": [42]}'])],
+    "cue()": [("cue({bad})", "name", ["42", '"has space"'])],
+    "rel()": [
+        ("rel({bad})", "fraction", ['"abc"', "None", "True"]),
+        ("rel(1, offset={bad})", "offset", ['"abc"', "None", "True"]),
+    ],
+}
+
+# Members that take no arguments, or only read. `SceneRef.Col()` is an alias of `Column()`,
+# which reports errors under that name, so its cases are those of Column().
+NO_ARGUMENTS = {
+    "Project.edit()", "SceneRef.Col()", "SceneRef.delete()", "SceneRef.open()", "SceneRef.elements", "SceneRef.all_elements", "SceneRef.id",
+    "SceneRef.segments",
+    "Element.always()", "Element.alive", "Element.children", "Element.descendants", "Element.delete()",
+    "Element.edit()", "Element.id", "Element.kind", "Element.nodes", "Element.parent",
+    "Element.scene", "Element.select()", "Element.ungroup()",
+    "Collection.__iter__()", "Collection.__len__()", "Collection.always()",
+    "Collection.delete()", "Collection.select()",
+    "Part.baseline", "Part.h", "Part.w", "Part.x", "Part.y",
+    "Anchor.x", "Anchor.y",
+    "Segment.delete_cue()", "Segment.duration", "Segment.number",
+    "Segments.__iter__()", "Segments.__len__()",
+    "Scenes.__iter__()", "Scenes.__len__()",
+    "Project.resolution", "Project.scenes",
+    "NodeList.__iter__()", "NodeList.__len__()",
+    "undo()", "redo()", "reload_prologue()",
+}

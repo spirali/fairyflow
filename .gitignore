@@ -1,0 +1,25 @@
+target/
+web/node_modules/
+web/dist/
+.venv/
+__pycache__/
+*.pyc
+*.so
+*.snap.new
+*.egg-info/
+test-results/
+playwright-report/
+.DS_Store
+*.swp
+.idea/
+.vscode/
+*.log
+.env*
+python/ff2/web/
+tests/e2e/node_modules
+
+# Documentation build output (generated, never committed)
+docs/assets/generated/
+docs/reference/
+site/
+.cache/

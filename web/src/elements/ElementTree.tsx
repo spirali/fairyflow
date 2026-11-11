@@ -1,6 +1,8 @@
 import {
+  BoundingBoxIcon,
   CircleIcon,
   CodeIcon,
+  ColumnsIcon,
   type Icon,
   ImageIcon,
   LineSegmentIcon,
@@ -28,18 +30,27 @@ import { promptControl } from "../console/promptControl";
 const LIFETIME_CELLS = 8;
 const LIFETIME_WIDTH = 112;
 
-const KIND_ICONS: Record<string, Icon> = {
+export const KIND_ICONS: Record<string, Icon> = {
   rect: RectangleIcon,
   ellipse: CircleIcon,
   line: LineSegmentIcon,
   text: TextTIcon,
   code: CodeIcon,
   image: ImageIcon,
-  group: RowsIcon,
-  stack: RowsIcon,
+  group: BoundingBoxIcon,
+  row: ColumnsIcon,
+  column: RowsIcon,
 };
 
 function clickRow(event: MouseEvent, id: string) {
+  // A relation popover picking its reference takes the click (FR-015).
+  const pick = useEditor.getState().pick;
+  if (pick) {
+    pick.onPick(id);
+    useEditor.setState({ pick: null });
+    send({ type: "pick_mode", on: false });
+    return;
+  }
   if (promptControl.active()) {
     promptControl.insert(id);
     return;
@@ -235,7 +246,8 @@ export function ElementTree() {
   // A refused name goes back into the field, to be corrected there.
   const renameError = useEditor((s) => s.renameError);
   useEffect(() => {
-    if (renameError?.target === "element") void api.current?.edit(renameError.id);
+    if (renameError?.target === "element" && renameError.origin !== "panel")
+      void api.current?.edit(renameError.id);
   }, [renameError]);
 
   const last = selection[selection.length - 1];

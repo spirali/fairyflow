@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "abc",
   "elements": [
     {
@@ -74,14 +74,16 @@ expression: text
       ]
     },
     {
-      "id": "stack1",
-      "kind": "stack",
+      "id": "column1",
+      "kind": "group",
       "x": 100,
       "y": 100,
       "direction": "column",
-      "align": "start",
-      "gap": 24,
-      "reserve": true
+      "align": [
+        0,
+        0.5
+      ],
+      "gap": 24
     }
   ]
 }

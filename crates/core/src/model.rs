@@ -50,6 +50,30 @@ impl Default for Defaults {
     }
 }
 
+impl Defaults {
+    /// A new project's defaults for a dark slide: the built-in ones, with white text.
+    pub fn dark() -> Defaults {
+        Defaults {
+            text_color: Some(Color::from_rgba8(0xff, 0xff, 0xff, 0xff)),
+            ..Defaults::default()
+        }
+    }
+
+    /// A new project's defaults for a light slide: white, with black shapes, outlines and text,
+    /// and code highlighting meant for a light background.
+    pub fn light() -> Defaults {
+        let black = Color::from_rgba8(0, 0, 0, 0xff);
+        Defaults {
+            background: Color::from_rgba8(0xff, 0xff, 0xff, 0xff),
+            fill: black,
+            stroke: Some(black),
+            text_color: Some(black),
+            syntax_theme: Some("InspiredGitHub".to_string()),
+            ..Defaults::default()
+        }
+    }
+}
+
 /// A file extension as the editors setting keys it: lower case, without the
 /// dot. `None` for text that is not an extension.
 pub fn normalize_extension(text: &str) -> Option<String> {
@@ -110,28 +134,136 @@ fn check(valid: bool) -> Result<(), OpError> {
     }
 }
 
+/// A width or height: slide pixels, or a fraction of the parent's content box plus pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Length {
+    Px(Coord),
+    Rel { fraction: Ratio, offset: Coord },
+}
+
+impl Length {
+    /// The whole content box of the parent: `"fill"` in the console.
+    pub const FILL: Length = Length::Rel {
+        fraction: Ratio::ONE,
+        offset: Coord::ZERO,
+    };
+
+    /// The pixel value, or `None` for a relative length.
+    pub fn px(self) -> Option<Coord> {
+        match self {
+            Length::Px(value) => Some(value),
+            Length::Rel { .. } => None,
+        }
+    }
+
+    pub fn is_relative(self) -> bool {
+        matches!(self, Length::Rel { .. })
+    }
+
+    /// The length in pixels, given the size it is relative to.
+    pub fn resolve(self, parent: f64) -> f64 {
+        match self {
+            Length::Px(value) => value.to_f64(),
+            Length::Rel { fraction, offset } => fraction.to_f64() * parent + offset.to_f64(),
+        }
+    }
+
+    fn is_valid(self) -> bool {
+        match self {
+            Length::Px(value) => value > Coord::ZERO,
+            Length::Rel { .. } => true,
+        }
+    }
+}
+
+impl From<Coord> for Length {
+    fn from(value: Coord) -> Length {
+        Length::Px(value)
+    }
+}
+
+impl std::fmt::Display for Length {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Length::Px(value) => write!(f, "{value}"),
+            Length::Rel { fraction, offset } if *offset == Coord::ZERO => {
+                write!(
+                    f,
+                    "rel({})",
+                    serde_json::to_string(fraction).unwrap_or_default()
+                )
+            }
+            Length::Rel { fraction, offset } => write!(
+                f,
+                "rel({}, {offset})",
+                serde_json::to_string(fraction).unwrap_or_default()
+            ),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum LengthFile {
+    Px(Coord),
+    Rel {
+        rel: Ratio,
+        #[serde(default, skip_serializing_if = "is_zero_coord")]
+        offset: Coord,
+    },
+}
+
+fn is_zero_coord(value: &Coord) -> bool {
+    *value == Coord::ZERO
+}
+
+impl Serialize for Length {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match *self {
+            Length::Px(value) => LengthFile::Px(value),
+            Length::Rel { fraction, offset } => LengthFile::Rel {
+                rel: fraction,
+                offset,
+            },
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Length {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Length, D::Error> {
+        Ok(match LengthFile::deserialize(deserializer)? {
+            LengthFile::Px(value) => Length::Px(value),
+            LengthFile::Rel { rel, offset } => Length::Rel {
+                fraction: rel,
+                offset,
+            },
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rect {
-    pub(crate) w: Coord,
-    pub(crate) h: Coord,
+    pub(crate) w: Length,
+    pub(crate) h: Length,
     pub(crate) fill: Color,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stroke: Option<Stroke>,
     pub(crate) corner_radius: Coord,
 }
 
-getters!(Rect { w: Coord, h: Coord, fill: Color, stroke: Option<Stroke>, corner_radius: Coord });
+getters!(Rect { w: Length, h: Length, fill: Color, stroke: Option<Stroke>, corner_radius: Coord });
 
 impl Rect {
     pub fn new(
-        (w, h): (Coord, Coord),
+        (w, h): (impl Into<Length>, impl Into<Length>),
         fill: Color,
         stroke: Option<Stroke>,
         corner_radius: Coord,
     ) -> Rect {
         Rect {
-            w,
-            h,
+            w: w.into(),
+            h: h.into(),
             fill,
             stroke,
             corner_radius,
@@ -140,8 +272,8 @@ impl Rect {
 
     pub(crate) fn validate(&self) -> Result<(), OpError> {
         check(
-            self.w > Coord::ZERO
-                && self.h > Coord::ZERO
+            self.w.is_valid()
+                && self.h.is_valid()
                 && self.corner_radius >= Coord::ZERO
                 && stroke_is_valid(self.stroke),
         )
@@ -150,23 +282,32 @@ impl Rect {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ellipse {
-    pub(crate) w: Coord,
-    pub(crate) h: Coord,
+    pub(crate) w: Length,
+    pub(crate) h: Length,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) fill: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stroke: Option<Stroke>,
 }
 
-getters!(Ellipse { w: Coord, h: Coord, fill: Option<Color>, stroke: Option<Stroke> });
+getters!(Ellipse { w: Length, h: Length, fill: Option<Color>, stroke: Option<Stroke> });
 
 impl Ellipse {
-    pub fn new((w, h): (Coord, Coord), fill: Option<Color>, stroke: Option<Stroke>) -> Ellipse {
-        Ellipse { w, h, fill, stroke }
+    pub fn new(
+        (w, h): (impl Into<Length>, impl Into<Length>),
+        fill: Option<Color>,
+        stroke: Option<Stroke>,
+    ) -> Ellipse {
+        Ellipse {
+            w: w.into(),
+            h: h.into(),
+            fill,
+            stroke,
+        }
     }
 
     fn validate(&self) -> Result<(), OpError> {
-        check(self.w > Coord::ZERO && self.h > Coord::ZERO && stroke_is_valid(self.stroke))
+        check(self.w.is_valid() && self.h.is_valid() && stroke_is_valid(self.stroke))
     }
 }
 
@@ -196,20 +337,73 @@ impl Line {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Text {
     pub(crate) markup: String,
+    /// The base style beneath the markup's spans. `None` uses the project default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) color: Option<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) font: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) size: Option<Coord>,
 }
 
 impl Text {
     pub fn new(markup: impl Into<String>) -> Text {
         Text {
             markup: markup.into(),
+            color: None,
+            font: None,
+            size: None,
         }
+    }
+
+    /// The text with a base style, each `None` falling back to the project default.
+    pub fn styled(
+        mut self,
+        color: Option<Color>,
+        font: Option<String>,
+        size: Option<Coord>,
+    ) -> Text {
+        self.color = color;
+        self.font = font;
+        self.size = size;
+        self
     }
 
     pub fn markup(&self) -> &str {
         &self.markup
     }
+    pub fn color(&self) -> Option<Color> {
+        self.color
+    }
+    pub fn font(&self) -> Option<&str> {
+        self.font.as_deref()
+    }
+    pub fn size(&self) -> Option<Coord> {
+        self.size
+    }
+
+    /// The defaults this text is laid out with: the project's, under its own base style. Measuring
+    /// and drawing both use it, so they always agree.
+    pub fn defaults_for<'a>(&self, defaults: &'a Defaults) -> std::borrow::Cow<'a, Defaults> {
+        if self.color.is_none() && self.font.is_none() && self.size.is_none() {
+            return std::borrow::Cow::Borrowed(defaults);
+        }
+        let mut own = defaults.clone();
+        if let Some(color) = self.color {
+            own.text_color = Some(color);
+        }
+        if let Some(font) = &self.font {
+            own.font = Some(font.clone());
+        }
+        if let Some(size) = self.size {
+            own.text_size = Some(size);
+        }
+        std::borrow::Cow::Owned(own)
+    }
 
     fn validate(&self) -> Result<(), OpError> {
+        check(self.size.is_none_or(|s| s > Coord::ZERO))?;
+        check(self.font.as_ref().is_none_or(|f| !f.trim().is_empty()))?;
         markup::parse_text(&self.markup)
             .map(|_| ())
             .map_err(OpError::InvalidMarkup)
@@ -273,20 +467,27 @@ impl Code {
 pub struct Image {
     pub(crate) path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) w: Option<Coord>,
+    pub(crate) w: Option<Length>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) h: Option<Coord>,
+    pub(crate) h: Option<Length>,
 }
 
-getters!(Image { w: Option<Coord>, h: Option<Coord> });
+getters!(Image { w: Option<Length>, h: Option<Length> });
 
 impl Image {
     pub fn new(path: impl Into<String>, w: Option<Coord>, h: Option<Coord>) -> Image {
         Image {
             path: path.into(),
-            w,
-            h,
+            w: w.map(Length::Px),
+            h: h.map(Length::Px),
         }
+    }
+
+    /// The image with lengths that may be relative.
+    pub fn sized(mut self, w: Option<Length>, h: Option<Length>) -> Image {
+        self.w = w;
+        self.h = h;
+        self
     }
 
     pub fn path(&self) -> &str {
@@ -295,16 +496,139 @@ impl Image {
 
     fn validate(&self) -> Result<(), OpError> {
         check(
-            self.w.is_none_or(|v| v > Coord::ZERO)
-                && self.h.is_none_or(|v| v > Coord::ZERO)
+            self.w.is_none_or(Length::is_valid)
+                && self.h.is_none_or(Length::is_valid)
                 && !self.path.is_empty(),
         )
     }
 }
 
-/// A group's own data. Its transform is on the element, as for every kind.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Group {}
+/// The axis a group lays its children out along, if it lays them out at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Row,
+    Column,
+}
+
+fn center_align() -> (Ratio, Ratio) {
+    let half = Ratio::from_ten_thousandths(5_000);
+    (half, half)
+}
+
+fn is_center_align(align: &(Ratio, Ratio)) -> bool {
+    *align == center_align()
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A group: the one container kind. Without a direction it places its children freely; with one
+/// it lays them out in a row or a column. Its transform is on the element, as for every kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) direction: Option<Direction>,
+    /// Where content goes inside the content box, as fractions: 0 is the left or top edge, 1 the
+    /// right or bottom edge.
+    #[serde(default = "center_align", skip_serializing_if = "is_center_align")]
+    pub(crate) align: (Ratio, Ratio),
+    #[serde(default, skip_serializing_if = "is_zero_coord")]
+    pub(crate) gap: Coord,
+    /// With a direction: keep room for children outside their lifetime.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub(crate) reserve: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) w: Option<Length>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) h: Option<Length>,
+    #[serde(default, skip_serializing_if = "is_zero_coord")]
+    pub(crate) padding: Coord,
+}
+
+impl Default for Group {
+    fn default() -> Group {
+        Group {
+            direction: None,
+            align: center_align(),
+            gap: Coord::ZERO,
+            reserve: true,
+            w: None,
+            h: None,
+            padding: Coord::ZERO,
+        }
+    }
+}
+
+getters!(Group {
+    direction: Option<Direction>,
+    align: (Ratio, Ratio),
+    gap: Coord,
+    reserve: bool,
+    w: Option<Length>,
+    h: Option<Length>,
+    padding: Coord
+});
+
+impl Group {
+    /// A row or a column, as stacks were: `align` is the cross-axis fraction.
+    pub fn run(direction: Direction, cross: Ratio, gap: Coord, reserve: bool) -> Group {
+        let half = Ratio::from_ten_thousandths(5_000);
+        Group {
+            direction: Some(direction),
+            align: match direction {
+                Direction::Column => (cross, half),
+                Direction::Row => (half, cross),
+            },
+            gap,
+            reserve,
+            ..Group::default()
+        }
+    }
+
+    pub fn with_direction(mut self, direction: Option<Direction>) -> Group {
+        self.direction = direction;
+        self
+    }
+
+    pub fn with_align(mut self, align: (Ratio, Ratio)) -> Group {
+        self.align = align;
+        self
+    }
+
+    pub fn with_size(mut self, w: Option<Length>, h: Option<Length>) -> Group {
+        self.w = w;
+        self.h = h;
+        self
+    }
+
+    pub fn with_padding(mut self, padding: Coord) -> Group {
+        self.padding = padding;
+        self
+    }
+
+    /// The fraction across the run's axis, for a row or a column.
+    pub fn cross_align(&self) -> Ratio {
+        match self.direction {
+            Some(Direction::Row) => self.align.1,
+            _ => self.align.0,
+        }
+    }
+
+    fn validate(&self) -> Result<(), OpError> {
+        check(
+            self.gap >= Coord::ZERO
+                && self.padding >= Coord::ZERO
+                && self.w.is_none_or(Length::is_valid)
+                && self.h.is_none_or(Length::is_valid),
+        )
+    }
+}
 
 /// How an element is scaled, turned and faded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -356,6 +680,13 @@ impl Transform {
 
     pub fn pivot(&self) -> Option<(Coord, Coord)> {
         self.pivot_x.zip(self.pivot_y)
+    }
+
+    /// The transform with a stored pivot, or none (the contents' center).
+    pub fn with_pivot_option(mut self, pivot: Option<(Coord, Coord)>) -> Transform {
+        self.pivot_x = pivot.map(|p| p.0);
+        self.pivot_y = pivot.map(|p| p.1);
+        self
     }
 
     pub fn identity() -> Transform {
@@ -413,51 +744,6 @@ impl Lifetime {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StackDirection {
-    Row,
-    Column,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StackAlign {
-    Start,
-    Center,
-    End,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Stack {
-    pub(crate) direction: StackDirection,
-    pub(crate) align: StackAlign,
-    pub(crate) gap: Coord,
-    pub(crate) reserve: bool,
-}
-
-getters!(Stack {
-    direction: StackDirection,
-    align: StackAlign,
-    gap: Coord,
-    reserve: bool
-});
-
-impl Stack {
-    pub fn new(direction: StackDirection, align: StackAlign, gap: Coord, reserve: bool) -> Stack {
-        Stack {
-            direction,
-            align,
-            gap,
-            reserve,
-        }
-    }
-
-    fn validate(&self) -> Result<(), OpError> {
-        check(self.gap >= Coord::ZERO)
-    }
-}
-
 /// A Bézier path. Its nodes are in the element's own coordinates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Path {
@@ -503,7 +789,6 @@ pub enum ElementKind {
     Code(Code),
     Image(Image),
     Group(Group),
-    Stack(Stack),
     Path(Path),
     Arrow(Arrow),
 }
@@ -518,7 +803,6 @@ impl ElementKind {
             ElementKind::Code(_) => "code",
             ElementKind::Image(_) => "image",
             ElementKind::Group(_) => "group",
-            ElementKind::Stack(_) => "stack",
             ElementKind::Path(_) => "path",
             ElementKind::Arrow(_) => "arrow",
         }
@@ -528,12 +812,28 @@ impl ElementKind {
     pub fn id_prefix(&self) -> &'static str {
         match self {
             ElementKind::Image(_) => "img",
+            ElementKind::Group(group) => match group.direction {
+                Some(Direction::Row) => "row",
+                Some(Direction::Column) => "column",
+                None => "group",
+            },
             other => other.name(),
         }
     }
 
+    /// Whether this is a group with a direction, which lays out its children.
+    pub fn lays_out(&self) -> bool {
+        matches!(
+            self,
+            ElementKind::Group(Group {
+                direction: Some(_),
+                ..
+            })
+        )
+    }
+
     pub fn can_have_children(&self) -> bool {
-        matches!(self, ElementKind::Group(_) | ElementKind::Stack(_))
+        matches!(self, ElementKind::Group(_))
     }
 
     pub(crate) fn validate(&self) -> Result<(), OpError> {
@@ -544,8 +844,7 @@ impl ElementKind {
             ElementKind::Text(kind) => kind.validate(),
             ElementKind::Code(kind) => kind.validate(),
             ElementKind::Image(kind) => kind.validate(),
-            ElementKind::Group(_) => Ok(()),
-            ElementKind::Stack(kind) => kind.validate(),
+            ElementKind::Group(kind) => kind.validate(),
             ElementKind::Path(kind) => kind.validate(),
             ElementKind::Arrow(kind) => kind.validate(),
         }
@@ -571,6 +870,9 @@ pub enum Anchor {
     Start,
     /// An arrow's end, as for `Start`.
     End,
+    /// A point at fractions of the box: `(0, 0)` is the top left, `(0.5, 0.5)` the center and
+    /// `(1, 1)` the bottom right. Stored as `{"fraction": [x, y]}`.
+    Fraction(Ratio, Ratio),
 }
 
 /// A narrower part of a text or code element.
@@ -731,8 +1033,16 @@ impl Relative {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "PlacementFile", into = "PlacementFile")]
 pub enum Placement {
-    Absolute { x: Coord, y: Coord },
+    Absolute {
+        x: Coord,
+        y: Coord,
+    },
     Relative(Relative),
+    /// No position of its own: placed by the parent's alignment, or by its own alignment in the
+    /// parent's content box. At the top level the slide is the parent box.
+    Auto {
+        align: Option<(Ratio, Ratio)>,
+    },
 }
 
 impl Placement {
@@ -750,7 +1060,7 @@ impl Placement {
 
     pub(crate) fn validate(&self) -> Result<(), OpError> {
         match self {
-            Placement::Absolute { .. } => Ok(()),
+            Placement::Absolute { .. } | Placement::Auto { .. } => Ok(()),
             Placement::Relative(relative) => relative.validate(),
         }
     }
@@ -761,6 +1071,9 @@ impl Placement {
 enum PlacementFile {
     Absolute { x: Coord, y: Coord },
     Relative { at: Relative },
+    AutoAligned { align_self: (Ratio, Ratio) },
+    // Matches anything, so it must stay last: no position keys means automatic.
+    Auto {},
 }
 
 impl From<PlacementFile> for Placement {
@@ -768,6 +1081,10 @@ impl From<PlacementFile> for Placement {
         match file {
             PlacementFile::Absolute { x, y } => Placement::Absolute { x, y },
             PlacementFile::Relative { at } => Placement::Relative(at),
+            PlacementFile::AutoAligned { align_self } => Placement::Auto {
+                align: Some(align_self),
+            },
+            PlacementFile::Auto {} => Placement::Auto { align: None },
         }
     }
 }
@@ -777,6 +1094,10 @@ impl From<Placement> for PlacementFile {
         match placement {
             Placement::Absolute { x, y } => PlacementFile::Absolute { x, y },
             Placement::Relative(at) => PlacementFile::Relative { at },
+            Placement::Auto {
+                align: Some(align_self),
+            } => PlacementFile::AutoAligned { align_self },
+            Placement::Auto { align: None } => PlacementFile::Auto {},
         }
     }
 }
@@ -805,7 +1126,6 @@ enum KindFields<'a> {
     Code(&'a Code),
     Image(&'a Image),
     Group(&'a Group),
-    Stack(&'a Stack),
     Path(&'a Path),
     Arrow(&'a Arrow),
 }
@@ -883,12 +1203,12 @@ impl Serialize for Element {
             ElementKind::Code(kind) => KindFields::Code(kind),
             ElementKind::Image(kind) => KindFields::Image(kind),
             ElementKind::Group(kind) => KindFields::Group(kind),
-            ElementKind::Stack(kind) => KindFields::Stack(kind),
             ElementKind::Path(kind) => KindFields::Path(kind),
             ElementKind::Arrow(kind) => KindFields::Arrow(kind),
         };
-        // Groups have always written these. Other kinds write what is not the default.
-        let always = matches!(self.kind, ElementKind::Group(_));
+        // Free groups have always written these. Other kinds, rows and columns write what is
+        // not the default.
+        let always = matches!(self.kind, ElementKind::Group(_)) && !self.kind.lays_out();
         let transform = self.transform;
         ElementOut {
             id: &self.id,
@@ -1035,12 +1355,11 @@ impl Element {
         if !self.children.is_empty() && !self.kind.can_have_children() {
             return Err(OpError::CannotHaveChildren(self.kind.name().to_string()));
         }
-        if matches!(self.kind, ElementKind::Stack(_))
-            && self.children.iter().any(|c| c.placement.is_relative())
-        {
+
+        if self.kind.lays_out() && self.children.iter().any(|c| c.placement.is_relative()) {
             return Err(OpError::PlacementInStack);
         }
-        if matches!(self.kind, ElementKind::Stack(_))
+        if self.kind.lays_out()
             && self
                 .children
                 .iter()
@@ -1086,6 +1405,12 @@ impl Element {
 /// Checks that a relation places what an element of this kind has: an
 /// arrow's start, or a box's anchor.
 pub(crate) fn check_own_anchor(kind: &ElementKind, placement: &Placement) -> Result<(), OpError> {
+    // An arrow's start is its placement, so it cannot be left to its parent.
+    if matches!(kind, ElementKind::Arrow(_)) && matches!(placement, Placement::Auto { .. }) {
+        return Err(OpError::InvalidRelation(
+            "an arrow's start needs a position".to_string(),
+        ));
+    }
     let Placement::Relative(relative) = placement else {
         return Ok(());
     };
@@ -1112,6 +1437,8 @@ pub struct Scene {
     pub(crate) name: String,
     pub(crate) elements: Vec<Element>,
     pub(crate) segments: Vec<Segment>,
+    /// This scene's own background, or `None` for the project's.
+    pub(crate) background: Option<Color>,
 }
 
 /// The one segment of a scene that has no cues.
@@ -1126,12 +1453,23 @@ impl Scene {
             name,
             elements,
             segments: default_segments(),
+            background: None,
         }
     }
 
     pub fn with_segments(mut self, segments: Vec<Segment>) -> Scene {
         self.segments = segments;
         self
+    }
+
+    pub fn with_background(mut self, background: Option<Color>) -> Scene {
+        self.background = background;
+        self
+    }
+
+    /// This scene's own background, or `None` when it uses the project's.
+    pub fn background(&self) -> Option<Color> {
+        self.background
     }
 
     pub fn segments(&self) -> &[Segment] {
@@ -1285,6 +1623,7 @@ impl Scene {
         let mut any_relation = false;
         let mut missing = None;
         let mut not_arrow = None;
+        let mut needs_size = None;
         self.walk(&mut |e| {
             for relative in e.relations() {
                 any_relation = true;
@@ -1298,10 +1637,63 @@ impl Scene {
                         if arrow_point && !matches!(target.kind, ElementKind::Arrow(_)) {
                             not_arrow = Some(id.clone());
                         }
+                        // A group without a fixed size is made from its children, so none of
+                        // them can be placed relative to it.
+                        let not_sized = matches!(
+                            &target.kind,
+                            ElementKind::Group(group) if group.w.is_none() || group.h.is_none()
+                        );
+                        if not_sized && id != &e.id && target.contains(&e.id) {
+                            needs_size = Some(id.clone());
+                        }
                     }
                 }
             }
         });
+        // A relative length along a row or column needs that run to have a fixed length: the run
+        // is measured by adding its children up (FR-021a).
+        self.walk(&mut |e| {
+            let ElementKind::Group(group) = &e.kind else {
+                return;
+            };
+            let Some(direction) = group.direction else {
+                return;
+            };
+            let row = direction == Direction::Row;
+            if (if row { group.w } else { group.h }).is_some() {
+                return;
+            }
+            let along = |kind: &ElementKind| -> Option<Length> {
+                match kind {
+                    ElementKind::Rect(r) => Some(if row { r.w } else { r.h }),
+                    ElementKind::Ellipse(el) => Some(if row { el.w } else { el.h }),
+                    ElementKind::Image(image) => {
+                        if row {
+                            image.w
+                        } else {
+                            image.h
+                        }
+                    }
+                    ElementKind::Group(g) => {
+                        if row {
+                            g.w
+                        } else {
+                            g.h
+                        }
+                    }
+                    _ => None,
+                }
+            };
+            if e.children
+                .iter()
+                .any(|c| along(&c.kind).is_some_and(Length::is_relative))
+            {
+                needs_size = Some(e.id.clone());
+            }
+        });
+        if let Some(id) = needs_size {
+            return Err(OpError::NeedsFixedSize(id.to_string()));
+        }
         if let Some(id) = missing {
             return Err(OpError::UnknownElement(id.to_string()));
         }

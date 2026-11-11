@@ -36,7 +36,7 @@ export function launch(
 ): Promise<Editor> {
   const child: ChildProcess = spawn(
     join(repoRoot, ".venv/bin/ff2"),
-    ["open", project, "--no-browser"],
+    ["open", project, "--no-browser", "--yes"],
     { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...environment } },
   );
   running.add(child);

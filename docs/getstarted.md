@@ -26,7 +26,9 @@ uv tool install target/wheels/ff2-*.whl
 ff2 open my_talk
 ```
 
-This opens the project in a browser window, and creates it first if the folder has no project.
+This opens the project in a browser window. If the folder has no project yet, it first asks
+whether to create one and whether it should be dark or light (see
+[Creating a project](guides/project-files.md#creating-a-project)).
 Stop the editor with Ctrl+C in the terminal. Closing the window leaves it running, and running
 the command again opens the window again.
 

@@ -81,6 +81,14 @@ pub struct Session {
     /// Why files cannot be watched, if they cannot.
     watch_problem: Option<String>,
     pub(crate) next_confirmation: u32,
+    /// The panel view last sent, so an unchanged one is not sent again.
+    sent_properties: Option<crate::protocol::PanelView>,
+    /// While on, canvas clicks pick a relation's reference instead of selecting.
+    pub(crate) pick_mode: bool,
+    /// A live preview from the properties panel (research R-02).
+    pub(crate) panel_gesture: Option<crate::panel_gesture::PanelGesture>,
+    /// A committed panel change shown at once while its console command runs (research R-14).
+    pub(crate) panel_pending: Option<Scene>,
 }
 
 /// The directories to load fonts from, for the project's font paths.
@@ -107,6 +115,18 @@ fn new_context(root: &std::path::Path, fonts: &[PathBuf]) -> Arc<RenderContext> 
 
 type Editors = std::collections::BTreeMap<String, Vec<String>>;
 
+/// What the tree calls an element: a group with a direction is a row or a column.
+fn shown_kind(kind: &ff2_core::model::ElementKind) -> &'static str {
+    match kind {
+        ff2_core::model::ElementKind::Group(group) => match group.direction() {
+            Some(ff2_core::Direction::Row) => "row",
+            Some(ff2_core::Direction::Column) => "column",
+            None => "group",
+        },
+        other => other.name(),
+    }
+}
+
 fn tree_row(
     scene: &Scene,
     element: &Element,
@@ -125,7 +145,7 @@ fn tree_row(
     TreeRow {
         id: element.id().to_string(),
         name: element.name().map(str::to_string),
-        kind: element.kind().name().to_string(),
+        kind: shown_kind(element.kind()).to_string(),
         children: element
             .children()
             .iter()
@@ -189,6 +209,10 @@ impl Session {
             watch_problem: None,
             next_confirmation: 0,
             reported: HashSet::new(),
+            sent_properties: None,
+            pick_mode: false,
+            panel_gesture: None,
+            panel_pending: None,
         }
     }
 
@@ -254,6 +278,9 @@ impl Session {
         self.last_frame = None;
         self.needs_frame = true;
         self.outbound.clear();
+        self.sent_properties = None;
+        self.pick_mode = false;
+        self.panel_gesture = None;
         self.editor = None;
         self.thumbnails_reset();
         self.publish_state();
@@ -321,12 +348,39 @@ impl Session {
             }
             ClientMessage::ConsoleHistory => self.console_send_history(),
             ClientMessage::PrologueAnswer { approve } => self.prologue_answer(approve),
+            ClientMessage::PanelEdit {
+                request,
+                targets,
+                change,
+            } => self.panel_edit(request, &targets, &change),
+            ClientMessage::PanelGestureBegin { targets, member } => {
+                self.panel_gesture_begin(&targets, member)
+            }
+            ClientMessage::PanelGestureUpdate { value } => self.panel_gesture_update(value),
+            ClientMessage::PanelGestureEnd { request } => self.panel_gesture_end(request),
+            ClientMessage::PanelGestureCancel => self.panel_gesture_cancel(),
+            ClientMessage::PropertyPreview {
+                targets,
+                member,
+                value,
+            } => self.property_preview(&targets, &member, &value),
+            ClientMessage::PickMode { on } => self.pick_mode = on,
+            ClientMessage::GoPropertyKey { id, member } => self.go_property_key(&id, &member),
             ClientMessage::HitTest { x, y } => {
-                let id = self
-                    .resolved()
-                    .hit_test(x, y, &*self.context)
-                    .map(ToString::to_string);
-                self.send(ServerMessage::HitResult { id });
+                let resolved = self.resolved();
+                if self.pick_mode {
+                    // Picking a relation's reference: the element under the pointer, and the tag
+                    // or code line clicked inside it (FR-015).
+                    let id = resolved.hit_leaf(x, y, &*self.context).cloned();
+                    let part = id.as_ref().and_then(|id| self.part_at(&resolved, id, x, y));
+                    let id = id.map(|id| id.to_string());
+                    self.send(ServerMessage::HitResult { id, part });
+                } else {
+                    let id = resolved
+                        .hit_test(x, y, &*self.context)
+                        .map(ToString::to_string);
+                    self.send(ServerMessage::HitResult { id, part: None });
+                }
             }
             ClientMessage::OpenEditorAt { x, y } => self.open_editor_at(x, y),
             ClientMessage::EditorUpdate { source } => self.editor_update(source),
@@ -351,6 +405,9 @@ impl Session {
             ClientMessage::ConfirmProgramAnswer { request, allow } => {
                 self.confirm_program_answer(request, allow)
             }
+            ClientMessage::OpenProjectSettings => {
+                self.open_project_settings(crate::external_editor::Origin::Settings);
+            }
             ClientMessage::OpenInProgram { id } => {
                 if let Ok(id) = ElementId::parse(&id) {
                     self.open_in_program(&id, None);
@@ -371,6 +428,14 @@ impl Session {
             return;
         }
         let device_width = (width * dpr).round().clamp(1.0, 16_384.0) as u32;
+        // The same size again needs no new frame (a new window sets `needs_frame` itself).
+        if self
+            .viewport
+            .as_ref()
+            .is_some_and(|v| v.device_width == device_width && v.css_width == width)
+        {
+            return;
+        }
         self.viewport = Some(Viewport {
             css_width: width,
             device_width,
@@ -471,6 +536,67 @@ impl Session {
         self.send(ServerMessage::Tracks { rows });
         self.watched.sync(&self.document, &self.context);
         self.publish_files();
+        self.publish_properties();
+    }
+
+    /// The tag, or the line of a code element, at a point on the slide, as a console expression.
+    fn part_at(&self, resolved: &ResolvedScene, id: &ElementId, x: f64, y: f64) -> Option<String> {
+        use ff2_core::model::Part;
+        let inside =
+            |b: ff2_core::eval::Bounds| x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+        let metrics = resolved.text_metrics.get(id)?;
+        for tag in &metrics.tags {
+            if resolved
+                .part_bounds(id, &Part::Tag(tag.name.clone()))
+                .is_some_and(inside)
+            {
+                return Some(format!("{id}.tag({})", crate::panel::quoted(&tag.name)));
+            }
+        }
+        let is_code = self
+            .current()
+            .element(id)
+            .is_some_and(|e| matches!(e.kind(), ff2_core::model::ElementKind::Code(_)));
+        if is_code {
+            for line in 1..=metrics.lines.len() as u32 {
+                if resolved
+                    .part_bounds(id, &Part::Lines(line, line))
+                    .is_some_and(inside)
+                {
+                    return Some(format!("{id}.line({line})"));
+                }
+            }
+        }
+        None
+    }
+
+    /// Sends what the properties panel shows, if it changed.
+    pub(crate) fn publish_properties(&mut self) {
+        let resolved = self.resolved();
+        self.publish_properties_with(&resolved);
+    }
+
+    fn publish_properties_with(&mut self, resolved: &ResolvedScene) {
+        let (width, height) = self.document.settings().resolution;
+        let scene = self
+            .document
+            .scene(&self.current_scene)
+            .expect("the current scene exists");
+        let view = crate::properties::panel_view(&crate::properties::PanelInput {
+            scene,
+            resolved,
+            selection: &self.selection,
+            playhead: (self.timeline.index(), self.timeline.ms()),
+            resolution: (f64::from(width), f64::from(height)),
+            playing: self.timeline.is_playing(),
+            busy: self.console_busy(),
+        });
+        if self.sent_properties.as_ref() != Some(&view) {
+            self.sent_properties = Some(view.clone());
+            self.send(ServerMessage::Properties {
+                view: Box::new(view),
+            });
+        }
     }
 
     /// Sends the file status and problem list, where they changed.
@@ -572,12 +698,28 @@ impl Session {
         self.needs_frame = true;
     }
 
+    /// Drops a requested frame that would show the same picture, publishing the panel's view
+    /// that it would have carried.
+    pub(crate) fn skip_frame(&mut self) {
+        if self.needs_frame && self.last_frame.is_some() {
+            self.needs_frame = false;
+            self.publish_properties();
+        }
+    }
+
+    /// Whether a frame is wanted and will publish the panel's view with it.
+    pub(crate) fn frame_requested(&self) -> bool {
+        self.needs_frame && self.viewport.is_some()
+    }
+
     // ---- rendering ------------------------------------------------------
 
     pub(crate) fn displayed_scene(&self) -> &Scene {
-        self.gesture
+        self.panel_gesture
             .as_ref()
             .and_then(|g| g.preview.as_ref())
+            .or(self.panel_pending.as_ref())
+            .or_else(|| self.gesture.as_ref().and_then(|g| g.preview.as_ref()))
             .or_else(|| {
                 self.shape_editing
                     .pen
@@ -670,6 +812,7 @@ impl Session {
             })
             .collect();
         let overlay = self.overlay(&resolved);
+        self.publish_properties_with(&resolved);
         self.send(ServerMessage::Geometry {
             seq,
             frame_width,
@@ -710,6 +853,12 @@ impl Session {
             .commit(&mut self.document, transaction.clone())?;
         self.after_change(&transaction);
         Ok(())
+    }
+
+    /// Sends the state (and the panel view) again, for tests outside this crate.
+    #[doc(hidden)]
+    pub fn publish_state_for_tests(&mut self) {
+        self.publish_state();
     }
 
     /// Applies ops the way an edit would, for tests outside this crate.
@@ -1042,7 +1191,7 @@ impl Session {
 const TICK: Duration = Duration::from_micros(33_333);
 
 impl Session {
-    fn current(&self) -> &Scene {
+    pub(crate) fn current(&self) -> &Scene {
         self.document
             .scene(&self.current_scene)
             .expect("the current scene exists")

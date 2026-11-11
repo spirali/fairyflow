@@ -6,7 +6,7 @@ icon: lucide/align-horizontal-distribute-center
 
 One-shot commands that arrange elements once and write ordinary positions. To change the result,
 move things or run the command again. For layouts that keep themselves up to date, see
-[Groups and stacks](groups-stacks.md) and [Relations](relations.md).
+[Groups, rows and columns](groups.md) and [Relations](relations.md).
 
 ## Align
 
@@ -37,7 +37,8 @@ title.center_on_slide()
 ```
 
 `center_on_slide(keep=True)` places the element by a relation to `slide.center` instead, so it
-stays centered when its content changes.
+stays centered when its content changes. For other positions, such as the right third of the
+slide, use [`align_to()`](relations.md#aligning-inside-something): `title.align_to(x=0.75)`.
 
 ## Grids
 

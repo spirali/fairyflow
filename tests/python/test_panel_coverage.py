@@ -1,0 +1,81 @@
+"""SC-001: every property the console can set for a kind can be seen and changed in the panel.
+
+For each kind, every settable public member of `Element` that applies to it (reading it does not
+raise) must be a row of the panel, or shown elsewhere in it (header, group section, placement in
+parent, lifetime, relation popover, markup editor), or be listed as out of scope with the reason.
+"""
+
+import ff2.console.api as api
+
+KINDS = {
+    "rect": "Rect(x=10, y=10)",
+    "ellipse": "Ellipse(x=300, y=10)",
+    "line": "Line(0, 300, 200, 300)",
+    "text": 'Text("Hi", x=10, y=500)',
+    "code": 'Code("x = 1", "python", x=10, y=700)',
+    "path": "Path([(0, 0), (100, 0), (100, 100)], x=600, y=600)",
+    "arrow": "Arrow((900, 100), (1100, 300))",
+    "group": "Group(Rect(x=1200, y=10), Rect(x=1500, y=10), w=600, h=200)",
+    "column": "Column(Rect(w=50, h=50), x=0, y=900)",
+}
+
+# Shown outside the property grid.
+ELSEWHERE = {
+    "name": "header (rename)",
+    "born": "lifetime section",
+    "dies": "lifetime section",
+    "fade_in": "lifetime section",
+    "fade_out": "lifetime section",
+    "offset": "relation popover",
+    "start_offset": "relation popover",
+    "end_offset": "relation popover",
+    "align_self": "placement in parent",
+    "markup": "markup editor",
+    "source": "markup editor",
+    "direction": "group section",
+    "padding": "group section",
+    "align": "group section",
+    "gap": "group section",
+    "reserve": "group section",
+    "start": "position rows (an arrow's start is its x, y)",
+}
+
+# Anchors are not values: assigning one makes a relation, which the relation popover does.
+ANCHORS = {"left", "right", "top", "bottom", "center", "top_left", "top_right", "bottom_left", "bottom_right"}
+
+OUT_OF_SCOPE = {
+    # Nodes and an arrow's bend are edited on the canvas (feature 008; clarification 1).
+    "shape",
+}
+
+
+def settable():
+    return [n for n in dir(api.Element) if not n.startswith("_") and api._is_settable(n)]
+
+
+def test_every_settable_member_of_every_kind_is_in_the_panel(console):
+    missing = []
+    for kind, make in KINDS.items():
+        console.ok(f"_e = {make}")
+        element = console.value("_e.id").strip("'")
+        view = console.view(element)["single"]
+        rows = {r["member"] for r in view["rows"]}
+        if view["group"]:
+            rows |= {"w", "h"}
+        for name in settable():
+            if name in ANCHORS or name in OUT_OF_SCOPE:
+                continue
+            applies = not any(
+                line["kind"] == "error" for line in console.run(f"print(repr(_e.{name}))")
+            )
+            if not applies:
+                continue
+            if name in rows or name in ELSEWHERE:
+                continue
+            if name in ("x2", "y2") and kind != "line":
+                continue
+            # Their size comes from their content: w and h can be read but not set (011, FR-023).
+            if name in ("w", "h") and kind in ("line", "text", "code", "path", "arrow"):
+                continue
+            missing.append(f"{kind}.{name}")
+    assert not missing, f"not in the panel: {missing}"

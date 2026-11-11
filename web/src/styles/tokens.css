@@ -22,6 +22,10 @@
   --color-accent-2: #a7a1db; /* the machine-derived stand-in follows: same
      hue, same L 0.734, chroma at the same 2:3 proportion it held */
   --color-divider: color-mix(in srgb, #e9e9ed 16%, transparent);
+  /* Problem colors used by the handoff (the Rec pill's red, the amber of 7e), as tokens so
+     the properties panel uses no literal colors (feature 009, FR-027). */
+  --color-danger: oklch(0.72 0.14 25);
+  --color-warning: oklch(0.82 0.11 80);
 
   /* Tonal ramps — generated in OKLCH on one shared lightness scale, so the
      same step of any role matches the others in visual value. */

@@ -94,7 +94,7 @@ test("renaming keeps the automatic ID visible", async ({ page }) => {
   await drag(page, [100, 100], [300, 300]);
   await elementRow(page, "rect1").click();
   await page.keyboard.press("F2");
-  const field = page.getByLabel("Name");
+  const field = page.getByLabel("Name", { exact: true });
   await field.fill("title");
   await field.press("Enter");
   await expect(elementRow(page, "rect1")).toContainText("title");
@@ -110,7 +110,7 @@ async function twoRects(page: Page) {
   await drag(page, [100, 100], [300, 300]);
   await drag(page, [500, 100], [700, 300]);
   await elementRow(page, "rect2").dblclick();
-  const field = page.getByLabel("Name");
+  const field = page.getByLabel("Name", { exact: true });
   await field.fill("rect1");
   await field.press("Enter");
   return { editor, field };
@@ -147,7 +147,7 @@ test("Escape leaves a refused rename with the old name", async ({ page }) => {
   await expect(page.getByTestId("rename-error")).toBeVisible();
   await field.press("Escape");
   await expect(page.getByTestId("rename-error")).toHaveCount(0);
-  await expect(page.getByLabel("Name")).toHaveCount(0);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
   await expect(elementRow(page, "rect2")).toContainText("rect2");
   await editor.stop();
 });

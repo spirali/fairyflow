@@ -1,6 +1,6 @@
 //! Formats GUI edits as equivalent console commands.
 
-use ff2_core::{Coord, ElementId, Lifetime, Rect};
+use ff2_core::{Coord, Direction, ElementId, Lifetime, Rect};
 
 /// The expression naming these elements of the current scene.
 pub fn target(ids: &[ElementId]) -> String {
@@ -20,6 +20,18 @@ pub fn move_elements(ids: &[ElementId], dx: Coord, dy: Coord) -> String {
 /// Fixing a related element in place, in slide coordinates.
 pub fn place(id: &ElementId, x: Coord, y: Coord) -> String {
     format!("{id}.place({x}, {y})")
+}
+
+/// Putting elements into a new group, row or column.
+#[allow(dead_code)] // For the GUI's grouping actions (feature 010), which echo through it.
+pub fn group(direction: Option<Direction>, ids: &[ElementId]) -> String {
+    let constructor = match direction {
+        Some(Direction::Row) => "Row",
+        Some(Direction::Column) => "Column",
+        None => "Group",
+    };
+    let names: Vec<String> = ids.iter().map(ElementId::to_string).collect();
+    format!("{constructor}({})", names.join(", "))
 }
 
 pub fn draw(x: Coord, y: Coord, rect: &Rect) -> String {
@@ -108,5 +120,18 @@ pub fn new_drawing(name: Option<&str>, w: f64, h: f64) -> String {
     match name {
         Some(name) => format!("Drawing(\"{name}\", {size})"),
         None => format!("Drawing({size})"),
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+
+    #[test]
+    fn groups_echo_as_their_constructor() {
+        let ids = [ElementId::new("rect", 1), ElementId::new("text", 2)];
+        assert_eq!(group(None, &ids), "Group(rect1, text2)");
+        assert_eq!(group(Some(Direction::Row), &ids), "Row(rect1, text2)");
+        assert_eq!(group(Some(Direction::Column), &ids), "Column(rect1, text2)");
     }
 }

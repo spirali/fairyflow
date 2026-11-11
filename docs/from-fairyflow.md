@@ -19,7 +19,7 @@ for why.
 | `fade_out(dur=1)` | `born`/`dies` for existence, opacity keyframes for fades |
 | `stext("…")` with `<tag>` names | `Text("…")` with `<text>` styles and `«name:…»` tags |
 | `.align(0.5, 0.5)` | `center_on_slide()`, or relations such as `title.center = slide.center` |
-| Column, row and grid layouts | Stacks, plus one-shot align, distribute and grid commands |
+| Column, row and grid layouts | `Column` and `Row` (groups with a direction), sized groups with alignment, plus one-shot align, distribute and grid commands |
 | Layered SVG and ORA images | PNG, SVG and Krita files, reloaded when saved |
 | `prologue.py` included in every scene | `prologue.py` adds console helpers, and never runs at playback |
 | Sequences of scenes | The scene order in `project.toml` |

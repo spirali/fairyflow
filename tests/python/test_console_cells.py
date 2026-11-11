@@ -33,7 +33,7 @@ def test_several_statements_on_several_lines(console):
 
 
 def test_a_syntax_error_reports_and_changes_nothing(editor, console):
-    console.ok("Rect()")
+    console.ok("Rect(0, 0)")
     wait_saved()
     before = (editor.project / "scenes/scene-1.json").read_bytes()
     lines = console.run("rect1.x = 5\nthis is ( not python")

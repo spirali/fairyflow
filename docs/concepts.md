@@ -36,7 +36,7 @@ box = Rect(x=200, y=300, w=400, h=240, name="box")
 Text("<text size='56'>rect1 is also called box</text>", x=700, y=380)
 ```
 
-Elements form a tree: groups and stacks hold other elements.
+Elements form a tree: groups, rows and columns hold other elements.
 
 ## Cues and segments
 

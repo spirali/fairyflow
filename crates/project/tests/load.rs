@@ -210,9 +210,9 @@ fn migrated_files_are_written_after_an_edit() {
         .sync(&project.document, &[id].into_iter().collect())
         .unwrap();
     let text = fs::read_to_string(dir.path().join("scenes/old.json")).unwrap();
-    assert!(text.contains("\"schema_version\": 3"));
+    assert!(text.contains("\"schema_version\": 4"));
     let manifest = fs::read_to_string(dir.path().join("project.toml")).unwrap();
-    assert!(manifest.contains("schema_version = 3"));
+    assert!(manifest.contains("schema_version = 4"));
     assert!(manifest.contains("# A project in the unreleased"));
     document(dir.path());
 }
@@ -275,4 +275,34 @@ fn transition_defaults_are_read_from_the_manifest() {
     let defaults = &project.document.settings().defaults;
     assert_eq!(defaults.transition_ms, 250);
     assert_eq!(defaults.transition_ease, ff2_core::Ease::Step);
+}
+
+#[test]
+fn a_themed_project_keeps_its_defaults() {
+    use ff2_core::model::Defaults;
+    for defaults in [Defaults::dark(), Defaults::light()] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("talk");
+        let settings = ff2_core::Settings {
+            defaults: defaults.clone(),
+            ..ff2_core::Settings::default()
+        };
+        ff2_project::load::create_project_with(&root, &settings).unwrap();
+        let loaded = ff2_project::open_or_create(&root).unwrap();
+        assert_eq!(loaded.document.settings().defaults, defaults);
+        assert!(ff2_project::load::create_project_with(&root, &settings).is_err());
+    }
+}
+
+#[test]
+fn a_light_project_manifest_is_readable() {
+    let settings = ff2_core::Settings {
+        defaults: ff2_core::model::Defaults::light(),
+        ..ff2_core::Settings::default()
+    };
+    let text = ff2_project::manifest::new_manifest_text("scene-1", &settings);
+    assert!(
+        text.contains("background = \"#ffffffff\"\nfill = \"#000000ff\"\nstroke = \"#000000ff\"\n")
+    );
+    assert!(text.contains("text_color = \"#000000ff\"\nsyntax_theme = \"InspiredGitHub\"\n"));
 }

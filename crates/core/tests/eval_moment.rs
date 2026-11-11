@@ -427,13 +427,13 @@ fn children_end_with_their_group() {
     assert!(!out.get(&rect_id(1)).unwrap().alive);
 }
 
-fn stack_of(reserve: bool, children: Vec<Element>) -> Element {
+fn column_of(reserve: bool, children: Vec<Element>) -> Element {
     Element::new(
-        ElementId::new("stack", 1),
+        ElementId::new("column", 1),
         at(0, 0),
-        ElementKind::Stack(ff2_core::Stack::new(
-            ff2_core::StackDirection::Column,
-            ff2_core::StackAlign::Start,
+        ElementKind::Group(ff2_core::Group::run(
+            ff2_core::Direction::Column,
+            ff2_core::Ratio::from_ten_thousandths(0),
             px(10),
             reserve,
         )),
@@ -442,24 +442,24 @@ fn stack_of(reserve: bool, children: Vec<Element>) -> Element {
 }
 
 #[test]
-fn a_reserving_stack_keeps_room_for_children_not_yet_born() {
+fn a_reserving_column_keeps_room_for_children_not_yet_born() {
     let children = vec![
         rect(1, at(0, 0)).with_lifetime(two_segments_lifetime(Some(2), None)),
         rect(2, at(0, 0)),
     ];
-    let out = resolve(vec![stack_of(true, children)], 0, 0.0);
+    let out = resolve(vec![column_of(true, children)], 0, 0.0);
     close(out.bounds_of(&rect_id(2)).unwrap().y, 60.0);
 }
 
 #[test]
-fn a_stack_without_reservation_closes_up() {
+fn a_column_without_reservation_closes_up() {
     let children = vec![
         rect(1, at(0, 0)).with_lifetime(two_segments_lifetime(Some(2), None)),
         rect(2, at(0, 0)),
     ];
-    let early = resolve(vec![stack_of(false, children.clone())], 0, 0.0);
+    let early = resolve(vec![column_of(false, children.clone())], 0, 0.0);
     close(early.bounds_of(&rect_id(2)).unwrap().y, 0.0);
-    let later = resolve(vec![stack_of(false, children)], 1, 0.0);
+    let later = resolve(vec![column_of(false, children)], 1, 0.0);
     close(later.bounds_of(&rect_id(2)).unwrap().y, 60.0);
 }
 

@@ -24,7 +24,23 @@ Text("<text size='64'>Big, <text italic='true'>italic</text> and <text font='Dej
 | `weight` | `weight='bold'` |
 | `italic` | `italic='true'` |
 
-Spans nest, and inner spans override outer ones. Unset values come from the project defaults.
+Spans nest, and inner spans override outer ones. Unset values come from the element's base style,
+then from the project defaults.
+
+## Base style
+
+`color`, `font` and `size` on the element itself style the whole text, beneath any spans. They are
+handy for restyling an existing text without touching its markup:
+
+```ff2
+t = Text("Hello <text color='#f5c542'>world</text>", x=160, y=300)
+t.color = "#88ccff"
+t.size = 96
+t.font = "DejaVu Sans Mono"
+```
+
+Set one back to `None` to use the project default again. The project defaults are `text_color`,
+`font` and `text_size` under `[defaults]` in [project.toml](project-files.md#projecttoml).
 
 ## Line breaks
 

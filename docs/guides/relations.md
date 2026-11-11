@@ -30,6 +30,31 @@ Reading an anchor gives a point you can add an offset to: `box.right + (30, 0)`.
 to an anchor places that point of the element there: `label.left = …` puts the middle of the label's
 left edge at the target.
 
+For any other point, `at(fx, fy)` picks one by fractions of the box: `at(0, 0)` is the top left,
+`at(0.5, 0.5)` the center and `at(1, 1)` the bottom right. It works on both sides:
+`dot.top_left = box.at(0.25, 1)` puts the dot a quarter of the way along the box's bottom edge.
+
+## Aligning inside something
+
+`align_to(x=…, y=…, to=…)` aligns an element inside another one (the slide when `to` is left out)
+by fractions: `x=0` lines up the left edges, `x=0.5` centers and `x=1` lines up the right edges;
+`y` does the same from top to bottom. It writes a relation, so the element keeps its place when the
+target moves or resizes. An axis left out keeps its current distance from the target's edge.
+
+```ff2
+card = Rect(400, 250, 1120, 580, fill="#2a2b3d")
+title = Text("<text size='64'>Centered on top</text>")
+title.align_to(x=0.5, y=0.1, to=card)
+tag = Text("<text size='36' color='#f5c542'>bottom right</text>")
+tag.align_to(x=0.95, y=0.9, to=card)
+```
+
+Without `to`, inside a group with a fixed size (`w` and `h`), `align_to()` aligns the element in
+the group's box minus its padding and keeps that alignment as the group changes; in a row or column
+it sets only the alignment across the direction (see [Groups, rows and columns](groups.md)). An
+element cannot be aligned inside its own group when the group has no fixed size, because that box is
+made from its children: give the group a size, or align to a sibling instead.
+
 ## What can be referred to
 
 - Another element of the same scene: `label.left = box.right`

@@ -1,0 +1,70 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 4,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "group1",
+      "kind": "group",
+      "x": 100,
+      "y": 100,
+      "w": 800,
+      "h": 400,
+      "padding": 40,
+      "scale_x": 1,
+      "scale_y": 1,
+      "rotation": 0,
+      "opacity": 1,
+      "children": [
+        {
+          "id": "rect1",
+          "kind": "rect",
+          "w": {
+            "rel": 1
+          },
+          "h": {
+            "rel": 1,
+            "offset": -40
+          },
+          "fill": "#0a141eff",
+          "corner_radius": 0
+        },
+        {
+          "id": "text1",
+          "kind": "text",
+          "align_self": [
+            1,
+            0
+          ],
+          "markup": "corner"
+        }
+      ]
+    },
+    {
+      "id": "column1",
+      "kind": "group",
+      "direction": "column",
+      "align": [
+        0,
+        0.25
+      ],
+      "gap": 12,
+      "reserve": false,
+      "children": [
+        {
+          "id": "img1",
+          "kind": "image",
+          "x": 0,
+          "y": 0,
+          "path": "a.png",
+          "w": {
+            "rel": 0.5
+          }
+        }
+      ]
+    }
+  ]
+}

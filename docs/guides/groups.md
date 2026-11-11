@@ -1,0 +1,138 @@
+---
+icon: lucide/layers
+---
+
+# Groups, rows and columns
+
+A group is the one container: it holds elements so they move, scale, rotate and fade together. A
+group can also lay its children out in a **row** or a **column**, have a fixed size and padding,
+and place its content by alignment.
+
+## Groups
+
+A group's box is the box around its children, and it can be used in relations like any element.
+
+```ff2
+a = Rect(x=300, y=360, w=240, h=240)
+b = Ellipse(x=600, y=360, w=240, h=240, fill="#f5c542")
+pair = Group(a, b, name="pair")
+pair.rotation = -10
+pair.scale = 1.2
+pair.opacity = 0.7
+```
+
+`Group(...)` takes elements and collections, and `sel.group()` groups the selection. Grouping
+elements that already have places moves none of them. `ungroup()` dissolves a group and leaves its
+children where they are. On the canvas, clicking a child selects the outermost group; pick a child
+in the element tree to reach it.
+
+## Rows and columns
+
+`Column(...)` and `Row(...)` lay their children out in order, so adding a bullet point just works.
+They are groups with a `direction`; `Col(...)` is short for `Column(...)`. Like everything created
+without a position, they are centered on the slide:
+
+```ff2
+Column(Text("<text size='72'>Hello</text>"), Text("<text size='72'>World</text>"), gap=20)
+```
+
+```ff2
+items = [Text(f"<text size='52'>Point {n}</text>") for n in (1, 2, 3)]
+bullets = Column(*items, gap=30, x=200, y=240, align="start", name="bullets")
+bullets.add(Text("<text size='52' color='#f5c542'>A late addition</text>"), index=1)
+```
+
+| Member | Meaning |
+|---|---|
+| `direction` | `column` (top to bottom), `row` (left to right) or `None` for a free group |
+| `align` | Where content goes, as fractions `(fx, fy)`; also `start`, `center` or `end` |
+| `gap` | Space between children of a row or column, in slide pixels |
+| `reserve` | Keep room for children outside their lifetime (on by default) |
+| `add(element, index=None)` | Add a child at the end or at a position |
+| `move_child(element, index)` | Reorder a child |
+
+```ff2
+Row(*[Rect(w=160, h=120 + 60 * i) for i in range(4)], align="end", gap=24)
+```
+
+Turning `direction` off leaves the children where they are; turning it on lays them out, starting
+where they were, and removes relations on their positions.
+
+## Alignment and automatic placement
+
+An element created without `x` and `y` has no position of its own: its parent places it by the
+parent's `align`, centered by default. At the top level the slide is the parent, so `Text("Hello")`
+lands in the middle of the slide. `align` is two fractions: 0 is the left or top edge, 0.5 the
+center and 1 the right or bottom edge.
+
+In a free group without a fixed size, automatically placed children overlay each other inside the
+box around the group's other children, so they share one center:
+
+```ff2
+Group(Text("<text size='120' color='#2a2b3d'>BACK</text>"), Text("<text size='56'>front</text>"))
+```
+
+Moving an automatically placed element, on the canvas or with `move()`, gives it a position of its
+own where it ends up.
+
+## Sized boxes and padding
+
+With `w` and `h`, a group has a box of its own size, which does not depend on its children. Content
+is aligned inside it, `padding` slide pixels in from the edges, and stays there when the box moves
+or resizes:
+
+```ff2
+card = Group(Rect(w="fill", h="fill", fill="#2a2b3d"),
+             Group(Text("<text size='56'>Top left</text>"), w="fill", h="fill", padding=40,
+                   align=(0, 0)),
+             w=900, h=500)
+```
+
+`child.align_to(x=1, y=0)` without a target aligns a child inside its sized parent, and in a row or
+column it sets only the alignment across the direction. A child cannot be aligned to its own group
+when the group has no fixed size, because that group is made from its children; give it `w` and
+`h` first.
+
+A group's `w`, `h` and `align` can be animated with `key()`, for example to grow a panel and slide
+its content to one side. `padding` cannot.
+
+## Relative sizes
+
+Rectangles, ellipses, images and groups can be sized relative to the usable area of their parent,
+its box without padding: `rel(0.5)` is half of it, `rel(1, -40)` all of it but 40 pixels, and
+`"fill"` all of it. At the top level they are relative to the slide.
+
+```ff2
+panel = Group(Rect(w=rel(1), h=80, fill="#e0a050"),
+              Rect(w=rel(0.5), h=80, fill="#50a0e0"),
+              w=1200, h=400, padding=40)
+```
+
+In a group without a fixed size, relatively sized children are left out when the group is measured,
+then stretched to it. A background that hugs a label is a `"fill"` rectangle next to the content.
+Since relative sizes leave the padding out, put the padding on an inner group:
+
+```ff2
+Group(Rect(w="fill", h="fill", fill="#2a2b3d"),
+      Group(Text("<text size='56'>A label with padding</text>"), padding=24))
+```
+
+A relative width in a row (or height in a column) needs the row to have a fixed width, since a row
+is measured by adding its children up.
+
+## Revealing items without shifting
+
+With `reserve` on, a row or column keeps room for every child that exists at any time in the scene,
+so revealing items one by one never moves the ones already shown:
+
+```ff2 show="cues"
+items = [Text(f"<text size='52'>Step {n}</text>") for n in (1, 2, 3)]
+steps = Column(*items, gap=30)
+steps.children.stagger_births(start=1, cues=True)
+```
+
+Set `reserve = False` and the row or column reflows to the children that are alive.
+
+!!! todo "Grids and reflow animation"
+    A persistent grid box, and animating a row's or column's reflow, come after the MVP. For grids
+    now, use the one-shot commands in [Layout commands](layout.md).

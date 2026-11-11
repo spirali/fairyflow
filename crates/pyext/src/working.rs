@@ -6,7 +6,7 @@ use ff2_core::timeline::{
 };
 use ff2_core::track::Value as TrackValue;
 use ff2_core::{
-    Color, Document, Ease, Element, ElementId, ElementKind, IdAllocator, Key, Lifetime, Op,
+    Color, Document, Ease, Element, ElementId, ElementKind, IdAllocator, Key, Length, Lifetime, Op,
     OpError, Part, Placement, Property, Ratio, ResolvedScene, Scene, SceneId, SegmentId, Track,
     Transform, WorkingDocument, bake_dependents, evaluate,
 };
@@ -55,6 +55,14 @@ fn coord(value: f64) -> PyResult<ff2_core::Coord> {
 
 fn scene_id(text: &str) -> PyResult<SceneId> {
     SceneId::parse(text).map_err(|_| PyLookupError::new_err(format!("no scene with ID {text}")))
+}
+
+fn fade_side(side: &str) -> PyResult<ff2_core::timeline::FadeSide> {
+    match side {
+        "in" => Ok(ff2_core::timeline::FadeSide::In),
+        "out" => Ok(ff2_core::timeline::FadeSide::Out),
+        _ => Err(PyValueError::new_err(format!("unknown fade side {side}"))),
+    }
 }
 
 fn element_id(text: &str) -> PyResult<ElementId> {
@@ -232,12 +240,13 @@ impl ConsoleDocument {
         (self.playhead != self.start_playhead).then_some(self.playhead)
     }
 
-    fn edit_context(&self) -> EditContext<'_> {
+    fn edit_context<'a>(&'a self, resolved: Option<&'a ResolvedScene>) -> EditContext<'a> {
         EditContext {
             playhead: self.playhead,
             record: self.record,
             defaults: &self.working.document().settings().defaults,
             preview: false,
+            resolved,
         }
     }
 
@@ -254,7 +263,8 @@ impl ConsoleDocument {
         scene: &SceneId,
         edits: Vec<(ElementId, Property, TrackValue)>,
     ) -> PyResult<()> {
-        let context = self.edit_context();
+        let resolved = self.resolved(scene)?;
+        let context = self.edit_context(Some(&resolved));
         let edit = edit_properties(self.scene(scene)?, &edits, context).map_err(py_error)?;
         self.apply_all(edit.ops)?;
         if let Some(ms) = edit.moved_ms.filter(|_| *scene == self.current) {
@@ -262,6 +272,90 @@ impl ConsoleDocument {
             self.evaluated.lock().unwrap().clear();
         }
         Ok(())
+    }
+
+    /// Where a relation's offset lives: the element's own placement and X/Y, or an arrow end's.
+    fn offset_slots<'e>(
+        element: &'e Element,
+        side: &str,
+    ) -> PyResult<(&'e Placement, [Property; 2])> {
+        match (element.kind(), side) {
+            (_, "element" | "start") => Ok((element.placement(), [Property::X, Property::Y])),
+            (ff2_core::model::ElementKind::Arrow(arrow), "end") => {
+                Ok((&arrow.end().placement, [Property::EndX, Property::EndY]))
+            }
+            (_, "end") => Err(PyValueError::new_err(format!(
+                "{} is not an arrow",
+                element.id()
+            ))),
+            _ => Err(PyValueError::new_err(format!("unknown side {side}"))),
+        }
+    }
+
+    /// A row or column places its children, so moving one is refused with the reason.
+    fn refuse_in_run(&self, scene: &SceneId, id: &ElementId) -> PyResult<()> {
+        let in_run = self
+            .scene(scene)?
+            .locate(id)
+            .and_then(|(parent, _)| parent)
+            .is_some_and(|parent| parent.kind().lays_out());
+        if in_run {
+            return Err(py_error(OpError::PlacementInStack));
+        }
+        Ok(())
+    }
+
+    /// Before a group's width or height is keyed: an unsized axis is fixed at its size now, and a
+    /// relative size is refused, as it cannot be animated.
+    fn fix_group_size(
+        &mut self,
+        scene: &SceneId,
+        id: &ElementId,
+        property: Property,
+    ) -> PyResult<()> {
+        let ElementKind::Group(group) = self
+            .scene(scene)?
+            .element(id)
+            .map(Element::kind)
+            .cloned()
+            .ok_or_else(|| PyValueError::new_err(format!("no element {id}")))?
+        else {
+            return Ok(());
+        };
+        let length = if property == Property::W {
+            group.w()
+        } else {
+            group.h()
+        };
+        if length.is_some_and(Length::is_relative) {
+            return Err(PyValueError::new_err(format!(
+                "{id} has a relative {}, which cannot be animated",
+                property.name()
+            )));
+        }
+        if length.is_some() {
+            return Ok(());
+        }
+        let resolved = self.resolved(scene)?;
+        let Some(shown) = resolved.get(id) else {
+            return Ok(());
+        };
+        let size = if property == Property::W {
+            shown.local_bounds.w
+        } else {
+            shown.local_bounds.h
+        };
+        let now = Some(Length::Px(coord(size)?));
+        let (w, h) = if property == Property::W {
+            (now, group.h())
+        } else {
+            (group.w(), now)
+        };
+        self.apply(Op::SetElementKind {
+            scene: scene.clone(),
+            id: id.clone(),
+            kind: ElementKind::Group(group.with_size(w, h)),
+        })
     }
 
     /// The transform from an element's shape frame to the slide: a path's own
@@ -503,6 +597,10 @@ impl ConsoleDocument {
     fn defaults_json(&self) -> String {
         let defaults = &self.working.document().settings().defaults;
         serde_json::json!({
+            "background": defaults.background.to_string(),
+            "text_color": defaults.text_color.map(|c| c.to_string()),
+            "font": defaults.font,
+            "text_size": defaults.text_size.map(|s| s.to_f64()),
             "fill": defaults.fill.to_string(),
             "stroke": defaults.stroke.map(|c| c.to_string()),
             "stroke_width": defaults.stroke_width.to_f64(),
@@ -1097,6 +1195,9 @@ impl ConsoleDocument {
         let property = property(name)?;
         let value: Value = serde_json::from_str(value).map_err(value_error)?;
         let v = track_value(property, &value)?;
+        if matches!(property, Property::W | Property::H) {
+            self.fix_group_size(&scene_value, &id_value, property)?;
+        }
         let target = self.scene(&scene_value)?;
         let (playhead_index, playhead_ms) = self.at_for(&scene_value);
         let segment = target
@@ -1208,6 +1309,7 @@ impl ConsoleDocument {
     fn place(&mut self, scene: &str, id: &str, x: f64, y: f64) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
         let id_value = element_id(id)?;
+        self.refuse_in_run(&scene_value, &id_value)?;
         let resolved = self.resolved(&scene_value)?;
         let current = resolved
             .get(&id_value)
@@ -1225,10 +1327,170 @@ impl ConsoleDocument {
         })
     }
 
+    /// A position relation's offset at the playhead: the element's (`side` = "element"), or an
+    /// arrow end's ("start" or "end"). `None` when that position is not a relation.
+    fn relation_offset(&self, scene: &str, id: &str, side: &str) -> PyResult<Option<(f64, f64)>> {
+        let scene_value = scene_id(scene)?;
+        let element = self.find(scene, id)?;
+        let (placement, properties) = Self::offset_slots(element, side)?;
+        if !matches!(placement, Placement::Relative(_)) {
+            return Ok(None);
+        }
+        let at = self.at_for(&scene_value);
+        let target = self.scene(&scene_value)?;
+        let value = |p| {
+            value_at(target, element, p, at)
+                .as_number()
+                .unwrap_or_default()
+        };
+        Ok(Some((value(properties[0]), value(properties[1]))))
+    }
+
+    /// Sets a relation's offset under the editing rules, as any position edit (G5).
+    fn set_relation_offset(
+        &mut self,
+        scene: &str,
+        id: &str,
+        side: &str,
+        dx: f64,
+        dy: f64,
+    ) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let id_value = element_id(id)?;
+        let element = self.find(scene, id)?;
+        let (placement, properties) = Self::offset_slots(element, side)?;
+        if !matches!(placement, Placement::Relative(_)) {
+            let what = if side == "element" {
+                id.to_string()
+            } else {
+                format!("{id}'s {side}")
+            };
+            return Err(PyValueError::new_err(format!(
+                "{what} has no relation; use place()"
+            )));
+        }
+        let number = |value: f64| {
+            Ratio::from_f64(value)
+                .map(TrackValue::Number)
+                .map_err(value_error)
+        };
+        self.edit_values(
+            &scene_value,
+            vec![
+                (id_value.clone(), properties[0], number(dx)?),
+                (id_value, properties[1], number(dy)?),
+            ],
+        )
+    }
+
+    /// A fade-in or fade-out as `("none", 0)`, `("ms", length)` or `("custom", 0)`.
+    fn fade(&self, scene: &str, id: &str, side: &str) -> PyResult<(String, u32)> {
+        use ff2_core::timeline::{FadeState, fade_state};
+        let element = self.find(scene, id)?;
+        let state = fade_state(self.scene(&scene_id(scene)?)?, element, fade_side(side)?);
+        Ok(match state {
+            FadeState::None => ("none".to_string(), 0),
+            FadeState::Ms(ms) => ("ms".to_string(), ms),
+            FadeState::Custom => ("custom".to_string(), 0),
+        })
+    }
+
+    /// Sets or removes a fade, as opacity keys (G3).
+    #[pyo3(signature = (scene, id, side, ms=None))]
+    fn set_fade(&mut self, scene: &str, id: &str, side: &str, ms: Option<u32>) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let element = self.find(scene, id)?;
+        let ops = ff2_core::timeline::set_fade(
+            self.scene(&scene_value)?,
+            element,
+            fade_side(side)?,
+            ms,
+            &self.working.document().settings().defaults,
+        )
+        .map_err(|error| match error {
+            OpError::InvalidRelation(text) => PyValueError::new_err(text),
+            other => py_error(other),
+        })?;
+        self.apply_all(ops)
+    }
+
+    /// The stored pivot on the slide, or `None` when the element turns about its center.
+    fn pivot_on_slide(&self, scene: &str, id: &str) -> PyResult<Option<(f64, f64)>> {
+        let scene_value = scene_id(scene)?;
+        let element = self.find(scene, id)?;
+        let Some((x, y)) = element.transform().pivot() else {
+            return Ok(None);
+        };
+        let resolved = self.resolved(&scene_value)?;
+        let current = resolved
+            .get(&element_id(id)?)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        Ok(Some(current.transform.apply(x.to_f64(), y.to_f64())))
+    }
+
+    /// Stores a pivot given on the slide (or none, for the center), moving the element's own
+    /// position so it stays where it is at the playhead (contracts/console-api.md `pivot`).
+    #[pyo3(signature = (scene, id, pivot=None))]
+    fn set_pivot(&mut self, scene: &str, id: &str, pivot: Option<(f64, f64)>) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let id_value = element_id(id)?;
+        let element = self.find(scene, id)?.clone();
+        if !matches!(element.placement(), Placement::Absolute { .. }) {
+            return Err(PyValueError::new_err(format!(
+                "give {id} a fixed position first"
+            )));
+        }
+        if element.track(Property::X).is_some() || element.track(Property::Y).is_some() {
+            return Err(PyValueError::new_err(
+                "x and y are animated; a pivot change would move the element",
+            ));
+        }
+        let resolved = self.resolved(&scene_value)?;
+        let current = resolved
+            .get(&id_value)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        let local = current.local;
+        let center = current.local_bounds.center();
+        let old = element
+            .transform()
+            .pivot()
+            .map_or(center, |(x, y)| (x.to_f64(), y.to_f64()));
+        let new = match pivot {
+            Some((x, y)) => current
+                .transform
+                .inverse()
+                .ok_or_else(|| PyValueError::new_err(format!("{id} has no size to turn about")))?
+                .apply(x, y),
+            None => center,
+        };
+        // M(v) = pos + c + RS(v − c), so keeping M with a new pivot q needs
+        // pos' = pos + (I − RS)(c − q).
+        let (dx, dy) = (old.0 - new.0, old.1 - new.1);
+        let (sx, sy) = (dx * local.scale_x, dy * local.scale_y);
+        let (sin, cos) = local.rotation.to_radians().sin_cos();
+        let (rx, ry) = (sx * cos - sy * sin, sx * sin + sy * cos);
+        let placement = Placement::at(coord(local.x + dx - rx)?, coord(local.y + dy - ry)?);
+        let stored = match pivot {
+            Some(_) => Some((coord(new.0)?, coord(new.1)?)),
+            None => None,
+        };
+        self.apply(Op::SetPlacement {
+            scene: scene_value.clone(),
+            id: id_value.clone(),
+            placement,
+        })?;
+        self.apply(Op::SetTransform {
+            scene: scene_value,
+            id: id_value,
+            transform: element.transform().with_pivot_option(stored),
+        })
+    }
+
     /// Moves by a distance on the slide. A relation keeps itself and changes its offset.
     fn move_by(&mut self, scene: &str, id: &str, dx: f64, dy: f64) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
         let id_value = element_id(id)?;
+        self.refuse_in_run(&scene_value, &id_value)?;
         let resolved = self.resolved(&scene_value)?;
         let (local_dx, local_dy) = resolved.delta_to_parent(&id_value, dx, dy);
         if self.position_is_animated(&scene_value, &id_value)? {
@@ -1242,6 +1504,12 @@ impl ConsoleDocument {
                 relative.dx = coord(relative.dx.to_f64() + local_dx)?;
                 relative.dy = coord(relative.dy.to_f64() + local_dy)?;
                 Placement::Relative(relative)
+            }
+            // An automatically placed element stays where it is now, plus the move.
+            Placement::Auto { .. } => {
+                let local = resolved.get(&id_value).map(|e| e.local);
+                let (x, y) = local.map_or((0.0, 0.0), |l| (l.x, l.y));
+                Placement::at(coord(x + local_dx)?, coord(y + local_dy)?)
             }
         };
         self.apply(Op::SetPlacement {
@@ -1368,6 +1636,61 @@ impl ConsoleDocument {
             id: scene_id(id)?,
             name,
         })
+    }
+
+    /// A scene's own background as `#rrggbbaa`, or `None` when it uses the project's.
+    fn scene_background(&self, id: &str) -> PyResult<Option<String>> {
+        Ok(self
+            .scene(&scene_id(id)?)?
+            .background()
+            .map(|c| c.to_string()))
+    }
+
+    /// Gives a group a direction (`row`, `column` or `None`), keeping its children where they are
+    /// when it is turned off. Returns how many children lost a relation.
+    #[pyo3(signature = (scene, id, direction))]
+    fn set_direction(&mut self, scene: &str, id: &str, direction: Option<&str>) -> PyResult<usize> {
+        let scene_value = scene_id(scene)?;
+        let direction = match direction {
+            None => None,
+            Some("row") => Some(ff2_core::Direction::Row),
+            Some("column") => Some(ff2_core::Direction::Column),
+            Some(other) => return Err(value_error(format!("unknown direction {other}"))),
+        };
+        let resolved = self.resolved(&scene_value)?;
+        let (ops, dropped) = ff2_core::layout::direction_ops(
+            self.scene(&scene_value)?,
+            &resolved,
+            &element_id(id)?,
+            direction,
+        )
+        .map_err(py_error)?;
+        self.apply_all(ops)?;
+        Ok(dropped)
+    }
+
+    /// Sets a scene's own background from a CSS color, or `None` for the project's.
+    #[pyo3(signature = (id, color))]
+    fn set_scene_background(&mut self, id: &str, color: Option<&str>) -> PyResult<()> {
+        let id = scene_id(id)?;
+        let background = color
+            .map(|text| Color::parse(text).map_err(value_error))
+            .transpose()?;
+        if self.scene(&id)?.background() == background {
+            return Ok(());
+        }
+        self.apply(Op::SetSceneBackground { id, background })
+    }
+
+    /// Sets the project's default background from a CSS color.
+    fn set_project_background(&mut self, color: &str) -> PyResult<()> {
+        let background = Color::parse(color).map_err(value_error)?;
+        let mut settings = self.working.document().settings().clone();
+        if settings.defaults.background == background {
+            return Ok(());
+        }
+        settings.defaults.background = background;
+        self.apply(Op::SetProjectSettings { settings })
     }
 
     fn move_scene(&mut self, id: &str, index: usize) -> PyResult<()> {

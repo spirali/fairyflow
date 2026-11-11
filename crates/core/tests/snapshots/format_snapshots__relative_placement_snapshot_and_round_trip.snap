@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "abc",
   "elements": [
     {

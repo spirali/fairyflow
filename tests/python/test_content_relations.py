@@ -128,3 +128,46 @@ def test_an_anchor_can_be_read(console):
     boxes(console)
     assert console.value("box.right.x") == "300"
     assert console.value("(box.right + (1, 2)).y") == "152"
+
+
+# ---- Fraction anchors and align_to ------------------------------------------
+
+
+def test_fraction_anchors_match_named_ones(console):
+    console.ok("box = Rect(100, 100, 400, 200)")
+    for fraction, named in (("0, 0", "top_left"), ("0.5, 0.5", "center"), ("1, 1", "bottom_right")):
+        assert console.value(f"(box.at({fraction}).x, box.at({fraction}).y)") == console.value(
+            f"(box.{named}.x, box.{named}.y)"
+        )
+    assert console.value("(box.at(0.25, 1).x, box.at(0.25, 1).y)") == "(200, 300)"
+
+
+def test_an_anchor_at_a_fraction_follows_its_target(console):
+    console.ok("box = Rect(100, 100, 400, 200)")
+    console.ok("dot = Rect(0, 0, 10, 10)")
+    console.ok("dot.top_left = box.at(0.25, 1)")
+    assert console.value("(dot.x, dot.y)") == "(200, 300)"
+    console.ok("box.move(100, 0)")
+    assert console.value("(dot.x, dot.y)") == "(300, 300)"
+
+
+def test_align_to_the_slide_and_to_an_element(console):
+    console.ok("t = Rect(10, 20, 100, 50)")
+    console.ok("t.align_to(x=0.5)")
+    assert console.value("(t.x, t.y)") == "(910, 20)"
+    console.ok("t.align_to(x=1, y=1)")
+    assert console.value("(t.x, t.y)") == "(1820, 1030)"
+    console.ok("box = Rect(100, 100, 400, 200)")
+    console.ok("t.align_to(x=0, y=0.5, to=box)")
+    assert console.value("(t.x, t.y)") == "(100, 175)"
+    console.ok("box.w = 600")
+    console.ok("t.align_to(x=1, to=box)")
+    assert console.value("(t.x, t.y)") == "(600, 175)"
+
+
+def test_align_to_needs_an_axis_and_refuses_its_own_group(console):
+    console.ok("a = Rect(0, 0, 10, 10); b = Rect(50, 0, 10, 10)")
+    console.ok("grp = Group(a, b)")
+    assert errors(console.run("a.align_to()"))
+    assert errors(console.run("a.align_to(x=0.5, to=grp)"))
+    assert errors(console.run('a.align_to(x="left")'))

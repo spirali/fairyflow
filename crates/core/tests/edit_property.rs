@@ -57,6 +57,7 @@ fn edit(
         record,
         defaults: &defaults,
         preview: false,
+        resolved: None,
     };
     let done = edit_properties(&doc.scenes()[0], &[(id(), property, value)], context).unwrap();
     doc.apply_transaction(Transaction::new(done.ops)).unwrap();
@@ -124,6 +125,7 @@ fn record_at_the_end_of_an_empty_segment_grows_it_to_a_transition() {
         record: true,
         defaults: &defaults,
         preview: false,
+        resolved: None,
     };
     let done = edit_properties(
         &doc.scenes()[0],
@@ -151,6 +153,7 @@ fn record_at_the_end_of_a_long_segment_finishes_there_and_keeps_its_length() {
         record: true,
         defaults: &defaults,
         preview: false,
+        resolved: None,
     };
     let done = edit_properties(
         &doc.scenes()[0],
@@ -349,6 +352,7 @@ fn a_preview_shows_a_transition_at_the_playhead() {
         record: true,
         defaults: &defaults,
         preview: true,
+        resolved: None,
     };
     let done = edit_properties(
         &doc.scenes()[0],
@@ -360,4 +364,72 @@ fn a_preview_shows_a_transition_at_the_playhead() {
     let preview = doc.preview_scene(&scene, &done.ops).unwrap();
     assert_eq!(preview.elements()[0].track(Property::X).unwrap()[0].at, 0);
     assert_eq!(preview.elements()[0].track(Property::X).unwrap().len(), 1);
+}
+
+// ---- Feature 011: moving an automatically placed element (FR-018) -------------------------
+
+#[test]
+fn moving_an_automatic_element_fixes_it_where_it_is_plus_the_move() {
+    let mut element = rect();
+    element = Element::new(
+        id(),
+        Placement::Auto { align: None },
+        element.kind().clone(),
+    );
+    let mut doc = document(element);
+    let defaults = Defaults::default();
+    let scene = doc.scenes()[0].clone();
+    let resolved = ff2_core::evaluate(
+        &scene,
+        doc.settings(),
+        0,
+        0.0,
+        &ff2_core::eval::NullMeasurer,
+    );
+    // Centered on the default 1920 × 1080 slide: the 10 × 10 rectangle is at (955, 535).
+    let context = EditContext {
+        playhead: (0, 0.0),
+        record: false,
+        defaults: &defaults,
+        preview: false,
+        resolved: Some(&resolved),
+    };
+    let done = edit_properties(&scene, &[(id(), Property::X, number(965.0))], context).unwrap();
+    doc.apply_transaction(Transaction::new(done.ops)).unwrap();
+    let placement = doc.scenes()[0].element(&id()).unwrap().placement().clone();
+    assert_eq!(
+        placement,
+        Placement::at(Coord::from_pixels(965), Coord::from_pixels(535))
+    );
+}
+
+#[test]
+fn recording_a_move_of_an_automatic_element_animates_from_where_it_was() {
+    let element = Element::new(id(), Placement::Auto { align: None }, rect().kind().clone());
+    let mut doc = document(element);
+    let defaults = Defaults::default();
+    let scene = doc.scenes()[0].clone();
+    let resolved = ff2_core::evaluate(
+        &scene,
+        doc.settings(),
+        1,
+        0.0,
+        &ff2_core::eval::NullMeasurer,
+    );
+    let context = EditContext {
+        playhead: (1, 0.0),
+        record: true,
+        defaults: &defaults,
+        preview: false,
+        resolved: Some(&resolved),
+    };
+    let done = edit_properties(&scene, &[(id(), Property::X, number(100.0))], context).unwrap();
+    doc.apply_transaction(Transaction::new(done.ops)).unwrap();
+    let element = doc.scenes()[0].element(&id()).unwrap();
+    assert_eq!(
+        element.placement(),
+        &Placement::at(Coord::from_pixels(955), Coord::from_pixels(535))
+    );
+    let first = &element.track(Property::X).unwrap()[0];
+    assert_eq!(first.v, number(955.0), "the animation starts where it was");
 }

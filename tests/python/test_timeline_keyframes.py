@@ -95,8 +95,8 @@ def test_a_key_is_in_slide_coordinates_inside_a_moved_group(console):
     assert console.value("r.keys('x')[0][2]") == "450"
 
 
-def test_a_position_key_on_a_stack_child_is_refused(console):
-    console.ok("a = Rect()\ns = Stack(a)")
+def test_a_position_key_on_a_column_child_is_refused(console):
+    console.ok("a = Rect()\ns = Column(a)")
     assert errors(console.run("a.key(x=1, at=0)"))
     console.ok("a.key(opacity=0, at=0)")
 

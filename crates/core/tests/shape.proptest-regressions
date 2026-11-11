@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc de7c9a8baa90f5f0038549d54d87b8983612bb0888d466e484c923eba3130357 # shrinks to shape = Shape { closed: false, nodes: [Node { x: Coord(0), y: Coord(0), in_: Some((Coord(0), Coord(-100))), out: Some((Coord(100), Coord(0))), smooth: false }, Node { x: Coord(0), y: Coord(0), in_: None, out: None, smooth: false }] }, pick = 0, t = 0.05
+cc 4547ba85c3ce944e8f03e9ade5400ad707bb17e9070cc6ee60d9b09ca89cb59d # shrinks to shape = Shape { closed: false, nodes: [Node { x: Coord(-36800), y: Coord(40300), in_: None, out: Some((Coord(-19500), Coord(10300))), smooth: false }, Node { x: Coord(-34300), y: Coord(45100), in_: Some((Coord(4700), Coord(0))), out: None, smooth: false }] }, pick = 0, t = 0.05

@@ -20,8 +20,9 @@ export function usePointerGestures() {
 
   const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
-    if (promptControl.active()) {
-      // Clicking while typing a command inserts the element's ID.
+    if (promptControl.active() || useEditor.getState().pick) {
+      // Clicking while typing a command inserts the element's ID; while a relation popover
+      // picks, it picks the reference.
       send({ type: "hit_test", ...position(event) });
       return;
     }
@@ -62,7 +63,7 @@ export function usePointerGestures() {
 
   // Keeps keyboard focus in the prompt when clicking to insert an ID.
   const onMouseDown = useCallback((event: MouseEvent<HTMLElement>) => {
-    if (promptControl.active()) event.preventDefault();
+    if (promptControl.active() || useEditor.getState().pick) event.preventDefault();
   }, []);
 
   const onDoubleClick = useCallback((event: MouseEvent<HTMLElement>) => {

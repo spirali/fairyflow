@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { joinColor, splitColor } from "./ColorField";
+import { formatNumber, isColorText, lengthUnit, parseNumber, stepFor, stepped } from "./format";
+
+describe("number fields", () => {
+  it("parse typed numbers and reject anything else", () => {
+    expect(parseNumber(" 12.5 ")).toBe(12.5);
+    expect(parseNumber("-3")).toBe(-3);
+    expect(parseNumber("")).toBeNull();
+    expect(parseNumber("wide")).toBeNull();
+  });
+
+  it("step by 1 px, 1° or 0.01, and Shift makes ten steps", () => {
+    expect(stepFor("w")).toBe(1);
+    expect(stepFor("rotation")).toBe(1);
+    expect(stepFor("opacity")).toBe(0.01);
+    expect(stepFor("scale")).toBe(0.01);
+    expect(stepped(100, "w", 1)).toBe(101);
+    expect(stepped(100, "w", -10)).toBe(90);
+    expect(stepped(0.5, "opacity", 1)).toBe(0.51);
+    expect(stepped(0.5, "opacity", 10)).toBe(0.6);
+  });
+
+  it("show two decimals without trailing zeros", () => {
+    expect(formatNumber(1.005)).toBe("1");
+    expect(formatNumber(12.3456)).toBe("12.35");
+    expect(formatNumber(-0.001)).toBe("0");
+    expect(formatNumber(40)).toBe("40");
+  });
+});
+
+describe("color fields", () => {
+  it("accept the forms the console accepts", () => {
+    expect(isColorText("#ff8800")).toBe(true);
+    expect(isColorText("#ff880080")).toBe(true);
+    expect(isColorText("#f80")).toBe(true);
+    expect(isColorText("red")).toBe(true);
+    expect(isColorText("#ff88")).toBe(false);
+    expect(isColorText("rgb(1,2,3)")).toBe(false);
+  });
+
+  it("split and join a color with its opacity", () => {
+    expect(splitColor("#ff8800")).toEqual({ hex: "#ff8800", alpha: 1 });
+    expect(splitColor("#FF880080").hex).toBe("#ff8800");
+    expect(splitColor("#ff880080").alpha).toBeCloseTo(0.502, 2);
+    expect(joinColor("#ff8800", 1)).toBe("#ff8800");
+    expect(joinColor("#ff8800", 0.5)).toBe("#ff880080");
+  });
+});
+
+describe("length fields", () => {
+  it("switch the unit menu to match what is typed", () => {
+    expect(lengthUnit("300")).toBe("px");
+    expect(lengthUnit("fill")).toBe("fill");
+    expect(lengthUnit("rel(0.5)")).toBe("relative");
+    expect(lengthUnit("rel(1, -40)")).toBe("relative");
+    expect(lengthUnit("wide")).toBeNull();
+  });
+});

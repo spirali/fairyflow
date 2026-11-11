@@ -67,12 +67,39 @@ def _labelled(label):
     return wrap
 
 
+def _content_sized(function):
+    """For constructors of elements whose size comes from their content: refuses a `w` or `h`
+    with the reason instead of Python's "unexpected keyword argument" (FR-023).
+    """
+
+    @functools.wraps(function)
+    def inner(self, *args, **kwargs):
+        for argument in ("w", "h"):
+            if argument in kwargs:
+                raise TypeError(
+                    "rel() lengths are for rectangles, ellipses, images and groups"
+                    if kwargs[argument] == "fill" or isinstance(kwargs[argument], rel)
+                    else f"{argument}: the size comes from the content, so it cannot be set"
+                )
+        return function(self, *args, **kwargs)
+
+    return inner
+
+
 def _element_label(name: str, call: bool):
     return lambda self: f"{self._id}.{name}{'()' if call else ''}"
 
 
-def _anchor_point(box, anchor: str) -> tuple[float, float]:
+def _fraction(fx, fy) -> dict:
+    """A fraction anchor as stored: `(0, 0)` is the top left and `(1, 1)` the bottom right."""
+    return {"fraction": [fx, fy]}
+
+
+def _anchor_point(box, anchor) -> tuple[float, float]:
     x, y, w, h = box
+    if isinstance(anchor, dict):
+        fx, fy = anchor["fraction"]
+        return (x + w * fx, y + h * fy)
     horizontal = {"left": x, "right": x + w}
     vertical = {"top": y, "bottom": y + h}
     parts = anchor.split("_")
@@ -209,7 +236,10 @@ class Anchor:
         return Anchor(self._owner, self._name, self._dx + dx, self._dy + dy)
 
     def __repr__(self) -> str:
-        return f"<{self._name} of {self._owner!r}: ({self.x}, {self.y})>"
+        name = self._name
+        if isinstance(name, dict):
+            name = "at({}, {})".format(*(_number(v) for v in name["fraction"]))
+        return f"<{name} of {self._owner!r}: ({self.x}, {self.y})>"
 
 
 class _Anchored:
@@ -219,6 +249,15 @@ class _Anchored:
 
     def _anchor_position(self, name: str) -> tuple[float, float]:
         return _anchor_point(self._box(), name)
+
+    def at(self, fx, fy) -> Anchor:
+        """The point at fractions of the box, as an anchor: `at(0, 0)` is the top left,
+        `at(0.5, 0.5)` the center and `at(1, 1)` the bottom right, so `at(0.25, 1)` is a quarter of
+        the way along the bottom edge. Assign it like any anchor: `label.top = box.at(0.25, 1)`.
+        """
+        fx = checks.number("at()", "fx", fx)
+        fy = checks.number("at()", "fy", fy)
+        return Anchor(self, _fraction(fx, fy))
 
 
 def _anchor_property(name: str):
@@ -351,6 +390,124 @@ def _check_head(member: str, value) -> None:
         checks.choice(member, None, value, HEAD_STYLES)
 
 
+RUNS = ("row", "column")
+GROUPS = ("group", *RUNS)
+_HALF = 0.5
+_ALIGN_NAMES = {"start": 0, "center": 0.5, "end": 1}
+
+
+def _shown_kind(data: dict) -> str:
+    """What the author calls an element: a group with a direction is a row or a column."""
+    if data["kind"] == "group" and data.get("direction"):
+        return data["direction"]
+    return data["kind"]
+
+
+def _run_align(direction: str, name: str) -> list:
+    """A row's or column's alignment pair from a start/center/end name on the cross axis."""
+    cross = _ALIGN_NAMES[name]
+    return [cross, _HALF] if direction == "column" else [_HALF, cross]
+
+
+class rel:
+    """A width or height relative to the parent's content box: `rel(0.5)` is half of it and
+    `rel(1, -40)` all of it but 40 slide pixels. `"fill"` is the same as `rel(1)`. At the top level
+    it is relative to the slide.
+    """
+
+    __slots__ = ("fraction", "offset")
+
+    def __init__(self, fraction, offset=0):
+        self.fraction = checks.number("rel()", "fraction", fraction)
+        self.offset = checks.number("rel()", "offset", offset)
+
+    def _json(self) -> dict:
+        return {"rel": self.fraction} if not self.offset else {"rel": self.fraction, "offset": self.offset}
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, rel) and (self.fraction, self.offset) == (other.fraction, other.offset)
+
+    def __repr__(self) -> str:
+        if self.offset:
+            return f"rel({_number(self.fraction)}, {_number(self.offset)})"
+        return f"rel({_number(self.fraction)})"
+
+
+def _length(member: str, argument: str | None, value):
+    """A length as stored: positive pixels, or a `rel()` (or `"fill"`) as `{"rel": f, ...}`."""
+    if value == "fill":
+        return {"rel": 1}
+    if isinstance(value, rel):
+        return value._json()
+    if isinstance(value, str) or not checks.is_number(value):
+        raise checks.wrong_type(member, argument, 'a positive number, rel(...) or "fill"', value)
+    return checks.positive(member, argument, value)
+
+
+def _optional_length(member: str, argument: str | None, value):
+    return None if value is None else _length(member, argument, value)
+
+
+def _stored_length(stored):
+    """A stored length back as the console shows it."""
+    if isinstance(stored, dict):
+        return rel(stored["rel"], stored.get("offset", 0))
+    return None if stored is None else _number(stored)
+
+
+def _freeze_size(element) -> None:
+    """Before an element leaves its group: a relative size becomes its pixel size now."""
+    data = element._data()
+    box = element._box()
+    changes = {
+        key: box[index]
+        for key, index in (("w", 2), ("h", 3))
+        if isinstance(data.get(key), dict)
+    }
+    if changes:
+        element._write(**changes)
+
+
+def _is_auto(data: dict) -> bool:
+    """Whether an element has no position of its own and is placed by its parent."""
+    return "x" not in data and "at" not in data
+
+
+def _position(member: str, x, y):
+    """`(x, y)` checked as numbers, or `None` when neither is given (automatic placement)."""
+    if x is None and y is None:
+        return None
+    if x is not None:
+        checks.number(member, "x", x)
+    if y is not None:
+        checks.number(member, "y", y)
+    if x is None or y is None:
+        missing, given = ("x", "y") if x is None else ("y", "x")
+        raise checks.wrong_value(
+            member, missing, f"given with {given}, or both left out for automatic placement", None
+        )
+    return (x, y)
+
+
+def _align_value(member: str, argument: str | None, value) -> list:
+    """An alignment pair `[fx, fy]` from `(fx, fy)`, one fraction for both axes, or a name."""
+    if isinstance(value, str):
+        checks.choice(member, argument, value, tuple(_ALIGN_NAMES))
+        fraction = _ALIGN_NAMES[value]
+        return [fraction, fraction]
+    if checks.is_number(value):
+        return [value, value]
+    if (
+        isinstance(value, (tuple, list))
+        and len(value) == 2
+        and all(checks.is_number(v) for v in value)
+    ):
+        return list(value)
+    raise checks.wrong_type(
+        member, argument, "fractions (fx, fy), one fraction, or start, center or end", value
+    )
+
+
 def _choice_check(options):
     return lambda member, argument, value: checks.choice(member, argument, value, options)
 
@@ -359,13 +516,24 @@ def _paint_field(doc: str | None = None):
     kinds = ("rect", "ellipse", "path")
 
     def getter(self):
-        self._data_of(kinds, "fill")
+        data = self._data_of(kinds, "fill")
+        if data.get("fill") is None and not self._ctx.doc.is_animated(self._scene, self._id, ["fill"]):
+            return None
         return self._value_of("fill")
 
     @_labelled(_element_label("fill", False))
     def setter(self, value):
-        self._data_of(kinds, "fill")
-        checks.color(f"{self._id}.fill", None, value)
+        data = self._data_of(kinds, "fill")
+        member = f"{self._id}.fill"
+        if value is None:
+            # Ellipses and paths may have no fill; a rectangle always has one.
+            if data["kind"] == "rect":
+                raise checks.wrong_type(member, None, 'a CSS color such as "red" or "#968ae0"', value)
+            if self._ctx.doc.is_animated(self._scene, self._id, ["fill"]):
+                raise ValueError(f"{member}: fill is animated; clear its keys first")
+            self._write(fill=None)
+            return
+        checks.color(member, None, value)
         if self._ctx.doc.is_animated(self._scene, self._id, ["fill"]):
             self._edit(fill=value)
         else:
@@ -606,7 +774,7 @@ class NodeList:
 
 
 class Element(_Anchored):
-    """An element of a scene: a shape, text, code, image, group or stack.
+    """An element of a scene: a shape, text, code, image or group (row, column or free group).
 
     Constructors return one, and every element ID (`rect3`) and name (`title`) of the current
     scene is a global name for one. Members that only some kinds have, such as `markup` on text,
@@ -624,8 +792,9 @@ class Element(_Anchored):
 
     def _data_of(self, kinds: tuple[str, ...], member: str) -> dict:
         data = self._data()
-        if data["kind"] not in kinds:
-            raise AttributeError(f"a {data['kind']} has no {member}")
+        kind = _shown_kind(data)
+        if kind not in kinds and data["kind"] not in kinds:
+            raise AttributeError(f"a {kind} has no {member}")
         return data
 
     def _write(self, action: str = "changed", **changes) -> None:
@@ -798,6 +967,44 @@ class Element(_Anchored):
         data = self._arrow_data("end_gap")
         self._write(end={**data["end"], "gap": value})
 
+    def _offset_of(self, side: str):
+        offset = self._ctx.doc.relation_offset(self._scene, self._id, side)
+        return None if offset is None else (_number(offset[0]), _number(offset[1]))
+
+    def _set_offset(self, member: str, side: str, value) -> None:
+        label = f"{self._id}.{member}"
+        checks.pair(label, None, value, "(dx, dy)")
+        self._ctx.doc.set_relation_offset(self._scene, self._id, side, float(value[0]), float(value[1]))
+        self._ctx.touch(self._scene, self._id, "moved")
+
+    @property
+    def start_offset(self):
+        """The offset of an arrow's attached start, as `(dx, dy)`, or `None` when the start is a
+        point. Setting it follows the editing rules of any move, so with record on it makes a key.
+        """
+        self._arrow_data("start_offset")
+        return self._offset_of("start")
+
+    @start_offset.setter
+    @_labelled(_element_label("start_offset", False))
+    def start_offset(self, value) -> None:
+        self._arrow_data("start_offset")
+        self._set_offset("start_offset", "start", value)
+
+    @property
+    def end_offset(self):
+        """The offset of an arrow's attached end, as `(dx, dy)`, or `None` when the end is a point.
+        Setting it follows the editing rules of any move, so with record on it makes a key.
+        """
+        self._arrow_data("end_offset")
+        return self._offset_of("end")
+
+    @end_offset.setter
+    @_labelled(_element_label("end_offset", False))
+    def end_offset(self, value) -> None:
+        self._arrow_data("end_offset")
+        self._set_offset("end_offset", "end", value)
+
     @property
     def start_head(self):
         """An arrow's head at its start, as `(style, size)`. Styles are `none`, `triangle`, `chevron`
@@ -833,8 +1040,8 @@ class Element(_Anchored):
 
     @property
     def kind(self) -> str:
-        """What the element is: `rect`, `ellipse`, `line`, `path`, `arrow`, `text`, `code`, `image`,
-        `group` or `stack`.
+        """What the element is: `rect`, `ellipse`, `line`, `path`, `arrow`, `text`, `code`, `image`
+        or `group`. A group with a `direction` is a row or a column.
         """
         return self._data()["kind"]
 
@@ -849,7 +1056,7 @@ class Element(_Anchored):
 
     @property
     def parent(self) -> "Element | None":
-        """The group or stack that holds the element, or `None` at the top of the scene."""
+        """The group, row or column that holds the element, or `None` at the top of the scene."""
         parent, _ = self._ctx.doc.locate(self._scene, self._id)
         return None if parent is None else Element(self._ctx, self._scene, parent)
 
@@ -881,8 +1088,22 @@ class Element(_Anchored):
 
     def _set_size(self, key: str, index: int, value) -> None:
         data = self._data()
+        if data["kind"] == "group":
+            # A group's own size: `None` makes it size to its content again.
+            keyable = value is not None and not isinstance(value, dict)
+            if keyable and self._ctx.doc.is_animated(self._scene, self._id, [key]):
+                self._edit(**{key: value})
+            else:
+                self._write(**{key: value})
+            return
+        if value is None:
+            raise checks.wrong_type(f"{self._id}.{key}", None, "a positive number", value)
         if data["kind"] not in ("rect", "ellipse", "image"):
             raise AttributeError(f"a {data['kind']}'s size comes from its content")
+        if isinstance(value, dict) or isinstance(data.get(key), dict):
+            # Relative lengths are stored as given, as is any length replacing one.
+            self._write(**{key: value})
+            return
         box = self._box()
         current = data.get(key)
         # The stored size is local, and a group above may scale it.
@@ -892,43 +1113,98 @@ class Element(_Anchored):
     @property
     def w(self):
         """The width of the element's box in slide pixels. Rectangles, ellipses and images can be
-        resized by setting it. Other kinds take their size from their content.
+        resized by setting it, and a group given a fixed width (`None` sizes it to its content
+        again; animatable with `key()`). Other kinds take their size from their content.
         """
+        stored = self._data().get("w")
+        if isinstance(stored, dict):
+            return _stored_length(stored)
         return _number(self._box()[2])
 
     @w.setter
     @_labelled(_element_label("w", False))
     def w(self, value):
-        checks.positive(f"{self._id}.w", None, value)
+        if value is not None:
+            value = _length(f"{self._id}.w", None, value)
         self._set_size("w", 2, value)
 
     @property
     def h(self):
         """The height of the element's box in slide pixels. Rectangles, ellipses and images can be
-        resized by setting it. Other kinds take their size from their content.
+        resized by setting it, and a group given a fixed height (`None` sizes it to its content
+        again; animatable with `key()`). Other kinds take their size from their content.
         """
+        stored = self._data().get("h")
+        if isinstance(stored, dict):
+            return _stored_length(stored)
         return _number(self._box()[3])
 
     @h.setter
     @_labelled(_element_label("h", False))
     def h(self, value):
-        checks.positive(f"{self._id}.h", None, value)
+        if value is not None:
+            value = _length(f"{self._id}.h", None, value)
         self._set_size("h", 3, value)
 
     corner_radius = _field("corner_radius", ("rect",), doc="A rectangle's corner radius in slide pixels.", check=checks.non_negative)
-    fill = _paint_field(doc='The fill color of a rectangle or ellipse, as a CSS color such as `"red"` or `"#968ae0"`.\nAnimatable with `key()`.')
+    fill = _paint_field(doc='The fill color of a rectangle, ellipse or path, as a CSS color such as `"red"` or `"#968ae0"`.\nEllipses and paths take `None` for no fill. Animatable with `key()`.')
     stroke = _stroke_field(("rect", "ellipse", "line", "path", "arrow"), doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses, lines, paths and\narrows; an arrow always has one.\nThe color and width animate separately as `stroke_color` and `stroke_width`.')
     markup = _field("markup", ("text",), doc="A text element's markup: words, `<text color=… size=… font=… weight=… italic=…>` spans and\n`«name:…»` tags. Write `\\<`, `\\«` and `\\»` for the characters themselves.", check=checks.text)
     source = _field("source", ("code",), doc="A code element's source code, with `«name:…»` tags marking parts to point at.", check=checks.text)
     language = _field("language", ("code",), doc="A code element's language for highlighting, such as `python` or `rust`, or `text` for none.", check=checks.text)
     theme = _field("theme", ("code",), doc="A code element's highlighting theme, or `None` for the project default.", check=checks.optional_text)
-    font = _field("font", ("code",), doc="A code element's font family, or `None` for the project's code font.", check=checks.optional_text)
-    size = _field("size", ("code",), doc="A code element's font size in slide pixels, or `None` for the default.", check=checks.optional_positive)
+    font = _field("font", ("text", "code"), doc="The font family of a text or code element, or `None` for the project default (`font` or\n`code_font` in project.toml). Spans in a text's markup override it.", check=checks.optional_text)
+    size = _field("size", ("text", "code"), doc="The font size of a text or code element in slide pixels, or `None` for the project default.\nSpans in a text's markup override it.", check=checks.optional_positive)
+    color = _field("color", ("text",), doc='A text element\'s base color, as a CSS color such as `"red"` or `"#f5c542"`, or `None` for the\nproject\'s `text_color`. Spans in the markup override it.', check=checks.optional_color)
     path = _field("path", ("image",), doc="An image's file, relative to the project folder or absolute. PNG, SVG and Krita files work.", check=checks.text)
-    direction = _field("direction", ("stack",), doc="A stack's direction: `column` (top to bottom) or `row` (left to right).", check=_choice_check(('row', 'column')))
-    align = _field("align", ("stack",), doc='How a stack lines up its children across its direction: `start`, `center` or `end`.', check=_choice_check(('start', 'center', 'end')))
-    gap = _field("gap", ("stack",), doc="The space between a stack's children, in slide pixels.", check=checks.non_negative)
-    reserve = _field("reserve", ("stack",), doc='Whether a stack keeps room for children outside their lifetime, so revealing them one by one\nnever shifts the others. True by default.', check=checks.boolean)
+    @property
+    def direction(self):
+        """A group's direction: `row` (left to right), `column` (top to bottom) or `None` for a group
+        that places its children freely.
+
+        Turning it off leaves the children where they are; turning it on lays them out, removing
+        their relations, and is refused while a child has position keys.
+        """
+        return self._data_of(GROUPS, "direction").get("direction")
+
+    @direction.setter
+    @_labelled(_element_label("direction", False))
+    def direction(self, value):
+        self._data_of(GROUPS, "direction")
+        if value is not None:
+            checks.choice(f"{self._id}.direction", None, value, RUNS)
+        dropped = self._ctx.doc.set_direction(self._scene, self._id, value)
+        self._ctx.touch(self._scene, self._id, "changed")
+        if dropped:
+            self._ctx.counts["removed the relation of"] += dropped
+
+    @property
+    def align(self):
+        """Where a group puts its content inside its box, as fractions `(fx, fy)`: 0 is the left or
+        top edge, 0.5 the center and 1 the right or bottom edge. Centered by default.
+
+        Children without a position of their own are placed by it; in a row or column it places
+        the children across the direction. Set a pair, one fraction for both axes, or `start`,
+        `center` or `end`.
+        """
+        data = self._data_of(GROUPS, "align")
+        fx, fy = data.get("align", [_HALF, _HALF])
+        return (_number(fx), _number(fy))
+
+    @align.setter
+    @_labelled(_element_label("align", False))
+    def align(self, value):
+        self._data_of(GROUPS, "align")
+        fx, fy = _align_value(f"{self._id}.align", None, value)
+        if self._ctx.doc.is_animated(self._scene, self._id, ["align_x", "align_y"]):
+            self._edit(align_x=fx, align_y=fy)
+        else:
+            self._write(align=[fx, fy])
+
+    padding = _field("padding", GROUPS, doc="The space inside a group's edges, in slide pixels: its content and alignment stay\nthat far inside its box. Not animatable.", check=checks.non_negative)
+
+    gap = _field("gap", RUNS, doc="The space between the children of a row or column, in slide pixels.", check=checks.non_negative)
+    reserve = _field("reserve", RUNS, doc='Whether a row or column keeps room for children outside their lifetime, so revealing them\none by one never shifts the others. True by default.', check=checks.boolean)
 
     @property
     def x2(self):
@@ -1033,16 +1309,104 @@ class Element(_Anchored):
         self._write_transform(scale_x=sx, scale_y=sy)
 
     @property
+    def pivot(self):
+        """The point the element scales and turns about, as `(x, y)` on the slide, or `None` for
+        the center of its contents. Not animatable.
+
+        Setting it moves the element's own position so that it stays where it is at the playhead.
+        It needs a fixed, unanimated position. With animated scale or rotation the element holds
+        still only at the playhead; at other moments it turns or scales about the new point.
+        """
+        point = self._ctx.doc.pivot_on_slide(self._scene, self._id)
+        return None if point is None else (_number(point[0]), _number(point[1]))
+
+    @pivot.setter
+    @_labelled(_element_label("pivot", False))
+    def pivot(self, value):
+        member = f"{self._id}.pivot"
+        if value is None:
+            self._ctx.doc.set_pivot(self._scene, self._id, None)
+        else:
+            checks.pair(member, None, value, "(x, y) on the slide or None")
+            checks.number(member, "x", value[0])
+            checks.number(member, "y", value[1])
+            self._ctx.doc.set_pivot(self._scene, self._id, (float(value[0]), float(value[1])))
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    def _fade(self, side: str):
+        kind, ms = self._ctx.doc.fade(self._scene, self._id, side)
+        if kind == "none":
+            return None
+        if kind == "custom":
+            return "custom"
+        return _number(ms / 1000)
+
+    def _set_fade(self, side: str, value) -> None:
+        member = f"{self._id}.fade_{side}"
+        if value is not None:
+            checks.non_negative(member, None, value)
+        ms = None if value is None else round(value * 1000)
+        self._ctx.doc.set_fade(self._scene, self._id, side, ms)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @property
+    def fade_in(self):
+        """How long the element fades in when it is born, in seconds, or `None`. `"custom"` when
+        its opacity is animated another way at that point.
+
+        Setting it writes ordinary opacity keys at the start of the segment it is born in (0, then
+        its opacity at that time); `None` removes them. Other opacity keys are kept.
+        """
+        return self._fade("in")
+
+    @fade_in.setter
+    @_labelled(_element_label("fade_in", False))
+    def fade_in(self, value) -> None:
+        self._set_fade("in", value)
+
+    @property
+    def fade_out(self):
+        """How long the element fades out before it dies, in seconds, or `None`. `"custom"` when
+        its opacity is animated another way at that point.
+
+        Setting it writes opacity keys that end at the end of the segment it dies in (the last one
+        if it never dies): its opacity, then 0. The end is the segment's length without these keys,
+        so a fade-out on an empty segment makes it that long. `None` removes them.
+        """
+        return self._fade("out")
+
+    @fade_out.setter
+    @_labelled(_element_label("fade_out", False))
+    def fade_out(self, value) -> None:
+        self._set_fade("out", value)
+
+    @property
+    def offset(self):
+        """The offset of the element's position relation at the playhead, as `(dx, dy)`, such as
+        `(10, 0)` for `label.left = box.right + (10, 0)`. `None` when the position is not a relation.
+
+        Setting it keeps the reference and anchors and follows the editing rules of any move: on a
+        keyframe it changes that key, between keys it shifts the track, and with record on it makes
+        a key.
+        """
+        return self._offset_of("element")
+
+    @offset.setter
+    @_labelled(_element_label("offset", False))
+    def offset(self, value) -> None:
+        self._set_offset("offset", "element", value)
+
+    @property
     def children(self) -> Collection:
-        """The elements inside a group or stack, in order."""
-        self._data_of(("group", "stack"), "children")
+        """The elements inside a group, row or column, in order."""
+        self._data_of(GROUPS, "children")
         ids = self._ctx.doc.children(self._scene, self._id)
         return Collection((Element(self._ctx, self._scene, e) for e in ids), self._ctx)
 
     @property
     def descendants(self) -> Collection:
-        """Every element inside a group or stack, nested ones included, in painting order."""
-        self._data_of(("group", "stack"), "descendants")
+        """Every element inside a group, row or column, nested ones included, in painting order."""
+        self._data_of(GROUPS, "descendants")
         found: list[Element] = []
 
         def walk(parent: str) -> None:
@@ -1164,8 +1528,8 @@ class Element(_Anchored):
         `at` is seconds from the start of the segment, and `segment` a number or cue name. Both default
         to the playhead. `ease` is `linear`, `ease-in`, `ease-out`, `ease-in-out` or `step`. The
         animatable properties are `x`, `y`, `scale` (or `scale_x` and `scale_y`), `rotation`, `opacity`,
-        `fill`, `stroke_color`, `stroke_width`, a path's or arrow's `shape`, and an arrow's `end_x` and
-        `end_y`. A name given alone, such as `p.key("shape")`, keys its current value. A `shape` is a
+        `fill`, `stroke_color`, `stroke_width`, a path's or arrow's `shape`, an arrow's `end_x` and
+        `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys its current value. A `shape` is a
         list of points or Nodes on the slide, with as many nodes as the element has.
         """
         member = f"{self._id}.key()"
@@ -1193,6 +1557,10 @@ class Element(_Anchored):
             elif name == "shape":
                 if not isinstance(value, (list, tuple)):
                     raise checks.wrong_type(member, name, "a list of points or Nodes", value)
+            elif name in ("w", "h"):
+                checks.positive(member, name, value)
+            elif name == "align":
+                _align_value(member, name, value)
             elif name in _KEYABLE:
                 checks.number(member, name, value)
         for name in names:
@@ -1200,7 +1568,10 @@ class Element(_Anchored):
                 raise checks.wrong_type(member, "name", "a property name", name)
             if name in values:
                 continue
-            values[name] = json.loads(self._ctx.doc.value_of(self._scene, self._id, name))
+            # `scale` and `align` are two stored properties each; key both at their current values.
+            parts = {"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,))
+            for part in parts:
+                values.setdefault(part, json.loads(self._ctx.doc.value_of(self._scene, self._id, part)))
         if "shape" in values and isinstance(values["shape"], (list, tuple)):
             nodes = _nodes_json(member, values["shape"], argument="shape")
             count = len(NodeList(self))
@@ -1222,6 +1593,9 @@ class Element(_Anchored):
             scale = changes.pop("scale")
             sx, sy = scale if isinstance(scale, (tuple, list)) else (scale, scale)
             changes |= {"scale_x": sx, "scale_y": sy}
+        if "align" in changes:
+            fx, fy = _align_value(member, "align", changes.pop("align"))
+            changes |= {"align_x": fx, "align_y": fy}
         if changes.keys() & {"x", "y"}:
             now_x, now_y = doc.position(self._scene, self._id)
             target_x = changes.pop("x", now_x)
@@ -1301,7 +1675,7 @@ class Element(_Anchored):
         self._ctx.selection = [(self._scene, self._id)]
 
     def delete(self) -> None:
-        """Deletes the element, and its children if it is a group or stack."""
+        """Deletes the element, and its children if it is a group, row or column."""
         self._ctx.touch(self._scene, self._id, "deleted")
         self._ctx.doc.remove_element(self._scene, self._id)
 
@@ -1320,37 +1694,163 @@ class Element(_Anchored):
         box = self._box()
         self.move(w / 2 - (box[0] + box[2] / 2), h / 2 - (box[1] + box[3] / 2))
 
+    @_labelled(_element_label("align_to", True))
+    def align_to(self, x=None, y=None, to=None) -> None:
+        """Aligns the element inside `to` (the slide by default, or any element, tag or line) by
+        fractions: `x=0` puts its left edge on the left edge, `x=0.5` centers it and `x=1` puts its
+        right edge on the right edge; `y` does the same from top to bottom.
+
+        It writes a relation, so the element follows `to` when it moves or resizes. An axis left
+        out keeps its current distance from `to`'s left or top edge.
+
+        Without `to`, inside a group with a fixed size it aligns in the group's box (minus padding)
+        and keeps that alignment as the group changes; in a row or column it sets only the
+        alignment across the direction. Elsewhere it aligns inside the slide.
+        """
+        member = f"{self._id}.align_to()"
+        if x is not None:
+            x = checks.number(member, "x", x)
+        if y is not None:
+            y = checks.number(member, "y", y)
+        if x is None and y is None:
+            raise checks.wrong_value(member, None, "at least one of x and y", None)
+        if to is None and self._align_in_parent(member, x, y):
+            return
+        target = Slide(self._ctx) if to is None else to
+        if not isinstance(target, _Anchored):
+            raise checks.wrong_type(member, "to", "an element, tag, line or slide", to)
+        box, target_box = self._box(), target._box()
+        fx, dx = (x, 0) if x is not None else (0, box[0] - target_box[0])
+        fy, dy = (y, 0) if y is not None else (0, box[1] - target_box[1])
+        self._relate(_fraction(fx, fy), target.at(fx, fy) + (dx, dy))
+
+    @property
+    def align_self(self):
+        """The element's own alignment in its parent, set by `align_to()` without a target, or
+        `None` when the parent's `align` places it. In a column it is `(fx, None)`, in a row
+        `(None, fy)`, and in a sized group `(fx, fy)`.
+
+        Set `None` to go back to the parent's alignment; set a pair to align as `align_to(x, y)`
+        does. Only children of rows, columns and sized groups have one. Not animatable.
+        """
+        pair = self._data().get("align_self")
+        parent = self.parent
+        if pair is None or parent is None:
+            return None
+        kind = _shown_kind(parent._data())
+        if kind == "column":
+            return (_number(pair[0]), None)
+        if kind == "row":
+            return (None, _number(pair[1]))
+        return (_number(pair[0]), _number(pair[1]))
+
+    @align_self.setter
+    @_labelled(_element_label("align_self", False))
+    def align_self(self, value) -> None:
+        member = f"{self._id}.align_self"
+        parent = self.parent
+        data = parent._data() if parent is not None else None
+        kind = _shown_kind(data) if data is not None else None
+        sized = kind == "group" and "w" in data and "h" in data
+        if kind not in RUNS and not sized:
+            raise ValueError(f"{member}: align_self is for children of rows, columns and sized groups")
+        if value is None:
+            if self._data().get("align_self") is not None:
+                self._ctx.doc.set_placement(self._scene, self._id, json.dumps({}))
+                self._ctx.touch(self._scene, self._id, "moved")
+            return
+        if (
+            not isinstance(value, (tuple, list))
+            or len(value) != 2
+            or not all(v is None or checks.is_number(v) for v in value)
+        ):
+            raise checks.wrong_type(member, None, "(fx, fy), with None for an axis left out, or None", value)
+        if value[0] is None and value[1] is None:
+            raise checks.wrong_value(member, None, "at least one fraction", value)
+        if not self._align_in_parent(member, value[0], value[1]):
+            raise ValueError(f"{member}: align_self is for children of rows, columns and sized groups")
+
+    def _align_in_parent(self, member: str, x, y) -> bool:
+        """`align_to()` without a target inside a sized group or a row or column: the element
+        keeps its own alignment in the parent's box. Returns whether it applied.
+        """
+        parent = self.parent
+        if parent is None:
+            return False
+        data = parent._data()
+        kind = _shown_kind(data)
+        if kind in RUNS:
+            # Across the direction only: the run places its children along it.
+            along, across = ("x", "y") if kind == "row" else ("y", "x")
+            given = {"x": x, "y": y}
+            if given[along] is not None:
+                raise checks.wrong_value(
+                    member, along, f"left out in a {kind}, which places its children along it", given[along]
+                )
+            pair = [_HALF, _HALF]
+            pair[0 if across == "x" else 1] = given[across]
+        elif kind == "group" and "w" in data and "h" in data:
+            # An axis left out keeps where the element is now, as a fraction of the box.
+            left, top, width, height = parent._box()
+            pad = data.get("padding", 0)
+            mine = self._box()
+
+            def now(start, room, size, position):
+                free = room - 2 * pad - size
+                return (position - start - pad) / free if free else 0.5
+
+            pair = [
+                x if x is not None else now(left, width, mine[2], mine[0]),
+                y if y is not None else now(top, height, mine[3], mine[1]),
+            ]
+        else:
+            return False
+        self._ctx.doc.set_placement(self._scene, self._id, json.dumps({"align_self": pair}))
+        self._ctx.touch(self._scene, self._id, "moved")
+        return True
+
     @_labelled(_element_label("add", True))
     def add(self, element: "Element", index=None) -> None:
-        """Adds `element` to this stack, at the end or at position `index` from 0."""
+        """Adds `element` to this group, at the end or at position `index` from 0. In a row or
+        column it takes that slot; in a free group it keeps its place on the slide.
+        """
         member = f"{self._id}.add()"
         checks.element_of(member, "element", element, Element)
         if index is not None:
             checks.index(member, "index", index, len(self._ctx.doc.children(self._scene, self._id)), allow_end=True)
-        self._data_of(("stack",), "add")
+        data = self._data_of(GROUPS, "add")
         if element._scene != self._scene:
-            raise ValueError("a stack can only hold elements of its own scene")
+            raise ValueError("a group can only hold elements of its own scene")
+        if element.parent is not None:
+            _freeze_size(element)
+        position = self._ctx.doc.position(element._scene, element._id)
         if "at" in element._data():
-            element.place(*self._ctx.doc.position(element._scene, element._id))
+            # A row or column refuses related children, so the relation goes first.
+            element.place(*position)
         self._ctx.doc.reparent(self._scene, element._id, self._id, index)
+        if _shown_kind(data) not in RUNS:
+            element.place(*position)
         self._ctx.touch(self._scene, element._id, "moved")
 
     @_labelled(_element_label("move_child", True))
     def move_child(self, element: "Element", index: int) -> None:
-        """Moves a child of this stack to position `index`, counted from 0."""
+        """Moves a child of this group to position `index`, counted from 0, which changes its place
+        in a row or column and its painting order in any group.
+        """
         member = f"{self._id}.move_child()"
         checks.element_of(member, "element", element, Element)
         checks.index(member, "index", index, len(self._ctx.doc.children(self._scene, self._id)))
-        self._data_of(("stack",), "move_child")
+        self._data_of(GROUPS, "move_child")
         parent, _ = self._ctx.doc.locate(self._scene, element._id)
         if parent != self._id:
-            raise ValueError(f"{element.id} is not in this stack")
+            raise ValueError(f"{element.id} is not in this group")
         self._ctx.doc.reparent(self._scene, element._id, self._id, index)
         self._ctx.touch(self._scene, element._id, "moved")
 
     def ungroup(self) -> Collection:
-        """Dissolves a group or stack, leaving its children in place. Returns the children."""
-        data = self._data_of(("group", "stack"), "ungroup")
+        """Dissolves a group, row or column, leaving its children in place with their current
+        positions and pixel sizes. Returns the children."""
+        data = self._data_of(GROUPS, "ungroup")
         return _ungroup(self, data)
 
     def __eq__(self, other) -> bool:
@@ -1380,6 +1880,11 @@ _KEYABLE = {
     "shape",
     "end_x",
     "end_y",
+    "w",
+    "h",
+    "align",
+    "align_x",
+    "align_y",
 }
 
 
@@ -1543,8 +2048,8 @@ def _group(ctx: Context, scene: str, elements: list[Element], name) -> Element:
     if len(parents) != 1:
         raise ValueError("elements with different parents cannot be grouped")
     parent = parents.pop()
-    if parent is not None and json.loads(doc.element_json(scene, parent))["kind"] == "stack":
-        raise ValueError("a stack's children cannot be grouped")
+    if parent is not None and _shown_kind(json.loads(doc.element_json(scene, parent))) in RUNS:
+        raise ValueError("the children of a row or column cannot be grouped")
     # In painting order, and the group takes the place of the topmost element.
     ordered = [e for _, e in sorted(zip(places, elements), key=lambda pair: pair[0][1])]
     index = max(i for _, i in places) + 1
@@ -1571,7 +2076,9 @@ def _bake_opacity(group: Element, opacity: float) -> None:
 def _ungroup(element: Element, data: dict) -> Collection:
     ctx, scene, doc = element._ctx, element._scene, element._ctx.doc
     is_group = data["kind"] == "group"
-    if is_group and (data["scale_x"] != 1 or data["scale_y"] != 1 or data["rotation"] != 0):
+    scale_x, scale_y = data.get("scale_x", 1), data.get("scale_y", 1)
+    rotation, opacity = data.get("rotation", 0), data.get("opacity", 1)
+    if is_group and (scale_x != 1 or scale_y != 1 or rotation != 0):
         raise ValueError(
             "a scaled or rotated group cannot be ungrouped, because its children cannot "
             "carry those transforms; reset them first"
@@ -1582,17 +2089,18 @@ def _ungroup(element: Element, data: dict) -> Collection:
             "an animated group cannot be ungrouped, because its children cannot "
             f"carry its {sorted(moving)[0]} track"
         )
-    if is_group and data["opacity"] != 1:
-        _bake_opacity(element, data["opacity"])
+    if is_group and opacity != 1:
+        _bake_opacity(element, opacity)
     parent, index = doc.locate(scene, element._id)
     origin = doc.local_position(scene, element._id)
     children = doc.children(scene, element._id)
-    # Read first: a stack lays out again as each child leaves it.
+    # Read first: a row or column lays out again as each child leaves it.
     locals_before = {child: doc.local_position(scene, child) for child in children}
     freed = []
     for offset, child in enumerate(children):
         local = locals_before[child]
         stored = json.loads(doc.element_json(scene, child))
+        _freeze_size(Element(ctx, scene, child))
         # A sibling relation still holds afterwards, since they stay siblings.
         doc.reparent(scene, child, parent, index + offset)
         if "at" not in stored:
@@ -1639,14 +2147,16 @@ class Collection:
     """Several elements at once: `sel`, the result of `scene.find()`, and what generators return.
 
     Setting a member applies it to every element, such as `sel.fill = "red"`. Index it for one
-    element (`sel[0]`), and iterate or take `len()` like a list.
+    element (`sel[0]`), and iterate or take `len()` like a list. Build one yourself from elements
+    and collections with `Collection(...)`, such as
+    `Collection(e for e in scene.all_elements if e.kind == "text")`.
     """
     __slots__ = ("_elements", "_ctx")
 
     def __init__(self, elements=(), ctx: Context | None = None):
         if ctx is None:
             # Built by hand in the console, such as `Collection([a, b])`: check what was given.
-            elements = _flatten_checked("Collection()", elements)
+            elements = _flatten_checked("Collection()", list(elements))
             ctx = elements[0]._ctx if elements else None
         self._elements = list(elements)
         self._ctx = ctx
@@ -1791,6 +2301,34 @@ class Collection:
             if offset != (0, 0):
                 _place_box(element, box[0] + offset[0], box[1] + offset[1])
 
+    def center_on_slide(self, keep=False) -> None:
+        """Moves the elements together to the middle of the slide, keeping their arrangement.
+
+        With `keep=True` each element is placed by a relation to `slide.center`, so the group of
+        them stays centered as each one's size changes.
+        """
+        member = "Collection.center_on_slide()"
+        checks.boolean(member, "keep", keep)
+        for element in self._elements:
+            parent = element.parent
+            if parent is not None and parent.direction is not None:
+                raise ValueError(f"{member}: {element.id} is placed by {parent.id}")
+        boxes = [e._box() for e in self._elements]
+        if not boxes:
+            return
+        left = min(b[0] for b in boxes)
+        top = min(b[1] for b in boxes)
+        right = max(b[0] + b[2] for b in boxes)
+        bottom = max(b[1] + b[3] for b in boxes)
+        w, h = self._elements[0]._ctx.doc.resolution()
+        dx, dy = w / 2 - (left + right) / 2, h / 2 - (top + bottom) / 2
+        for element, box in zip(self._elements, boxes):
+            if keep:
+                cx, cy = box[0] + box[2] / 2 + dx, box[1] + box[3] / 2 + dy
+                element.center = Slide(element._ctx).center + (cx - w / 2, cy - h / 2)
+            else:
+                _place_box(element, box[0] + dx, box[1] + dy)
+
     def _distribute(self, axis: int, gap) -> None:
         items = sorted(((e._box(), e) for e in self._elements), key=lambda pair: pair[0][axis])
         if len(items) < 2:
@@ -1892,6 +2430,23 @@ class SceneRef:
         self._ctx.counts["renamed scene"] += 1
 
     @property
+    def background(self) -> str | None:
+        """The scene's own background color, such as `"#ffffffff"`, or `None` when it uses the
+        project's (`project.background`). Set a CSS color such as `"green"`, or `None` to go back to
+        the project's.
+        """
+        return self._ctx.doc.scene_background(self._id)
+
+    @background.setter
+    @_labelled('scene.background')
+    def background(self, value) -> None:
+        checks.optional_color("scene.background", None, value)
+        before = self._ctx.doc.scene_background(self._id)
+        self._ctx.doc.set_scene_background(self._id, value)
+        if self._ctx.doc.scene_background(self._id) != before:
+            self._ctx.counts["changed scene"] += 1
+
+    @property
     def segments(self) -> Segments:
         """The scene's segments, by number from 1 or by cue name."""
         return Segments(self._ctx, self._id)
@@ -1904,7 +2459,8 @@ class SceneRef:
 
     @property
     def all_elements(self) -> Collection:
-        """Every element of the scene, including those inside groups and stacks, in painting order."""
+        """Every element of the scene, including those inside groups, rows and columns, in painting
+        order."""
         ids = self._ctx.doc.all_element_ids(self._id)
         return Collection((Element(self._ctx, self._id, e) for e in ids), self._ctx)
 
@@ -1913,11 +2469,12 @@ class SceneRef:
         """The scene's elements for which `predicate(element)` is true, such as
         `scene.find(lambda e: e.kind == "text")`.
 
-        Only top-level elements are searched unless `deep=True`, which also searches inside groups
-        and stacks.
+        Only top-level elements are searched unless `deep=True`, which also searches inside groups,
+        rows and columns.
         """
         if not callable(predicate):
             raise checks.wrong_type("find()", "predicate", "a function such as lambda e: e.x > 960", predicate)
+        checks.boolean("find()", "deep", deep)
         return (self.all_elements if deep else self.elements).find(predicate)
 
     @_labelled('pick()')
@@ -1937,7 +2494,8 @@ class SceneRef:
 
     def _create(self, kind: str, x, y, name, **fields) -> Element:
         fields = {key: value for key, value in fields.items() if value is not None}
-        body = json.dumps({"kind": kind, "x": x, "y": y, **fields})
+        position = {} if x is None and y is None else {"x": x, "y": y}
+        body = json.dumps({"kind": kind, **position, **fields})
         element = self._ctx.doc.insert(self._id, body, name)
         self._ctx.created.add((self._id, element))
         self._ctx.counts["created"] += 1
@@ -1954,8 +2512,8 @@ class SceneRef:
     @_labelled('Rect()')
     def Rect(
         self,
-        x=0,
-        y=0,
+        x=None,
+        y=None,
         w=200,
         h=100,
         fill=None,
@@ -1964,15 +2522,16 @@ class SceneRef:
         corner_radius=None,
         name=None,
     ) -> Element:
-        """Creates a rectangle with its top left at `(x, y)`, `w` by `h` slide pixels.
+        """Creates a rectangle `w` by `h` slide pixels with its top left at `(x, y)`, or, with no
+        position, placed by its parent (centered on the slide at the top level). `w` and `h` may be
+        relative to the parent: `rel(0.5)`, or `"fill"` for all of it.
 
         `fill` and `stroke` are CSS colors, `stroke_width` and `corner_radius` slide pixels. Unset
         values come from the project defaults. `name` gives the element a name.
         """
-        checks.number("Rect()", "x", x)
-        checks.number("Rect()", "y", y)
-        checks.positive("Rect()", "w", w)
-        checks.positive("Rect()", "h", h)
+        _position("Rect()", x, y)
+        w = _length("Rect()", "w", w)
+        h = _length("Rect()", "h", h)
         checks.optional_color("Rect()", "fill", fill)
         checks.optional_color("Rect()", "stroke", stroke)
         if stroke_width is not None:
@@ -1995,16 +2554,16 @@ class SceneRef:
 
     @_labelled('Ellipse()')
     def Ellipse(
-        self, x=0, y=0, w=200, h=100, fill=None, stroke=None, stroke_width=None, name=None
+        self, x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=None, name=None
     ) -> Element:
-        """Creates an ellipse in the box with top left `(x, y)`, `w` by `h` slide pixels.
+        """Creates an ellipse in a box `w` by `h` slide pixels with top left `(x, y)`, or placed by
+        its parent when no position is given.
 
         `fill` and `stroke` are CSS colors and `stroke_width` is in slide pixels.
         """
-        checks.number("Ellipse()", "x", x)
-        checks.number("Ellipse()", "y", y)
-        checks.positive("Ellipse()", "w", w)
-        checks.positive("Ellipse()", "h", h)
+        _position("Ellipse()", x, y)
+        w = _length("Ellipse()", "w", w)
+        h = _length("Ellipse()", "h", h)
         checks.optional_color("Ellipse()", "fill", fill)
         checks.optional_color("Ellipse()", "stroke", stroke)
         if stroke_width is not None:
@@ -2023,10 +2582,13 @@ class SceneRef:
         )
 
     @_labelled('Line()')
-    def Line(self, x=0, y=0, x2=200, y2=0, stroke=None, stroke_width=None, name=None) -> Element:
-        """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`."""
-        checks.number("Line()", "x", x)
-        checks.number("Line()", "y", y)
+    @_content_sized
+    def Line(self, x=None, y=None, x2=200, y2=0, stroke=None, stroke_width=None, name=None) -> Element:
+        """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`.
+
+        With no `(x, y)`, the line runs from its own origin to `(x2, y2)` and is placed by its parent.
+        """
+        _position("Line()", x, y)
         checks.number("Line()", "x2", x2)
         checks.number("Line()", "y2", y2)
         checks.optional_color("Line()", "stroke", stroke)
@@ -2035,24 +2597,26 @@ class SceneRef:
         defaults = self._defaults()
         color = stroke or defaults["stroke"] or defaults["fill"]
         width = stroke_width if stroke_width is not None else (defaults["stroke_width"] or 2)
+        ox, oy = (0, 0) if x is None else (x, y)
         return self._create(
-            "line", x, y, name, dx=x2 - x, dy=y2 - y, stroke={"color": color, "width": width}
+            "line", x, y, name, dx=x2 - ox, dy=y2 - oy, stroke={"color": color, "width": width}
         )
 
     @_labelled("Path()")
+    @_content_sized
     def Path(
-        self, nodes, closed=False, x=0, y=0, fill=None, stroke=None, stroke_width=None, name=None
+        self, nodes, closed=False, x=None, y=None, fill=None, stroke=None, stroke_width=None, name=None
     ) -> Element:
         """Creates a Bézier path through `nodes`, each a point `(x, y)` for a corner or a `Node`.
 
-        Positions are relative to `(x, y)`, the path's origin on the slide. A `closed` path joins its
+        Positions are relative to `(x, y)`, the path's origin on the slide; with no `(x, y)` the path
+        is placed by its parent. A `closed` path joins its
         last node to its first, and only a closed path shows its `fill`. Unset style values come from
         the project defaults.
         """
         member = "Path()"
         shape = {"closed": checks.boolean(member, "closed", closed), "nodes": _nodes_json(member, nodes)}
-        checks.number(member, "x", x)
-        checks.number(member, "y", y)
+        _position(member, x, y)
         checks.optional_color(member, "fill", fill)
         checks.optional_color(member, "stroke", stroke)
         checks.optional_positive(member, "stroke_width", stroke_width)
@@ -2073,6 +2637,7 @@ class SceneRef:
         )
 
     @_labelled("Arrow()")
+    @_content_sized
     def Arrow(
         self,
         start,
@@ -2127,31 +2692,33 @@ class SceneRef:
         return element
 
     @_labelled('Text()')
-    def Text(self, markup, x=0, y=0, name=None) -> Element:
-        """Creates a text element at `(x, y)` from `markup`.
+    @_content_sized
+    def Text(self, markup, x=None, y=None, name=None) -> Element:
+        """Creates a text element from `markup` with its top left at `(x, y)`, or, with no position,
+        placed by its parent (centered on the slide at the top level).
 
         Markup is plain words plus `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>`
         spans and `«name:…»` tags. Break lines with newlines.
         """
         checks.text("Text()", "markup", markup)
-        checks.number("Text()", "x", x)
-        checks.number("Text()", "y", y)
+        _position("Text()", x, y)
         checks.name("Text()", "name", name)
         return self._create("text", x, y, name, markup=markup)
 
     @_labelled('Code()')
+    @_content_sized
     def Code(
-        self, source, language="text", x=0, y=0, theme=None, font=None, size=None, name=None
+        self, source, language="text", x=None, y=None, theme=None, font=None, size=None, name=None
     ) -> Element:
-        """Creates a highlighted code element at `(x, y)`.
+        """Creates a highlighted code element at `(x, y)`, or placed by its parent when no position
+        is given.
 
         `language` picks the highlighting (`text` for none). `theme`, `font` and `size` override the
         project defaults. Mark parts with `«name:…»` tags to point at them later.
         """
         checks.text("Code()", "source", source)
         checks.text("Code()", "language", language)
-        checks.number("Code()", "x", x)
-        checks.number("Code()", "y", y)
+        _position("Code()", x, y)
         checks.optional_text("Code()", "theme", theme)
         checks.optional_text("Code()", "font", font)
         checks.optional_positive("Code()", "size", size)
@@ -2161,18 +2728,18 @@ class SceneRef:
         )
 
     @_labelled('Image()')
-    def Image(self, path, x=0, y=0, w=None, h=None, name=None) -> Element:
-        """Places an image file at `(x, y)`: PNG, SVG or Krita (`.kra`).
+    def Image(self, path, x=None, y=None, w=None, h=None, name=None) -> Element:
+        """Places an image file at `(x, y)`, or where its parent places it when no position is given:
+        PNG, SVG or Krita (`.kra`).
 
         `path` is relative to the project folder or absolute. With neither `w` nor `h` the image keeps
         its own size. With one of them it keeps its aspect ratio. The image reloads when the file changes.
         """
         if not isinstance(path, (str, __import__("os").PathLike)):
             raise checks.wrong_type("Image()", "path", "a file path", path)
-        checks.number("Image()", "x", x)
-        checks.number("Image()", "y", y)
-        checks.optional_positive("Image()", "w", w)
-        checks.optional_positive("Image()", "h", h)
+        _position("Image()", x, y)
+        w = _optional_length("Image()", "w", w)
+        h = _optional_length("Image()", "h", h)
         checks.name("Image()", "name", name)
         return self._create("image", x, y, name, path=str(path), w=w, h=h)
 
@@ -2195,37 +2762,98 @@ class SceneRef:
             element.edit()
         return element
 
-    @_labelled('Group()')
-    def Group(self, *elements, name=None) -> Element:
-        """Puts elements (or collections) into a new group, which moves, scales and fades them together."""
-        elements = _flatten_checked("Group()", elements)
-        checks.name("Group()", "name", name)
-        return _group(self._ctx, self._id, _flatten(elements), name)
-
-    @_labelled('Stack()')
-    def Stack(
-        self, *elements, direction="column", align="start", gap=0, x=0, y=0, reserve=True, name=None
+    def _make_group(
+        self, member, elements, direction, align, gap, reserve, w, h, padding, x, y, name
     ) -> Element:
-        """Creates a stack that lays out its children in a `direction` (`column` or `row`), with
-        `align` (`start`, `center` or `end`) and `gap` pixels between them, at `(x, y)`.
-
-        With `reserve` (the default), it keeps room for children outside their lifetime, so revealing
-        them one by one never shifts the layout.
-        """
-        elements = _flatten_checked("Stack()", elements)
-        checks.choice("Stack()", "direction", direction, ("column", "row"))
-        checks.choice("Stack()", "align", align, ("start", "center", "end"))
-        checks.non_negative("Stack()", "gap", gap)
-        checks.number("Stack()", "x", x)
-        checks.number("Stack()", "y", y)
-        checks.boolean("Stack()", "reserve", reserve)
-        checks.name("Stack()", "name", name)
-        stack = self._create(
-            "stack", x, y, name, direction=direction, align=align, gap=gap, reserve=reserve
+        elements = _flatten_checked(member, elements)
+        if direction is not None:
+            checks.choice(member, "direction", direction, RUNS)
+        pair = None if align is None else _align_value(member, "align", align)
+        checks.non_negative(member, "gap", gap)
+        checks.boolean(member, "reserve", reserve)
+        w = _optional_length(member, "w", w)
+        h = _optional_length(member, "h", h)
+        checks.non_negative(member, "padding", padding)
+        position = _position(member, x, y)
+        checks.name(member, "name", name)
+        fields = {"direction": direction, "align": pair, "w": w, "h": h}
+        if gap:
+            fields["gap"] = gap
+        if not reserve:
+            fields["reserve"] = False
+        if padding:
+            fields["padding"] = padding
+        fields = {key: value for key, value in fields.items() if value is not None}
+        automatic = all(_is_auto(e._data()) for e in elements)
+        if direction is None and elements and position is None and not automatic:
+            # Grouping elements that already have places: the group sits at the origin, so
+            # nothing moves (R-10).
+            group = _group(self._ctx, self._id, elements, name)
+            if fields:
+                group._write(**fields)
+            return group
+        if position is None and not automatic:
+            # A row or column of placed elements starts where they do.
+            boxes = [e._box() for e in elements]
+            position = (min(b[0] for b in boxes), min(b[1] for b in boxes))
+        group = self._create(
+            "group", *(position or (None, None)), name,
+            **({} if direction is not None else {"scale_x": 1, "scale_y": 1, "rotation": 0, "opacity": 1}),
+            **fields,
         )
-        for element in _flatten(elements):
-            stack.add(element)
-        return stack
+        for element in elements:
+            if direction is not None:
+                group.add(element)
+            else:
+                self._ctx.doc.reparent(self._id, element._id, group._id, None)
+                self._ctx.touch(self._id, element._id, "moved")
+        return group
+
+    @_labelled('Group()')
+    def Group(
+        self, *elements, direction=None, align=None, gap=0, reserve=True, w=None, h=None,
+        padding=0, x=None, y=None, name=None,
+    ) -> Element:
+        """Puts elements (or collections) into a new group, which moves, scales and fades them
+        together. With `direction` (`row` or `column`) it lays them out; `Row()` and `Column()` say
+        that shorter.
+
+        `align` places the content inside the group, as fractions `(fx, fy)`, centered by default:
+        children without a position of their own go there. `gap` is the space between the children
+        of a row or column, and `reserve` keeps room for children outside their lifetime.
+
+        With no `(x, y)`, a group of new elements is placed by its parent (centered on the slide at
+        the top level), while grouping elements that already have places moves none of them.
+        """
+        return self._make_group(
+            "Group()", elements, direction, align, gap, reserve, w, h, padding, x, y, name
+        )
+
+    @_labelled('Row()')
+    def Row(
+        self, *elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None,
+        y=None, name=None,
+    ) -> Element:
+        """Lays elements out in a row, left to right: `Group(..., direction="row")`. With no
+        `(x, y)` it is centered in its parent, or on the slide.
+        """
+        return self._make_group(
+            "Row()", elements, "row", align, gap, reserve, w, h, padding, x, y, name
+        )
+
+    @_labelled('Column()')
+    def Column(
+        self, *elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None,
+        y=None, name=None,
+    ) -> Element:
+        """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no
+        `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same.
+        """
+        return self._make_group(
+            "Column()", elements, "column", align, gap, reserve, w, h, padding, x, y, name
+        )
+
+    Col = Column
 
     @_labelled('grid()')
     def grid(self, template, cols, rows, gap=0, at=(0, 0)) -> Collection:
@@ -2330,6 +2958,22 @@ class Project:
         return tuple(self._ctx.doc.resolution())
 
     @property
+    def background(self) -> str:
+        """The default background color of every scene, such as `"#14151fff"`, kept in project.toml.
+        Set a CSS color such as `"white"`. A scene can override it with `scene.background`.
+        """
+        return json.loads(self._ctx.doc.defaults_json())["background"]
+
+    @background.setter
+    @_labelled('project.background')
+    def background(self, value) -> None:
+        checks.color("project.background", None, value)
+        before = self.background
+        self._ctx.doc.set_project_background(value)
+        if self.background != before:
+            self._ctx.counts["changed setting"] += 1
+
+    @property
     def editors(self) -> dict:
         """The program for each file extension the project sets. Others use the defaults."""
         return {
@@ -2348,6 +2992,12 @@ class Project:
         self._ctx.doc.set_editors(json.dumps(value))
         if self._ctx.doc.editors() != before:
             self._ctx.counts["changed setting"] += 1
+
+    def edit(self) -> None:
+        """Opens project.toml in the program set under `[editors]` for `toml`, or in the system's
+        default program. Saved changes apply at once.
+        """
+        self._ctx.request = "edit_settings"
 
     @_labelled("project.add_scene()")
     def add_scene(self, name=None) -> SceneRef:
@@ -2417,10 +3067,11 @@ def bindings(ctx: Context) -> dict:
         "grid": scene.grid,
         "Node": Node,
         "Collection": Collection,
+        "rel": rel,
     }
     for constructor in (
         "Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Image", "Drawing", "Group",
-        "Stack",
+        "Row", "Column", "Col",
     ):
         names[constructor] = getattr(scene, constructor)
     for element in ctx.doc.all_element_ids(current):

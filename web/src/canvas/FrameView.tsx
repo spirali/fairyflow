@@ -30,19 +30,26 @@ function CanvasHint() {
 export function FrameView() {
   const areaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const resolution = useEditor((s) => s.resolution);
+  // Compared by value: every state message carries a new but equal array.
+  const [resolutionW, resolutionH] = useEditor((s) => s.resolution);
   const setFocusArea = useEditor((s) => s.setFocusArea);
   const [slide, setSlide] = useState({ width: 1, height: 1 });
   const gestures = usePointerGestures();
 
   useEffect(() => {
     const area = areaRef.current!;
-    const update = () => setSlide(fitSlide(area.clientWidth, area.clientHeight, resolution));
+    const update = () => {
+      const next = fitSlide(area.clientWidth, area.clientHeight, [resolutionW, resolutionH]);
+      // An unchanged size must not ask the server for a new full frame.
+      setSlide((current) =>
+        current.width === next.width && current.height === next.height ? current : next,
+      );
+    };
     const observer = new ResizeObserver(update);
     observer.observe(area);
     update();
     return () => observer.disconnect();
-  }, [resolution]);
+  }, [resolutionW, resolutionH]);
 
   useEffect(() => {
     if (slide.width > 1) {

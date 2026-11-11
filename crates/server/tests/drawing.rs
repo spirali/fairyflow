@@ -41,8 +41,8 @@ fn images(session: &Session) -> Vec<(Option<String>, String, f64, f64, f64, f64)
                 image.path().to_string(),
                 x.to_f64(),
                 y.to_f64(),
-                image.w().unwrap().to_f64(),
-                image.h().unwrap().to_f64(),
+                image.w().unwrap().px().unwrap().to_f64(),
+                image.h().unwrap().px().unwrap().to_f64(),
             )),
             _ => None,
         })

@@ -8,6 +8,7 @@ import type { FileStatusRow } from "./generated/FileStatusRow";
 import type { Problem } from "./generated/Problem";
 import type { ElementBounds } from "./generated/ElementBounds";
 import type { Overlay } from "./generated/Overlay";
+import type { PanelView } from "./generated/PanelView";
 import type { NoticeAction } from "./generated/NoticeAction";
 import type { NoticeLevel } from "./generated/NoticeLevel";
 import type { SceneRow } from "./generated/SceneRow";
@@ -48,6 +49,8 @@ export interface PendingRename {
   target: RenameTarget;
   id: string;
   name: string;
+  /** Set when the rename came from the properties panel, which shows its own error. */
+  origin?: "panel";
 }
 
 export interface ElementMessage {
@@ -67,6 +70,15 @@ export interface ProgramQuestion {
   origin: ConfirmOrigin;
   bounds: ElementBounds | null;
 }
+
+/** A relation popover waiting for a canvas or tree click to pick its reference. */
+export interface PickRequest {
+  /** Receives the picked reference as a console expression, such as `box1` or `code1.line(3)`. */
+  onPick(reference: string): void;
+}
+
+/** What happened to a panel change, by request number. */
+export type PanelOutcome = { status: "pending" } | { status: "applied" } | { status: "error"; text: string };
 
 export interface MarkupSession {
   id: string;
@@ -116,6 +128,12 @@ interface EditorState {
   programQuestion: ProgramQuestion | null;
   /** The New drawing dialog: closed, open, or waiting for the server, with its refusal. */
   newDrawing: { pending: boolean; error: string | null } | null;
+  /** What the properties panel shows, from the server. */
+  panel: PanelView | null;
+  /** Outcomes of panel changes, by request number. */
+  panelOutcomes: Record<number, PanelOutcome>;
+  /** Set while a relation popover picks its reference. */
+  pick: PickRequest | null;
   appendConsoleLine(kind: ConsoleLineKind, text: string): void;
   setTool(tool: Tool): void;
   setFocusArea(area: FocusArea): void;
@@ -162,6 +180,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   elementMessage: null,
   programQuestion: null,
   newDrawing: null,
+  panel: null,
+  panelOutcomes: {},
+  pick: null,
   appendConsoleLine: (kind, text) =>
     set({ consoleLog: [...get().consoleLog, { id: nextLine++, kind, text }].slice(-MAX_LOG) }),
   setTool: (tool) =>

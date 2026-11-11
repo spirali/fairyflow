@@ -1024,7 +1024,7 @@ fn move_items(
         else {
             continue;
         };
-        if parent.is_some_and(|p| matches!(p.kind(), ElementKind::Stack(_))) {
+        if parent.is_some_and(|p| p.kind().lays_out()) {
             stacked = true;
             continue;
         }
@@ -1033,7 +1033,7 @@ fn move_items(
         };
         let relation = match element.placement() {
             Placement::Relative(relative) => Some(relative.clone()),
-            Placement::Absolute { .. } => None,
+            Placement::Absolute { .. } | Placement::Auto { .. } => None,
         };
         let slot_of = |property| {
             value_at(scene, element, property, at)
@@ -1042,6 +1042,13 @@ fn move_items(
         };
         let has_track =
             element.track(Property::X).is_some() || element.track(Property::Y).is_some();
+        // An automatically placed element has no stored position: it is where it is shown.
+        let shown = matches!(element.placement(), Placement::Auto { .. }) && !has_track;
+        let slot = if shown {
+            (current.local.x, current.local.y)
+        } else {
+            (slot_of(Property::X), slot_of(Property::Y))
+        };
         let arrow = match element.kind() {
             ElementKind::Arrow(arrow) if !arrow.end().placement.is_relative() => {
                 Some(arrow.clone())
@@ -1051,7 +1058,7 @@ fn move_items(
         items.push(MoveItem {
             arrow,
             end_slot: (slot_of(Property::EndX), slot_of(Property::EndY)),
-            slot: (slot_of(Property::X), slot_of(Property::Y)),
+            slot,
             animated: record || has_track,
             id: id.clone(),
             local: (current.local.x, current.local.y),
@@ -1120,11 +1127,13 @@ impl Session {
         }
         if !edits.is_empty() {
             let scene = self.document.scene(&self.current_scene)?;
+            let resolved = self.resolved();
             let context = EditContext {
                 playhead: (self.timeline.index(), self.timeline.ms()),
                 record: self.timeline.record,
                 defaults: &self.document.settings().defaults,
                 preview,
+                resolved: Some(&resolved),
             };
             let animated = edit_properties(scene, &edits, context).ok()?;
             edit.ops.extend(animated.ops);
@@ -1194,6 +1203,7 @@ impl Session {
                 record: self.timeline.record,
                 defaults: &self.document.settings().defaults,
                 preview: true,
+                resolved: None,
             };
             let edit = edit_properties(scene, &edits, context).ok()?;
             *hint = edit.hint;

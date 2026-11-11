@@ -48,7 +48,7 @@ def start_editor(
         environment["XDG_DATA_HOME"] = str(data_home)
     environment.update(extra_environment or {})
     process = subprocess.Popen(
-        [sys.executable, "-m", "ff2", "open", str(project), "--no-browser"],
+        [sys.executable, "-m", "ff2", "open", str(project), "--no-browser", "--yes"],
         stdout=subprocess.PIPE,
         text=True,
         env=environment,
@@ -85,6 +85,10 @@ class ConsoleClient:
         self.socket = connect(url, origin=f"http://127.0.0.1:{editor.port}", max_size=None)
         self.messages: list[dict] = []
         self.notices: list[str] = []
+        # The properties panel's last view, and the outcome of each panel change.
+        self.panel: dict | None = None
+        self.panel_outcomes: dict[int, dict] = {}
+        self._next_request = 1
         self.state = self.wait_for("state")
         self.wait_for("console_state")
 
@@ -103,6 +107,10 @@ class ConsoleClient:
             self.state = parsed
         if parsed["type"] == "notice":
             self.notices.append(parsed["text"])
+        if parsed["type"] == "properties":
+            self.panel = parsed["view"]
+        if parsed["type"] in ("property_applied", "property_error"):
+            self.panel_outcomes[parsed["request"]] = parsed
         self.messages.append(parsed)
         return parsed
 
@@ -142,6 +150,43 @@ class ConsoleClient:
         errors = [line["text"] for line in lines if line["kind"] == "error"]
         assert not errors, errors
         return lines
+
+    def panel_edit(self, targets: list[str], change: dict, timeout: float = 10) -> dict:
+        """Sends a properties-panel change and returns its outcome message."""
+        request = self._next_request
+        self._next_request += 1
+        self.send(type="panel_edit", request=request, targets=targets, change=change)
+        deadline = time.monotonic() + timeout
+        while request not in self.panel_outcomes:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"no outcome for panel change {change}")
+            with contextlib.suppress(TimeoutError):
+                self._next(min(remaining, 0.5))
+        # The view that follows the change.
+        with contextlib.suppress(TimeoutError):
+            while True:
+                self._next(0.2)
+        return self.panel_outcomes[request]
+
+    def view(self, *ids: str) -> dict:
+        """Selects elements and returns what the properties panel shows for them."""
+        self.send(type="select", ids=[])
+        with contextlib.suppress(TimeoutError):
+            while True:
+                self._next(0.15)
+        self.send(type="select", ids=list(ids))
+        deadline = time.monotonic() + 5
+        while True:
+            with contextlib.suppress(TimeoutError):
+                self._next(0.15)
+                continue
+            view = self.panel or {}
+            shown = (view.get("single") or {}).get("id") if len(ids) == 1 else (view.get("multi") or {}).get("ids")
+            if shown == (ids[0] if len(ids) == 1 else list(ids)) or not ids:
+                return view
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"the panel did not show {ids}")
 
     def wait_for_notice(self, words: str, timeout: float = 5) -> str:
         """Waits for a notice containing `words`, whenever it arrived."""

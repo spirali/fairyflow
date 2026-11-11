@@ -52,11 +52,12 @@ test("double-clicking text opens the editor and typing updates the canvas", asyn
   await expect.poll(() => inkAlong(page, 130)).toBeGreaterThan(before);
 });
 
-test("double-clicking a shape leaves the panel inactive", async ({ page }) => {
+test("double-clicking a shape opens no markup editor", async ({ page }) => {
   await start(page, "Rect(x=100, y=100, w=200, h=200)");
   await doubleClick(page, 150, 150);
   await expect(panel(page)).toHaveCount(0);
-  await expect(page.locator('[data-inactive-panel="Properties"]')).toBeVisible();
+  // The Properties panel shows the shape's properties instead (feature 009).
+  await expect(page.getByTestId("property-grid")).toBeVisible();
 });
 
 test("an error is underlined and the canvas keeps the last valid text", async ({ page }) => {

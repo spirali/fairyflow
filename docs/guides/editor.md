@@ -27,7 +27,7 @@ box.select()
 | Scenes | The project's scenes in order. Drag to reorder; add, duplicate, rename and delete. |
 | Elements | The current scene's element tree with IDs, names and lifetimes. Selection follows the canvas. |
 | Canvas | The slide at the playhead. Select, drag and draw here. |
-| Properties | The selected element's properties, such as a text's source or an image's file. |
+| Properties | Everything about the selection: values, keyframes, relations, lifetime and layout. See [The Properties panel](#the-properties-panel). |
 | Console | Python commands that edit the document. See [The console](console.md). |
 | Segment strip | One thumbnail per segment. Click to jump. |
 | Timeline | The keyframes of the current segment. Scrub, play the segment, and toggle record mode. |
@@ -59,6 +59,51 @@ The arrow tool (A) draws arrows, and the pen (P) draws Bézier paths; see
   keep the relation and change only its offset.
 - Esc cancels a drag.
 - Clicks pass through the transparent parts of images.
+
+## The Properties panel
+
+The panel on the right shows everything about the selection, and every change made there is a
+console command: it is checked as the console checks it, echoed in the console as `# …`, and undone
+in one step.
+
+```ff2-shot show_code="false"
+box = Rect(x=160, y=200, w=420, h=260, corner_radius=20, name="box")
+label = Text("<text size='64'>Hello</text>")
+label.left = box.right + (40, 0)
+box.select()
+```
+
+- **Values:** type and press Enter, or Escape to keep the old value. Up and Down step a number
+  (Shift for ten steps), and dragging a field's label sideways changes it live; either way the
+  change is one undo step. A value that is not valid is refused under the field with the
+  console's message.
+- **Sizes:** a width or height has a unit menu: pixels, `fill`, or a fraction of the parent with
+  an offset. Typing `fill` or `rel(0.5, -40)` works too.
+- **Keyframes:** a filled ◆ means the playhead is on a keyframe, and an edit changes that key; a
+  hollow ◆ means it is between keyframes, and an edit shifts the whole track (the hint says by how
+  much). With record on, an edit makes a key. Click ◆ for the next keyframe; right-click it to clear
+  the track.
+- **Relations:** a position placed by a relation shows `ƒ box.right + (40, 0)`. Click it to change
+  the anchor, the offset, or what it refers to (Pick, then click an element, a tag or a code line),
+  to type the expression, or to bake it into a fixed position. A fixed position's
+  "→ make relative" starts a relation that keeps the element where it is.
+- **Lifetime:** when the element is born and dies, and its fades, with Born here + fade, Born here,
+  Dies here and Always.
+- **Several elements:** align and distribute buttons, center on slide, and the properties they
+  share ("mixed" when they differ). Buttons that cannot work, such as aligning a child of a column,
+  say why.
+- **Groups:** direction (none, row, column), size, padding, alignment, gap and the children in
+  order (drag to reorder). A child of a row or column chooses how it lines up across.
+
+The console members the panel uses are the same ones you type. For example, the offset field of
+a relation runs:
+
+```ff2
+box = Rect(x=160, y=200, w=420, h=260, name="box")
+label = Text("Hello")
+label.left = box.right + (40, 0)
+label.offset = (60, 0)
+```
 
 ## Editing text and code
 

@@ -191,7 +191,31 @@ function handleMessage(message: ServerMessage): void {
       useEditor.setState({ prologueQuestion: message.path });
       break;
     case "hit_result":
+      if (editor.pick) {
+        if (message.id) {
+          editor.pick.onPick(message.part ?? message.id);
+          useEditor.setState({ pick: null });
+          send({ type: "pick_mode", on: false });
+        }
+        break;
+      }
       if (message.id) promptControl.insert(message.id);
+      break;
+    case "properties":
+      useEditor.setState({ panel: message.view });
+      break;
+    case "property_error":
+      useEditor.setState({
+        panelOutcomes: {
+          ...editor.panelOutcomes,
+          [message.request]: { status: "error", text: message.text },
+        },
+      });
+      break;
+    case "property_applied":
+      useEditor.setState({
+        panelOutcomes: { ...editor.panelOutcomes, [message.request]: { status: "applied" } },
+      });
       break;
     case "file_status":
       useEditor.setState({ files: Object.fromEntries(message.files.map((f) => [f.path, f])) });

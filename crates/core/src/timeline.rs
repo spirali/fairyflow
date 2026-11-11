@@ -6,7 +6,7 @@ use crate::eval::ResolvedScene;
 use crate::ids::{ElementId, SegmentId};
 use crate::markup;
 use crate::model::{
-    Defaults, Element, ElementKind, Ellipse, Lifetime, Line, Part, Path, Placement, Rect,
+    Defaults, Element, ElementKind, Ellipse, Length, Lifetime, Line, Part, Path, Placement, Rect,
     Reference, Scene, Segment, Stroke, Transform,
 };
 use crate::op::{Op, OpError, apply_element_op};
@@ -338,6 +338,9 @@ pub struct EditContext<'a> {
     /// For showing an edit while it is in progress: a change that will become a
     /// transition is shown at the playhead instead.
     pub preview: bool,
+    /// The scene as shown, so an automatically placed element can be fixed where it is when its
+    /// position is edited. Without it, such an element is treated as being at its parent's origin.
+    pub resolved: Option<&'a crate::eval::ResolvedScene>,
 }
 
 /// The ops for an edit, and a hint when it moves more than the author may expect.
@@ -371,6 +374,7 @@ pub fn static_value(element: &Element, property: Property) -> Value {
     let placement = match element.placement() {
         Placement::Absolute { x, y } => (*x, *y),
         Placement::Relative(relative) => (relative.dx, relative.dy),
+        Placement::Auto { .. } => (Coord::ZERO, Coord::ZERO),
     };
     let transparent = Value::Color(Color::from_rgba8(0, 0, 0, 0));
     match property {
@@ -397,6 +401,24 @@ pub fn static_value(element: &Element, property: Property) -> Value {
             ElementKind::Arrow(arrow) => Value::Shape(Arc::new(arrow.body().clone())),
             _ => number(0.0),
         },
+        Property::W | Property::H => {
+            let ElementKind::Group(group) = element.kind() else {
+                return number(0.0);
+            };
+            let length = if property == Property::W {
+                group.w()
+            } else {
+                group.h()
+            };
+            number(length.and_then(Length::px).map_or(0.0, Coord::to_f64))
+        }
+        Property::AlignX | Property::AlignY => {
+            let ElementKind::Group(group) = element.kind() else {
+                return number(0.5);
+            };
+            let (fx, fy) = group.align();
+            Value::Number(if property == Property::AlignX { fx } else { fy })
+        }
         Property::EndX | Property::EndY => {
             let ElementKind::Arrow(arrow) = element.kind() else {
                 return number(0.0);
@@ -404,6 +426,7 @@ pub fn static_value(element: &Element, property: Property) -> Value {
             let (x, y) = match &arrow.end().placement {
                 Placement::Absolute { x, y } => (*x, *y),
                 Placement::Relative(relative) => (relative.dx, relative.dy),
+                Placement::Auto { .. } => (Coord::ZERO, Coord::ZERO),
             };
             number(if property == Property::EndX { x } else { y }.to_f64())
         }
@@ -458,6 +481,31 @@ fn static_op(
         ))
     };
     match property {
+        Property::W | Property::H => {
+            let ElementKind::Group(group) = element.kind() else {
+                return not_on_kind(element.kind());
+            };
+            let size = Some(Length::Px(coord_of(&value)?));
+            let (w, h) = if property == Property::W {
+                (size, group.h())
+            } else {
+                (group.w(), size)
+            };
+            set_kind(ElementKind::Group(group.clone().with_size(w, h)))
+        }
+        Property::AlignX | Property::AlignY => {
+            let ElementKind::Group(group) = element.kind() else {
+                return not_on_kind(element.kind());
+            };
+            let (fx, fy) = group.align();
+            let n = ratio()?;
+            let align = if property == Property::AlignX {
+                (n, fy)
+            } else {
+                (fx, n)
+            };
+            set_kind(ElementKind::Group(group.clone().with_align(align)))
+        }
         Property::Shape => {
             let shape = value.as_shape().ok_or(OpError::InvalidGeometry)?;
             match element.kind() {
@@ -483,6 +531,11 @@ fn static_op(
             let is_x = property == Property::EndX;
             match &mut arrow.end.placement {
                 Placement::Absolute { x, y } => *(if is_x { x } else { y }) = number,
+                Placement::Auto { .. } => {
+                    return Err(OpError::InvalidRelation(
+                        "an arrow's end needs a position".to_string(),
+                    ));
+                }
                 Placement::Relative(relative) => {
                     *(if is_x {
                         &mut relative.dx
@@ -510,6 +563,13 @@ fn static_op(
                         relative.dy = number;
                     }
                     Placement::Relative(relative)
+                }
+                Placement::Auto { .. } => {
+                    if property == Property::X {
+                        Placement::at(number, Coord::ZERO)
+                    } else {
+                        Placement::at(Coord::ZERO, number)
+                    }
                 }
             };
             Ok(Op::SetPlacement {
@@ -675,6 +735,78 @@ pub fn edit_properties(
     edits: &[(ElementId, Property, Value)],
     context: EditContext<'_>,
 ) -> Result<Edit, OpError> {
+    // An automatically placed element whose position changes is first fixed where it is shown,
+    // so keys and offsets start from there (FR-018).
+    let mut fixed = Vec::new();
+    let mut base = scene.clone();
+    for (id, property, _) in edits {
+        // A group's size can be keyed only in pixels: an unsized axis is first fixed at its size
+        // now, and a relative size cannot be animated (R-08).
+        if !matches!(property, Property::W | Property::H) {
+            continue;
+        }
+        let Some(ElementKind::Group(group)) = base.element(id).map(Element::kind).cloned() else {
+            continue;
+        };
+        let length = if *property == Property::W {
+            group.w()
+        } else {
+            group.h()
+        };
+        if length.is_some_and(Length::is_relative) {
+            return Err(OpError::InvalidRelation(format!(
+                "{id} has a relative {}, which cannot be animated",
+                property.name()
+            )));
+        }
+        if length.is_some() {
+            continue;
+        }
+        let Some(shown) = context.resolved.and_then(|r| r.get(id)) else {
+            continue;
+        };
+        let now = |value: f64| Coord::from_f64(value).map(Length::Px).ok();
+        let (w, h) = if *property == Property::W {
+            (now(shown.local_bounds.w), group.h())
+        } else {
+            (group.w(), now(shown.local_bounds.h))
+        };
+        let op = Op::SetElementKind {
+            scene: base.id().clone(),
+            id: id.clone(),
+            kind: ElementKind::Group(group.with_size(w, h)),
+        };
+        crate::op::apply_element_op(&mut base, op.clone())?;
+        fixed.push(op);
+    }
+    if let Some(resolved) = context.resolved {
+        for (id, property, _) in edits {
+            let Some(element) = base.element(id) else {
+                continue;
+            };
+            let unkeyed =
+                element.track(Property::X).is_none() && element.track(Property::Y).is_none();
+            if property.is_position()
+                && unkeyed
+                && matches!(element.placement(), Placement::Auto { .. })
+                && let Some(shown) = resolved.get(id)
+            {
+                let op = Op::SetPlacement {
+                    scene: base.id().clone(),
+                    id: id.clone(),
+                    placement: Placement::at(
+                        Coord::from_f64(shown.local.x).map_err(|_| OpError::InvalidGeometry)?,
+                        Coord::from_f64(shown.local.y).map_err(|_| OpError::InvalidGeometry)?,
+                    ),
+                };
+                let mut doc_scene = base.clone();
+                crate::op::apply_element_op(&mut doc_scene, op.clone())?;
+                base = doc_scene;
+                fixed.push(op);
+            }
+        }
+    }
+    let scene = &base;
     let (index, ms) = context.playhead;
     let index = index.min(scene.segments().len() - 1);
     let durations = scene.durations();
@@ -686,7 +818,7 @@ pub fn edit_properties(
     let (start, end) = (duration.saturating_sub(length), duration.max(length));
 
     let mut draft = scene.clone();
-    let mut ops = Vec::new();
+    let mut ops = fixed;
     let mut hint = None;
     let current = scene.segments()[index].id().clone();
 
@@ -801,6 +933,189 @@ fn fade_in_track(segment: &SegmentId, fade_ms: u32, ease: Ease) -> Track {
             ease,
         },
     ]
+}
+
+/// Which end of an element's life a fade belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FadeSide {
+    In,
+    Out,
+}
+
+/// A fade read back from opacity keys (feature 009, research R-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FadeState {
+    None,
+    /// Its length in milliseconds.
+    Ms(u32),
+    /// Opacity is animated in another way around that end.
+    Custom,
+}
+
+/// The segment positions an element is born in and dies at the end of.
+fn life_segments(scene: &Scene, element: &Element) -> (usize, usize) {
+    scene.lifetime_range(element.lifetime())
+}
+
+/// The element's opacity keys in one segment, with their positions in the track.
+fn opacity_keys_in(scene: &Scene, element: &Element, index: usize) -> Vec<(usize, Key)> {
+    let Some(segment) = scene.segments().get(index).map(|s| s.id().clone()) else {
+        return Vec::new();
+    };
+    element
+        .track(Property::Opacity)
+        .map(|track| {
+            track
+                .iter()
+                .enumerate()
+                .filter(|(_, k)| k.seg == segment)
+                .map(|(i, k)| (i, k.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn near(value: &Value, target: f64) -> bool {
+    value.as_number().is_some_and(|v| (v - target).abs() < 1e-4)
+}
+
+/// The keys of a fade-in or fade-out, if the element has one, as track positions.
+fn fade_keys(scene: &Scene, element: &Element, side: FadeSide) -> Option<[usize; 2]> {
+    let opacity = element.transform().opacity().to_f64();
+    let shown = |v: &Value| near(v, opacity) || near(v, 1.0);
+    let (first, last) = life_segments(scene, element);
+    match side {
+        FadeSide::In => match opacity_keys_in(scene, element, first).as_slice() {
+            [(a, ka), (b, kb), ..]
+                if ka.at == 0 && near(&ka.v, 0.0) && shown(&kb.v) && kb.at > 0 =>
+            {
+                Some([*a, *b])
+            }
+            _ => None,
+        },
+        FadeSide::Out => {
+            let keys = opacity_keys_in(scene, element, last);
+            let fade_in = if first == last {
+                fade_keys(scene, element, FadeSide::In)
+            } else {
+                None
+            };
+            match keys.as_slice() {
+                [.., (a, ka), (b, kb)]
+                    if shown(&ka.v)
+                        && near(&kb.v, 0.0)
+                        && kb.at > ka.at
+                        && fade_in.is_none_or(|f| !f.contains(a)) =>
+                {
+                    Some([*a, *b])
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
+/// What an element's fade-in or fade-out is now.
+pub fn fade_state(scene: &Scene, element: &Element, side: FadeSide) -> FadeState {
+    if let Some([a, b]) = fade_keys(scene, element, side) {
+        let track = element.track(Property::Opacity).unwrap_or_default();
+        return FadeState::Ms(track[b].at - track[a].at);
+    }
+    let (first, last) = life_segments(scene, element);
+    let index = if side == FadeSide::In { first } else { last };
+    let mut keys = opacity_keys_in(scene, element, index);
+    // The other side's fade, alone in a one-segment life, is not a custom animation of this one.
+    let other = match side {
+        FadeSide::In => FadeSide::Out,
+        FadeSide::Out => FadeSide::In,
+    };
+    if first == last
+        && let Some(found) = fade_keys(scene, element, other)
+    {
+        keys.retain(|(i, _)| !found.contains(i));
+    }
+    if keys.is_empty() {
+        FadeState::None
+    } else {
+        FadeState::Custom
+    }
+}
+
+/// The ops that set or remove an element's fade-in or fade-out, as opacity keys. A fade-out ends
+/// at the segment's length without this element's opacity keys in it, and at least the fade's
+/// length (research R-07). Other opacity keys are kept.
+pub fn set_fade(
+    scene: &Scene,
+    element: &Element,
+    side: FadeSide,
+    ms: Option<u32>,
+    defaults: &Defaults,
+) -> Result<Vec<Op>, OpError> {
+    if fade_state(scene, element, side) == FadeState::Custom {
+        return Err(OpError::InvalidRelation(
+            "opacity is animated otherwise; edit its keys".to_string(),
+        ));
+    }
+    let mut track: Track = element
+        .track(Property::Opacity)
+        .map(<[Key]>::to_vec)
+        .unwrap_or_default();
+    if let Some([a, b]) = fade_keys(scene, element, side) {
+        track.remove(b);
+        track.remove(a);
+    }
+    if let Some(ms) = ms.filter(|ms| *ms > 0) {
+        let (first, last) = life_segments(scene, element);
+        let index = if side == FadeSide::In { first } else { last };
+        let segment = scene
+            .segments()
+            .get(index)
+            .ok_or(OpError::IndexOutOfRange)?
+            .id()
+            .clone();
+        let opacity = Value::Number(element.transform().opacity());
+        let key = |at: u32, v: Value, ease: Ease| Key {
+            seg: segment.clone(),
+            at,
+            v,
+            ease,
+        };
+        match side {
+            FadeSide::In => {
+                track.push(key(0, Value::Number(Ratio::ZERO), Ease::Linear));
+                track.push(key(ms, opacity, defaults.transition_ease));
+            }
+            FadeSide::Out => {
+                let mut end = 0u32;
+                scene.walk(&mut |e| {
+                    for (property, keys) in e.tracks() {
+                        if e.id() == element.id() && *property == Property::Opacity {
+                            continue;
+                        }
+                        for k in keys.iter().filter(|k| k.seg == segment) {
+                            end = end.max(k.at);
+                        }
+                    }
+                });
+                let end = end.max(ms);
+                track.push(key(end - ms, opacity, Ease::Linear));
+                track.push(key(
+                    end,
+                    Value::Number(Ratio::ZERO),
+                    defaults.transition_ease,
+                ));
+            }
+        }
+        let order = scene.segment_order();
+        track.sort_by_key(|k| (order.get(&k.seg).copied().unwrap_or(usize::MAX), k.at));
+        track.dedup_by(|a, b| a.seg == b.seg && a.at == b.at);
+    }
+    Ok(vec![Op::SetTrack {
+        scene: scene.id().clone(),
+        id: element.id().clone(),
+        property: Property::Opacity,
+        track,
+    }])
 }
 
 /// The ops that give elements a birth in a segment and, optionally, a fade-in.

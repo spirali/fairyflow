@@ -119,3 +119,37 @@ def test_a_stored_group_is_nested(pair, editor):
     wait_saved()
     stored = read_scene(editor.project, "scene-1")["elements"]
     assert len(stored) == 1 and len(stored[0]["children"]) == 2
+
+
+# ---- Recursive find ---------------------------------------------------------
+
+
+@pytest.fixture
+def nested(console):
+    console.ok("a = Text('A')")
+    console.ok("s = Column(Text('B'), Group(Text('C'), Rect(0, 0, 5, 5)))")
+    return console
+
+
+def test_find_is_top_level_unless_deep(nested):
+    assert nested.value("len(scene.find(lambda e: e.kind == 'text'))") == "1"
+    assert nested.value("len(scene.find(lambda e: e.kind == 'text', deep=True))") == "3"
+
+
+def test_all_elements_lists_nested_ones_in_painting_order(nested):
+    assert nested.value("[e.id for e in scene.all_elements]") == (
+        "['text1', 'column1', 'text2', 'group1', 'text3', 'rect1']"
+    )
+
+
+def test_descendants_of_a_container(nested):
+    assert nested.value("[e.id for e in s.descendants]") == "['text2', 'group1', 'text3', 'rect1']"
+    assert errors(nested.run("a.descendants"))
+
+
+def test_a_collection_can_be_built_by_hand(nested):
+    nested.ok("texts = Collection(e for e in scene.all_elements if e.kind == 'text')")
+    nested.ok("texts.opacity = 0.5")
+    assert nested.value("s.children[0].opacity") == "0.5"
+    assert nested.value("len(Collection())") == "0"
+    assert errors(nested.run("Collection([1, 2])"))

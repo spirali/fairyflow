@@ -554,7 +554,7 @@ test("Duplicate with history is in the scene menu", async ({ page }) => {
   await sceneRow(page, "scene-1").click();
   await page.getByLabel("Scene menu").click();
   await page.getByRole("menuitem", { name: /Duplicate with history/ }).click();
-  const field = page.getByLabel("Name");
+  const field = page.getByLabel("Name", { exact: true });
   await field.fill("copy");
   await field.press("Enter");
   await expect(sceneRow(page, "copy")).toBeVisible();

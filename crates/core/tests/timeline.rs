@@ -246,3 +246,227 @@ fn a_segment_in_use_cannot_be_removed() {
     });
     assert!(matches!(result, Err(OpError::SegmentInUse(..))));
 }
+
+// ---- Feature 011: animated group size and alignment (clarification Q3) --------------------
+
+fn card(tracks: Vec<(Property, Vec<Key>)>) -> Element {
+    let group = ff2_core::Group::default().with_size(
+        Some(Coord::from_pixels(200).into()),
+        Some(Coord::from_pixels(100).into()),
+    );
+    let mut element = Element::new(
+        ElementId::new("group", 1),
+        Placement::origin(),
+        ElementKind::Group(group),
+    )
+    .with_children(vec![Element::new(
+        ElementId::new("rect", 1),
+        Placement::Auto { align: None },
+        ElementKind::Rect(Rect::new(
+            (Coord::from_pixels(20), Coord::from_pixels(10)),
+            Color::from_rgba8(0, 0, 0, 255),
+            None,
+            Coord::ZERO,
+        )),
+    )]);
+    for (property, keys) in tracks {
+        element = element.with_track(property, keys);
+    }
+    element
+}
+
+fn scene_of_two(element: Element) -> Scene {
+    Scene::new(SceneId::parse("s").unwrap(), "s".to_string(), vec![element]).with_segments(vec![
+        Segment::new(SegmentId::new(1), Some("one".to_string())),
+        Segment::new(SegmentId::new(2), None),
+    ])
+}
+
+#[test]
+fn group_size_and_alignment_animate_and_children_follow() {
+    let element = card(vec![
+        (Property::W, vec![key(2, 0, 200.0), key(2, 1000, 600.0)]),
+        (Property::AlignX, vec![key(2, 0, 0.5), key(2, 1000, 1.0)]),
+    ]);
+    let scene = scene_of_two(element);
+    let settings = Settings::default();
+    let at = |t: f64| evaluate(&scene, &settings, 1, t, &NoText);
+    let half = at(500.0);
+    let group = half.bounds_of(&ElementId::new("group", 1)).unwrap();
+    assert!((group.w - 400.0).abs() < 1e-6, "{group:?}");
+    let child = half.bounds_of(&ElementId::new("rect", 1)).unwrap();
+    // Halfway: 400 wide, aligned at 0.75: x = 0.75 × (400 − 20) = 285.
+    assert!((child.x - 285.0).abs() < 1e-6, "{child:?}");
+    let end = at(1000.0).bounds_of(&ElementId::new("rect", 1)).unwrap();
+    assert!((end.x - 580.0).abs() < 1e-6, "{end:?}");
+}
+
+#[test]
+fn keying_an_unsized_groups_width_fixes_it_first_and_a_relative_size_is_refused() {
+    use ff2_core::timeline::{EditContext, edit_properties};
+    let mut group = card(vec![]);
+    if let ElementKind::Group(g) = group.kind().clone() {
+        group = Element::new(
+            group.id().clone(),
+            Placement::origin(),
+            ElementKind::Group(g.with_size(None, None)),
+        )
+        .with_children(group.children().to_vec());
+    }
+    let scene = scene_of_two(group);
+    let settings = Settings::default();
+    let defaults = Defaults::default();
+    let resolved = evaluate(&scene, &settings, 1, 0.0, &NoText);
+    let context = EditContext {
+        playhead: (1, 0.0),
+        record: true,
+        defaults: &defaults,
+        preview: false,
+        resolved: Some(&resolved),
+    };
+    let width = Value::Number(Ratio::from_f64(300.0).unwrap());
+    let edit = edit_properties(
+        &scene,
+        &[(ElementId::new("group", 1), Property::W, width.clone())],
+        context,
+    )
+    .unwrap();
+    let mut doc = Document::new(settings.clone(), vec![scene.clone()]).unwrap();
+    doc.apply_transaction(ff2_core::Transaction::new(edit.ops))
+        .unwrap();
+    let element = doc.scenes()[0]
+        .element(&ElementId::new("group", 1))
+        .unwrap();
+    let ElementKind::Group(fixed) = element.kind() else {
+        panic!()
+    };
+    assert_eq!(
+        fixed.w(),
+        Some(ff2_core::Length::Px(Coord::from_pixels(20))),
+        "fixed at its content width"
+    );
+    assert!(element.track(Property::W).is_some());
+
+    let relative = card(vec![]);
+    let ElementKind::Group(g) = relative.kind().clone() else {
+        panic!()
+    };
+    let relative = Element::new(
+        relative.id().clone(),
+        Placement::origin(),
+        ElementKind::Group(g.with_size(Some(ff2_core::Length::FILL), None)),
+    )
+    .with_children(relative.children().to_vec());
+    let scene = scene_of_two(relative);
+    let context = EditContext {
+        playhead: (1, 0.0),
+        record: true,
+        defaults: &defaults,
+        preview: false,
+        resolved: None,
+    };
+    assert!(
+        edit_properties(
+            &scene,
+            &[(ElementId::new("group", 1), Property::W, width)],
+            context
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn padding_has_no_track_property() {
+    assert!(Property::ALL.iter().all(|p| p.name() != "padding"));
+    assert!(Property::W.applies_to(&ElementKind::Group(ff2_core::Group::default())));
+    assert!(!Property::W.applies_to(&ElementKind::Text(ff2_core::Text::new("x"))));
+}
+
+// ---- fades as opacity keys (feature 009, research R-07) ---------------------------------------
+
+fn opacity_keys(document: &Document) -> Vec<(u32, f64)> {
+    scene(document)
+        .element(&ElementId::new("rect", 1))
+        .unwrap()
+        .track(Property::Opacity)
+        .unwrap_or_default()
+        .iter()
+        .map(|k| (k.at, k.v.as_number().unwrap()))
+        .collect()
+}
+
+fn set_fade(document: &mut Document, side: ff2_core::timeline::FadeSide, ms: Option<u32>) {
+    let element = scene(document)
+        .element(&ElementId::new("rect", 1))
+        .unwrap()
+        .clone();
+    let ops =
+        ff2_core::timeline::set_fade(scene(document), &element, side, ms, &Defaults::default())
+            .unwrap();
+    apply(document, ops);
+}
+
+fn fade(document: &Document, side: ff2_core::timeline::FadeSide) -> ff2_core::timeline::FadeState {
+    let element = scene(document).element(&ElementId::new("rect", 1)).unwrap();
+    ff2_core::timeline::fade_state(scene(document), element, side)
+}
+
+#[test]
+fn a_fade_in_round_trips_through_its_keys() {
+    use ff2_core::timeline::{FadeSide, FadeState};
+    let mut document = one_segment(vec![rect(1)]);
+    assert_eq!(fade(&document, FadeSide::In), FadeState::None);
+    set_fade(&mut document, FadeSide::In, Some(300));
+    assert_eq!(opacity_keys(&document), [(0, 0.0), (300, 1.0)]);
+    assert_eq!(fade(&document, FadeSide::In), FadeState::Ms(300));
+    assert_eq!(fade(&document, FadeSide::Out), FadeState::None);
+    set_fade(&mut document, FadeSide::In, None);
+    assert!(opacity_keys(&document).is_empty());
+}
+
+#[test]
+fn a_fade_out_ends_at_the_segment_without_its_own_keys() {
+    use ff2_core::timeline::{FadeSide, FadeState};
+    let mut other = rect(2);
+    other = other.with_track(Property::X, vec![key(1, 0, 0.0), key(1, 2000, 100.0)]);
+    let mut document = one_segment(vec![rect(1), other]);
+    set_fade(&mut document, FadeSide::Out, Some(400));
+    assert_eq!(opacity_keys(&document), [(1600, 1.0), (2000, 0.0)]);
+    assert_eq!(fade(&document, FadeSide::Out), FadeState::Ms(400));
+    // Setting it again does not grow the segment by its own keys.
+    set_fade(&mut document, FadeSide::Out, Some(400));
+    assert_eq!(opacity_keys(&document), [(1600, 1.0), (2000, 0.0)]);
+    // With a fade-in in the same segment, both are read back.
+    set_fade(&mut document, FadeSide::In, Some(300));
+    assert_eq!(fade(&document, FadeSide::In), FadeState::Ms(300));
+    assert_eq!(fade(&document, FadeSide::Out), FadeState::Ms(400));
+}
+
+#[test]
+fn a_fade_out_on_an_empty_segment_makes_it_that_long() {
+    use ff2_core::timeline::FadeSide;
+    let mut document = one_segment(vec![rect(1)]);
+    set_fade(&mut document, FadeSide::Out, Some(500));
+    assert_eq!(opacity_keys(&document), [(0, 1.0), (500, 0.0)]);
+}
+
+#[test]
+fn other_opacity_animation_is_custom_and_refused() {
+    use ff2_core::timeline::{FadeSide, FadeState};
+    let animated = rect(1).with_track(Property::Opacity, vec![key(1, 200, 0.5), key(1, 1000, 0.8)]);
+    let document = one_segment(vec![animated]);
+    assert_eq!(fade(&document, FadeSide::In), FadeState::Custom);
+    let element = scene(&document)
+        .element(&ElementId::new("rect", 1))
+        .unwrap();
+    assert!(matches!(
+        ff2_core::timeline::set_fade(
+            scene(&document),
+            element,
+            FadeSide::In,
+            Some(300),
+            &Defaults::default()
+        ),
+        Err(OpError::InvalidRelation(_))
+    ));
+}

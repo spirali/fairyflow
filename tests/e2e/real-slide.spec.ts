@@ -31,7 +31,7 @@ function projectWithImage(): string {
 const code = Array.from({ length: 20 }, (_, i) => `let value${i} = ${i};`).join("\\n");
 
 const SLIDE = `title = Text("A real slide", x=100, y=40, name="title")
-bullets = Stack(*[Text(f"Bullet {i}") for i in range(1, 6)], gap=8, x=100, y=140, name="bullets")
+bullets = Column(*[Text(f"Bullet {i}") for i in range(1, 6)], gap=8, x=100, y=140, align="start", name="bullets")
 listing = Code("fn «entry:main»() {\\n${code}\\n}", language="rust", x=700, y=40, size=26, name="listing")
 picture = Image("assets/gradient.png", x=100, y=700, w=256, name="picture")
 pin = Ellipse(w=30, h=30, fill="#ee9933", name="pin")
@@ -46,7 +46,7 @@ test("a whole slide is built from the console and every kind works like a rectan
   await open(page, editor);
   await run(page, SLIDE);
   await expect(log(page)).not.toContainText("Traceback");
-  for (const id of ["text1", "stack1", "code1", "img1", "ellipse1"]) {
+  for (const id of ["text1", "column1", "code1", "img1", "ellipse1"]) {
     await expect(elementRow(page, id)).toBeVisible();
   }
   await expect(elementRow(page, "text6")).toBeVisible();
@@ -79,7 +79,7 @@ test("a whole slide is built from the console and every kind works like a rectan
   await editor.stop();
   editor = await launch(root);
   await open(page, editor);
-  for (const id of ["text1", "stack1", "code1", "img1", "ellipse1", "line1", "rect1"]) {
+  for (const id of ["text1", "column1", "code1", "img1", "ellipse1", "line1", "rect1"]) {
     await expect(elementRow(page, id)).toBeVisible();
   }
   const after = await (await value(page, "pin.x")).textContent();

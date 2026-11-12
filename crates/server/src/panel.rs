@@ -814,6 +814,19 @@ pub fn command(
                 Ok(format!("{who}.clear_key({})", quoted(member)))
             }
         }
+        Change::HoldKey { member } => {
+            if !KEYABLE.contains(&member.as_str()) {
+                return Err(format!("{member} cannot be animated"));
+            }
+            let who = target(targets);
+            if member == "stroke" {
+                Ok(format!(
+                    "{who}.key(\"stroke_color\", \"stroke_width\", hold=True)"
+                ))
+            } else {
+                Ok(format!("{who}.key({}, hold=True)", quoted(member)))
+            }
+        }
         Change::Relation {
             own,
             anchor,

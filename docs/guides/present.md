@@ -4,29 +4,41 @@ icon: lucide/presentation
 
 # Present
 
-!!! todo "Planned for M7"
-    This page describes features that are not built yet. Until then, play segments in the editor with
-    Space and the arrow keys (see [Animation](animation.md)).
+**Present** in the top bar opens the talk in its own window, so you can check how it looks and
+plays, as the audience will see it, without exporting anything first.
 
-## Present from here
+## Starting
 
-**Present** in the top bar will open the current scene in a real player window, without exporting
-anything first. It is meant for rehearsing.
+The Present button is a split button. Its main part repeats the last way you started; the arrow
+beside it chooses another:
 
-## Playback
+| Option | Starts at |
+|---|---|
+| Start from current segment (the default) | The start of the playhead's segment, in the current scene |
+| Start from current scene | The start of the current scene |
+| Start from the beginning | The start of the first scene |
 
-The player follows the editor's playback semantics:
+Presenting has no keyboard shortcut. If the window is already open, it is reused and moves to the
+new start. On Wayland, move the window to the screen you want yourself, then make it full screen.
 
-1. **Next** plays the current segment forward to the next cue.
-2. **Back** plays the previous segment in reverse.
-3. **Back** again, during or right after reverse playback, jumps to the start of the segment.
+## In the window
 
-Jumping to a named cue is planned, at low priority.
+The window shows only the slide, fitted on black. It plays with the editor's playback rules and
+carries on from scene to scene:
 
-## Twin view
+| Key | Action |
+|---|---|
+| Right, Page Down, Space, Enter | Next: play to the next cue; at the end of a scene, show the next scene |
+| Left, Page Up | Back: play the last segment in reverse; again within a second, jump to its start. At the start of a scene, show the end of the previous one |
+| Home / End | The start or the end of the current scene |
+| F, F5, F11 | Full screen on and off (F5 never reloads the window) |
+| Esc | Leave full screen; outside it, close the window |
 
-A projector window and a presenter window, with annotations, as in FairyFlow's player.
+The window always shows the project as it is now: change something in the editor and it appears in
+the window at once. Presenting changes nothing in the project, the editor's playhead or its
+selection, and it is not an undo step. Closing the editor closes the window.
 
-!!! todo "Presenter extras"
-    Per-segment speaker notes, a blackout key, a laser pointer or spotlight, and a presenter timer
-    come later.
+!!! todo "Player, twin view and extras"
+    The standalone player and the single-file package come with M8, including twin view (a
+    projector window and a presenter window). Speaker notes, a presenter timer, a blackout key and
+    a laser pointer come later.

@@ -313,10 +313,41 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("box.key(x=1, at={bad})", "at", ['"abc"', "True", "-1"]),
         ("box.key(x=1, ease={bad})", "ease", ['"wobbly"', "42"]),
         ("box.key(x=1, segment={bad})", "segment", ['"nosuchcue"', "99"]),
+        ('box.key("x", hold={bad})', "hold", ['"yes"', "1"]),
         ("box.key({bad})", "name", ['"nosuch"', "42"]),
         ("wave.key(shape={bad})", "shape", ['"ab"', "[(0, 0)]", "42"]),
     ],
     "Element.keys()": [("box.keys({bad})", "name", ["42", '"nosuch"'])],
+    "SceneRef.insert_time()": [
+        ("scene.insert_time({bad})", "seconds", POSITIVE),
+        ("scene.insert_time(0.5, at={bad})", "at", ['"abc"', "True", "-1"]),
+        ("scene.insert_time(0.5, segment={bad})", "segment", SEGMENT[:1] + ["99"]),
+    ],
+    "SceneRef.remove_time()": [
+        ("scene.remove_time({bad})", "seconds", POSITIVE),
+        ("scene.remove_time(0.5, at={bad})", "at", ['"abc"', "True", "-1"]),
+        ("scene.remove_time(0.5, segment={bad})", "segment", SEGMENT[:1] + ["99"]),
+    ],
+    "Element.shift_keys()": [
+        ("box.shift_keys({bad})", "by", NUMBER),
+        ("box.shift_keys(0.1, {bad})", "name", ["42", '"nosuch"']),
+        ("box.shift_keys(0.1, at={bad})", "at", ['"abc"', "True", "-1", "[]", "0.5"]),
+        ("box.shift_keys(0.1, segment={bad})", "segment", SEGMENT[:1] + ["99"]),
+    ],
+    "Element.stretch_keys()": [
+        ("box.stretch_keys({bad})", "factor", POSITIVE),
+        ("box.stretch_keys(2, about={bad})", "about", ['"abc"', "-5"]),
+        ("box.stretch_keys(2, at={bad})", "at", ['"abc"', "-1"]),
+    ],
+    "Element.ease_keys()": [
+        ("box.ease_keys({bad})", "ease", ['"wobbly"', "42", "None"]),
+        ('box.ease_keys("linear", {bad})', "name", ["42", '"nosuch"']),
+    ],
+    "Element.clear_keys()": [
+        ("box.clear_keys({bad})", "name", ["42", '"nosuch"']),
+        ("box.clear_keys(at={bad})", "at", ['"abc"', "-1"]),
+        ("box.clear_keys(segment={bad})", "segment", SEGMENT[:1] + ["99"]),
+    ],
     "Element.line()": [("snippet.line({bad})", "number", INTEGER + ["0", "99"])],
     "Element.lines()": [
         ("snippet.lines({bad}, 1)", "first", INTEGER + ["0"]),
@@ -382,7 +413,27 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Collection.distribute_v()": [("scene.pick('box', 'other').distribute_v(gap={bad})", "gap", ['"abc"', "True"])],
     "Collection.find()": [("scene.elements.find({bad})", "predicate", ["42", "None"])],
     "Collection.group()": [("scene.pick('box', 'other').group(name={bad})", "name", NAME)],
-    "Collection.key()": [("scene.pick('box').key(x={bad})", "x", NUMBER)],
+    "Collection.key()": [
+        ("scene.pick('box').key(x={bad})", "x", NUMBER),
+        ("scene.pick('box').key({bad}, at=0)", "name", ["42", '"nosuch"']),
+    ],
+    "Collection.shift_keys()": [
+        ("scene.pick('box').shift_keys({bad})", "by", NUMBER),
+        ("scene.pick('box').shift_keys(0.1, {bad})", "name", ["42", '"nosuch"']),
+        ("scene.pick('box').shift_keys(0.1, at={bad})", "at", ['"abc"', "True", "-1", "[]"]),
+        ("scene.pick('box').shift_keys(0.1, segment={bad})", "segment", SEGMENT[:1] + ["99"]),
+    ],
+    "Collection.stretch_keys()": [
+        ("scene.pick('box').stretch_keys({bad})", "factor", POSITIVE),
+        ("scene.pick('box').stretch_keys(2, about={bad})", "about", NON_NEGATIVE[:1] + ["-5"]),
+    ],
+    "Collection.ease_keys()": [
+        ("scene.pick('box').ease_keys({bad})", "ease", ['"wobbly"', "42"]),
+    ],
+    "Collection.clear_keys()": [
+        ("scene.pick('box').clear_keys({bad})", "name", ["42", '"nosuch"']),
+        ("scene.pick('box').clear_keys(at={bad})", "at", ['"abc"', "-1"]),
+    ],
     "Collection.move()": [
         ("scene.pick('box').move({bad}, 0)", "dx", NUMBER),
         ("scene.pick('box').move(0, {bad})", "dy", NUMBER),

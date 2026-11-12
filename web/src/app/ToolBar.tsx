@@ -1,3 +1,4 @@
+import { PresentButton } from "./PresentButton";
 import {
   ArrowUpRightIcon,
   BezierCurveIcon,
@@ -22,7 +23,6 @@ import { openNewDrawing } from "./NewDrawingDialog";
 import { openProjectFile } from "./ProjectFileEditor";
 import { ProblemsButton } from "./ProblemsButton";
 
-const UNAVAILABLE = "Not available yet";
 
 export const TOOLS: { label: string; icon: Icon; tool: Tool; key: string; consoleName: string }[] = [
   { label: "Select", icon: CursorIcon, tool: "select", key: "V", consoleName: "select" },
@@ -37,19 +37,6 @@ export const TOOLS: { label: string; icon: Icon; tool: Tool; key: string; consol
   { label: "Code", icon: CodeIcon, tool: "code", key: "C", consoleName: "Code()" },
   { label: "Image", icon: ImageIcon, tool: "image", key: "I", consoleName: "Image()" },
 ];
-
-function UnavailableButton({ icon: IconType, text }: { icon: Icon; text: string }) {
-  return (
-    <button
-      aria-disabled
-      title={UNAVAILABLE}
-      className="flex h-[28px] cursor-not-allowed items-center gap-1 rounded-sm px-2 text-neutral-600"
-    >
-      <IconType size={14} />
-      {text}
-    </button>
-  );
-}
 
 export function ToolBar() {
   const active = useEditor((s) => s.tool);
@@ -145,7 +132,7 @@ export function ToolBar() {
           Commands
           <span className="font-mono text-[10.5px] text-neutral-500">Ctrl K</span>
         </button>
-        <UnavailableButton icon={PlayIcon} text="Present" />
+        <PresentButton />
       </div>
     </header>
   );

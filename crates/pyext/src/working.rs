@@ -1082,6 +1082,36 @@ impl ConsoleDocument {
         Ok(())
     }
 
+    /// Inserts (`insert`) or removes time at `ms` into segment `index`, both defaulting to the
+    /// playhead, as one change. Returns whether anything changed.
+    #[pyo3(signature = (scene, insert, amount_ms, index=None, ms=None))]
+    fn change_time(
+        &mut self,
+        scene: &str,
+        insert: bool,
+        amount_ms: f64,
+        index: Option<usize>,
+        ms: Option<f64>,
+    ) -> PyResult<bool> {
+        let scene_value = scene_id(scene)?;
+        let target = self.scene(&scene_value)?;
+        let (playhead_index, playhead_ms) = self.at_for(&scene_value);
+        let index = index.unwrap_or(playhead_index);
+        if index >= target.segments().len() {
+            return Err(PyValueError::new_err("that segment does not exist"));
+        }
+        let at = ms.unwrap_or(playhead_ms);
+        let ops = if insert {
+            ff2_core::timeline::insert_time(target, index, at, amount_ms)
+        } else {
+            ff2_core::timeline::remove_time(target, index, at, amount_ms)
+        }
+        .map_err(py_error)?;
+        let changed = !ops.is_empty();
+        self.apply_all(ops)?;
+        Ok(changed)
+    }
+
     /// Adds an empty segment at the end of the scene.
     fn append_segment(&mut self, scene: &str) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
@@ -1205,16 +1235,202 @@ impl ConsoleDocument {
         self.edit_values(&scene_value, edits)
     }
 
-    /// A property's value at the playhead, as JSON.
-    fn value_of(&self, scene: &str, id: &str, name: &str) -> PyResult<String> {
+    /// A property's value as JSON: at the playhead, or at `ms` into segment `index` when
+    /// either is given (the other defaults to the playhead's).
+    #[pyo3(signature = (scene, id, name, index=None, ms=None))]
+    fn value_of(
+        &self,
+        scene: &str,
+        id: &str,
+        name: &str,
+        index: Option<usize>,
+        ms: Option<f64>,
+    ) -> PyResult<String> {
         let scene_value = scene_id(scene)?;
-        let value = value_at(
-            self.scene(&scene_value)?,
-            self.find(scene, id)?,
-            property(name)?,
-            self.at_for(&scene_value),
-        );
+        let target = self.scene(&scene_value)?;
+        let (playhead_index, playhead_ms) = self.at_for(&scene_value);
+        let index = index.unwrap_or(playhead_index);
+        if index >= target.segments().len() {
+            return Err(PyValueError::new_err("that segment does not exist"));
+        }
+        let ms = ms.unwrap_or(playhead_ms);
+        let value = value_at(target, self.find(scene, id)?, property(name)?, (index, ms));
         serde_json::to_string(&value).map_err(value_error)
+    }
+
+    /// Keys one property at a moment with the value of the last key before it, so it stays
+    /// still until then. A key already there takes that value and keeps its easing.
+    #[pyo3(signature = (scene, id, name, index=None, ms=None, ease=None))]
+    fn hold_key(
+        &mut self,
+        scene: &str,
+        id: &str,
+        name: &str,
+        index: Option<usize>,
+        ms: Option<f64>,
+        ease: Option<&str>,
+    ) -> PyResult<()> {
+        use ff2_core::key_edit::{KeyEdit, apply};
+        let scene_value = scene_id(scene)?;
+        let target = self.scene(&scene_value)?;
+        let (playhead_index, playhead_ms) = self.at_for(&scene_value);
+        let segment = target
+            .segments()
+            .get(index.unwrap_or(playhead_index))
+            .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
+            .id()
+            .clone();
+        let at = ms.unwrap_or(playhead_ms);
+        if !at.is_finite() || at < 0.0 || at > f64::from(u32::MAX) {
+            return Err(PyValueError::new_err("that time is out of range"));
+        }
+        let ease = match ease {
+            Some(text) => easing(text)?,
+            None => self.working.document().settings().defaults.transition_ease,
+        };
+        let edit = KeyEdit::HoldHere {
+            element: element_id(id)?,
+            property: property(name)?,
+            segment,
+            at: at.round() as u32,
+            ease,
+        };
+        let result = apply(target, &[], &edit).map_err(py_error)?;
+        for op in result.ops {
+            self.apply(op)?;
+        }
+        Ok(())
+    }
+
+    /// Edits existing keys of one element in one segment, as one change per track.
+    ///
+    /// `names` are property names (all of the element's animated properties if empty);
+    /// `times` are milliseconds into the segment (every key in it if `None`), matched to the
+    /// nearest millisecond. `kind` is `shift` (`amount` = ms), `stretch` (`amount` = factor,
+    /// `about` = ms, default the earliest chosen key), `ease` (`ease`) or `delete`.
+    /// Returns how many keys were chosen; nothing changes when that is 0. With `strict`, a
+    /// time that has no key is an error; without it, such times are skipped.
+    #[pyo3(signature = (scene, id, names, times, index, kind, amount=None, about=None, ease=None, strict=true))]
+    #[allow(clippy::too_many_arguments)]
+    fn edit_keys(
+        &mut self,
+        scene: &str,
+        id: &str,
+        names: Vec<String>,
+        times: Option<Vec<f64>>,
+        index: Option<usize>,
+        kind: &str,
+        amount: Option<f64>,
+        about: Option<f64>,
+        ease: Option<&str>,
+        strict: bool,
+    ) -> PyResult<usize> {
+        use ff2_core::key_edit::{KeyEdit, KeyPick, apply};
+        let scene_value = scene_id(scene)?;
+        let id_value = element_id(id)?;
+        let target = self.scene(&scene_value)?;
+        let element = self.find(scene, id)?;
+        let (playhead_index, _) = self.at_for(&scene_value);
+        let position = index.unwrap_or(playhead_index);
+        let segment = target
+            .segments()
+            .get(position)
+            .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
+            .id()
+            .clone();
+        let named = !names.is_empty();
+        let properties: Vec<Property> = if named {
+            names.iter().map(|n| property(n)).collect::<PyResult<_>>()?
+        } else {
+            element.tracks().keys().copied().collect()
+        };
+        let wanted: Option<Vec<u32>> = times.map(|list| {
+            list.into_iter()
+                .map(|ms| {
+                    if ms.is_finite() && ms > 0.0 {
+                        ms.round() as u32
+                    } else {
+                        0
+                    }
+                })
+                .collect()
+        });
+        let seconds = |ms: u32| {
+            let text = format!("{:.3}", f64::from(ms) / 1000.0);
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        let mut picks = Vec::new();
+        for &property in &properties {
+            let keys: Vec<u32> = element
+                .track(property)
+                .unwrap_or(&[])
+                .iter()
+                .filter(|k| k.seg == segment)
+                .map(|k| k.at)
+                .collect();
+            let chosen: Vec<u32> = match &wanted {
+                None => keys.clone(),
+                Some(list) => {
+                    if named
+                        && strict
+                        && let Some(missing) = list.iter().find(|at| !keys.contains(at))
+                    {
+                        return Err(PyLookupError::new_err(format!(
+                            "no {} keyframe at {} s in segment {}",
+                            property.name(),
+                            seconds(*missing),
+                            position + 1
+                        )));
+                    }
+                    list.iter()
+                        .copied()
+                        .filter(|at| keys.contains(at))
+                        .collect()
+                }
+            };
+            picks.extend(chosen.into_iter().map(|at| KeyPick {
+                element: id_value.clone(),
+                property,
+                segment: segment.clone(),
+                at,
+            }));
+        }
+        if let (false, true, Some(list)) = (named, strict, &wanted)
+            && let Some(missing) = list.iter().find(|at| !picks.iter().any(|p| p.at == **at))
+        {
+            return Err(PyLookupError::new_err(format!(
+                "{id} has no keyframe at {} s in segment {}",
+                seconds(*missing),
+                position + 1
+            )));
+        }
+        if picks.is_empty() {
+            return Ok(0);
+        }
+        let edit = match kind {
+            "shift" => KeyEdit::Shift {
+                by_ms: amount.unwrap_or(0.0).round() as i64,
+            },
+            "stretch" => KeyEdit::Stretch {
+                factor: amount.unwrap_or(1.0),
+                about_ms: match about {
+                    Some(ms) if ms.is_finite() && ms > 0.0 => ms.round() as u32,
+                    Some(_) => 0,
+                    None => picks.iter().map(|p| p.at).min().unwrap_or(0),
+                },
+            },
+            "ease" => KeyEdit::Ease {
+                ease: easing(ease.unwrap_or("linear"))?,
+            },
+            "delete" => KeyEdit::Delete,
+            other => return Err(PyValueError::new_err(format!("unknown key edit {other}"))),
+        };
+        let count = picks.len();
+        let result = apply(target, &picks, &edit).map_err(py_error)?;
+        for op in result.ops {
+            self.apply(op)?;
+        }
+        Ok(count)
     }
 
     /// The numbers a placement should store to move by a distance on the slide,

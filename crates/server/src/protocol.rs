@@ -177,6 +177,58 @@ pub enum ClientMessage {
         from: Option<u32>,
         to: Option<u32>,
     },
+    /// Sets how the picked keys are approached.
+    KeyEase {
+        picks: Vec<KeyPickRow>,
+        ease: String,
+    },
+    KeyDelete {
+        picks: Vec<KeyPickRow>,
+    },
+    /// Adds a key holding the value the track has at that moment.
+    KeyAddHere {
+        element: String,
+        property: String,
+        segment: String,
+        ms: f64,
+    },
+    /// Starts dragging keys (`shift`) or a stretch edge (`stretch`, about `about_ms`).
+    KeyGestureBegin {
+        kind: String,
+        picks: Vec<KeyPickRow>,
+        about_ms: Option<u32>,
+    },
+    /// The drag's latest offset in ms (shift) or factor (stretch), already snapped.
+    KeyGestureUpdate {
+        by_ms: Option<f64>,
+        factor: Option<f64>,
+    },
+    KeyGestureEnd,
+    KeyGestureCancel,
+    /// Starts presenting, or moves the open present window, from this start.
+    Present {
+        from: crate::present_protocol::PresentStart,
+    },
+    /// Adds a key repeating the previous key's value, so the property stays still until then.
+    KeyHoldHere {
+        element: String,
+        property: String,
+        segment: String,
+        ms: f64,
+    },
+    /// Inserts this much time at the playhead (the Wait button).
+    InsertTime {
+        ms: f64,
+    },
+    /// Removes up to this much time after the playhead.
+    RemoveTime {
+        ms: f64,
+    },
+    /// Clears a track's keys in the current segment.
+    TrackClear {
+        element: String,
+        property: String,
+    },
     BornHere {
         fade: bool,
     },
@@ -343,6 +395,8 @@ pub enum Change {
     Unit { member: String, unit: String },
     /// Removes every key of one property.
     ClearTrack { member: String },
+    /// Keys the property at the playhead with the previous key's value (`key(..., hold=True)`).
+    HoldKey { member: String },
     /// Changes a relation: its anchor on the reference, the reference, or the offset.
     /// `own` is the element's own anchor (`left`, …), or `start`/`end` for an arrow end.
     Relation {
@@ -478,7 +532,36 @@ pub struct TrackRow {
     pub element: String,
     pub label: String,
     pub property: String,
-    pub keys: Vec<u32>,
+    /// The element's parent in the tree, if it is not at the top level.
+    pub parent: Option<String>,
+    /// How deep the element is in the tree, 0 at the top level.
+    pub depth: u32,
+    /// Whether the element is alive at the playhead; keys of one that is not are drawn dimmed.
+    pub alive: bool,
+    pub keys: Vec<KeyInfo>,
+}
+
+/// One existing keyframe, as the timeline picks it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct KeyPickRow {
+    pub element: String,
+    pub property: String,
+    pub segment: String,
+    /// Milliseconds from the segment's start.
+    pub at: u32,
+}
+
+/// One keyframe of a track row.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct KeyInfo {
+    /// Milliseconds from the segment's start.
+    pub at: u32,
+    /// How the value approaches this key: `linear`, `ease-in`, `ease-out`, `ease-in-out` or `step`.
+    pub ease: String,
+    /// The value, shortened for a tooltip.
+    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -717,6 +800,10 @@ pub enum ServerMessage {
     },
     EditHint {
         text: Option<String>,
+    },
+    /// Where the keys picked in the timeline are after an edit, so the selection follows them.
+    KeySelection {
+        picks: Vec<KeyPickRow>,
     },
     Geometry {
         seq: u32,

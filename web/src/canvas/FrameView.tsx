@@ -1,6 +1,7 @@
 import { type DragEvent, useEffect, useRef, useState } from "react";
 import { importFile, onFrame, send } from "../connection/client";
 import { useEditor } from "../connection/store";
+import { drawFramePart } from "./frameDecoder";
 import { fitSlide, toSlide } from "./geometry";
 import { SelectionOverlay } from "./SelectionOverlay";
 import { usePointerGestures } from "./usePointerGestures";
@@ -136,8 +137,7 @@ export function FrameView() {
         }
         useEditor.setState({ geometry: frame.geometry });
       }
-      const image = new ImageData(frame.pixels, frame.width, frame.height);
-      canvas.getContext("2d", { alpha: false })!.putImageData(image, frame.x, frame.y);
+      drawFramePart(canvas, frame);
     });
   }, []);
 

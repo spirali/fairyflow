@@ -43,7 +43,7 @@ fn key(at: u32, value: f64) -> Key {
     }
 }
 
-fn scene(fixtures: &Path) -> Scene {
+pub(crate) fn scene(fixtures: &Path) -> Scene {
     let code: String = (0..20).map(|i| format!("let value{i} = {i};\n")).collect();
     let mut elements = vec![
         Element::new(

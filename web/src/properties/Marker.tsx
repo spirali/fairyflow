@@ -43,6 +43,13 @@ export function Marker({ state, id, member }: { state: RowState; id: string | nu
           style={{ boxShadow: "var(--shadow-md)" }}
         >
           <DropdownMenu.Item
+            data-testid={`hold-key-${member}`}
+            className="cursor-default rounded-sm px-2 py-1 text-neutral-200 outline-none data-[highlighted]:bg-accent-900"
+            onSelect={() => panelEdit([id], { type: "hold_key", member })}
+          >
+            Hold previous value here
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
             data-testid={`clear-track-${member}`}
             className="cursor-default rounded-sm px-2 py-1 text-neutral-200 outline-none data-[highlighted]:bg-accent-900"
             onSelect={() => panelEdit([id], { type: "clear_track", member })}

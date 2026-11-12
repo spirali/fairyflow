@@ -65,7 +65,7 @@ box.clear_key("x")
 
 Position (`x`, `y`), `scale`, `rotation`, `opacity`, `fill`, `stroke_color` and `stroke_width` can
 be animated, and so can a path's or arrow's whole `shape` and an arrow's end, as `end_x` and
-`end_y` (its position, or its offset when attached); see [Paths and arrows](paths-arrows.md). The easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `step`. Values only
+`end_y` (its position, or its offset when attached); see [Paths and arrows](paths-arrows.md). The easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `step`; without `ease=`, a key gets the project's default, `ease-in-out` unless changed in the project settings. Values only
 change between keys in the same segment, and otherwise hold.
 
 ## Playback in the editor
@@ -99,6 +99,67 @@ box.select()
 
 *The timeline shows the keyframes of the current segment.*
 
-!!! todo "Timeline editing and custom easing"
-    Dragging keyframes in the timeline comes with M7. Custom easing curves, idle and looping
-    animations are planned later, or never.
+## Editing keyframes in the timeline
+
+The timeline shows the keys of the current segment for the selected elements and what is inside
+them, or for every animated element when nothing is selected. Each element has a header row with a
+◇ wherever one of its tracks has a key, and its property tracks below.
+
+- **Select**: click a key (the playhead moves to it), Shift-click to add or remove one, or drag a
+  rectangle across empty track area. Hover a key to see its property, time, value and easing.
+- **Move**: drag a selected key, and every selected key moves with it. Keys land on whole frames,
+  and snap to the playhead and to other keys nearby; hold Shift to snap to frames only. A key
+  dropped on another key of the same property replaces it, and nothing goes below 0. Esc cancels
+  the drag. The segment's length follows its last key; other segments keep their timing.
+- **Easing**: right-click a key and choose **Ease**. A key's easing is how the value approaches
+  it, so the first key of a segment has none to show (it is drawn fainter). The marker's shape
+  shows the easing:
+
+    | Shape | Easing |
+    |---|---|
+    | ● circle | ease-in-out, the default |
+    | ◆ diamond | linear |
+    | teardrop pointing left | ease-in: starts slowly, arrives fast |
+    | teardrop pointing right | ease-out: arrives slowly |
+    | ■ square | step: holds, then jumps |
+- **Add**: double-click a track to add a key holding the value the track has at that moment, so
+  nothing jumps. A selected element's animated properties show even in a segment where they have no
+  keys yet, so an empty segment (shown 2 s long) can take keys this way.
+- **Hold**: right-click a track and choose **Hold previous value here** to add a key with the
+  value of the last key before that time, so the property stays still until then and moves only
+  after it. The ◆ menu in the Properties panel does the same at the playhead.
+- **Wait and Remove time**: in the timeline header, set an amount (0.5 s by default) and press
+  **Wait** (hourglass) to insert that much time at the playhead: every key after it moves later, a
+  motion passing through the playhead pauses there, and at the segment's end the segment simply gets
+  longer, so the step holds before its cue. **Remove time** (scissors) takes up to that much time out
+  after the playhead, deleting the keys inside it. A segment can now last longer than its last key.
+- **Delete**: press Delete with keys selected, or right-click a track for **Clear track in this
+  segment**.
+- **Fold**: the caret on a header row hides its tracks behind a band from the first to the last
+  key. A group collapsed in the element tree shows as one row for everything inside it, and
+  expanding it in either place expands both. Drag a band to move every key under it.
+- **Stretch**: with keys selected over some time, Alt-drag one of the bars at either end of the
+  selection to make it faster or slower, about the other end.
+- **Zoom**: Ctrl+wheel zooms the track area about the pointer, a sideways or Shift+wheel scrolls,
+  and **Fit segment** shows the whole segment again. While playing, the view follows the playhead.
+
+Every edit is one undo step and is echoed as a console command, which does the same:
+
+```python
+box.shift_keys(0.2, "x", at=1.0)      # move the x key at 1 s by 0.2 s
+box.shift_keys(-0.5)                  # every key of box in this segment
+box.ease_keys("ease-out", "x", at=1.0)
+box.stretch_keys(1.5, about=0)        # 50% slower, from the segment start
+box.clear_keys("opacity", at=0.3)
+box.key("x", at=0.3)                  # a key holding x where it is at 0.3 s
+box.key("x", at=0.6, hold=True)       # stay at the previous key's x until 0.6 s
+scene.insert_time(0.5)                # wait half a second at the playhead
+scene.remove_time(0.5, at=1.0)        # and take it out again
+scene.pick("rect1", "rect2").shift_keys(0.5)
+```
+
+`at` takes one time or a list, in seconds, and `segment` a number or cue name; both default to
+every key in the playhead's segment.
+
+!!! todo "Custom easing"
+    Custom easing curves, idle and looping animations are planned later, or never.

@@ -7,6 +7,7 @@ pub mod eval;
 pub mod format;
 pub mod history;
 pub mod ids;
+pub mod key_edit;
 pub mod layout;
 pub mod markup;
 pub mod model;
@@ -26,6 +27,7 @@ pub use eval::{
 };
 pub use history::History;
 pub use ids::{ElementId, IdAllocator, SceneId, SegmentId};
+pub use key_edit::{KeyEdit, KeyEditResult, KeyPick};
 pub use model::{
     Anchor, Code, Defaults, Direction, Document, Element, ElementKind, Ellipse, Group, Image,
     Length, Lifetime, Part, Path, Placement, Rect, Reference, Relative, Scene, Segment, Settings,

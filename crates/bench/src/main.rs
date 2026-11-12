@@ -12,6 +12,7 @@
 mod arrows;
 mod layout;
 mod playback;
+mod present;
 mod reload;
 mod slide;
 
@@ -244,6 +245,18 @@ async fn main() -> Result<()> {
     }
     if args.iter().any(|a| a == "--arrows") {
         let report = arrows::run();
+        println!("{report:#}");
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--out")
+            .and_then(|i| args.get(i + 1))
+        {
+            std::fs::write(path, format!("{report:#}\n"))?;
+        }
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--present") {
+        let report = present::run(fixtures());
         println!("{report:#}");
         if let Some(path) = args
             .iter()

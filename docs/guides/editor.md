@@ -106,8 +106,8 @@ box.select()
   an offset. Typing `fill` or `rel(0.5, -40)` works too.
 - **Keyframes:** a filled ◆ means the playhead is on a keyframe, and an edit changes that key; a
   hollow ◆ means it is between keyframes, and an edit shifts the whole track (the hint says by how
-  much). With record on, an edit makes a key. Click ◆ for the next keyframe; right-click it to clear
-  the track.
+  much). With record on, an edit makes a key. Click ◆ for the next keyframe; right-click it to hold the
+  previous keyframe's value at the playhead, or to clear the track.
 - **Relations:** a position placed by a relation shows `ƒ box.right + (40, 0)`. Click it to change
   the anchor, the offset, or what it refers to (Pick, then click an element, a tag or a code line),
   to type the expression, or to bake it into a fixed position. A fixed position's

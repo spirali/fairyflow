@@ -4,6 +4,7 @@ import { registerLayoutActions } from "./layoutActions";
 import { openProjectFile } from "./ProjectFileEditor";
 import { FileCodeIcon, GearSixIcon } from "@phosphor-icons/react";
 import { TOOLS } from "./ToolBar";
+import { registerKeyActions } from "../timeline/keyActions";
 
 /** The actions feature 010 adds to the palette. Stories add more here. */
 export function registerActions(): void {
@@ -36,4 +37,5 @@ export function registerActions(): void {
     run: () => openProjectFile("prologue"),
   });
   registerLayoutActions(useEditor.getState);
+  registerKeyActions();
 }

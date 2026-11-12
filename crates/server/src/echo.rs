@@ -1,6 +1,7 @@
 //! Formats GUI edits as equivalent console commands.
 
-use ff2_core::{Coord, Direction, ElementId, Lifetime, Rect};
+use ff2_core::key_edit::{KeyEdit, KeyPick};
+use ff2_core::{Coord, Direction, Ease, ElementId, Lifetime, Property, Rect, Scene};
 
 /// The expression naming these elements of the current scene.
 pub fn target(ids: &[ElementId]) -> String {
@@ -196,6 +197,342 @@ pub fn new_drawing(name: Option<&str>, w: f64, h: f64) -> String {
     match name {
         Some(name) => format!("Drawing(\"{name}\", {size})"),
         None => format!("Drawing({size})"),
+    }
+}
+
+/// Seconds as the console takes them: at least one decimal, at most three.
+fn seconds(ms: f64) -> String {
+    let text = format!("{:.3}", ms / 1000.0);
+    let trimmed = text.trim_end_matches('0');
+    if trimmed.ends_with('.') {
+        format!("{trimmed}0")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// An easing as the console names it.
+pub fn ease_label(ease: Ease) -> &'static str {
+    match ease {
+        Ease::Linear => "linear",
+        Ease::EaseIn => "ease-in",
+        Ease::EaseOut => "ease-out",
+        Ease::EaseInOut => "ease-in-out",
+        Ease::Step => "step",
+    }
+}
+
+/// The picked times of one element's tracks.
+type PickedTracks = Vec<(Property, Vec<u32>)>;
+
+/// A timeline edit of existing keys as console commands: one statement per element and
+/// set of properties sharing the same times, with elements that read the same merged into
+/// `scene.pick(...)`, joined with `; `. An element whose every key in the segment is picked
+/// is written without names or times. Picks are the keys as they were before the edit, all
+/// in the playhead's segment.
+pub fn key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String {
+    let (method, leading) = match edit {
+        KeyEdit::Shift { by_ms } => ("shift_keys", Some(seconds(*by_ms as f64))),
+        KeyEdit::Stretch { factor, .. } => ("stretch_keys", Some(crate::panel::number(*factor))),
+        KeyEdit::Ease { ease } => ("ease_keys", Some(format!("\"{}\"", ease_label(*ease)))),
+        KeyEdit::Delete => ("clear_keys", None),
+        KeyEdit::AddHere {
+            element,
+            property,
+            at,
+            ..
+        } => {
+            return key_here(element, *property, *at);
+        }
+        KeyEdit::HoldHere {
+            element,
+            property,
+            at,
+            ..
+        } => {
+            return key_hold(element, *property, *at);
+        }
+    };
+    let trailing = match edit {
+        KeyEdit::Stretch { about_ms, .. } => {
+            Some(format!("about={}", seconds(f64::from(*about_ms))))
+        }
+        _ => None,
+    };
+    // Each element's picked times per property, in first-picked order.
+    let mut elements: Vec<(ElementId, PickedTracks)> = Vec::new();
+    for pick in picks {
+        let index = match elements.iter().position(|(id, _)| *id == pick.element) {
+            Some(index) => index,
+            None => {
+                elements.push((pick.element.clone(), Vec::new()));
+                elements.len() - 1
+            }
+        };
+        let tracks = &mut elements[index].1;
+        match tracks.iter_mut().find(|(p, _)| *p == pick.property) {
+            Some((_, times)) => {
+                if !times.contains(&pick.at) {
+                    times.push(pick.at);
+                }
+            }
+            None => tracks.push((pick.property, vec![pick.at])),
+        }
+    }
+    let segment = picks.first().map(|p| p.segment.clone());
+    // (element, arguments) in order.
+    let mut statements: Vec<(ElementId, String)> = Vec::new();
+    for (id, tracks) in &mut elements {
+        for (_, times) in tracks.iter_mut() {
+            times.sort_unstable();
+        }
+        let whole = scene.element(id).is_some_and(|element| {
+            element.tracks().iter().all(|(property, track)| {
+                let all: Vec<u32> = track
+                    .iter()
+                    .filter(|k| Some(&k.seg) == segment.as_ref())
+                    .map(|k| k.at)
+                    .collect();
+                let picked = tracks
+                    .iter()
+                    .find(|(p, _)| p == property)
+                    .map(|(_, t)| t.clone())
+                    .unwrap_or_default();
+                let mut all = all;
+                all.sort_unstable();
+                all == picked
+            })
+        });
+        let mut groups: Vec<(Vec<Property>, Vec<u32>)> = Vec::new();
+        if whole {
+            groups.push((Vec::new(), Vec::new()));
+        } else {
+            for (property, times) in tracks.iter() {
+                match groups.iter_mut().find(|(_, t)| t == times) {
+                    Some((names, _)) => names.push(*property),
+                    None => groups.push((vec![*property], times.clone())),
+                }
+            }
+        }
+        for (names, times) in groups {
+            let mut arguments: Vec<String> = leading.iter().cloned().collect();
+            arguments.extend(names.iter().map(|p| format!("\"{}\"", p.name())));
+            if let Some(about) = &trailing {
+                arguments.push(about.clone());
+            }
+            match times.as_slice() {
+                [] => {}
+                [one] => arguments.push(format!("at={}", seconds(f64::from(*one)))),
+                many => arguments.push(format!(
+                    "at=[{}]",
+                    many.iter()
+                        .map(|t| seconds(f64::from(*t)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+            }
+            statements.push((id.clone(), arguments.join(", ")));
+        }
+    }
+    // Merge elements whose statements read the same.
+    let mut merged: Vec<(Vec<ElementId>, String)> = Vec::new();
+    for (id, arguments) in statements {
+        match merged.iter_mut().find(|(_, a)| *a == arguments) {
+            Some((ids, _)) => ids.push(id),
+            None => merged.push((vec![id], arguments)),
+        }
+    }
+    merged
+        .into_iter()
+        .map(|(ids, arguments)| format!("{}.{method}({arguments})", target(&ids)))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Adding a key that repeats the previous key's value, so the property stays still until then.
+pub fn key_hold(id: &ElementId, property: Property, at: u32) -> String {
+    format!(
+        "{id}.key(\"{}\", at={}, hold=True)",
+        property.name(),
+        seconds(f64::from(at))
+    )
+}
+
+/// Wait or Remove time at a moment of the playhead's segment.
+pub fn change_time(insert: bool, amount_ms: f64, at_ms: u32) -> String {
+    let method = if insert { "insert_time" } else { "remove_time" };
+    format!(
+        "scene.{method}({}, at={})",
+        seconds(f64::from(ff2_core::timeline::round_to_frame(amount_ms))),
+        seconds(f64::from(at_ms))
+    )
+}
+
+/// Adding a key that holds the value at its moment.
+pub fn key_here(id: &ElementId, property: Property, at: u32) -> String {
+    format!(
+        "{id}.key(\"{}\", at={})",
+        property.name(),
+        seconds(f64::from(at))
+    )
+}
+
+#[cfg(test)]
+mod key_edit_tests {
+    use super::*;
+    use ff2_core::{
+        Color, Coord, Element, ElementKind, Key, Placement, Ratio, Rect, SceneId, Segment,
+        SegmentId, Value,
+    };
+
+    fn key(at: u32) -> Key {
+        Key {
+            seg: SegmentId::new(1),
+            at,
+            v: Value::Number(Ratio::from_f64(1.0).unwrap()),
+            ease: Ease::Linear,
+        }
+    }
+
+    fn rect(n: u64, tracks: &[(Property, &[u32])]) -> Element {
+        let mut element = Element::new(
+            ElementId::new("rect", n),
+            Placement::origin(),
+            ElementKind::Rect(Rect::new(
+                (Coord::from_pixels(10), Coord::from_pixels(10)),
+                Color::from_rgba8(0, 0, 0, 255),
+                None,
+                Coord::ZERO,
+            )),
+        );
+        for (property, times) in tracks {
+            element = element.with_track(*property, times.iter().map(|t| key(*t)).collect());
+        }
+        element
+    }
+
+    fn scene() -> Scene {
+        Scene::new(
+            SceneId::parse("a").unwrap(),
+            "a".to_string(),
+            vec![
+                rect(
+                    1,
+                    &[
+                        (Property::X, &[0, 500, 1000]),
+                        (Property::Y, &[0, 600, 1000]),
+                    ],
+                ),
+                rect(2, &[(Property::Opacity, &[300])]),
+                rect(3, &[(Property::Opacity, &[300])]),
+            ],
+        )
+        .with_segments(vec![Segment::new(SegmentId::new(1), None)])
+    }
+
+    fn pick(n: u64, property: Property, at: u32) -> KeyPick {
+        KeyPick {
+            element: ElementId::new("rect", n),
+            property,
+            segment: SegmentId::new(1),
+            at,
+        }
+    }
+
+    #[test]
+    fn a_drag_names_the_keys_it_moved() {
+        let picks = [pick(1, Property::X, 500), pick(1, Property::X, 1000)];
+        assert_eq!(
+            key_edit(&scene(), &KeyEdit::Shift { by_ms: 200 }, &picks),
+            "rect1.shift_keys(0.2, \"x\", at=[0.5, 1.0])"
+        );
+    }
+
+    #[test]
+    fn a_whole_element_is_written_without_names_or_times() {
+        let picks: Vec<KeyPick> = [0, 500, 1000]
+            .iter()
+            .map(|t| pick(1, Property::X, *t))
+            .chain([0, 600, 1000].iter().map(|t| pick(1, Property::Y, *t)))
+            .chain([pick(2, Property::Opacity, 300)])
+            .collect();
+        assert_eq!(
+            key_edit(&scene(), &KeyEdit::Shift { by_ms: 500 }, &picks),
+            "scene.pick(\"rect1\", \"rect2\").shift_keys(0.5)"
+        );
+    }
+
+    #[test]
+    fn ease_delete_and_stretch_read_as_their_members() {
+        assert_eq!(
+            key_edit(
+                &scene(),
+                &KeyEdit::Ease {
+                    ease: Ease::EaseOut
+                },
+                &[pick(1, Property::X, 1000)]
+            ),
+            "rect1.ease_keys(\"ease-out\", \"x\", at=1.0)"
+        );
+        let picks = [
+            pick(1, Property::X, 500),
+            pick(2, Property::Opacity, 300),
+            pick(3, Property::Opacity, 300),
+        ];
+        assert_eq!(
+            key_edit(&scene(), &KeyEdit::Delete, &picks),
+            "rect1.clear_keys(\"x\", at=0.5); scene.pick(\"rect2\", \"rect3\").clear_keys()"
+        );
+        let picks = [
+            pick(1, Property::X, 0),
+            pick(1, Property::X, 500),
+            pick(1, Property::Y, 0),
+            pick(1, Property::Y, 500),
+        ];
+        let mut stretched = scene();
+        stretched = Scene::new(
+            stretched.id().clone(),
+            "a".to_string(),
+            vec![rect(
+                1,
+                &[
+                    (Property::X, &[0, 500, 900]),
+                    (Property::Y, &[0, 500, 1000]),
+                ],
+            )],
+        )
+        .with_segments(vec![Segment::new(SegmentId::new(1), None)]);
+        assert_eq!(
+            key_edit(
+                &stretched,
+                &KeyEdit::Stretch {
+                    factor: 1.5,
+                    about_ms: 0
+                },
+                &picks
+            ),
+            "rect1.stretch_keys(1.5, \"x\", \"y\", about=0.0, at=[0.0, 0.5])"
+        );
+    }
+
+    #[test]
+    fn a_key_added_here_reads_as_key() {
+        assert_eq!(
+            key_here(&ElementId::new("rect", 1), Property::X, 300),
+            "rect1.key(\"x\", at=0.3)"
+        );
+    }
+
+    #[test]
+    fn a_negative_shift_keeps_its_sign() {
+        assert_eq!(
+            key_edit(
+                &scene(),
+                &KeyEdit::Shift { by_ms: -500 },
+                &[pick(1, Property::X, 1000)]
+            ),
+            "rect1.shift_keys(-0.5, \"x\", at=1.0)"
+        );
     }
 }
 

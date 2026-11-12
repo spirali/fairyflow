@@ -1,15 +1,21 @@
-import { ArrowLineLeftIcon, ArrowLineRightIcon, PlayIcon, StopIcon } from "@phosphor-icons/react";
-import { type PointerEvent, useRef } from "react";
+import {
+  ArrowLineLeftIcon,
+  ArrowLineRightIcon,
+  ArrowsOutLineHorizontalIcon,
+  HourglassMediumIcon,
+  PlayIcon,
+  ScissorsIcon,
+  StopIcon,
+} from "@phosphor-icons/react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
-import { TRACK_END_MARGIN, Tracks } from "./Tracks";
+import { LABEL_WIDTH, TRACK_END_MARGIN, Tracks } from "./Tracks";
+import { type TimelineView, fit, follow, pan, rulerStep, zoom } from "./timelineView";
 
 const FRAMES_PER_SECOND = 30;
 const RECORDING = "oklch(0.72 0.14 25)";
 const HINT = "oklch(0.82 0.11 80)";
-/** A segment with no animation still needs a ruler to show. */
-const SHORTEST_RULER_MS = 1000;
-const LABEL_WIDTH = 150;
 
 function TransportButton({
   label,
@@ -47,6 +53,52 @@ function pad(frame: number): string {
   return String(frame).padStart(3, "0");
 }
 
+/** The Wait and Remove time controls (feature 013, US6): an amount, then two buttons. */
+function TimeControls() {
+  const amount = useEditor((s) => s.timeAmount);
+  const ms = Math.round((Number.isFinite(amount) ? amount : 0) * 1000);
+  const iconButton =
+    "grid h-[24px] w-[24px] place-items-center rounded-[4px] text-neutral-300 hover:bg-neutral-800 disabled:opacity-40";
+  return (
+    <div className="mr-1 flex items-center gap-1">
+      <label className="flex h-[24px] items-center rounded-[4px] border border-divider pr-[5px] font-mono text-[11px] text-neutral-200">
+        <input
+          aria-label="Time to insert or remove, in seconds"
+          data-testid="time-amount"
+          type="number"
+          min={0.1}
+          step={0.1}
+          value={amount}
+          onChange={(event) => useEditor.setState({ timeAmount: Number(event.target.value) })}
+          onKeyDown={(event) => event.stopPropagation()}
+          className="w-[38px] bg-transparent pl-[5px] text-right outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+        />
+        s
+      </label>
+      <button
+        type="button"
+        aria-label="Wait"
+        title="Wait (insert time at the playhead)"
+        disabled={ms <= 0}
+        onClick={() => send({ type: "insert_time", ms })}
+        className={iconButton}
+      >
+        <HourglassMediumIcon size={14} />
+      </button>
+      <button
+        type="button"
+        aria-label="Remove time"
+        title="Remove time from the playhead"
+        disabled={ms <= 0}
+        onClick={() => send({ type: "remove_time", ms })}
+        className={iconButton}
+      >
+        <ScissorsIcon size={14} />
+      </button>
+    </div>
+  );
+}
+
 export function TimelinePanel() {
   const segment = useEditor((s) => s.segments[s.currentSegment]);
   const current = useEditor((s) => s.currentSegment);
@@ -55,22 +107,81 @@ export function TimelinePanel() {
   const ms = useEditor((s) => s.geometry?.ms ?? 0);
   const playing = useEditor((s) => s.geometry?.playing ?? false);
   const ruler = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const scrubbing = useRef(false);
 
   const duration = segment?.duration_ms ?? 0;
-  const length = Math.max(duration, SHORTEST_RULER_MS);
+  const [view, setView] = useState<TimelineView>(() => fit(duration));
+  // A new segment, or a fitted view whose segment changed length, fits again (FR-016).
+  const segmentId = segment?.id;
+  useEffect(() => {
+    setView(fit(duration));
+  }, [segmentId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setView((current) => (current.fitted ? fit(duration) : pan(current, 0, duration)));
+  }, [duration]);
+  // While playing, a zoomed view pages to follow the playhead (FR-017).
+  useEffect(() => {
+    if (playing) setView((current) => follow(current, ms, duration));
+  }, [playing, ms, duration]);
+
+  // Ctrl+wheel zooms about the pointer; a horizontal or Shift+wheel pans (research R-12).
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      const box = ruler.current?.getBoundingClientRect();
+      if (!box) return;
+      if (event.ctrlKey) {
+        event.preventDefault();
+        setView((current) => {
+          const fraction = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+          const anchor = current.fromMs + fraction * (current.toMs - current.fromMs);
+          return zoom(current, anchor, event.deltaY < 0 ? 1.25 : 0.8, duration);
+        });
+      } else if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+        event.preventDefault();
+        const delta = event.shiftKey && event.deltaX === 0 ? event.deltaY : event.deltaX;
+        setView((current) => pan(current, (delta / box.width) * (current.toMs - current.fromMs), duration));
+      }
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [duration]);
+
+  // The ruler's width, measured on resize rather than read on every (playback) render.
+  const [rulerWidth, setRulerWidth] = useState(600);
+  useEffect(() => {
+    const element = ruler.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setRulerWidth(element.clientWidth));
+    observer.observe(element);
+    setRulerWidth(element.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+
+  const length = view.toMs - view.fromMs;
   const playheadColor = record ? RECORDING : "var(--color-neutral-400)";
 
   const seekTo = (event: PointerEvent<HTMLDivElement>) => {
     if (!segment || !ruler.current) return;
     const box = ruler.current.getBoundingClientRect();
     const fraction = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-    send({ type: "seek", segment: segment.id, ms: Math.round(fraction * length) });
+    send({ type: "seek", segment: segment.id, ms: Math.round(view.fromMs + fraction * length) });
   };
 
-  const seconds = Math.ceil(length / 1000);
+  const step = rulerStep(view, Math.max(1, rulerWidth));
+  const ticks: number[] = [];
+  for (let t = Math.ceil(view.fromMs / step) * step; t <= view.toMs + 0.5; t += step) ticks.push(t);
+  const tickLabel = (t: number) =>
+    step >= 500 ? `${Number((t / 1000).toFixed(1))}s` : `f${Math.round((t * FRAMES_PER_SECOND) / 1000)}`;
   return (
-    <section data-panel="Timeline" data-docs-region="timeline" className="flex min-h-0 flex-1 flex-col bg-surface">
+    <section
+      data-panel="Timeline"
+      data-docs-region="timeline"
+      className="flex min-h-0 flex-1 flex-col bg-surface"
+      onPointerDownCapture={() => useEditor.getState().setFocusArea("timeline")}
+    >
       <header className="flex h-[36px] shrink-0 items-center gap-2 px-[10px]">
         <span className="font-medium text-neutral-100">Timeline</span>
         <span data-testid="timeline-segment" className="text-neutral-500">
@@ -97,6 +208,19 @@ export function TimelinePanel() {
           </span>
         )}
         <div className="ml-auto flex items-center gap-1">
+          <TimeControls />
+          <button
+            type="button"
+            aria-label="Fit segment"
+            title="Fit segment"
+            data-fitted={view.fitted || undefined}
+            onClick={() => setView(fit(duration))}
+            className={`mr-1 grid h-[24px] w-[24px] place-items-center rounded-[4px] hover:bg-neutral-800 ${
+              view.fitted ? "text-neutral-400" : "text-accent-200"
+            }`}
+          >
+            <ArrowsOutLineHorizontalIcon size={14} />
+          </button>
           <TransportButton label="Segment start" onClick={() => send({ type: "go_edge", end: false })}>
             <ArrowLineLeftIcon size={13} />
           </TransportButton>
@@ -130,7 +254,7 @@ export function TimelinePanel() {
           </span>
         </div>
       </header>
-      <div className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <div ref={scroller} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         <div
           className="grid h-[18px]"
           style={{
@@ -155,27 +279,46 @@ export function TimelinePanel() {
               scrubbing.current = false;
             }}
           >
-            {Array.from({ length: seconds + 1 }, (_, second) => (
-              <span
-                key={second}
-                className="absolute top-0"
-                style={{ left: `${((second * 1000) / length) * 100}%` }}
-              >
-                {second}s
+            {ticks.map((t) => (
+              <span key={t} className="absolute top-0" style={{ left: `${((t - view.fromMs) / length) * 100}%` }}>
+                {tickLabel(t)}
               </span>
             ))}
           </div>
         </div>
-        <Tracks length={length} />
+        <Tracks fromMs={view.fromMs} toMs={view.toMs} />
         <div
           className="pointer-events-none absolute top-0 bottom-0"
           style={{ left: LABEL_WIDTH, right: TRACK_END_MARGIN }}
         >
+          {/* The segment's end: a line, the time after it shaded, and an "end" tag (design addendum). */}
+          {duration > view.fromMs && duration < view.toMs && (
+            <>
+              <div
+                data-testid="segment-end"
+                data-ms={duration}
+                className="absolute top-0 bottom-0 w-px bg-neutral-500"
+                style={{ left: `${((duration - view.fromMs) / length) * 100}%` }}
+              >
+                <span className="absolute top-0 left-[3px] font-mono text-[9.5px] leading-[18px] text-neutral-400">
+                  end
+                </span>
+              </div>
+              <div
+                className="absolute top-[18px] right-0 bottom-0 bg-neutral-900/50"
+                style={{ left: `${((duration - view.fromMs) / length) * 100}%` }}
+              />
+            </>
+          )}
           <div
             data-testid="playhead"
             data-recording={record || undefined}
             className="absolute top-0 bottom-0 w-[1.5px]"
-            style={{ left: `${(ms / length) * 100}%`, background: playheadColor }}
+            style={{
+              left: `${((ms - view.fromMs) / length) * 100}%`,
+              background: playheadColor,
+              display: ms < view.fromMs - 1 || ms > view.toMs + 1 ? "none" : undefined,
+            }}
           >
             <div className="absolute top-0 left-[-4px] h-[9px] w-[9px]" style={{ background: playheadColor }} />
           </div>

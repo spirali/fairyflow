@@ -17,8 +17,9 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 function deleteFocused(): void {
-  const { focusArea, currentScene, nodeEdit } = useEditor.getState();
-  if (focusArea === "scenes") send({ type: "delete_scene", id: currentScene });
+  const { focusArea, currentScene, nodeEdit, keySelection } = useEditor.getState();
+  if (focusArea === "timeline" && keySelection.length > 0) send({ type: "key_delete", picks: keySelection });
+  else if (focusArea === "scenes") send({ type: "delete_scene", id: currentScene });
   else if (nodeEdit) send({ type: "node_command", command: "delete" });
   else send({ type: "delete_selection" });
 }
@@ -125,7 +126,7 @@ export function useShortcuts(): void {
         send({ type: "node_command", command: "toggle_smooth" });
       else if (key === "enter" && enterKey()) handled = true;
       else if (key === "escape" && escapeKey()) handled = true;
-      else if (key === "delete") deleteFocused();
+      else if (key === "delete" || (key === "backspace" && editor.focusArea === "timeline")) deleteFocused();
       else if (key === "f2") startRename();
       else handled = timelineKey(event);
 

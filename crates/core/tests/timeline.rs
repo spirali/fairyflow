@@ -470,3 +470,113 @@ fn other_opacity_animation_is_custom_and_refused() {
         Err(OpError::InvalidRelation(_))
     ));
 }
+
+#[test]
+fn times_round_to_whole_frames_and_never_below_zero() {
+    use ff2_core::timeline::round_to_frame;
+    assert_eq!(round_to_frame(0.0), 0);
+    assert_eq!(round_to_frame(16.0), 0);
+    assert_eq!(round_to_frame(17.0), 33);
+    assert_eq!(round_to_frame(1000.0), 1000);
+    assert_eq!(round_to_frame(1010.0), 1000);
+    assert_eq!(round_to_frame(-40.0), 0);
+    assert_eq!(round_to_frame(f64::NAN), 0);
+}
+
+fn x_keys(document: &Document) -> Vec<(u32, f64)> {
+    document
+        .scene(&id())
+        .unwrap()
+        .element(&ElementId::new("rect", 1))
+        .unwrap()
+        .track(Property::X)
+        .unwrap()
+        .iter()
+        .map(|k| (k.at, k.v.as_number().unwrap()))
+        .collect()
+}
+
+fn moving() -> Document {
+    one_segment(vec![
+        rect(1).with_track(Property::X, vec![key(1, 0, 0.0), key(1, 1000, 100.0)]),
+    ])
+}
+
+#[test]
+fn inserting_time_at_the_end_makes_the_segment_longer() {
+    use ff2_core::timeline::insert_time;
+    let mut doc = moving();
+    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 1000.0, 500.0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (1000, 100.0)]);
+    assert_eq!(doc.scene(&id()).unwrap().durations(), vec![1500]);
+}
+
+#[test]
+fn inserting_time_in_a_motion_pauses_it() {
+    use ff2_core::timeline::insert_time;
+    let mut doc = moving();
+    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 500.0, 500.0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (500, 50.0), (1500, 100.0)]);
+    assert_eq!(doc.scene(&id()).unwrap().durations(), vec![1500]);
+    assert_eq!(doc.scene(&id()).unwrap().segments()[0].min_ms(), None);
+}
+
+#[test]
+fn inserting_time_on_a_key_leaves_it_in_place() {
+    use ff2_core::timeline::insert_time;
+    let mut doc = one_segment(vec![rect(1).with_track(
+        Property::X,
+        vec![key(1, 0, 0.0), key(1, 500, 50.0), key(1, 1000, 100.0)],
+    )]);
+    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 500.0, 300.0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (500, 50.0), (1300, 100.0)]);
+}
+
+#[test]
+fn inserting_time_leaves_other_segments_alone() {
+    use ff2_core::timeline::insert_time;
+    let mut doc = two_segments(vec![
+        rect(1).with_track(Property::X, vec![key(1, 0, 0.0), key(2, 800, 100.0)]),
+    ]);
+    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 0.0, 400.0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (800, 100.0)]);
+    assert_eq!(doc.scene(&id()).unwrap().durations(), vec![400, 800]);
+}
+
+#[test]
+fn removing_time_deletes_keys_inside_and_moves_later_ones() {
+    use ff2_core::timeline::remove_time;
+    let mut doc = one_segment(vec![rect(1).with_track(
+        Property::X,
+        vec![key(1, 0, 0.0), key(1, 500, 50.0), key(1, 1000, 100.0)],
+    )]);
+    let ops = remove_time(doc.scene(&id()).unwrap(), 0, 200.0, 600.0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (400, 100.0)]);
+}
+
+#[test]
+fn removing_time_stops_at_the_segment_end_and_undoes_a_wait() {
+    use ff2_core::timeline::{insert_time, remove_time};
+    let mut doc = moving();
+    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 1000.0, 500.0).unwrap();
+    apply(&mut doc, ops);
+    let ops = remove_time(doc.scene(&id()).unwrap(), 0, 1000.0, 5000.0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(doc.scene(&id()).unwrap().durations(), vec![1000]);
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (1000, 100.0)]);
+}
+
+#[test]
+fn removing_time_with_nothing_after_the_playhead_is_refused() {
+    use ff2_core::timeline::remove_time;
+    let doc = moving();
+    assert_eq!(
+        remove_time(doc.scene(&id()).unwrap(), 0, 1000.0, 500.0),
+        Err(OpError::NoTimeToRemove)
+    );
+}

@@ -1,4 +1,6 @@
 import {
+  CaretDownIcon,
+  CaretRightIcon,
   BezierCurveIcon,
   BoundingBoxIcon,
   CircleIcon,
@@ -203,6 +205,20 @@ function Row({ node, style }: NodeRendererProps<TreeRow>) {
             : "text-neutral-500"
       }`}
     >
+      {row.children.length > 0 && (
+        <button
+          type="button"
+          aria-label={node.isOpen ? `Collapse ${row.name ?? row.id}` : `Expand ${row.name ?? row.id}`}
+          data-tree-toggle={row.id}
+          onClick={(event) => {
+            event.stopPropagation();
+            node.toggle();
+          }}
+          className="-mr-1 grid h-[16px] w-[12px] shrink-0 place-items-center text-neutral-500"
+        >
+          {node.isOpen ? <CaretDownIcon size={10} /> : <CaretRightIcon size={10} />}
+        </button>
+      )}
       <KindIcon size={14} className="shrink-0" />
       {node.isEditing ? (
         <InlineRename
@@ -253,6 +269,23 @@ export function ElementTree() {
       void api.current?.edit(renameError.id);
   }, [renameError]);
 
+  // Open and closed groups are shared with the timeline (feature 013, R-10).
+  const collapsed = useEditor((s) => s.treeCollapsed);
+  useEffect(() => {
+    const walk = (rows: TreeRow[]) => {
+      for (const row of rows) {
+        if (row.children.length === 0) continue;
+        const node = api.current?.get(row.id);
+        if (node) {
+          if (collapsed.has(row.id) && node.isOpen) node.close();
+          else if (!collapsed.has(row.id) && !node.isOpen) node.open();
+        }
+        walk(row.children);
+      }
+    };
+    walk(tree);
+  }, [collapsed, tree]);
+
   const last = selection[selection.length - 1];
   useEffect(() => {
     if (last) api.current?.scrollTo(last);
@@ -290,6 +323,17 @@ export function ElementTree() {
           disableDrop
           disableMultiSelection
           openByDefault
+          initialOpenState={Object.fromEntries([...collapsed].map((id) => [id, false]))}
+          onToggle={(id) => {
+            const node = api.current?.get(id);
+            if (!node) return;
+            const current = useEditor.getState().treeCollapsed;
+            if (node.isOpen === !current.has(id)) return;
+            const next = new Set(current);
+            if (node.isOpen) next.delete(id);
+            else next.add(id);
+            useEditor.setState({ treeCollapsed: next });
+          }}
           onRename={({ id, name }) => {
             useEditor.setState({ pendingRename: { target: "element", id, name } });
             send({ type: "rename_element", id, name: name || null });

@@ -78,6 +78,12 @@ pub enum Op {
         id: SegmentId,
         name: Option<String>,
     },
+    /// Sets a segment's own length, so it can end after its latest key.
+    SetSegmentLength {
+        scene: SceneId,
+        id: SegmentId,
+        min_ms: Option<u32>,
+    },
     InsertScene {
         index: usize,
         scene: Scene,
@@ -166,6 +172,13 @@ pub enum OpError {
     InvalidKey(String),
     #[error("the keys of {0} are out of order")]
     KeysOutOfOrder(String),
+    /// A keyframe edit named a key that does not exist; the text says which.
+    #[error("{0}")]
+    UnknownKey(String),
+    #[error("two {0} keyframes would fall on one frame")]
+    KeysWouldMerge(String),
+    #[error("there is no time after the playhead to remove")]
+    NoTimeToRemove,
     #[error("this change cannot be previewed")]
     NotPreviewable,
     #[error("the document cannot be changed while prologue.py loads")]
@@ -187,7 +200,8 @@ impl Op {
             | Op::SetTrack { scene, .. }
             | Op::InsertSegment { scene, .. }
             | Op::RemoveSegment { scene, .. }
-            | Op::RenameCue { scene, .. } => Some(scene),
+            | Op::RenameCue { scene, .. }
+            | Op::SetSegmentLength { scene, .. } => Some(scene),
             Op::InsertScene { scene, .. } | Op::ReplaceScene { scene } => Some(scene.id()),
             Op::RemoveScene { id }
             | Op::MoveScene { id, .. }
@@ -213,6 +227,7 @@ impl Op {
                 | Op::InsertSegment { .. }
                 | Op::RemoveSegment { .. }
                 | Op::RenameCue { .. }
+                | Op::SetSegmentLength { .. }
                 | Op::ReplaceScene { .. }
                 | Op::SetSceneBackground { .. }
         )
@@ -516,6 +531,17 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
                 name: previous,
             })
         }
+        Op::SetSegmentLength { id, min_ms, .. } => {
+            let index = scene
+                .segment_index(&id)
+                .ok_or_else(|| OpError::UnknownSegment(id.to_string()))?;
+            let previous = std::mem::replace(&mut scene.segments[index].min_ms, min_ms);
+            Ok(Op::SetSegmentLength {
+                scene: scene_id,
+                id,
+                min_ms: previous,
+            })
+        }
         _ => Err(OpError::NotPreviewable),
     }
 }
@@ -665,7 +691,8 @@ impl Document {
             | Op::SetTrack { .. }
             | Op::InsertSegment { .. }
             | Op::RemoveSegment { .. }
-            | Op::RenameCue { .. } => {
+            | Op::RenameCue { .. }
+            | Op::SetSegmentLength { .. } => {
                 let index = self.scene_index(op.scene().expect("element ops name a scene"))?;
                 apply_element_op(&mut self.scenes[index], op)
             }

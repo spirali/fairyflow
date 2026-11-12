@@ -12,6 +12,8 @@ mod gesture;
 pub mod image_reload;
 pub mod import;
 pub mod instance;
+mod key_commands;
+mod key_gesture;
 mod layout;
 pub mod layout_actions;
 pub mod layout_overlay;
@@ -22,6 +24,8 @@ pub mod panel;
 mod panel_gesture;
 mod path_ends;
 pub mod playback;
+pub mod present;
+pub mod present_protocol;
 pub mod project_files;
 pub mod properties;
 pub mod protocol;
@@ -153,7 +157,18 @@ async fn run_session<B: ConsoleBackend>(
 ) {
     let render_events = events.clone();
     let renderer = render_worker::spawn(move |frame| {
-        let _ = render_events.send(Event::Rendered(frame));
+        let _ = render_events.send(Event::Rendered {
+            target: ws::FrameTarget::Editor,
+            frame,
+        });
+    });
+    // The present window has its own worker, so it and the editor never wait for each other.
+    let present_events = events.clone();
+    let present_renderer = render_worker::spawn(move |frame| {
+        let _ = present_events.send(Event::Rendered {
+            target: ws::FrameTarget::Present,
+            frame,
+        });
     });
     // One watch for project files and image files, as such watches are scarce.
     let mut image_watcher = match ff2_project::watcher::ImageWatcher::with_project(
@@ -197,11 +212,12 @@ async fn run_session<B: ConsoleBackend>(
 
     let interrupter = backend.interrupter();
     let console_events = events.clone();
-    let console = spawn_console(backend, move |reply| {
+    let (console, console_done) = spawn_console(backend, move |reply| {
         let _ = console_events.send(Event::Console(reply));
     });
 
     let mut client: Option<(u64, mpsc::UnboundedSender<Outgoing>)> = None;
+    let mut present: Option<(u64, mpsc::UnboundedSender<Outgoing>)> = None;
 
     loop {
         tokio::select! {
@@ -218,19 +234,40 @@ async fn run_session<B: ConsoleBackend>(
             _ = sleep_until(session.timeline_deadline()) => {
                 session.timeline_tick(Instant::now());
             }
+            _ = sleep_until(session.present_deadline()) => {
+                session.present_tick(Instant::now());
+            }
             event = received.recv() => {
                 let Some(event) = event else { break };
                 match event {
-                    Event::Connected { connection, sender } => {
+                    Event::Connected { connection, role: ws::Role::Editor, sender } => {
                         if let Some((_, previous)) = client.take() {
                             let _ = previous.send(encode(&ServerMessage::SessionReplaced));
                         }
                         client = Some((connection, sender));
                         session.client_connected();
                     }
+                    Event::Connected { connection, role: ws::Role::Present, sender } => {
+                        if let Some((_, previous)) = present.take() {
+                            let _ = previous.send(ws::encode_present(
+                                &present_protocol::PresentServerMessage::SessionReplaced,
+                            ));
+                        }
+                        present = Some((connection, sender));
+                        session.present_connected();
+                    }
                     Event::Disconnected { connection } => {
                         if client.as_ref().is_some_and(|(id, _)| *id == connection) {
                             client = None;
+                        }
+                        if present.as_ref().is_some_and(|(id, _)| *id == connection) {
+                            present = None;
+                            session.present_disconnected();
+                        }
+                    }
+                    Event::Present { connection, message } => {
+                        if present.as_ref().is_some_and(|(id, _)| *id == connection) {
+                            session.handle_present(message);
                         }
                     }
                     Event::Client { connection, message } => {
@@ -238,8 +275,13 @@ async fn run_session<B: ConsoleBackend>(
                             session.handle(message);
                         }
                     }
-                    Event::Rendered(frame) => {
+                    Event::Rendered { target: ws::FrameTarget::Editor, frame } => {
                         if let Some((_, sender)) = &client {
+                            let _ = sender.send(Outgoing::Frame(frame));
+                        }
+                    }
+                    Event::Rendered { target: ws::FrameTarget::Present, frame } => {
+                        if let Some((_, sender)) = &present {
                             let _ = sender.send(Outgoing::Frame(frame));
                         }
                     }
@@ -302,6 +344,17 @@ async fn run_session<B: ConsoleBackend>(
                 renderer.send(job).expect("the render worker is running");
             }
         }
+        if let Some((_, sender)) = &present {
+            let job = session.next_present_render();
+            for message in session.take_present_outbound() {
+                let _ = sender.send(ws::encode_present(&message));
+            }
+            if let Some(job) = job {
+                present_renderer
+                    .send(job)
+                    .expect("the present render worker is running");
+            }
+        }
     }
     if let Err(error) = session.flush() {
         eprintln!("could not save: {error}");
@@ -310,18 +363,36 @@ async fn run_session<B: ConsoleBackend>(
         // Returning to Python would wait for the command that is still running.
         std::process::exit(0);
     }
+    // The console thread runs Python. Returning while it is still inside (for example, still
+    // starting when a stop signal arrives at once) would let Python shut down under it, which
+    // aborts the process, so it is given a moment to finish first.
+    drop(console);
+    if console_done
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .is_err()
+    {
+        std::process::exit(0);
+    }
 }
 
+/// Starts the console thread. The receiver hears when the thread has finished, after the
+/// sender is dropped.
 fn spawn_console<B: ConsoleBackend>(
     mut backend: B,
     deliver: impl Fn(console::ConsoleReply) + Send + 'static,
-) -> std::sync::mpsc::Sender<ConsoleJob> {
+) -> (
+    std::sync::mpsc::Sender<ConsoleJob>,
+    std::sync::mpsc::Receiver<()>,
+) {
     let (sender, receiver) = std::sync::mpsc::channel::<ConsoleJob>();
+    let (done, finished) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         backend.start();
         while let Ok(job) = receiver.recv() {
             deliver(backend.handle(job));
         }
+        drop(backend);
+        let _ = done.send(());
     });
-    sender
+    (sender, finished)
 }

@@ -6,8 +6,8 @@ use crate::console::ConsoleControl;
 use crate::echo;
 use crate::playback::{Tick, Timeline};
 use crate::protocol::{
-    ClientMessage, ConsoleLineKind, ElementBounds, NoticeAction, NoticeLevel, SceneRow, SegmentRow,
-    ServerMessage, TrackRow, TreeRow,
+    ClientMessage, ConsoleLineKind, ElementBounds, KeyInfo, NoticeAction, NoticeLevel, SceneRow,
+    SegmentRow, ServerMessage, TrackRow, TreeRow,
 };
 use crate::render_worker::RenderJob;
 use ff2_core::eval::Diagnostic;
@@ -87,6 +87,9 @@ pub struct Session {
     pub(crate) pick_mode: bool,
     /// A live preview from the properties panel (research R-02).
     pub(crate) panel_gesture: Option<crate::panel_gesture::PanelGesture>,
+    pub(crate) key_gesture: Option<crate::key_gesture::KeyGesture>,
+    /// The present window's place in the talk (feature 013).
+    pub(crate) present: crate::present::PresentSession,
     /// A committed panel change shown at once while its console command runs (research R-14).
     pub(crate) panel_pending: Option<Scene>,
     /// The open popover's dry run (research R-12).
@@ -131,6 +134,15 @@ fn shown_kind(kind: &ff2_core::model::ElementKind) -> &'static str {
             None => "group",
         },
         other => other.name(),
+    }
+}
+
+/// A key's value, short enough for a tooltip.
+fn key_value_label(value: &ff2_core::Value) -> String {
+    match value {
+        ff2_core::Value::Number(n) => crate::panel::number(n.to_f64()),
+        ff2_core::Value::Color(c) => c.to_string(),
+        ff2_core::Value::Shape(shape) => format!("{} nodes", shape.nodes().len()),
     }
 }
 
@@ -219,6 +231,8 @@ impl Session {
             sent_properties: None,
             pick_mode: false,
             panel_gesture: None,
+            key_gesture: None,
+            present: crate::present::PresentSession::default(),
             panel_pending: None,
             dry: Default::default(),
             next_server_request: 0,
@@ -292,6 +306,7 @@ impl Session {
         self.sent_properties = None;
         self.pick_mode = false;
         self.panel_gesture = None;
+        self.key_gesture = None;
         self.editor = None;
         self.thumbnails_reset();
         self.publish_state();
@@ -431,6 +446,40 @@ impl Session {
             ClientMessage::RenameCue { segment, name } => self.rename_cue(&segment, name),
             ClientMessage::DeleteCue { segment } => self.delete_cue(&segment),
             ClientMessage::SetLifetime { id, from, to } => self.set_lifetime(&id, from, to),
+            ClientMessage::KeyEase { picks, ease } => self.key_ease(&picks, &ease),
+            ClientMessage::KeyDelete { picks } => self.key_delete(&picks),
+            ClientMessage::KeyAddHere {
+                element,
+                property,
+                segment,
+                ms,
+            } => self.key_add_here(&element, &property, &segment, ms),
+            ClientMessage::TrackClear { element, property } => {
+                self.track_clear(&element, &property)
+            }
+            ClientMessage::KeyHoldHere {
+                element,
+                property,
+                segment,
+                ms,
+            } => self.key_hold_here(&element, &property, &segment, ms),
+            ClientMessage::InsertTime { ms } => self.change_time(true, ms),
+            ClientMessage::RemoveTime { ms } => self.change_time(false, ms),
+            ClientMessage::KeyGestureBegin {
+                kind,
+                picks,
+                about_ms,
+            } => self.key_gesture_begin(&kind, &picks, about_ms),
+            ClientMessage::KeyGestureUpdate { by_ms, factor } => {
+                self.key_gesture_update(by_ms, factor)
+            }
+            ClientMessage::KeyGestureEnd => self.key_gesture_end(),
+            ClientMessage::Present { from } => {
+                let segment = self.timeline.index();
+                self.present
+                    .start(&self.document, from, &self.current_scene, segment);
+            }
+            ClientMessage::KeyGestureCancel => self.key_gesture_cancel(),
             ClientMessage::BornHere { fade } => self.born_here(fade),
             ClientMessage::NewDrawing { name, w, h } => self.new_drawing(name, w, h),
             ClientMessage::ConfirmProgramAnswer { request, allow } => {
@@ -756,9 +805,10 @@ impl Session {
     // ---- rendering ------------------------------------------------------
 
     pub(crate) fn displayed_scene(&self) -> &Scene {
-        self.panel_gesture
+        self.key_gesture
             .as_ref()
             .and_then(|g| g.preview.as_ref())
+            .or_else(|| self.panel_gesture.as_ref().and_then(|g| g.preview.as_ref()))
             .or(self.panel_pending.as_ref())
             .or(self.dry.preview.as_ref())
             .or_else(|| self.gesture.as_ref().and_then(|g| g.preview.as_ref()))
@@ -937,6 +987,7 @@ impl Session {
         self.settle_current_scene();
         self.publish_state();
         self.request_frame();
+        self.present.document_changed(&self.document);
         if transaction
             .ops
             .iter()
@@ -944,6 +995,7 @@ impl Session {
         {
             self.refresh_context();
             self.force_full_frame();
+            self.present.force_full();
         }
     }
 
@@ -1145,6 +1197,7 @@ fn stops_playback(message: &ClientMessage) -> bool {
             | ClientMessage::Back
             | ClientMessage::Select { .. }
             | ClientMessage::SetRecord { .. }
+            | ClientMessage::Present { .. }
     )
 }
 
@@ -1163,6 +1216,14 @@ fn editing_request(message: &ClientMessage) -> Option<&'static str> {
         ClientMessage::RenameCue { .. } => "rename_cue",
         ClientMessage::DeleteCue { .. } => "delete_cue",
         ClientMessage::SetLifetime { .. } => "set_lifetime",
+        ClientMessage::KeyEase { .. } => "key_ease",
+        ClientMessage::KeyDelete { .. } => "key_delete",
+        ClientMessage::KeyAddHere { .. } => "key_add_here",
+        ClientMessage::TrackClear { .. } => "track_clear",
+        ClientMessage::KeyHoldHere { .. } => "key_hold_here",
+        ClientMessage::InsertTime { .. } => "insert_time",
+        ClientMessage::RemoveTime { .. } => "remove_time",
+        ClientMessage::KeyGestureBegin { .. } => "key_gesture",
         ClientMessage::BornHere { .. } => "born_here",
         ClientMessage::NewDrawing { .. } => "new_drawing",
         ClientMessage::NodeCommand { .. } => "node_command",
@@ -1174,7 +1235,7 @@ fn editing_request(message: &ClientMessage) -> Option<&'static str> {
     })
 }
 
-fn changed_regions(
+pub(crate) fn changed_regions(
     resolved: &ResolvedScene,
     previous: &ResolvedScene,
     scale: f64,
@@ -1262,31 +1323,118 @@ impl Session {
             .expect("the current scene exists")
     }
 
-    fn track_rows(&self) -> Vec<TrackRow> {
-        let scene = self.current();
-        let segment = scene.segments()[self.timeline.index()].id();
+    pub(crate) fn track_rows(&self) -> Vec<TrackRow> {
+        let scene = self.displayed_scene();
+        let index = self.timeline.index().min(scene.segments().len() - 1);
+        let segment = scene.segments()[index].id().clone();
         let mut rows = Vec::new();
-        scene.walk(&mut |e| {
-            if !self.selection.is_empty() && !self.selection.contains(e.id()) {
-                return;
-            }
-            for (property, track) in e.tracks() {
-                let keys: Vec<u32> = track
+        for element in scene.elements() {
+            self.collect_track_rows(
+                scene, element, None, 0, true, false, index, &segment, &mut rows,
+            );
+        }
+        rows
+    }
+
+    /// Rows for `element` and its descendants: shown when nothing is selected, or when the
+    /// element or one of its ancestors is selected.
+    #[allow(clippy::too_many_arguments)]
+    fn collect_track_rows(
+        &self,
+        scene: &Scene,
+        element: &Element,
+        parent: Option<&ElementId>,
+        depth: u32,
+        parent_alive: bool,
+        ancestor_selected: bool,
+        index: usize,
+        segment: &ff2_core::SegmentId,
+        rows: &mut Vec<TrackRow>,
+    ) {
+        let (first, last) = scene.lifetime_range(element.lifetime());
+        let alive = parent_alive && (first..=last).contains(&index);
+        let selected = ancestor_selected || self.selection.contains(element.id());
+        if self.selection.is_empty() || selected {
+            for (property, track) in element.tracks() {
+                let keys: Vec<KeyInfo> = track
                     .iter()
                     .filter(|k| &k.seg == segment)
-                    .map(|k| k.at)
+                    .map(|k| KeyInfo {
+                        at: k.at,
+                        ease: crate::echo::ease_label(k.ease).to_string(),
+                        value: key_value_label(&k.v),
+                    })
                     .collect();
-                if !keys.is_empty() {
+                // A selected element's animated properties show even where they have no keys
+                // here, so a key can be added in any segment, an empty one included (FR-018).
+                if !keys.is_empty() || (selected && !self.selection.is_empty() && !track.is_empty())
+                {
                     rows.push(TrackRow {
-                        element: e.id().to_string(),
-                        label: e.name().unwrap_or(e.id().as_str()).to_string(),
+                        element: element.id().to_string(),
+                        label: element.name().unwrap_or(element.id().as_str()).to_string(),
                         property: property.name().to_string(),
+                        parent: parent.map(ToString::to_string),
+                        depth,
+                        alive,
                         keys,
                     });
                 }
             }
-        });
-        rows
+        }
+        for child in element.children() {
+            self.collect_track_rows(
+                scene,
+                child,
+                Some(element.id()),
+                depth + 1,
+                alive,
+                selected,
+                index,
+                segment,
+                rows,
+            );
+        }
+    }
+
+    // ---- present window (feature 013) ---------------------------------
+
+    pub fn present_connected(&mut self) {
+        self.present.connected();
+    }
+
+    pub fn present_disconnected(&mut self) {
+        self.present.disconnected();
+    }
+
+    pub fn handle_present(&mut self, message: crate::present_protocol::PresentClientMessage) {
+        self.present.handle(&self.document, message, Instant::now());
+    }
+
+    pub fn present_deadline(&self) -> Option<Instant> {
+        self.present.deadline()
+    }
+
+    pub fn present_tick(&mut self, now: Instant) {
+        self.present.tick(&self.document, now);
+    }
+
+    pub fn take_present_outbound(&mut self) -> Vec<crate::present_protocol::PresentServerMessage> {
+        self.present.take_outbound(&self.document)
+    }
+
+    pub fn next_present_render(&mut self) -> Option<RenderJob> {
+        let context = self.context.clone();
+        self.present.next_render(&self.document, &context)
+    }
+
+    /// The present window's state, for tests.
+    pub fn present(&self) -> &crate::present::PresentSession {
+        &self.present
+    }
+
+    /// The present window's state, for tests that drive its clock.
+    pub fn present_mut(&mut self) -> (&mut crate::present::PresentSession, &Document) {
+        (&mut self.present, &self.document)
     }
 
     pub fn timeline_deadline(&self) -> Option<Instant> {

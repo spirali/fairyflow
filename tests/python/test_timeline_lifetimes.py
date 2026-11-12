@@ -72,7 +72,7 @@ def test_born_here_adds_a_fade_as_opacity_keys(four):
     four.ok("playhead.go(2)")
     four.ok("r.born_here()")
     assert four.value("r.born") == "2"
-    assert four.value("r.keys('opacity')") == "[(2, 0.0, 0, 'linear'), (2, 0.3, 1, 'ease-in-out')]"
+    assert four.value("r.keys('opacity')") == "[(2, 0.0, 0, 'ease-in-out'), (2, 0.3, 1, 'ease-in-out')]"
     four.ok("undo()")
     assert four.value("r.born") == "None"
     assert four.value("r.keys('opacity')") == "[]"

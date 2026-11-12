@@ -17,6 +17,7 @@ import type { Tool } from "./generated/Tool";
 import type { AssetFile } from "./generated/AssetFile";
 import type { BirthBadge } from "./generated/BirthBadge";
 import type { TrackRow } from "./generated/TrackRow";
+import type { KeyPickRow } from "./generated/KeyPickRow";
 import type { TreeRow } from "./generated/TreeRow";
 import type { PanelTab } from "./generated/PanelTab";
 import type { ProjectFile } from "./generated/ProjectFile";
@@ -27,7 +28,7 @@ export interface LogLine {
   text: string;
 }
 
-export type FocusArea = "canvas" | "tree" | "scenes";
+export type FocusArea = "canvas" | "tree" | "scenes" | "timeline";
 
 export interface Toast {
   id: number;
@@ -195,6 +196,14 @@ export interface EditorState {
   /** The path or arrow in node editing, if any. */
   nodeEdit: string | null;
   tracks: TrackRow[];
+  /** Keyframes picked in the timeline, in the current segment (feature 013). */
+  keySelection: KeyPickRow[];
+  /** Groups collapsed in the element tree; the timeline folds them the same way. */
+  treeCollapsed: ReadonlySet<string>;
+  /** Elements whose tracks are folded into their header row in the timeline. */
+  tracksFolded: ReadonlySet<string>;
+  /** The amount the Wait and Remove time buttons use, in seconds. */
+  timeAmount: number;
   thumbnails: Record<string, string>;
   editHint: string | null;
   /** The rename made in the interface that the server has not refused. */
@@ -318,6 +327,10 @@ export const useEditor = create<EditorState>((set, get) => ({
   record: false,
   nodeEdit: null,
   tracks: [],
+  keySelection: [],
+  treeCollapsed: new Set<string>(),
+  tracksFolded: new Set<string>(),
+  timeAmount: 0.5,
   thumbnails: {},
   editHint: null,
   pendingRename: null,

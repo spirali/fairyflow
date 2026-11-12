@@ -217,6 +217,7 @@ impl Session {
         // Thumbnails are compared by scene, which cannot see new pixels.
         self.thumbnails_reset();
         self.force_full_frame();
+        self.present.force_full();
         self.publish_state();
     }
 }

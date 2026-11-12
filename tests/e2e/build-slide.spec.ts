@@ -129,10 +129,10 @@ test("a project reopens exactly as it was left", async ({ page }) => {
 test("every tool is available and the Properties panel is active", async ({ page }) => {
   const editor = await launch();
   await open(page, editor);
-  // Feature 010: all nine tools work; only Present is still to come.
-  // Ten tools since feature 012 added the node tool.
+  // Ten tools since feature 012 added the node tool. Present works since feature 013.
   await expect(page.locator("[data-tool]")).toHaveCount(10);
-  await expect(page.locator('button[title="Not available yet"]')).toHaveCount(1);
+  await expect(page.locator('button[title="Not available yet"]')).toHaveCount(0);
+  await expect(page.getByTestId("present-button")).toBeVisible();
   // Feature 009: the panel replaced the inactive placeholder.
   await expect(page.getByTestId("panel-hint")).toBeVisible();
   await editor.stop();

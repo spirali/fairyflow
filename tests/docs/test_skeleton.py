@@ -35,7 +35,7 @@ EXPECTED = [
     "from-fairyflow.md",
     "authoring.md",
 ]
-PLANNED = {"guides/present.md": "M7", "guides/export.md": "M8"}
+PLANNED = {"guides/export.md": "M8"}
 
 
 def flatten(nav):

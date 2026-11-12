@@ -15,9 +15,25 @@ pub enum Outgoing {
     Frame(Vec<u8>),
 }
 
+/// Which window a connection belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Editor,
+    /// The present window (feature 013): it can only move through the talk.
+    Present,
+}
+
+/// Which window a rendered frame is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameTarget {
+    Editor,
+    Present,
+}
+
 pub enum Event {
     Connected {
         connection: u64,
+        role: Role,
         sender: mpsc::UnboundedSender<Outgoing>,
     },
     Disconnected {
@@ -27,7 +43,14 @@ pub enum Event {
         connection: u64,
         message: ClientMessage,
     },
-    Rendered(Vec<u8>),
+    Present {
+        connection: u64,
+        message: crate::present_protocol::PresentClientMessage,
+    },
+    Rendered {
+        target: FrameTarget,
+        frame: Vec<u8>,
+    },
     FilesChanged(Vec<std::path::PathBuf>),
     /// Image files in use changed on disk.
     ImagesChanged(Vec<std::path::PathBuf>),
@@ -55,6 +78,7 @@ pub struct ConnectionGate {
 #[derive(Deserialize)]
 pub struct SecretQuery {
     secret: Option<String>,
+    role: Option<String>,
 }
 
 /// Compares without stopping at the first difference.
@@ -80,20 +104,29 @@ pub async fn upgrade(
     if origin != Some(gate.origin.as_str()) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let role = match query.role.as_deref() {
+        None | Some("editor") => Role::Editor,
+        Some("present") => Role::Present,
+        Some(_) => return StatusCode::BAD_REQUEST.into_response(),
+    };
     upgrade
         .max_message_size(1024 * 1024)
-        .on_upgrade(move |socket| run_connection(socket, gate))
+        .on_upgrade(move |socket| run_connection(socket, gate, role))
         .into_response()
 }
 
-async fn run_connection(mut socket: WebSocket, gate: Arc<ConnectionGate>) {
+async fn run_connection(mut socket: WebSocket, gate: Arc<ConnectionGate>, role: Role) {
     let connection = gate
         .next_connection
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (sender, mut outgoing) = mpsc::unbounded_channel();
     if gate
         .events
-        .send(Event::Connected { connection, sender })
+        .send(Event::Connected {
+            connection,
+            role,
+            sender,
+        })
         .is_err()
     {
         return;
@@ -113,13 +146,19 @@ async fn run_connection(mut socket: WebSocket, gate: Arc<ConnectionGate>) {
             received = socket.recv() => {
                 match received {
                     Some(Ok(Message::Text(text))) => {
-                        match serde_json::from_str::<ClientMessage>(&text) {
-                            Ok(message) => {
-                                let event = Event::Client { connection, message };
+                        let event = match role {
+                            Role::Editor => serde_json::from_str::<ClientMessage>(&text)
+                                .map(|message| Event::Client { connection, message }),
+                            Role::Present => serde_json::from_str(&text)
+                                .map(|message| Event::Present { connection, message }),
+                        };
+                        match event {
+                            Ok(event) => {
                                 if gate.events.send(event).is_err() {
                                     break;
                                 }
                             }
+                            // A present window cannot send anything else (FR-026).
                             Err(error) => tracing::warn!("ignoring malformed message: {error}"),
                         }
                     }
@@ -133,5 +172,9 @@ async fn run_connection(mut socket: WebSocket, gate: Arc<ConnectionGate>) {
 }
 
 pub fn encode(message: &ServerMessage) -> Outgoing {
+    Outgoing::Text(serde_json::to_string(message).expect("messages always serialize"))
+}
+
+pub fn encode_present(message: &crate::present_protocol::PresentServerMessage) -> Outgoing {
     Outgoing::Text(serde_json::to_string(message).expect("messages always serialize"))
 }

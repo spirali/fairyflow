@@ -1,3 +1,4 @@
+import { parseFrame } from "../canvas/frameDecoder";
 import type { ClientMessage } from "./generated/ClientMessage";
 import type { ServerMessage } from "./generated/ServerMessage";
 import { promptControl } from "../console/promptControl";
@@ -26,6 +27,11 @@ export function requestHistory(): Promise<string[]> {
     pendingHistory = resolve;
     send({ type: "console_history" });
   });
+}
+
+/** The secret this window connected with, for opening the present window. */
+export function secret(): string | null {
+  return currentSecret;
 }
 
 /** Reads the secret from the URL fragment, then removes it from the address bar. */
@@ -57,20 +63,7 @@ export interface Frame {
   seq: number;
 }
 
-const HEADER_BYTES = 24;
-
-export function parseFrame(buffer: ArrayBuffer) {
-  const view = new DataView(buffer);
-  return {
-    seq: view.getUint32(0, true),
-    x: view.getUint32(4, true),
-    y: view.getUint32(8, true),
-    width: view.getUint32(12, true),
-    height: view.getUint32(16, true),
-    remaining: view.getUint32(20, true),
-    pixels: new Uint8ClampedArray(buffer, HEADER_BYTES),
-  };
-}
+export { parseFrame } from "../canvas/frameDecoder";
 
 let socket: WebSocket | null = null;
 let currentSecret: string | null = null;
@@ -129,8 +122,18 @@ function handleMessage(message: ServerMessage): void {
     case "edit_hint":
       useEditor.setState({ editHint: message.text });
       break;
+    case "key_selection":
+      useEditor.setState({ keySelection: message.picks });
+      break;
     case "state":
       if (message.current_scene !== editor.currentScene) useEditor.setState({ thumbnails: {} });
+      // The key selection belongs to one segment of one scene.
+      if (
+        message.current_scene !== editor.currentScene ||
+        message.segments[message.current_segment]?.id !== editor.segments[editor.currentSegment]?.id
+      ) {
+        useEditor.setState({ keySelection: [] });
+      }
       useEditor.setState({
         segments: message.segments,
         currentSegment: message.current_segment,

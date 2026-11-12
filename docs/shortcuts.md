@@ -55,6 +55,30 @@ icon: lucide/keyboard
 | `[` / `]` | Previous or next keyframe |
 | `,` / `.` | One frame back or forward. With Shift, ten |
 
+## Timeline
+
+| Key | Action |
+|---|---|
+| Click, Shift+click, drag on empty track area | Select keys |
+| Drag a key | Move the selected keys; with Shift, snap to frames only. Esc cancels |
+| Delete or Backspace | Delete the selected keys |
+| Double-click a track | Add a key holding the value there |
+| Alt+drag a stretch bar | Stretch the selected keys about the other end |
+| Ctrl+wheel, Shift+wheel | Zoom about the pointer, scroll sideways |
+| Wait, Remove time buttons | Insert or remove the set amount of time at the playhead (no key) |
+
+## Present window
+
+Presenting starts from the Present button, which has no shortcut.
+
+| Key | Action |
+|---|---|
+| Right, Page Down, Space, Enter | Next |
+| Left, Page Up | Back; again within a second, jump to the segment start |
+| Home / End | Start or end of the current scene |
+| F, F5, F11 | Full screen on and off |
+| Esc | Leave full screen; outside it, close the window |
+
 !!! todo "Command palette"
     The command palette (Ctrl+K) lists the tools and layout actions so far; more commands will
     join it.

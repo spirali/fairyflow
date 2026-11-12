@@ -1594,19 +1594,27 @@ class Element(_Anchored):
         self._ctx.touch(self._scene, self._id, "changed")
 
     @_labelled(_element_label("key", True))
-    def key(self, *names, at=None, segment=None, ease=None, **values) -> None:
+    def key(self, *names, at=None, segment=None, ease=None, hold=False, **values) -> None:
         """Sets keyframes for one or more properties, such as `box.key(x=900, at=1.5)`.
 
         `at` is seconds from the start of the segment, and `segment` a number or cue name. Both default
-        to the playhead. `ease` is `linear`, `ease-in`, `ease-out`, `ease-in-out` or `step`. The
+        to the playhead. `ease` is `linear`, `ease-in`, `ease-out`, `ease-in-out` or `step`. With
+        `hold=True`, each named property is keyed with the value of its last keyframe before that
+        moment, so it stays still until then (`box.key("x", at=0.6, hold=True)`). The
         animatable properties are `x`, `y`, `scale` (or `scale_x` and `scale_y`), `rotation`, `opacity`,
         `fill`, `stroke_color`, `stroke_width`, a path's or arrow's `shape`, an arrow's `end_x` and
-        `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys its current value. A `shape` is a
+        `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
         list of points or Nodes on the slide, with as many nodes as the element has.
         """
         member = f"{self._id}.key()"
         if at is not None:
             checks.non_negative(member, "at", at)
+        if hold:
+            checks.boolean(member, "hold", hold)
+            if values:
+                raise TypeError(f"{member}: hold takes property names, not values, such as key(\"x\", hold=True)")
+            if not names:
+                raise TypeError(f"{member}: hold needs a property name, such as key(\"x\", hold=True)")
         if ease is not None:
             checks.choice(member, "ease", ease, ("linear", "ease-in", "ease-out", "ease-in-out", "step", "ease_in", "ease_out", "ease_in_out"))
         for name in names:
@@ -1635,15 +1643,30 @@ class Element(_Anchored):
                 _align_value(member, name, value)
             elif name in _KEYABLE:
                 checks.number(member, name, value)
+        index = None if segment is None else self._segment(segment)
+        ms = None if at is None else at * 1000
+        if hold:
+            parts = []
+            for name in names:
+                if not isinstance(name, str):
+                    raise checks.wrong_type(member, "name", "a property name", name)
+                if name not in _KEYABLE:
+                    raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
+                parts.extend({"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,)))
+            for part in parts:
+                self._ctx.doc.hold_key(self._scene, self._id, part, index, ms, ease)
+            self._ctx.touch(self._scene, self._id, "changed")
+            return
         for name in names:
             if not isinstance(name, str):
                 raise checks.wrong_type(member, "name", "a property name", name)
             if name in values:
                 continue
-            # `scale` and `align` are two stored properties each; key both at their current values.
+            # `scale` and `align` are two stored properties each; key both at their values at that
+            # moment, so the new key holds what the track already shows there.
             parts = {"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,))
             for part in parts:
-                values.setdefault(part, json.loads(self._ctx.doc.value_of(self._scene, self._id, part)))
+                values.setdefault(part, json.loads(self._ctx.doc.value_of(self._scene, self._id, part, index, ms)))
         if "shape" in values and isinstance(values["shape"], (list, tuple)):
             nodes = _nodes_json(member, values["shape"], argument="shape")
             count = len(NodeList(self))
@@ -1683,8 +1706,6 @@ class Element(_Anchored):
             pivot = self._hold_pivot(self._data())
             if pivot:
                 doc.set_transform(self._scene, self._id, json.dumps(pivot))
-        index = None if segment is None else self._segment(segment)
-        ms = None if at is None else at * 1000
         for name, value in changes.items():
             doc.set_key(self._scene, self._id, name, json.dumps(value), index, ms, ease)
         self._ctx.touch(self._scene, self._id, "changed")
@@ -1718,6 +1739,74 @@ class Element(_Anchored):
         ms = None if at is None else at * 1000
         self._ctx.doc.clear_key(self._scene, self._id, name, index, ms)
         self._ctx.touch(self._scene, self._id, "changed")
+
+    def _edit_keys(self, member, kind, names, at, segment, amount=None, about=None, ease=None, strict=True) -> int:
+        """Checks the shared arguments of the key-editing members and runs one edit. Returns how many
+        keys were chosen."""
+        parts = []
+        for name in names:
+            if not isinstance(name, str):
+                raise checks.wrong_type(member, "name", "a property name", name)
+            if name not in _KEYABLE:
+                raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
+            parts.extend({"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,)))
+        times = None if at is None else [t * 1000 for t in checks.times(member, "at", at)]
+        index = None if segment is None else self._segment(segment)
+        count = self._ctx.doc.edit_keys(
+            self._scene, self._id, parts, times, index, kind, amount,
+            None if about is None else about * 1000, ease, strict,
+        )
+        if count:
+            self._ctx.touch(self._scene, self._id, "changed")
+        return count
+
+    def _require_keys(self, member: str, count: int) -> None:
+        if not count:
+            raise LookupError(f"{member}: {self._id} has no matching keyframes in that segment")
+
+    @_labelled(_element_label("shift_keys", True))
+    def shift_keys(self, by, *names, at=None, segment=None) -> None:
+        """Moves keyframes by `by` seconds, which may be negative, as the timeline's drag does.
+
+        `names` choose the properties (all animated ones if none), `at` one time or a list of times
+        in seconds (every keyframe in the segment if not given) and `segment` a number or cue name
+        (the playhead's by default). Times land on whole frames, no keyframe goes below 0, and a
+        keyframe landing on another of the same property replaces it.
+        """
+        member = f"{self._id}.shift_keys()"
+        by = checks.number(member, "by", by)
+        self._require_keys(member, self._edit_keys(member, "shift", names, at, segment, amount=by * 1000))
+
+    @_labelled(_element_label("stretch_keys", True))
+    def stretch_keys(self, factor, *names, about=None, at=None, segment=None) -> None:
+        """Scales keyframe times by `factor` about `about` seconds (the earliest chosen keyframe by
+        default), so `2` makes the animation take twice as long. Takes `names`, `at` and `segment`
+        as `shift_keys()` does. Refused if two keyframes of one property would fall on one frame.
+        """
+        member = f"{self._id}.stretch_keys()"
+        factor = checks.positive(member, "factor", factor)
+        if about is not None:
+            about = checks.non_negative(member, "about", about)
+        self._require_keys(
+            member, self._edit_keys(member, "stretch", names, at, segment, amount=factor, about=about)
+        )
+
+    @_labelled(_element_label("ease_keys", True))
+    def ease_keys(self, ease, *names, at=None, segment=None) -> None:
+        """Sets how keyframes are approached: `linear`, `ease-in`, `ease-out`, `ease-in-out` or
+        `step`. Takes `names`, `at` and `segment` as `shift_keys()` does.
+        """
+        member = f"{self._id}.ease_keys()"
+        checks.choice(member, "ease", ease, _EASES)
+        self._require_keys(member, self._edit_keys(member, "ease", names, at, segment, ease=ease))
+
+    @_labelled(_element_label("clear_keys", True))
+    def clear_keys(self, *names, at=None, segment=None) -> None:
+        """Removes keyframes in one segment. Takes `names`, `at` and `segment` as `shift_keys()`
+        does; with none of them it removes every keyframe of the element in the playhead's segment.
+        """
+        member = f"{self._id}.clear_keys()"
+        self._require_keys(member, self._edit_keys(member, "delete", names, at, segment))
 
     @_labelled(_element_label("place", True))
     def place(self, x, y) -> None:
@@ -2004,6 +2093,8 @@ class Element(_Anchored):
     def __repr__(self) -> str:
         return f"<{self.kind} {self._id}>"
 
+
+_EASES = ("linear", "ease-in", "ease-out", "ease-in-out", "step", "ease_in", "ease_out", "ease_in_out")
 
 _KEYABLE = {
     "x",
@@ -2397,10 +2488,55 @@ class Collection:
             element.delete()
 
     @_labelled("Collection.key()")
-    def key(self, **options) -> None:
-        """Sets the same keyframes on every element. Takes the arguments of `Element.key()`."""
+    def key(self, *names, **options) -> None:
+        """Sets the same keyframes on every element. Takes the arguments of `Element.key()`, so
+        `sel.key("x", at=0.3)` keys each element's own x at 0.3 s."""
         for element in self._elements:
-            element.key(**options)
+            element.key(*names, **options)
+
+    def _edit_keys(self, member: str, run) -> None:
+        if not self._elements:
+            raise LookupError(f"{member}: the collection is empty")
+        if not sum(run(element) for element in self._elements):
+            raise LookupError(f"{member}: no element has matching keyframes in that segment")
+
+    @_labelled("Collection.shift_keys()")
+    def shift_keys(self, by, *names, at=None, segment=None) -> None:
+        """Moves keyframes of every element by `by` seconds. Takes the arguments of
+        `Element.shift_keys()`; elements without matching keyframes are skipped."""
+        member = "Collection.shift_keys()"
+        by = checks.number(member, "by", by)
+        self._edit_keys(
+            member, lambda e: e._edit_keys(member, "shift", names, at, segment, amount=by * 1000, strict=False)
+        )
+
+    @_labelled("Collection.stretch_keys()")
+    def stretch_keys(self, factor, *names, about=None, at=None, segment=None) -> None:
+        """Scales keyframe times of every element. Takes the arguments of `Element.stretch_keys()`;
+        elements without matching keyframes are skipped."""
+        member = "Collection.stretch_keys()"
+        factor = checks.positive(member, "factor", factor)
+        if about is not None:
+            about = checks.non_negative(member, "about", about)
+        self._edit_keys(
+            member,
+            lambda e: e._edit_keys(member, "stretch", names, at, segment, amount=factor, about=about, strict=False),
+        )
+
+    @_labelled("Collection.ease_keys()")
+    def ease_keys(self, ease, *names, at=None, segment=None) -> None:
+        """Sets the easing of keyframes of every element. Takes the arguments of
+        `Element.ease_keys()`; elements without matching keyframes are skipped."""
+        member = "Collection.ease_keys()"
+        checks.choice(member, "ease", ease, _EASES)
+        self._edit_keys(member, lambda e: e._edit_keys(member, "ease", names, at, segment, ease=ease, strict=False))
+
+    @_labelled("Collection.clear_keys()")
+    def clear_keys(self, *names, at=None, segment=None) -> None:
+        """Removes keyframes of every element. Takes the arguments of `Element.clear_keys()`;
+        elements without matching keyframes are skipped."""
+        member = "Collection.clear_keys()"
+        self._edit_keys(member, lambda e: e._edit_keys(member, "delete", names, at, segment, strict=False))
 
     def always(self) -> None:
         """Makes every element exist for the whole scene."""
@@ -2635,6 +2771,33 @@ class SceneRef:
     def segments(self) -> Segments:
         """The scene's segments, by number from 1 or by cue name."""
         return Segments(self._ctx, self._id)
+
+    def _change_time(self, member, insert, seconds, at, segment) -> None:
+        seconds = checks.positive(member, "seconds", seconds)
+        if at is not None:
+            at = checks.non_negative(member, "at", at)
+        index = None if segment is None else _segment_position(self._ctx, self._id, segment, member, "segment")
+        changed = self._ctx.doc.change_time(
+            self._id, insert, seconds * 1000, index, None if at is None else at * 1000
+        )
+        if changed:
+            self._ctx.counts["inserted time" if insert else "removed time"] += 1
+
+    @_labelled("insert_time()")
+    def insert_time(self, seconds, at=None, segment=None) -> None:
+        """Inserts `seconds` of time at `at` seconds into `segment` (both default to the playhead):
+        every keyframe after that moment moves later, a motion passing through it pauses there, and
+        at the segment's end the segment simply gets longer, as the timeline's Wait button does.
+        """
+        self._change_time("insert_time()", True, seconds, at, segment)
+
+    @_labelled("remove_time()")
+    def remove_time(self, seconds, at=None, segment=None) -> None:
+        """Removes up to `seconds` of time from `at` seconds into `segment` (both default to the
+        playhead), but not past the segment's end: keyframes inside are deleted and later ones move
+        earlier, as the timeline's Remove time button does.
+        """
+        self._change_time("remove_time()", False, seconds, at, segment)
 
     @property
     def elements(self) -> Collection:

@@ -1,0 +1,189 @@
+//! Keyframe edits made in the timeline: easing, deleting, adding a key that holds
+//! its moment's value, and clearing a track in the current segment. Each is one
+//! undo step and is echoed as its console command.
+
+use crate::echo;
+use crate::protocol::{KeyPickRow, ServerMessage};
+use crate::session::Session;
+use ff2_core::key_edit::{KeyEdit, KeyPick, apply};
+use ff2_core::{Ease, ElementId, Property, SegmentId};
+
+pub(crate) fn property_named(name: &str) -> Option<Property> {
+    Property::ALL.into_iter().find(|p| p.name() == name)
+}
+
+pub(crate) fn ease_named(name: &str) -> Option<Ease> {
+    serde_json::from_value(serde_json::Value::String(name.replace('-', "_"))).ok()
+}
+
+pub(crate) fn pick_row(pick: &KeyPick) -> KeyPickRow {
+    KeyPickRow {
+        element: pick.element.to_string(),
+        property: pick.property.name().to_string(),
+        segment: pick.segment.to_string(),
+        at: pick.at,
+    }
+}
+
+pub(crate) fn parse_picks(rows: &[KeyPickRow]) -> Option<Vec<KeyPick>> {
+    rows.iter()
+        .map(|row| {
+            Some(KeyPick {
+                element: ElementId::parse(&row.element).ok()?,
+                property: property_named(&row.property)?,
+                segment: SegmentId::parse(&row.segment).ok()?,
+                at: row.at,
+            })
+        })
+        .collect()
+}
+
+impl Session {
+    /// Runs one keyframe edit as one undo step, echoes it and reports where the keys went.
+    /// Returns the picks after the edit, if it was made.
+    pub(crate) fn run_key_edit(
+        &mut self,
+        request: &str,
+        picks: &[KeyPick],
+        edit: &KeyEdit,
+        text: Option<String>,
+    ) -> Option<Vec<KeyPick>> {
+        self.commit_editor();
+        let scene = self.current().clone();
+        let result = match apply(&scene, picks, edit) {
+            Ok(result) => result,
+            Err(error) => {
+                self.refuse(request, error);
+                return None;
+            }
+        };
+        let text = text.unwrap_or_else(|| echo::key_edit(&scene, edit, picks));
+        if !result.ops.is_empty() {
+            if let Err(error) = self.commit(result.ops) {
+                self.refuse(request, error);
+                return None;
+            }
+            self.echo(text);
+        }
+        self.send(ServerMessage::KeySelection {
+            picks: result.picks.iter().map(pick_row).collect(),
+        });
+        Some(result.picks)
+    }
+
+    pub(crate) fn key_ease(&mut self, picks: &[KeyPickRow], ease: &str) {
+        let (Some(picks), Some(ease)) = (parse_picks(picks), ease_named(ease)) else {
+            return self.refuse("key_ease", "unknown keyframe or easing");
+        };
+        self.run_key_edit("key_ease", &picks, &KeyEdit::Ease { ease }, None);
+    }
+
+    pub(crate) fn key_delete(&mut self, picks: &[KeyPickRow]) {
+        let Some(picks) = parse_picks(picks) else {
+            return self.refuse("key_delete", "unknown keyframe");
+        };
+        self.run_key_edit("key_delete", &picks, &KeyEdit::Delete, None);
+    }
+
+    pub(crate) fn key_add_here(&mut self, element: &str, property: &str, segment: &str, ms: f64) {
+        let (Ok(element), Some(property), Ok(segment)) = (
+            ElementId::parse(element),
+            property_named(property),
+            SegmentId::parse(segment),
+        ) else {
+            return self.refuse("key_add_here", "unknown element, property or segment");
+        };
+        let at = ff2_core::timeline::round_to_frame(ms);
+        let edit = KeyEdit::AddHere {
+            element,
+            property,
+            segment: segment.clone(),
+            at,
+            ease: self.document.settings().defaults.transition_ease,
+        };
+        if let Some(picks) = self.run_key_edit("key_add_here", &[], &edit, None)
+            && let Some(pick) = picks.first()
+        {
+            let index = self.current().segment_index(&segment);
+            if let Some(index) = index {
+                let scene = self.current().clone();
+                self.timeline.seek(&scene, index, f64::from(pick.at));
+                self.publish_state();
+                self.request_frame();
+            }
+        }
+    }
+
+    pub(crate) fn key_hold_here(&mut self, element: &str, property: &str, segment: &str, ms: f64) {
+        let (Ok(element), Some(property), Ok(segment)) = (
+            ElementId::parse(element),
+            property_named(property),
+            SegmentId::parse(segment),
+        ) else {
+            return self.refuse("key_hold_here", "unknown element, property or segment");
+        };
+        let edit = KeyEdit::HoldHere {
+            element,
+            property,
+            segment,
+            at: ff2_core::timeline::round_to_frame(ms),
+            ease: self.document.settings().defaults.transition_ease,
+        };
+        self.run_key_edit("key_hold_here", &[], &edit, None);
+    }
+
+    /// Wait (insert) or Remove time at the playhead, as one undo step (FR-028, FR-029).
+    pub(crate) fn change_time(&mut self, insert: bool, ms: f64) {
+        let request = if insert { "insert_time" } else { "remove_time" };
+        if !ms.is_finite() || ms <= 0.0 {
+            return self.refuse(request, "the amount must be more than 0 seconds");
+        }
+        self.commit_editor();
+        let scene = self.current().clone();
+        let index = self.timeline.index();
+        let at = self.timeline.ms();
+        let result = if insert {
+            ff2_core::timeline::insert_time(&scene, index, at, ms)
+        } else {
+            ff2_core::timeline::remove_time(&scene, index, at, ms)
+        };
+        let ops = match result {
+            Ok(ops) => ops,
+            Err(error) => return self.refuse(request, error),
+        };
+        if ops.is_empty() {
+            return;
+        }
+        let at = ff2_core::timeline::round_to_frame(at);
+        match self.commit(ops) {
+            Ok(()) => self.echo(echo::change_time(insert, ms, at)),
+            Err(error) => self.refuse(request, error),
+        }
+    }
+
+    pub(crate) fn track_clear(&mut self, element: &str, property: &str) {
+        let (Ok(id), Some(property)) = (ElementId::parse(element), property_named(property)) else {
+            return self.refuse("track_clear", "unknown element or property");
+        };
+        let scene = self.current();
+        let segment = scene.segments()[self.timeline.index()].id().clone();
+        let picks: Vec<KeyPick> = scene
+            .element(&id)
+            .and_then(|e| e.track(property))
+            .unwrap_or_default()
+            .iter()
+            .filter(|k| k.seg == segment)
+            .map(|k| KeyPick {
+                element: id.clone(),
+                property,
+                segment: segment.clone(),
+                at: k.at,
+            })
+            .collect();
+        if picks.is_empty() {
+            return;
+        }
+        let text = format!("{id}.clear_keys(\"{}\")", property.name());
+        self.run_key_edit("track_clear", &picks, &KeyEdit::Delete, Some(text));
+    }
+}

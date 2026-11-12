@@ -167,3 +167,12 @@ def element_of(member: str, argument: str | None, value, element_type, kinds=Non
 def name(member: str, argument: str | None, value):
     """An element or scene name; the document checks the naming rules."""
     return None if value is None else text(member, argument, value)
+
+
+def times(member: str, argument: str | None, value) -> list[float]:
+    """One time or a list of times in seconds, each 0 or more."""
+    if isinstance(value, (list, tuple)):
+        if not value:
+            raise wrong_value(member, argument, "one time or a non-empty list of times in seconds", value)
+        return [non_negative(member, argument, item) for item in value]
+    return [non_negative(member, argument, value)]

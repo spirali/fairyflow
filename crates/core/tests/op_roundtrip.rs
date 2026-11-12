@@ -515,6 +515,15 @@ fn any_op() -> impl Strategy<Value = Op> {
             scene,
             id: SegmentId::new(n),
         }),
+        (scene.clone(), 1u64..5, proptest::option::of(0u32..5000)).prop_map(
+            |(scene, n, min_ms)| {
+                Op::SetSegmentLength {
+                    scene,
+                    id: SegmentId::new(n),
+                    min_ms,
+                }
+            }
+        ),
         (scene.clone(), 1u64..5, any_cue()).prop_map(|(scene, n, name)| Op::RenameCue {
             scene,
             id: SegmentId::new(n),
@@ -612,5 +621,93 @@ proptest! {
             history.redo(&mut document).unwrap().unwrap();
         }
         prop_assert_eq!(&document, &finished);
+    }
+}
+
+/// A scene whose two rects have opacity and x tracks over three segments.
+fn keyed_document(keys: &[(u64, u32)]) -> Document {
+    let track = |scale: f64| -> Vec<Key> {
+        let mut keys: Vec<(u64, u32)> = keys.to_vec();
+        keys.sort();
+        keys.dedup();
+        keys.into_iter()
+            .map(|(segment, at)| Key {
+                seg: SegmentId::new(segment),
+                at,
+                v: Value::Number(Ratio::from_f64((f64::from(at) * scale) % 1.0).unwrap()),
+                ease: Ease::Linear,
+            })
+            .collect()
+    };
+    let elements = vec![
+        rect_element(1, 0, 0)
+            .with_track(Property::Opacity, track(0.001))
+            .with_track(Property::X, track(0.002)),
+        rect_element(2, 0, 0).with_track(Property::Opacity, track(0.003)),
+    ];
+    let scene = Scene::new(scene_id(0), "keys".to_string(), elements).with_segments(vec![
+        Segment::new(SegmentId::new(1), Some("a".to_string())),
+        Segment::new(SegmentId::new(2), Some("b".to_string())),
+        Segment::new(SegmentId::new(3), None),
+    ]);
+    Document::new(Settings::default(), vec![scene]).unwrap()
+}
+
+fn any_key_edit() -> impl Strategy<Value = ff2_core::KeyEdit> {
+    use ff2_core::KeyEdit;
+    prop_oneof![
+        (-2000i64..2000).prop_map(|by_ms| KeyEdit::Shift { by_ms }),
+        (0.25f64..4.0, 0u32..1500)
+            .prop_map(|(factor, about_ms)| KeyEdit::Stretch { factor, about_ms }),
+        prop_oneof![
+            Just(Ease::Linear),
+            Just(Ease::EaseIn),
+            Just(Ease::EaseOut),
+            Just(Ease::EaseInOut),
+            Just(Ease::Step)
+        ]
+        .prop_map(|ease| KeyEdit::Ease { ease }),
+        Just(KeyEdit::Delete),
+    ]
+}
+
+proptest! {
+    /// Timeline edits become `SetTrack` ops whose inverses restore the scene, and
+    /// whose tracks are always valid.
+    #[test]
+    fn key_edit_roundtrip_restores_the_scene(
+        keys in prop::collection::vec((1u64..4, 0u32..1500), 1..6),
+        chosen in prop::collection::vec((0usize..3, 0usize..6), 1..5),
+        edit in any_key_edit(),
+    ) {
+        use ff2_core::KeyPick;
+        let mut document = keyed_document(&keys);
+        let original = document.clone();
+        let scene = document.scene(&scene_id(0)).unwrap().clone();
+        let tracks = [
+            (ElementId::new("rect", 1), Property::Opacity),
+            (ElementId::new("rect", 1), Property::X),
+            (ElementId::new("rect", 2), Property::Opacity),
+        ];
+        let picks: Vec<KeyPick> = chosen
+            .iter()
+            .filter_map(|(track, index)| {
+                let (id, property) = &tracks[*track];
+                let keys = scene.element(id)?.track(*property)?;
+                let key = keys.get(index % keys.len())?;
+                Some(KeyPick { element: id.clone(), property: *property, segment: key.seg.clone(), at: key.at })
+            })
+            .collect();
+        let Ok(result) = ff2_core::key_edit::apply(&scene, &picks, &edit) else {
+            return Ok(());
+        };
+        let mut inverses = Vec::new();
+        for op in result.ops {
+            inverses.push(document.apply(op).expect("key edits give valid tracks"));
+        }
+        for inverse in inverses.into_iter().rev() {
+            document.apply(inverse).unwrap();
+        }
+        prop_assert_eq!(document, original);
     }
 }

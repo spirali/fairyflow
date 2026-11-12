@@ -82,24 +82,18 @@ test("tracks show a row per animated property, for the selection or everything",
   await animated(page);
   await run(page, 'other = Rect(x=0, y=500)\nother.key(y=500, at=0)');
   await expect(page.locator("[data-track]")).toHaveCount(3);
-  await expect(page.locator('[data-track="rect1.x"]')).toContainText("rect1 · x");
+  await expect(page.locator('[data-track-header="rect1"]')).toContainText("rect1");
+  await expect(page.locator('[data-track="rect1.x"]')).toContainText("x");
   await expect(page.locator('[data-track="rect1.x"] [data-key]')).toHaveCount(2);
   await elementRow(page, "rect2").click();
   await expect(page.locator("[data-track]")).toHaveCount(1);
   await expect(page.locator('[data-track="rect2.y"]')).toBeVisible();
 });
 
-test("clicking a marker moves the playhead, and a marker cannot be dragged", async ({ page }) => {
+test("clicking a marker moves the playhead", async ({ page }) => {
   await animated(page);
   await page.locator('[data-track="rect1.opacity"] [data-key]').click();
   await expect(readout(page)).toHaveText("f 015 / 030");
-  const marker = page.locator('[data-track="rect1.x"] [data-key="1000"]');
-  const box = (await marker.boundingBox())!;
-  await page.mouse.move(box.x + 4, box.y + 4);
-  await page.mouse.down();
-  await page.mouse.move(box.x - 150, box.y + 4, { steps: 5 });
-  await page.mouse.up();
-  await expect(await value(page, "r.keys('x')[1][1]")).toHaveText("1.0");
 });
 
 test("a keyframe at the end of the segment is fully visible", async ({ page }) => {
@@ -107,12 +101,8 @@ test("a keyframe at the end of the segment is fully visible", async ({ page }) =
   const marker = (await page.locator('[data-track="rect1.x"] [data-key="1000"]').boundingBox())!;
   const panel = (await page.locator('[data-panel="Timeline"]').boundingBox())!;
   expect(marker.x + marker.width).toBeLessThanOrEqual(panel.x + panel.width);
-  const rotation = await page
-    .locator('[data-track="rect1.x"] [data-key="1000"]')
-    .evaluate((el) => getComputedStyle(el).transform);
-  // A diamond, not a square: a 45 degree turn has equal, non-zero matrix terms.
-  const [a, b] = rotation.match(/-?[\d.]+/g)!.map(Number);
-  expect(Math.abs(a - b)).toBeLessThan(0.01);
+  // Linear keys are diamonds (design addendum "Easing shapes").
+  await expect(page.locator('[data-track="rect1.x"] [data-key="1000"]')).toHaveAttribute("data-ease", "linear");
 });
 
 test("an empty segment says so", async ({ page }) => {

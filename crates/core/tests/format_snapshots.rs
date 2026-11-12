@@ -516,3 +516,23 @@ fn layout_v2_snapshot_and_round_trip() {
     let parsed = parse_scene("demo", &text).unwrap();
     assert_eq!(write_scene(&parsed), text);
 }
+
+#[test]
+fn a_segments_own_length_is_written_only_when_set() {
+    use ff2_core::{Scene, SceneId, Segment, SegmentId};
+    let plain =
+        Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), vec![]).with_segments(vec![
+            Segment::new(SegmentId::new(1), Some("c".to_string())),
+            Segment::new(SegmentId::new(2), None),
+        ]);
+    assert!(!write_scene(&plain).contains("min_ms"));
+    let paused = plain.clone().with_segments(vec![
+        Segment::new(SegmentId::new(1), Some("c".to_string())).with_min_ms(Some(1500)),
+        Segment::new(SegmentId::new(2), None),
+    ]);
+    let text = write_scene(&paused);
+    assert!(text.contains("\"min_ms\": 1500"));
+    let read = parse_scene("a", &text).unwrap();
+    assert_eq!(read.segments()[0].min_ms(), Some(1500));
+    assert_eq!(read.durations(), vec![1500, 0]);
+}

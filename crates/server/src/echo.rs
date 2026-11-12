@@ -38,6 +38,68 @@ pub fn draw(x: Coord, y: Coord, rect: &Rect) -> String {
     format!("Rect(x={x}, y={y}, w={}, h={})", rect.w(), rect.h())
 }
 
+pub fn ellipse(x: Coord, y: Coord, w: impl std::fmt::Display, h: impl std::fmt::Display) -> String {
+    format!("Ellipse(x={x}, y={y}, w={w}, h={h})")
+}
+
+/// `Line(x=…, y=…, x2=…, y2=…)`, with the end on the slide as the console takes it.
+pub fn line(x: Coord, y: Coord, dx: Coord, dy: Coord) -> String {
+    format!("Line(x={x}, y={y}, x2={}, y2={})", x + dx, y + dy)
+}
+
+pub fn image(path: &str, x: Coord, y: Coord, w: Option<Coord>, h: Option<Coord>) -> String {
+    let mut text = format!("Image({}, x={x}, y={y}", literal(path));
+    if let Some(w) = w {
+        text.push_str(&format!(", w={w}"));
+    }
+    if let Some(h) = h {
+        text.push_str(&format!(", h={h}"));
+    }
+    text.push(')');
+    text
+}
+
+/// The console constructor for an element a draw gesture made (R-05).
+pub fn shape(element: &ff2_core::Element) -> Option<String> {
+    let ff2_core::Placement::Absolute { x, y } = element.placement() else {
+        return None;
+    };
+    let (x, y) = (*x, *y);
+    Some(match element.kind() {
+        ff2_core::ElementKind::Rect(rect) => draw(x, y, rect),
+        ff2_core::ElementKind::Ellipse(e) => ellipse(x, y, e.w(), e.h()),
+        ff2_core::ElementKind::Line(l) => line(x, y, l.dx(), l.dy()),
+        ff2_core::ElementKind::Image(i) => image(
+            i.path(),
+            x,
+            y,
+            i.w().and_then(|w| w.px()),
+            i.h().and_then(|h| h.px()),
+        ),
+        _ => return None,
+    })
+}
+
+/// Text as a Python string literal.
+pub fn literal(text: &str) -> String {
+    serde_json::to_string(text).expect("strings always serialize")
+}
+
+/// `Text("Hello", x=120, y=80)` for the text tool.
+pub fn text(markup: &str, x: Coord, y: Coord) -> String {
+    format!("Text({}, x={x}, y={y})", literal(markup))
+}
+
+/// `Code("x = 1", x=…, y=…)`, with `language=` unless it is `text`.
+pub fn code(source: &str, language: &str, x: Coord, y: Coord) -> String {
+    let language = if language == "text" {
+        String::new()
+    } else {
+        format!(", language={}", literal(language))
+    };
+    format!("Code({}{language}, x={x}, y={y})", literal(source))
+}
+
 pub fn rename_element(id: &ElementId, name: Option<&str>) -> String {
     match name {
         Some(name) => format!("{id}.name = \"{name}\""),

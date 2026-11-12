@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Overlay } from "../connection/generated/Overlay";
 import { useEditor } from "../connection/store";
+import { GroupMenu } from "../app/GroupMenu";
+import { LayoutLabels, LayoutShapes } from "./LayoutOverlay";
+import { BirthBadges, GridPreview } from "./PopoverOverlay";
 
 /** Slide units per CSS pixel of the overlay, so handles keep their screen size. */
 function useUnitsPerPixel(width: number) {
@@ -242,6 +245,42 @@ export function SelectionOverlay() {
             </g>
           );
         })}
+        {overlay?.text_cursor && (
+          // The caret of a new text or code element before its first character (addendum).
+          <rect
+            data-testid="text-caret"
+            x={overlay.text_cursor[0]}
+            y={overlay.text_cursor[1]}
+            width={2 * scale}
+            height={overlay.text_cursor[2]}
+            fill="var(--color-accent-300)"
+          >
+            <animate
+              attributeName="opacity"
+              values="1;1;0;0"
+              keyTimes="0;0.5;0.5;1"
+              dur="1s"
+              repeatCount="indefinite"
+            />
+          </rect>
+        )}
+        {overlay?.layout && <LayoutShapes layout={overlay.layout} px={scale} />}
+        {overlay?.grid && <GridPreview overlay={overlay} px={scale} />}
+        {overlay?.ghost && (
+          // A row's or column's child being dragged (research R-11).
+          <rect
+            data-testid="drag-ghost"
+            x={overlay.ghost.x}
+            y={overlay.ghost.y}
+            width={overlay.ghost.w}
+            height={overlay.ghost.h}
+            fill="none"
+            stroke="var(--color-accent)"
+            strokeWidth={1}
+            strokeDasharray="4 3"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
         {overlay && <ArrowOverlay overlay={overlay} px={scale} />}
         {overlay && (overlay.nodes.length > 0 || overlay.marquee) && (
           <NodeOverlay overlay={overlay} px={scale} />
@@ -275,6 +314,9 @@ export function SelectionOverlay() {
           />
         ))}
       </svg>
+      {overlay?.layout && <LayoutLabels layout={overlay.layout} width={width} height={height} />}
+      <GroupMenu width={width} height={height} />
+      <BirthBadges width={width} height={height} />
       {overlay?.arrow?.labels.map((label) => (
         // The relation label sits beside the attached end (accepted mock).
         <div

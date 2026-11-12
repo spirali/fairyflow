@@ -1,7 +1,7 @@
 //! Runs the console's Python on one dedicated thread.
 
 use crate::working::ConsoleDocument;
-use ff2_core::{ElementId, IdAllocator, SceneId};
+use ff2_core::{ElementId, IdAllocator, Op, SceneId};
 use ff2_server::console::{
     CommandRequest, CommandResult, CommandStatus, ConsoleBackend, ConsoleInput, ConsoleJob,
     ConsoleReply, Interrupter, PrologueStatus,
@@ -165,6 +165,26 @@ impl PythonBackend {
             .extract()
     }
 
+    /// Runs a command on a copy of the document and returns its ops, deleting any file it
+    /// created; nothing is committed (research R-12).
+    fn dry_run(&self, py: Python<'_>, text: &str, input: ConsoleInput) -> Result<Vec<Op>, String> {
+        let document = Self::document(py, input).map_err(|e| e.to_string())?;
+        self.shared.running.store(true, Ordering::SeqCst);
+        let called = self.call(py, "dry_run", (text, &document));
+        self.clear_interrupt();
+        for file in document.borrow_mut().take_created() {
+            let _ = std::fs::remove_file(file);
+        }
+        let error: Option<String> = called
+            .and_then(|value| value.extract())
+            .map_err(|e| e.to_string())?;
+        if let Some(error) = error {
+            return Err(error);
+        }
+        let (ops, _, _) = document.borrow_mut().finish();
+        Ok(ops)
+    }
+
     fn check_prologue(&self, py: Python<'_>) -> PyResult<PrologueStatus> {
         let (kind, hash, path): (String, Option<String>, Option<String>) =
             self.call(py, "check_prologue", ())?.extract()?;
@@ -306,6 +326,10 @@ impl ConsoleBackend for PythonBackend {
                     .unwrap_or((cursor, Vec::new()));
                 ConsoleReply::Completions { seq, from, items }
             }
+            ConsoleJob::DryRun { seq, text, input } => ConsoleReply::DryRun {
+                seq,
+                result: self.dry_run(py, &text, *input),
+            },
             ConsoleJob::CheckPrologue => {
                 ConsoleReply::Prologue(self.check_prologue(py).unwrap_or(PrologueStatus::Missing))
             }

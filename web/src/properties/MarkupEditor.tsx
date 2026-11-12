@@ -136,6 +136,19 @@ function tagForArrow(view: EditorView): string | null {
   return name;
 }
 
+/**
+ * Ends the editing session at once in the window, so the next key goes to the shortcuts and a
+ * late blur cannot close a newer session; the server's `editor_closed` follows.
+ */
+function finish(id: string, type: "editor_commit" | "editor_cancel"): void {
+  if (useEditor.getState().markup?.id !== id) return;
+  send({ type });
+  useEditor.setState({ markup: null, markupProblem: null });
+  // Keys typed before the editor unmounts go to the shortcuts, not into the closed editor.
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.closest("[data-testid=markup-editor]")) active.blur();
+}
+
 export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
   const session = useEditor((s) => s.markup);
   const problem = useEditor((s) => s.markupProblem);
@@ -153,14 +166,17 @@ export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
         {
           key: "Escape",
           run: () => {
-            send({ type: "editor_cancel" });
+            // A new element keeps what was typed and leaves the tool (FR-008); an existing one
+            // drops the edit.
+            finish(session.id, session.pending ? "editor_commit" : "editor_cancel");
+            if (session.pending) useEditor.getState().setTool("select");
             return true;
           },
         },
         {
           key: "Mod-Enter",
           run: () => {
-            send({ type: "editor_commit" });
+            finish(session.id, "editor_commit");
             return true;
           },
         },
@@ -213,7 +229,7 @@ export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
       data-docs-region={embedded ? undefined : "properties"}
       onBlur={(event) => {
         // Moving between the text and the language box stays in the session.
-        if (!event.currentTarget.contains(event.relatedTarget)) send({ type: "editor_commit" });
+        if (!event.currentTarget.contains(event.relatedTarget)) finish(session.id, "editor_commit");
       }}
       className={
         embedded
@@ -223,12 +239,18 @@ export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
     >
       <header className="flex items-center gap-2">
         <KindIcon size={14} className="shrink-0 text-neutral-300" />
-        <span className="min-w-0 flex-1 truncate text-neutral-200">{session.id}</span>
+        {session.pending ? (
+          <span data-testid="markup-pending" className="min-w-0 flex-1 truncate text-neutral-400">
+            new {session.kind}
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-neutral-200">{session.id}</span>
+        )}
         <button
           type="button"
           className="btn btn-secondary"
           style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
-          onClick={() => send({ type: "editor_commit" })}
+          onClick={() => finish(session.id, "editor_commit")}
         >
           Done
         </button>

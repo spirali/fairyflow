@@ -21,6 +21,32 @@ pub(crate) struct EditorSession {
     /// Whether the text in the panel currently fails to parse.
     invalid: bool,
     pub(crate) preview: Option<Scene>,
+    /// A new element that is not in the document until the editor closes (research R-04).
+    pub(crate) pending: Option<PendingElement>,
+}
+
+/// How a new element from a pending editor is committed.
+#[derive(Debug, Clone)]
+pub(crate) enum PendingCommit {
+    /// Inserted as one transaction and echoed, as the text and code tools do.
+    Ops { tool: crate::protocol::Tool },
+    /// Run as `{prefix}("…")`, as "+ item" does; failures are shown next to `error_at`.
+    Console { prefix: String, error_at: ElementId },
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct PendingElement {
+    pub placement: ff2_core::Placement,
+    pub parent: Option<ElementId>,
+    pub index: usize,
+    pub commit: PendingCommit,
+    /// The caret before the first character: x, y and height on the slide.
+    pub caret: [f64; 3],
+}
+
+/// Whether a text or code kind has nothing in it.
+fn is_empty(kind: &ElementKind) -> bool {
+    source_of(kind).is_none_or(|(source, _)| source.is_empty())
 }
 
 fn source_of(kind: &ElementKind) -> Option<(&str, Option<&str>)> {
@@ -41,6 +67,15 @@ fn with_source(kind: &ElementKind, source: &str) -> Result<ElementKind, MarkupEr
                 code.theme().map(str::to_string),
                 code.font().map(str::to_string),
                 code.size(),
+            ))
+        }
+        ElementKind::Text(text) => {
+            markup::parse_text(source)?;
+            // The base style stays; only the markup changes.
+            ElementKind::Text(Text::new(source).styled(
+                text.color(),
+                text.font().map(str::to_string),
+                text.size(),
             ))
         }
         _ => {
@@ -135,7 +170,7 @@ impl Session {
         self.open_file(id, origin);
     }
 
-    fn open_editor(&mut self, id: ElementId) {
+    pub(crate) fn open_editor(&mut self, id: ElementId) {
         self.commit_editor();
         let scene = self
             .document
@@ -158,6 +193,7 @@ impl Session {
             } else {
                 Vec::new()
             },
+            pending: false,
         };
         self.cancel_gesture();
         self.editor = Some(EditorSession {
@@ -166,6 +202,7 @@ impl Session {
             original,
             invalid: false,
             preview: None,
+            pending: None,
         });
         self.selection = vec![id];
         self.send(opened);
@@ -173,15 +210,79 @@ impl Session {
         self.request_frame();
     }
 
+    /// Opens the editor for a new text or code element that is committed when it closes
+    /// (research R-04). Nothing is in the document until then.
+    pub(crate) fn open_pending_editor(&mut self, kind: ElementKind, pending: PendingElement) {
+        self.commit_editor();
+        let prefix = match &kind {
+            ElementKind::Code(_) => "code",
+            _ => "text",
+        };
+        let id = self.peek_element_id(prefix);
+        let (source, language) = source_of(&kind).unwrap_or(("", None));
+        let opened = ServerMessage::EditorOpened {
+            id: id.to_string(),
+            kind: kind.name().to_string(),
+            source: source.to_string(),
+            language: language.unwrap_or("").to_string(),
+            languages: if language.is_some() {
+                self.context.language_names()
+            } else {
+                Vec::new()
+            },
+            pending: true,
+        };
+        self.cancel_gesture();
+        self.editor = Some(EditorSession {
+            element: id,
+            last_valid: kind.clone(),
+            original: kind,
+            invalid: false,
+            preview: None,
+            pending: Some(pending),
+        });
+        self.selection.clear();
+        self.send(opened);
+        self.publish_state();
+        self.request_frame();
+    }
+
+    /// The pending element's caret, while nothing is typed yet.
+    pub(crate) fn pending_caret(&self) -> Option<[f64; 3]> {
+        let session = self.editor.as_ref()?;
+        let pending = session.pending.as_ref()?;
+        is_empty(&session.last_valid).then_some(pending.caret)
+    }
+
     fn preview_editor(&mut self, kind: ElementKind) {
         let scene_id = self.current_scene.clone();
         let Some(session) = &self.editor else {
             return;
         };
-        let op = Op::SetElementKind {
-            scene: scene_id.clone(),
-            id: session.element.clone(),
-            kind: kind.clone(),
+        let op = match &session.pending {
+            // An empty new element shows only the caret.
+            Some(_) if is_empty(&kind) => {
+                if let Some(session) = &mut self.editor {
+                    session.preview = None;
+                    session.last_valid = kind;
+                }
+                return self.request_frame();
+            }
+            Some(pending) => Op::InsertElement {
+                scene: scene_id.clone(),
+                parent: pending.parent.clone(),
+                index: pending.index,
+                element: ff2_core::Element::new(
+                    session.element.clone(),
+                    pending.placement.clone(),
+                    kind.clone(),
+                ),
+            },
+            None => Op::SetElementKind {
+                scene: scene_id.clone(),
+                id: session.element.clone(),
+                kind: kind.clone(),
+            },
         };
         let preview = self.document.preview_scene(&scene_id, &[op]);
         match preview {
@@ -242,10 +343,13 @@ impl Session {
 
     /// Applies the session as one undo step, if it changed anything.
     pub(crate) fn commit_editor(&mut self) {
-        let Some(session) = self.editor.take() else {
+        let Some(mut session) = self.editor.take() else {
             return;
         };
         self.send(ServerMessage::EditorClosed);
+        if let Some(pending) = session.pending.take() {
+            return self.commit_pending(session, pending);
+        }
         if session.invalid {
             self.notice(
                 NoticeLevel::Warning,
@@ -279,9 +383,76 @@ impl Session {
         }
     }
 
+    /// Commits a new element with everything typed, as one undo step and one echo; an empty
+    /// one leaves nothing (FR-002, research R-04).
+    fn commit_pending(&mut self, session: EditorSession, pending: PendingElement) {
+        self.request_frame();
+        if session.invalid {
+            self.notice(
+                NoticeLevel::Warning,
+                "The text had an error, so the last valid version was kept.",
+                None,
+            );
+        }
+        let kind = session.last_valid;
+        if is_empty(&kind) {
+            return;
+        }
+        let Some((source, language)) = source_of(&kind) else {
+            return;
+        };
+        match pending.commit {
+            PendingCommit::Console { prefix, error_at } => {
+                let text = format!("{prefix}({})", crate::echo::literal(source));
+                let request = self.server_request();
+                self.run_gui_command(
+                    text,
+                    request,
+                    crate::console::GuiAfter {
+                        error_at: Some(error_at),
+                        ..Default::default()
+                    },
+                );
+            }
+            PendingCommit::Ops { tool } => {
+                let (x, y) = match &pending.placement {
+                    ff2_core::Placement::Absolute { x, y } => (*x, *y),
+                    _ => (ff2_core::Coord::ZERO, ff2_core::Coord::ZERO),
+                };
+                let text = match language {
+                    Some(language) => crate::echo::code(source, language, x, y),
+                    None => crate::echo::text(source, x, y),
+                };
+                let id = session.element;
+                let op = Op::InsertElement {
+                    scene: self.current_scene.clone(),
+                    parent: pending.parent,
+                    index: pending.index,
+                    element: ff2_core::Element::new(id.clone(), pending.placement, kind),
+                };
+                match self.commit(vec![op]) {
+                    Ok(()) => {
+                        self.echo(text);
+                        self.remember_element_id(&id);
+                        self.tool_finished(&id, tool);
+                        self.selection = vec![id];
+                        self.publish_state();
+                    }
+                    Err(error) => self.refuse("editor_commit", error),
+                }
+            }
+        }
+    }
+
     /// Commits the editor's text and adds an arrow ending at the left of one
     /// of its tags, as one undo step (FR-018).
     pub(crate) fn arrow_to_token(&mut self, tag: &str) {
+        if self.editor.as_ref().is_some_and(|e| e.pending.is_some()) {
+            return self.refuse(
+                "arrow_to_token",
+                "The new code is not on the slide yet: press Done first.",
+            );
+        }
         let Some(session) = self.editor.take() else {
             return;
         };

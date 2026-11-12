@@ -8,6 +8,7 @@ use crate::protocol::NoticeAction;
 use crate::protocol::{ArrowSide, NoticeLevel, OverlayAnchor, ServerMessage, Tool};
 use crate::session::Session;
 use ff2_core::eval::Affine;
+use ff2_core::evaluate;
 use ff2_core::timeline::{Edit, EditContext, edit_properties, value_at};
 use ff2_core::{
     Coord, Element, ElementId, ElementKind, Op, Placement, Property, Ratio, Rect, Relative,
@@ -39,12 +40,59 @@ struct MoveItem {
     end_slot: (f64, f64),
 }
 
+/// What a draw gesture makes (research R-05).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum DrawShape {
+    Rect,
+    Ellipse,
+    Line,
+    /// An image at `path`, whose own size is `size`.
+    Image {
+        path: String,
+        size: (f64, f64),
+    },
+}
+
+impl DrawShape {
+    fn tool(&self) -> Tool {
+        match self {
+            DrawShape::Rect => Tool::Rect,
+            DrawShape::Ellipse => Tool::Ellipse,
+            DrawShape::Line => Tool::Line,
+            DrawShape::Image { .. } => Tool::Image,
+        }
+    }
+}
+
+/// Where a dragged element would go in a row or column (research R-11).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DropTarget {
+    pub group: ElementId,
+    /// The position among the group's children, counted without the dragged ones.
+    pub index: usize,
+    pub line: [[f64; 2]; 2],
+}
+
 enum Kind {
     Move {
         items: Vec<MoveItem>,
         keep_relation: bool,
+        /// The row or column the pointer is over, unless Shift is held.
+        drop: Option<DropTarget>,
     },
-    Draw,
+    /// Dragging a child of a row or column: reordered inside it, taken out outside it.
+    Child {
+        id: ElementId,
+        group: ElementId,
+        /// Its box and the position `x`, `y` report, when the drag began.
+        bounds: ff2_core::Bounds,
+        slide: (f64, f64),
+        /// Inside the group: where it goes. Outside: `None`.
+        drop: Option<DropTarget>,
+    },
+    Draw {
+        shape: DrawShape,
+    },
     /// Drawing a new arrow from where the press began.
     DrawArrow {
         start: EndChoice,
@@ -92,6 +140,10 @@ enum Kind {
     },
     /// Selecting nodes inside a box.
     Marquee,
+    /// Choosing where a new text or code element goes: a click, or a box whose top-left is used.
+    Place {
+        tool: Tool,
+    },
 }
 
 pub(crate) struct Gesture {
@@ -106,6 +158,10 @@ pub(crate) struct Gesture {
     pub(crate) anchors: Vec<OverlayAnchor>,
     /// The node marquee's box, while one is dragged.
     pub(crate) marquee: Option<crate::protocol::ElementBounds>,
+    /// Shift is held (R-03).
+    constrain: bool,
+    /// The outline of a row or column child being dragged.
+    pub(crate) ghost: Option<crate::protocol::ElementBounds>,
 }
 
 impl Gesture {
@@ -119,6 +175,8 @@ impl Gesture {
             snap,
             anchors: Vec::new(),
             marquee: None,
+            constrain: false,
+            ghost: None,
         }
     }
 }
@@ -130,6 +188,8 @@ impl Session {
         CLICK_THRESHOLD * width / css_width
     }
 
+    // The press's own fields, one per modifier and tool option; a struct would only rename them.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn pointer_down(
         &mut self,
         x: f64,
@@ -138,6 +198,7 @@ impl Session {
         extend: bool,
         keep_relation: bool,
         snap: bool,
+        image: Option<String>,
     ) {
         self.cancel_gesture();
         self.commit_editor();
@@ -150,7 +211,9 @@ impl Session {
             return;
         }
         match tool {
-            Tool::Rect => self.gesture = Some(Gesture::new(Kind::Draw, (x, y), snap)),
+            Tool::Rect => self.start_draw(DrawShape::Rect, x, y),
+            Tool::Ellipse => self.start_draw(DrawShape::Ellipse, x, y),
+            Tool::Line => self.start_draw(DrawShape::Line, x, y),
             Tool::Arrow => {
                 let start = self.end_choice((x, y), snap, None);
                 let kind = Kind::DrawArrow {
@@ -184,6 +247,34 @@ impl Session {
                 // A press away from the shape leaves node editing, or starts a
                 // marquee that selects nodes.
                 self.gesture = Some(Gesture::new(Kind::Marquee, (x, y), false));
+            }
+            Tool::Text | Tool::Code => {
+                // On an element of the same kind, the tool edits it instead (spec edge case).
+                let hit = self.resolved().hit_leaf(x, y, &*self.context).cloned();
+                let same = hit.as_ref().and_then(|id| {
+                    let scene = self.document.scene(&self.current_scene)?;
+                    let element = scene.element(id)?;
+                    let matches = match element.kind() {
+                        ElementKind::Text(_) => tool == Tool::Text,
+                        ElementKind::Code(_) => tool == Tool::Code,
+                        _ => false,
+                    };
+                    matches.then(|| id.clone())
+                });
+                match same {
+                    Some(id) => self.open_editor(id),
+                    None => self.gesture = Some(Gesture::new(Kind::Place { tool }, (x, y), false)),
+                }
+            }
+            Tool::Image => {
+                use ff2_core::eval::Measurer;
+                let Some(path) = image else {
+                    return self.refuse("pointer_down", "Choose an image first.");
+                };
+                match self.context.image_size(&path) {
+                    Ok(size) => self.start_draw(DrawShape::Image { path, size }, x, y),
+                    Err(error) => self.refuse("pointer_down", format!("{path}: {error}")),
+                }
             }
             Tool::Select => {
                 // Ctrl also extends a selection, but on a handle it snaps the end.
@@ -472,20 +563,38 @@ impl Session {
         let (items, stacked) =
             move_items(scene, &resolved, &self.selection, at, self.timeline.record);
         if stacked && items.is_empty() {
+            // One child of a row or column: reordered or taken out (research R-11).
+            if let [id] = self.selection.as_slice()
+                && let Some((Some(parent), _)) = scene.locate(id)
+                && parent.kind().lays_out()
+                && let Some(current) = resolved.get(id)
+            {
+                let kind = Kind::Child {
+                    id: id.clone(),
+                    group: parent.id().clone(),
+                    bounds: current.bounds,
+                    slide: current.slide_position(),
+                    drop: None,
+                };
+                self.gesture = Some(Gesture::new(kind, (x, y), false));
+                return;
+            }
             return self.refuse("pointer_down", ff2_core::OpError::PlacementInStack);
         }
         if !items.is_empty() {
             let kind = Kind::Move {
                 items,
                 keep_relation,
+                drop: None,
             };
             self.gesture = Some(Gesture::new(kind, (x, y), false));
         }
     }
 
-    pub(crate) fn pointer_move(&mut self, x: f64, y: f64, snap: bool) {
+    pub(crate) fn pointer_move(&mut self, x: f64, y: f64, snap: bool, constrain: bool) {
         if let Some(gesture) = self.gesture.as_mut() {
             gesture.snap = snap;
+            gesture.constrain = constrain;
         } else if let Some(pen) = self.shape_editing.pen.as_mut() {
             // Moving without a press previews the pen's next segment.
             pen.hover = Some((x, y));
@@ -495,9 +604,10 @@ impl Session {
         self.update_gesture(x, y);
     }
 
-    pub(crate) fn pointer_up(&mut self, x: f64, y: f64, snap: bool) {
+    pub(crate) fn pointer_up(&mut self, x: f64, y: f64, snap: bool, constrain: bool) {
         if let Some(gesture) = self.gesture.as_mut() {
             gesture.snap = snap;
+            gesture.constrain = constrain;
         }
         self.update_gesture(x, y);
         let Some(gesture) = self.gesture.take() else {
@@ -519,12 +629,21 @@ impl Session {
                     Ok(()) => {
                         self.echo(text);
                         self.remember_element_id(&id);
+                        self.tool_finished(&id, Tool::Arrow);
                         self.selection = vec![id];
                         self.publish_state();
                         self.request_frame();
                     }
                     Err(error) => self.refuse("pointer_up", error),
                 }
+            }
+            Kind::Place { tool } => {
+                let (left, top) = if gesture.active {
+                    (gesture.start.0.min(x), gesture.start.1.min(y))
+                } else {
+                    gesture.start
+                };
+                self.start_new_text(tool, left, top);
             }
             Kind::PenNode => {
                 let (dx, dy) = (x - gesture.start.0, y - gesture.start.1);
@@ -702,9 +821,78 @@ impl Session {
                     Err(error) => self.refuse("pointer_up", error),
                 }
             }
+            Kind::Child {
+                id,
+                group,
+                slide,
+                drop,
+                ..
+            } => {
+                self.send(ServerMessage::EditHint { text: None });
+                if !gesture.active {
+                    return self.request_frame();
+                }
+                let text = match drop {
+                    Some(target) => {
+                        let current = self
+                            .document
+                            .scene(&self.current_scene)
+                            .and_then(|s| s.locate(&id))
+                            .map(|(_, index)| index);
+                        if current == Some(target.index) {
+                            return self.request_frame();
+                        }
+                        format!("{group}.move_child({id}, {})", target.index)
+                    }
+                    None => {
+                        let (dx, dy) = (x - gesture.start.0, y - gesture.start.1);
+                        let c = |v: f64| Coord::from_f64(v).unwrap_or(Coord::ZERO);
+                        format!(
+                            "{group}.remove({id})\n{id}.place({}, {})",
+                            c(slide.0 + dx),
+                            c(slide.1 + dy)
+                        )
+                    }
+                };
+                let request = self.server_request();
+                self.run_gui_command(text, request, Default::default());
+                self.request_frame();
+            }
+            Kind::Move {
+                items,
+                drop: Some(target),
+                ..
+            } if gesture.active => {
+                // Joins the row or column: the console's `add` carries its rules (R-11).
+                self.send(ServerMessage::EditHint { text: None });
+                let ids: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();
+                let text = ids
+                    .iter()
+                    .enumerate()
+                    .map(|(k, id)| format!("{}.add({id}, {})", target.group, target.index + k))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let scene = self
+                    .document
+                    .scene(&self.current_scene)
+                    .expect("the current scene exists");
+                let notice = crate::layout_actions::relation_notice_targets(scene, &ids)
+                    .then(|| "relation removed".to_string());
+                let request = self.server_request();
+                self.run_gui_command(
+                    text,
+                    request,
+                    crate::console::GuiAfter {
+                        notice,
+                        ..Default::default()
+                    },
+                );
+                self.request_frame();
+            }
             Kind::Move {
                 items,
                 keep_relation,
+                ..
             } => {
                 if gesture.active && !gesture.ops.is_empty() {
                     self.send(ServerMessage::EditHint { text: None });
@@ -742,30 +930,28 @@ impl Session {
                     self.request_frame();
                 }
             }
-            Kind::Draw => {
+            Kind::Draw { shape } => {
                 let ops = if gesture.active {
                     gesture.ops
                 } else {
-                    let (w, h) = CLICK_RECT;
-                    match (Coord::from_f64(x), Coord::from_f64(y)) {
-                        (Ok(left), Ok(top)) => vec![self.insert_rect_op((left, top), (w, h))],
-                        _ => return,
-                    }
+                    // A click makes the shape at its default size (FR-003).
+                    // Where the pointer was released, as the rectangle tool always did.
+                    self.insert_shape_op(&shape, (x, y), None, false)
+                        .into_iter()
+                        .collect()
                 };
                 let Some(Op::InsertElement { element, .. }) = ops.first() else {
                     return;
                 };
                 let id = element.id().clone();
-                let (ElementKind::Rect(rect), Placement::Absolute { x: left, y: top }) =
-                    (element.kind(), element.placement())
-                else {
+                let Some(text) = echo::shape(element) else {
                     return;
                 };
-                let text = echo::draw(*left, *top, rect);
                 match self.commit(ops) {
                     Ok(()) => {
                         self.echo(text);
                         self.remember_element_id(&id);
+                        self.tool_finished(&id, shape.tool());
                         self.selection = vec![id];
                         self.publish_state();
                         self.request_frame();
@@ -776,6 +962,155 @@ impl Session {
         }
     }
 
+    /// Opens a pending editor for a new text or code element at a point (research R-04).
+    fn start_new_text(&mut self, tool: Tool, left: f64, top: f64) {
+        let (Ok(x), Ok(y)) = (Coord::from_f64(left), Coord::from_f64(top)) else {
+            return;
+        };
+        let defaults = &self.document.settings().defaults;
+        let (kind, height) = if tool == Tool::Code {
+            (
+                ElementKind::Code(ff2_core::Code::new("", "text", None, None, None)),
+                ff2_raster::measure::DEFAULT_CODE_SIZE,
+            )
+        } else {
+            (
+                ElementKind::Text(ff2_core::Text::new("")),
+                defaults
+                    .text_size
+                    .map_or(ff2_raster::measure::DEFAULT_TEXT_SIZE, Coord::to_f64),
+            )
+        };
+        let index = self
+            .document
+            .scene(&self.current_scene)
+            .expect("the current scene exists")
+            .elements()
+            .len();
+        let pending = crate::editor::PendingElement {
+            placement: Placement::at(x, y),
+            parent: None,
+            index,
+            commit: crate::editor::PendingCommit::Ops { tool },
+            caret: [x.to_f64(), y.to_f64(), height],
+        };
+        self.open_pending_editor(kind, pending);
+    }
+
+    /// The row or column a drag would drop into, with its insertion line (research R-11).
+    pub(crate) fn drop_target(&self) -> Option<(ElementId, [[f64; 2]; 2])> {
+        let target = match &self.gesture.as_ref()?.kind {
+            Kind::Move { drop, .. } | Kind::Child { drop, .. } => drop.as_ref()?,
+            _ => return None,
+        };
+        Some((target.group.clone(), target.line))
+    }
+
+    /// The innermost row or column under `point` that none of `dragged` is or holds, with the
+    /// place among its children and the insertion line (FR-014, FR-018). With `only`, just
+    /// that row or column counts.
+    fn drop_target_at(
+        &self,
+        point: (f64, f64),
+        dragged: &[ElementId],
+        only: Option<&ElementId>,
+    ) -> Option<DropTarget> {
+        let scene = self.document.scene(&self.current_scene)?;
+        let resolved = evaluate(
+            scene,
+            self.document.settings(),
+            self.timeline.index(),
+            self.timeline.ms(),
+            &*self.context,
+        );
+        let inside = |b: &ff2_core::Bounds| {
+            point.0 >= b.x && point.0 <= b.x + b.w && point.1 >= b.y && point.1 <= b.y + b.h
+        };
+        let mut candidates: Vec<ElementId> = Vec::new();
+        scene.walk(&mut |element| {
+            let is_run = matches!(element.kind(), ElementKind::Group(g) if g.direction().is_some());
+            let id = element.id();
+            let excluded = dragged.iter().any(|d| d == id || scene.is_within(id, d));
+            let allowed = only.is_none_or(|o| o == id);
+            if is_run && !excluded && allowed && resolved.bounds_of(id).is_some_and(|b| inside(&b))
+            {
+                candidates.push(id.clone());
+            }
+        });
+        // The innermost: no other candidate inside it.
+        let group = candidates
+            .iter()
+            .find(|c| !candidates.iter().any(|o| o != *c && scene.is_within(o, c)))?
+            .clone();
+        let element = scene.element(&group)?;
+        let ElementKind::Group(run) = element.kind() else {
+            return None;
+        };
+        let row = run.direction() == Some(ff2_core::Direction::Row);
+        let outline = resolved.bounds_of(&group)?;
+        let gap = run.gap().to_f64();
+        let along = |b: &ff2_core::Bounds| if row { (b.x, b.w) } else { (b.y, b.h) };
+        let pointer = if row { point.0 } else { point.1 };
+        // Children that take up room, without the dragged ones, with their place in the list.
+        let mut index = 0;
+        let mut boxes: Vec<ff2_core::Bounds> = Vec::new();
+        let mut found = None;
+        for child in element.children() {
+            if dragged.contains(child.id()) {
+                continue;
+            }
+            let Some(rc) = resolved.get(child.id()) else {
+                index += 1;
+                continue;
+            };
+            if !rc.alive && !run.reserve() {
+                index += 1;
+                continue;
+            }
+            let (start, size) = along(&rc.bounds);
+            if found.is_none() && pointer < start + size / 2.0 {
+                found = Some((index, boxes.len()));
+            }
+            boxes.push(rc.bounds);
+            index += 1;
+        }
+        let (index, before) = found.unwrap_or((index, boxes.len()));
+        // The line sits halfway between the neighbours, or half a gap outside the ends.
+        let position = match (before.checked_sub(1).map(|i| boxes[i]), boxes.get(before)) {
+            (Some(a), Some(b)) => {
+                let (sa, wa) = along(&a);
+                (sa + wa + along(b).0) / 2.0
+            }
+            (Some(a), None) => {
+                let (sa, wa) = along(&a);
+                sa + wa + gap / 2.0
+            }
+            (None, Some(b)) => along(b).0 - gap / 2.0,
+            (None, None) => {
+                if row {
+                    outline.x
+                } else {
+                    outline.y
+                }
+            }
+        };
+        let line = if row {
+            [[position, outline.y], [position, outline.y + outline.h]]
+        } else {
+            [[outline.x, position], [outline.x + outline.w, position]]
+        };
+        Some(DropTarget { group, index, line })
+    }
+
+    /// Tells the browser a tool's element was committed, so it can go back to select (R-02).
+    pub(crate) fn tool_finished(&mut self, id: &ElementId, tool: Tool) {
+        self.send(ServerMessage::ToolFinished {
+            id: id.to_string(),
+            tool,
+            session: self.tool_session,
+        });
+    }
+
     pub(crate) fn cancel_gesture(&mut self) {
         if self.gesture.take().is_some() {
             self.send(ServerMessage::EditHint { text: None });
@@ -783,30 +1118,130 @@ impl Session {
         }
     }
 
-    fn insert_rect_op(&self, position: (Coord, Coord), size: (Coord, Coord)) -> Op {
+    fn start_draw(&mut self, shape: DrawShape, x: f64, y: f64) {
+        self.gesture = Some(Gesture::new(Kind::Draw { shape }, (x, y), false));
+    }
+
+    /// The insert for a drawn shape: from `start` to `end`, or at its default size on a click
+    /// (`end` is `None`). `constrain` makes squares, circles and 45° lines (FR-004).
+    pub(crate) fn insert_shape_op(
+        &self,
+        shape: &DrawShape,
+        start: (f64, f64),
+        end: Option<(f64, f64)>,
+        constrain: bool,
+    ) -> Option<Op> {
         let defaults = &self.document.settings().defaults;
-        let stroke = defaults
+        let outline = defaults
             .stroke
             .filter(|_| defaults.stroke_width > Coord::ZERO)
             .map(|color| Stroke {
                 color,
                 width: defaults.stroke_width,
             });
-        let rect = Rect::new(size, defaults.fill, stroke, defaults.corner_radius);
+        let positive = |value: f64| value.max(0.01);
+        // The box of a drag, with Shift a square toward the drag (side = the longer one).
+        let drag_box = |(ex, ey): (f64, f64)| {
+            let (mut dx, mut dy) = (ex - start.0, ey - start.1);
+            if constrain {
+                let side = dx.abs().max(dy.abs());
+                dx = side.copysign(if dx == 0.0 { 1.0 } else { dx });
+                dy = side.copysign(if dy == 0.0 { 1.0 } else { dy });
+            }
+            (
+                start.0.min(start.0 + dx),
+                start.1.min(start.1 + dy),
+                positive(dx.abs()),
+                positive(dy.abs()),
+            )
+        };
+        let c = |v: f64| Coord::from_f64(v).ok();
+        let (prefix, placement, kind) = match shape {
+            DrawShape::Rect | DrawShape::Ellipse => {
+                let (left, top, w, h) = match end {
+                    Some(end) => drag_box(end),
+                    None => (
+                        start.0,
+                        start.1,
+                        CLICK_RECT.0.to_f64(),
+                        CLICK_RECT.1.to_f64(),
+                    ),
+                };
+                let size = (c(w)?, c(h)?);
+                let kind = if *shape == DrawShape::Rect {
+                    ElementKind::Rect(Rect::new(
+                        size,
+                        defaults.fill,
+                        outline,
+                        defaults.corner_radius,
+                    ))
+                } else {
+                    ElementKind::Ellipse(ff2_core::Ellipse::new(size, Some(defaults.fill), outline))
+                };
+                let prefix = if *shape == DrawShape::Rect {
+                    "rect"
+                } else {
+                    "ellipse"
+                };
+                (prefix, Placement::at(c(left)?, c(top)?), kind)
+            }
+            DrawShape::Line => {
+                let (mut dx, mut dy) = match end {
+                    Some((ex, ey)) => (ex - start.0, ey - start.1),
+                    None => (200.0, 0.0),
+                };
+                if constrain {
+                    // 45° steps, keeping the length.
+                    let length = dx.hypot(dy);
+                    let step = std::f64::consts::FRAC_PI_4;
+                    let angle = (dy.atan2(dx) / step).round() * step;
+                    (dx, dy) = (length * angle.cos(), length * angle.sin());
+                }
+                let stroke = Stroke {
+                    color: defaults.stroke.unwrap_or(defaults.fill),
+                    width: if defaults.stroke_width > Coord::ZERO {
+                        defaults.stroke_width
+                    } else {
+                        Coord::from_pixels(2)
+                    },
+                };
+                let kind = ElementKind::Line(ff2_core::Line::new((c(dx)?, c(dy)?), stroke));
+                ("line", Placement::at(c(start.0)?, c(start.1)?), kind)
+            }
+            DrawShape::Image { path, size } => {
+                let (left, top, w, h) = match end {
+                    None => (start.0, start.1, None, None),
+                    Some(end) => {
+                        // Fits the box keeping the aspect ratio: only the limiting side is set.
+                        let (left, top, bw, bh) = drag_box(end);
+                        if bw / size.0.max(0.01) <= bh / size.1.max(0.01) {
+                            (left, top, Some(bw), None)
+                        } else {
+                            (left, top, None, Some(bh))
+                        }
+                    }
+                };
+                let length = |v: Option<f64>| -> Option<Option<Coord>> {
+                    match v {
+                        Some(v) => c(v).map(Some),
+                        None => Some(None),
+                    }
+                };
+                let kind =
+                    ElementKind::Image(ff2_core::Image::new(path.clone(), length(w)?, length(h)?));
+                ("image", Placement::at(c(left)?, c(top)?), kind)
+            }
+        };
         let scene = self
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        Op::InsertElement {
+        Some(Op::InsertElement {
             scene: self.current_scene.clone(),
             parent: None,
             index: scene.elements().len(),
-            element: Element::new(
-                self.peek_element_id("rect"),
-                Placement::at(position.0, position.1),
-                ElementKind::Rect(rect),
-            ),
-        }
+            element: Element::new(self.peek_element_id(prefix), placement, kind),
+        })
     }
 
     fn update_gesture(&mut self, x: f64, y: f64) {
@@ -858,7 +1293,7 @@ impl Session {
                 chosen = Some(end);
                 ops
             }
-            Kind::PenNode | Kind::Marquee => Vec::new(),
+            Kind::PenNode | Kind::Marquee | Kind::Place { .. } => Vec::new(),
             Kind::NodeDrag {
                 original,
                 base,
@@ -953,10 +1388,29 @@ impl Session {
                 }
                 ops
             }
-            Kind::Move {
-                items,
-                keep_relation,
-            } => {
+            Kind::Move { items, .. } => {
+                let dragged: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();
+                let target = if gesture.constrain {
+                    None
+                } else {
+                    self.drop_target_at((x, y), &dragged, None)
+                };
+                if let Some(Gesture {
+                    kind: Kind::Move { drop, .. },
+                    ..
+                }) = self.gesture.as_mut()
+                {
+                    *drop = target;
+                }
+                let gesture = self.gesture.as_ref().expect("checked above");
+                let Kind::Move {
+                    items,
+                    keep_relation,
+                    ..
+                } = &gesture.kind
+                else {
+                    return;
+                };
                 if dx == 0.0 && dy == 0.0 {
                     Vec::new()
                 } else {
@@ -967,17 +1421,30 @@ impl Session {
                     edit.ops
                 }
             }
-            Kind::Draw => {
-                let positive = |value: Coord| value.max(Coord::from_hundredths(1));
-                let (Ok(left), Ok(top), Ok(w), Ok(h)) = (
-                    Coord::from_f64(start.0.min(x)),
-                    Coord::from_f64(start.1.min(y)),
-                    Coord::from_f64(dx.abs()),
-                    Coord::from_f64(dy.abs()),
-                ) else {
-                    return;
-                };
-                vec![self.insert_rect_op((left, top), (positive(w), positive(h)))]
+            Kind::Child {
+                id, group, bounds, ..
+            } => {
+                let (id, group, bounds) = (id.clone(), group.clone(), *bounds);
+                let target = self.drop_target_at((x, y), std::slice::from_ref(&id), Some(&group));
+                if let Some(gesture) = self.gesture.as_mut() {
+                    gesture.ghost = Some(crate::protocol::ElementBounds {
+                        id: id.to_string(),
+                        x: bounds.x + dx,
+                        y: bounds.y + dy,
+                        w: bounds.w,
+                        h: bounds.h,
+                    });
+                    if let Kind::Child { drop, .. } = &mut gesture.kind {
+                        *drop = target;
+                    }
+                }
+                Vec::new()
+            }
+            Kind::Draw { shape } => {
+                let constrain = gesture.constrain;
+                self.insert_shape_op(shape, start, Some((x, y)), constrain)
+                    .into_iter()
+                    .collect()
             }
         };
         let preview = self.document.preview_scene(&scene_id, &ops).ok();

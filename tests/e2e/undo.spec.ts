@@ -34,6 +34,7 @@ test("a new edit discards the redo history", async ({ page }) => {
   const editor = await launch();
   await open(page, editor);
   await page.keyboard.press("r");
+  await page.keyboard.press("r"); // again: locked for several rectangles
   await drag(page, [100, 100], [300, 300]);
   await drag(page, [500, 100], [700, 300]);
   await page.keyboard.press("Control+z");
@@ -50,6 +51,7 @@ test("undoing everything restores the files byte for byte", async ({ page }) => 
   await open(page, editor);
   const before = snapshot(editor.project);
   await page.keyboard.press("r");
+  await page.keyboard.press("r"); // again: locked for several rectangles
   await drag(page, [100, 100], [300, 300]);
   await drag(page, [500, 100], [700, 300]);
   await page.keyboard.press("v");

@@ -6,6 +6,11 @@ import { type PanelOutcome, useEditor } from "../connection/store";
 
 let nextRequest = 1;
 
+/** A fresh request number for a change answered by `property_applied` / `property_error`. */
+export function newRequest(): number {
+  return nextRequest++;
+}
+
 /** Sends a panel change; the server runs it as a console command (research R-01). */
 export function panelEdit(targets: string[], change: Change): number {
   const request = nextRequest++;

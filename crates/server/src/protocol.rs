@@ -4,14 +4,19 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum Tool {
     Select,
     Rect,
+    Ellipse,
+    Line,
     Arrow,
     Pen,
+    Text,
+    Code,
+    Image,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -33,18 +38,30 @@ pub enum ClientMessage {
         /// Ctrl is held: show anchor dots and attach to the one released on.
         #[serde(default)]
         snap: bool,
+        /// The image to place, with the image tool.
+        #[serde(default)]
+        image: Option<String>,
+        /// Counts the times a tool was chosen in the window; sent back with `tool_finished`.
+        #[serde(default)]
+        tool_session: u32,
     },
     PointerMove {
         x: f64,
         y: f64,
         #[serde(default)]
         snap: bool,
+        /// Shift is held: square, circle or 45° steps while drawing; no drop into a row or
+        /// column while moving.
+        #[serde(default)]
+        constrain: bool,
     },
     PointerUp {
         x: f64,
         y: f64,
         #[serde(default)]
         snap: bool,
+        #[serde(default)]
+        constrain: bool,
     },
     CancelGesture,
     Select {
@@ -215,6 +232,73 @@ pub enum ClientMessage {
     GoPropertyKey {
         id: String,
         member: String,
+    },
+    /// A layout action from the canvas, a menu, a popover or the palette, run as a console
+    /// command; answered like a panel edit.
+    LayoutAction {
+        request: u32,
+        action: LayoutAction,
+    },
+    /// Runs a popover's command on a copy of the document to preview it.
+    DryRun {
+        seq: u32,
+        action: LayoutAction,
+    },
+    DryRunClear,
+    /// Lists the image files in the project's `assets` folder.
+    ListAssets,
+    AssetPreview {
+        path: String,
+    },
+    CheckImage {
+        path: String,
+    },
+    /// Places uploaded images side by side from a point, at the top level.
+    PlaceImages {
+        paths: Vec<String>,
+        x: f64,
+        y: f64,
+    },
+}
+
+/// What a layout action does. The server turns it into a console command.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum LayoutAction {
+    /// Wrap in column or Wrap in row: `column` or `row`.
+    Wrap {
+        ids: Vec<String>,
+        direction: String,
+    },
+    Group {
+        ids: Vec<String>,
+    },
+    AddItem {
+        group: String,
+    },
+    Grid {
+        targets: Vec<String>,
+        /// `selection` or `copies`.
+        source: String,
+        cols: u32,
+        rows: u32,
+        gap: [f64; 2],
+        cell: Option<[f64; 2]>,
+        at: [f64; 2],
+        /// `rows` or `columns`.
+        order: String,
+        /// `position` or `id`.
+        by: String,
+        group: bool,
+    },
+    Stagger {
+        ids: Vec<String>,
+        start: u32,
+        /// `top`, `left` or `id`.
+        order: String,
+        fade: bool,
+        cues: bool,
     },
 }
 
@@ -458,6 +542,42 @@ pub enum OverlayMode {
     Pen,
 }
 
+/// A child of a reserving row or column that is not alive at the playhead.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ReservedSlot {
+    pub bounds: ElementBounds,
+    pub label: String,
+}
+
+/// What a row or column shows on the canvas (wireframe 10a).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct OverlayLayout {
+    pub id: String,
+    pub outline: ElementBounds,
+    /// `column1 ↓ · gap 24`.
+    pub label: String,
+    /// `row` or `column`.
+    pub direction: String,
+    pub gap: f64,
+    /// Bars between consecutive laid-out children, in order.
+    pub gaps: Vec<ElementBounds>,
+    pub reserved: Vec<ReservedSlot>,
+    /// Where the "+ item" button sits.
+    pub add_item: [f64; 2],
+    /// The insertion line while dropping into or reordering this row or column.
+    pub insertion: Option<[[f64; 2]; 2]>,
+}
+
+/// The Arrange in grid preview's cells and origin.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct OverlayGrid {
+    pub cells: Vec<ElementBounds>,
+    pub origin: [f64; 2],
+}
+
 /// Handles and guides drawn over the slide, from the frame's own geometry.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
@@ -468,6 +588,36 @@ pub struct Overlay {
     pub nodes: Vec<OverlayNode>,
     /// The node marquee being dragged, if any.
     pub marquee: Option<ElementBounds>,
+    /// The row or column in focus.
+    pub layout: Option<OverlayLayout>,
+    /// The caret of a new text or code element before its first character: x, y, height.
+    pub text_cursor: Option<[f64; 3]>,
+    /// A row or column child being dragged.
+    pub ghost: Option<ElementBounds>,
+    pub grid: Option<OverlayGrid>,
+}
+
+/// An image file in the project's `assets` folder.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct AssetFile {
+    /// Relative to the project folder, such as `assets/logo.png`.
+    pub path: String,
+    pub kind: String,
+    pub bytes: f64,
+}
+
+/// An element's birth segment in a stagger preview.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct BirthBadge {
+    pub id: String,
+    /// The segment number, counted from 1.
+    pub segment: u32,
+    /// The element's top-right corner on the slide, where the badge goes. Elements not alive
+    /// at the playhead have no outline in the frame, so the position comes with the badge.
+    pub x: f64,
+    pub y: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -523,7 +673,7 @@ pub enum ServerMessage {
         segment: u32,
         ms: f64,
         playing: bool,
-        overlay: Option<Overlay>,
+        overlay: Option<Box<Overlay>>,
     },
     Notice {
         level: NoticeLevel,
@@ -584,6 +734,8 @@ pub enum ServerMessage {
         source: String,
         language: String,
         languages: Vec<String>,
+        /// A new element that is not in the document until the editor closes.
+        pending: bool,
     },
     EditorError {
         problem: Option<EditorProblem>,
@@ -616,6 +768,39 @@ pub enum ServerMessage {
         /// Where the element is on the slide, when the action came from the
         /// canvas. Otherwise the message goes next to the element's row.
         bounds: Option<ElementBounds>,
+    },
+    /// A tool's element was committed: the tool goes back to select unless locked.
+    ToolFinished {
+        id: String,
+        /// The tool that made it; the browser ignores this when another tool is active by now.
+        tool: Tool,
+        /// The `tool_session` of the press that made it, so a late answer is ignored once the
+        /// tool has been chosen again.
+        session: u32,
+    },
+    /// A dry run finished; the frame shows its result.
+    DryRunResult {
+        seq: u32,
+        error: Option<String>,
+        births: Vec<BirthBadge>,
+        cells: Vec<ElementBounds>,
+        extra_rows: u32,
+    },
+    Assets {
+        files: Vec<AssetFile>,
+    },
+    AssetPreview {
+        path: String,
+        png: Option<String>,
+        w: f64,
+        h: f64,
+        error: Option<String>,
+    },
+    ImageChecked {
+        path: String,
+        w: Option<f64>,
+        h: Option<f64>,
+        error: Option<String>,
     },
 }
 

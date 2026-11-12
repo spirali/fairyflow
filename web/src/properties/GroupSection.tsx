@@ -2,6 +2,7 @@ import { BoundingBoxIcon, ColumnsIcon, RectangleIcon, RowsIcon } from "@phosphor
 import { type NodeRendererProps, Tree } from "react-arborist";
 import { useRef } from "react";
 import { send } from "../connection/client";
+import { openStagger } from "../canvas/popovers";
 import type { ChildRow } from "../connection/generated/ChildRow";
 import type { GroupView } from "../connection/generated/GroupView";
 import { useElementSize } from "../app/useElementSize";
@@ -173,6 +174,22 @@ export function GroupSection({ id, view, readOnly }: { id: string; view: GroupVi
               {ChildNode}
             </Tree>
           </div>
+          <button
+            type="button"
+            data-testid="children-stagger"
+            disabled={readOnly || view.children.length < 2}
+            title={view.children.length < 2 ? "Select two or more elements." : undefined}
+            onClick={(event) =>
+              openStagger(
+                view.children.map((c) => c.id),
+                event.currentTarget,
+              )
+            }
+            className="btn btn-secondary self-start"
+            style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
+          >
+            Stagger births…
+          </button>
         </>
       )}
     </section>

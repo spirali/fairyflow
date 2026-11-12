@@ -14,6 +14,8 @@ import type { NoticeLevel } from "./generated/NoticeLevel";
 import type { SceneRow } from "./generated/SceneRow";
 import type { SegmentRow } from "./generated/SegmentRow";
 import type { Tool } from "./generated/Tool";
+import type { AssetFile } from "./generated/AssetFile";
+import type { BirthBadge } from "./generated/BirthBadge";
 import type { TrackRow } from "./generated/TrackRow";
 import type { TreeRow } from "./generated/TreeRow";
 
@@ -86,9 +88,56 @@ export interface MarkupSession {
   source: string;
   language: string;
   languages: string[];
+  /** A new element that is not in the document until the editor closes. */
+  pending: boolean;
 }
 
-interface EditorState {
+/** Arrange in grid's fields (data-model.md "Grid Settings"). */
+export interface GridFields {
+  source: "selection" | "copies";
+  cols: number;
+  rows: number;
+  gapX: number;
+  gapY: number;
+  /** `null` is the largest child. */
+  cell: [number, number] | null;
+  origin: [number, number];
+  order: "rows" | "columns";
+  by: "position" | "id";
+  group: boolean;
+}
+
+/** Stagger births' fields (data-model.md "Stagger Settings"). */
+export interface StaggerFields {
+  start: number;
+  order: "top" | "left" | "id";
+  fade: boolean;
+  cues: boolean;
+}
+
+/** An open Arrange in grid or Stagger births popover (data-model.md). */
+export type PopoverState =
+  | { kind: "grid"; targets: string[]; fields: GridFields; anchor: { x: number; y: number } }
+  | { kind: "stagger"; targets: string[]; fields: StaggerFields; anchor: { x: number; y: number } };
+
+/** The latest dry run's answer for the open popover. */
+export interface DryRunState {
+  seq: number;
+  error: string | null;
+  births: BirthBadge[];
+  cells: ElementBounds[];
+  extraRows: number;
+}
+
+export interface AssetPreviewState {
+  path: string;
+  png: string | null;
+  w: number;
+  h: number;
+  error: string | null;
+}
+
+export interface EditorState {
   projectName: string;
   scenes: SceneRow[];
   currentScene: string;
@@ -101,6 +150,22 @@ interface EditorState {
   geometry: FrameGeometry | null;
   sessionReplaced: boolean;
   tool: Tool;
+  /** The tool stays active after each element (FR-003a). */
+  toolLocked: boolean;
+  /** Counts tool choices; a `tool_finished` from an earlier choice is ignored. */
+  toolSession: number;
+  /** The image the image tool places, chosen in the dialog. */
+  chosenImage: string | null;
+  imageDialogOpen: boolean;
+  /** A text or code tool click was sent and its editor has not opened yet. */
+  markupOpening: boolean;
+  assets: AssetFile[] | null;
+  assetPreview: AssetPreviewState | null;
+  imageCheck: { path: string; error: string | null; w: number | null; h: number | null } | null;
+  popover: PopoverState | null;
+  dryRun: DryRunState | null;
+  paletteOpen: boolean;
+  groupMenuOpen: boolean;
   focusArea: FocusArea;
   toasts: Toast[];
   consoleLog: LogLine[];
@@ -135,7 +200,8 @@ interface EditorState {
   /** Set while a relation popover picks its reference. */
   pick: PickRequest | null;
   appendConsoleLine(kind: ConsoleLineKind, text: string): void;
-  setTool(tool: Tool): void;
+  /** Chooses a tool. The active tool's key again, or `lock`, locks it; `select` never locks. */
+  setTool(tool: Tool, options?: { lock?: boolean }): void;
   setFocusArea(area: FocusArea): void;
   addToast(toast: Omit<Toast, "id">): void;
   removeToast(id: number): void;
@@ -145,6 +211,33 @@ const TOAST_MS = 6000;
 const MAX_LOG = 2000;
 let nextToast = 1;
 let nextLine = 1;
+
+
+/** The state for choosing `tool` (R-02, FR-003a). */
+function chooseTool(
+  state: EditorState,
+  tool: Tool,
+  options?: { lock?: boolean },
+): Partial<EditorState> {
+  // Leaving the pen finishes its path, open.
+  if (state.tool === "pen" && tool !== "pen") send({ type: "pen_finish", close: false });
+  if (tool === "select") {
+    return { tool, toolLocked: false, chosenImage: null, imageDialogOpen: false };
+  }
+  const again = tool === state.tool;
+  const locked = Boolean(options?.lock) || again;
+  if (tool === "image") {
+    // The image tool asks for a file first, unless one is chosen and the tool is kept.
+    const keep = again && state.chosenImage !== null;
+    return {
+      tool,
+      toolLocked: locked,
+      imageDialogOpen: !keep,
+      chosenImage: keep ? state.chosenImage : null,
+    };
+  }
+  return { tool, toolLocked: locked, chosenImage: null, imageDialogOpen: false };
+}
 
 export const useEditor = create<EditorState>((set, get) => ({
   projectName: "",
@@ -158,6 +251,18 @@ export const useEditor = create<EditorState>((set, get) => ({
   geometry: null,
   sessionReplaced: false,
   tool: "select",
+  toolLocked: false,
+  toolSession: 0,
+  chosenImage: null,
+  imageDialogOpen: false,
+  markupOpening: false,
+  assets: null,
+  assetPreview: null,
+  imageCheck: null,
+  popover: null,
+  dryRun: null,
+  paletteOpen: false,
+  groupMenuOpen: false,
   focusArea: "canvas",
   toasts: [],
   consoleLog: [],
@@ -185,11 +290,10 @@ export const useEditor = create<EditorState>((set, get) => ({
   pick: null,
   appendConsoleLine: (kind, text) =>
     set({ consoleLog: [...get().consoleLog, { id: nextLine++, kind, text }].slice(-MAX_LOG) }),
-  setTool: (tool) =>
-    set((state) => {
-      // Leaving the pen finishes its path, open.
-      if (state.tool === "pen" && tool !== "pen") send({ type: "pen_finish", close: false });
-      return { tool };
+  setTool: (tool, options) =>
+    set((previous) => {
+      const state = { ...previous, toolSession: previous.toolSession + 1 };
+      return { toolSession: state.toolSession, ...chooseTool(state, tool, options) };
     }),
   setFocusArea: (focusArea) => set({ focusArea }),
   addToast: (toast) => {

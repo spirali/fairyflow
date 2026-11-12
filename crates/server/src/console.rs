@@ -43,6 +43,13 @@ pub enum ConsoleJob {
         cursor: usize,
         input: Box<ConsoleInput>,
     },
+    /// Runs a GUI-built command on a copy of the document and returns its ops without
+    /// committing, echoing or writing history (research R-12).
+    DryRun {
+        seq: u64,
+        text: String,
+        input: Box<ConsoleInput>,
+    },
     CheckPrologue,
     LoadPrologue {
         hash: String,
@@ -108,6 +115,10 @@ pub enum ConsoleReply {
         from: usize,
         items: Vec<String>,
     },
+    DryRun {
+        seq: u64,
+        result: Result<Vec<Op>, String>,
+    },
     Prologue(PrologueStatus),
     PrologueLoaded {
         output: String,
@@ -159,6 +170,17 @@ pub(crate) enum PrologueState {
     Failed,
 }
 
+/// What to do after a GUI-built command (research R-01, R-11).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct GuiAfter {
+    /// A notice with Undo to show when it succeeds, such as "relation removed".
+    pub notice: Option<String>,
+    /// Where to show a failure, instead of a panel field: next to this element.
+    pub error_at: Option<ElementId>,
+    /// Sends `tool_finished` for the element the command selected.
+    pub tool: Option<crate::protocol::Tool>,
+}
+
 #[derive(Default)]
 pub(crate) struct ConsoleControl {
     pub state: ConsoleState,
@@ -171,6 +193,11 @@ pub(crate) struct ConsoleControl {
     active: Option<(String, SceneId)>,
     /// Set while the running command came from the properties panel: the request to answer.
     panel_request: Option<u32>,
+    /// What to do once a GUI-built command finishes, set by its caller.
+    pub(crate) gui_after: Option<GuiAfter>,
+    /// The dry run in flight, if any, and the latest one waiting behind it.
+    dry_in_flight: bool,
+    pending_dry: Option<(u64, String)>,
     loading_prologue: bool,
     preview_seq: u64,
     preview_in_flight: bool,
@@ -285,6 +312,7 @@ impl Session {
         self.console.state = ConsoleState::Idle;
         self.console.active = None;
         self.console.panel_request = None;
+        self.console.gui_after = None;
         if self.panel_pending.take().is_some() {
             self.request_frame();
         }
@@ -448,8 +476,36 @@ impl Session {
         self.console.jobs.push(job);
     }
 
+    /// Runs a dry run of `text` while the console is idle; only the latest one counts.
+    pub(crate) fn console_dry_run(&mut self, seq: u64, text: String) {
+        if self.console.state != ConsoleState::Idle {
+            return;
+        }
+        if self.console.dry_in_flight {
+            self.console.pending_dry = Some((seq, text));
+            return;
+        }
+        self.console.dry_in_flight = true;
+        let job = ConsoleJob::DryRun {
+            seq,
+            text,
+            input: self.console_input(),
+        };
+        self.console.jobs.push(job);
+    }
+
+    fn dry_run_reply(&mut self, seq: u64, result: Result<Vec<Op>, String>) {
+        self.console.dry_in_flight = false;
+        if let Some((next, text)) = self.console.pending_dry.take() {
+            // A newer request is waiting: this answer is already out of date.
+            return self.console_dry_run(next, text);
+        }
+        self.dry_run_finished(seq, result);
+    }
+
     pub fn console_reply(&mut self, reply: ConsoleReply) {
         match reply {
+            ConsoleReply::DryRun { seq, result } => self.dry_run_reply(seq, result),
             ConsoleReply::Result(result) => self.command_finished(*result),
             ConsoleReply::Preview { seq, ids } => self.preview_finished(seq, ids),
             ConsoleReply::Completions { seq, from, items } => {
@@ -508,6 +564,7 @@ impl Session {
     ) {
         let created = result.created_files.clone();
         let text = active.map(|(text, _)| text).unwrap_or_default();
+        let after = self.console.gui_after.take().unwrap_or_default();
         let pending = self.panel_pending.take();
         if pending.is_some() {
             self.request_frame();
@@ -530,6 +587,16 @@ impl Session {
                 if ok {
                     self.echo(text);
                     self.send(ServerMessage::PropertyApplied { request });
+                    if let Some(notice) = &after.notice {
+                        self.notice(
+                            crate::protocol::NoticeLevel::Info,
+                            notice,
+                            Some(crate::protocol::NoticeAction::Undo),
+                        );
+                    }
+                    if let (Some(tool), Some(id)) = (after.tool, self.selection.first().cloned()) {
+                        self.tool_finished(&id, tool);
+                    }
                     // A side effect worth knowing about, such as relations removed when a
                     // direction is turned on, is shown as a notice with Undo.
                     if let Some(summary) = summary
@@ -560,6 +627,14 @@ impl Session {
             CommandStatus::Error => {
                 let text = result.error.unwrap_or_else(|| "Error".to_string());
                 let line = text.lines().last().unwrap_or("Error").to_string();
+                if let Some(id) = &after.error_at {
+                    let bounds = self.element_bounds(id);
+                    self.send(ServerMessage::ElementMessage {
+                        id: id.to_string(),
+                        text: line.clone(),
+                        bounds,
+                    });
+                }
                 self.send(ServerMessage::PropertyError {
                     request,
                     text: line,

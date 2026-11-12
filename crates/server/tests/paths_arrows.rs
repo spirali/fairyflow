@@ -27,6 +27,8 @@ fn press(
         extend: false,
         keep_relation: alt,
         snap,
+        image: None,
+        tool_session: 0,
     });
 }
 
@@ -43,11 +45,13 @@ fn drag_with(
         x: to.0,
         y: to.1,
         snap,
+        constrain: false,
     });
     session.handle(ClientMessage::PointerUp {
         x: to.0,
         y: to.1,
         snap,
+        constrain: false,
     });
 }
 

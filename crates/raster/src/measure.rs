@@ -14,8 +14,8 @@ use syntect::util::LinesWithEndings;
 pub const DEFAULT_FONT: &str = "sans-serif";
 pub const DEFAULT_CODE_FONT: &str = "monospace";
 pub const DEFAULT_THEME: &str = "base16-ocean.dark";
-const DEFAULT_TEXT_SIZE: f64 = 48.0;
-const DEFAULT_CODE_SIZE: f64 = 32.0;
+pub const DEFAULT_TEXT_SIZE: f64 = 48.0;
+pub const DEFAULT_CODE_SIZE: f64 = 32.0;
 const DEFAULT_WEIGHT: f64 = 400.0;
 const MAX_PREPARED: usize = 4096;
 /// The languages that mean "no highlighting", so they are never reported as unknown.

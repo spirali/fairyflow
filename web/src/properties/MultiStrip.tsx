@@ -7,8 +7,12 @@ import {
   AlignTopIcon,
   ArrowsInIcon,
   ColumnsIcon,
+  GridFourIcon,
   RowsIcon,
+  StackIcon,
 } from "@phosphor-icons/react";
+import { canArrange, canStagger, openGrid, openStagger } from "../canvas/popovers";
+import { useEditor } from "../connection/store";
 import { Tooltip } from "radix-ui";
 import { type ReactNode, useState } from "react";
 import type { MultiView } from "../connection/generated/MultiView";
@@ -79,6 +83,11 @@ export function MultiStrip({ view, readOnly }: { view: MultiView; readOnly: bool
   const send = (action: string, extra: { gap?: number | null; keep?: boolean | null } = {}) =>
     panelEdit(view.ids, { type: "strip", action, gap: extra.gap ?? null, keep: extra.keep ?? null });
   const gapValue = gap.trim() === "" ? null : Number(gap);
+  const state = useEditor();
+  const arranged = canArrange(state, view.ids);
+  const arrangeReason = arranged === true ? null : arranged;
+  const staggered = canStagger(view.ids);
+  const staggerReason = staggered === true ? null : staggered;
   return (
     <Tooltip.Provider>
       <section data-testid="multi-strip" className="flex flex-col gap-2 border-b border-divider pb-3">
@@ -136,6 +145,27 @@ export function MultiStrip({ view, readOnly }: { view: MultiView; readOnly: bool
             />
             keep as relation
           </label>
+        </div>
+        <div className="flex items-center gap-1">
+          <StripButton
+            action="grid"
+            label="Arrange in grid…"
+            reason={reason(arrangeReason)}
+            onClick={() => openGrid(view.ids, document.querySelector("[data-testid=strip-grid]"))}
+          >
+            <GridFourIcon size={14} />
+          </StripButton>
+          <StripButton
+            action="stagger"
+            label="Stagger births…"
+            reason={reason(staggerReason)}
+            onClick={() =>
+              openStagger(view.ids, document.querySelector("[data-testid=strip-stagger]"))
+            }
+          >
+            <StackIcon size={14} />
+          </StripButton>
+          <span className="text-[12px] text-neutral-300">grid · stagger</span>
         </div>
       </section>
     </Tooltip.Provider>

@@ -56,4 +56,42 @@ for i in range(7):
 scene.elements.arrange_grid(cols=4, gap=50, at=(300, 220))
 ```
 
+`grid()` also arranges a collection in place: `grid(scene.pick("a", "b", "c", "d"), 2, 2, gap=(30, 20))`.
+Rows grow when there are more elements than cells, `cell=(w, h)` sets the cell size, `order="columns"`
+fills down the columns first, `by="id"` orders by ID instead of position, and `group=True` puts the
+result in a new group named `grid1`.
+
 Both write plain positions. A persistent grid box that re-lays itself is planned after the MVP.
+
+In the editor, **Arrange in grid…** (in the multi-selection strip, the Ctrl+G menu or Commands)
+opens a popover with these fields. The canvas previews the result as you change them, and the ✛
+moves the grid's origin; nothing changes until Apply, which runs `grid(…)` as one undo step.
+With one element selected it makes copies.
+
+## Rows and columns on the canvas
+
+Selecting a row or column, or something inside one, shows its dashed outline and a label such as
+`column1 ↓ · gap 24`. The tinted bars between children change the gap for all of them when dragged.
+Children that are not alive yet, while the row or column reserves their room, show as dashed slots
+labelled with the segment they are born in. **+ item** adds a child like the last one, born one
+segment after it (adding a cue if needed); for text and code it opens the editor first. It runs
+`column1.add_item(…)`.
+
+- **Drop in:** drag an element over a row or column and drop it at the insertion line
+  (`column1.add(rect4, 1)`). Hold Shift during the drag to drop it on top instead.
+- **Reorder and take out:** select a child (from the element tree), then drag it within the row or
+  column to reorder it (`move_child`), or out of it to take it out where you drop it
+  (`column1.remove(rect2)`).
+- **Wrap:** select two or more elements in the same parent and choose **Wrap in column** or
+  **Wrap in row** from the Ctrl+G menu: `Column(text2, text1, text3, gap=24)`, ordered by position
+  and keeping their spacing.
+
+Joining a row or column, or being placed by a grid, removes a relation on the element's position;
+a notice offers Undo.
+
+## Stagger births
+
+**Stagger births…** (multi-selection strip, a row's or column's children list, or Commands) makes
+the selected elements appear one per segment. The canvas shows each element's birth segment as a
+badge before you apply. With too few segments, Apply stays off until **add cues if missing** is
+on. It runs `stagger_births(start=…, fade=0.3)`; `fade` adds a fade-in like `fade_in`.

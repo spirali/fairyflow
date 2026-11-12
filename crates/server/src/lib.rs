@@ -1,6 +1,7 @@
 //! The local editor server.
 
 mod arrow_edit;
+pub mod assets;
 mod autosave;
 pub mod console;
 pub mod drawing;
@@ -10,7 +11,11 @@ pub mod external_editor;
 pub mod files;
 mod gesture;
 pub mod image_reload;
+pub mod import;
 pub mod instance;
+mod layout;
+pub mod layout_actions;
+pub mod layout_overlay;
 pub mod logging;
 pub mod moments;
 mod node_edit;
@@ -99,6 +104,11 @@ pub fn run<B: ConsoleBackend>(
         });
         let router = Router::new()
             .route("/ws", get(ws::upgrade))
+            .route(
+                "/import",
+                axum::routing::post(import::upload)
+                    .layer(axum::extract::DefaultBodyLimit::max(import::BODY_LIMIT)),
+            )
             .with_state(gate)
             .fallback_service(ServeDir::new(&options.web_dist));
 
@@ -247,6 +257,11 @@ async fn run_session<B: ConsoleBackend>(
                             let _ = sender.send(encode(&message));
                         }
                     }
+                    Event::Import { name, bytes, reply } => {
+                        session.import_file(name, bytes, move |result| {
+                            let _ = reply.send(result);
+                        });
+                    }
                 }
             }
         }
@@ -259,6 +274,14 @@ async fn run_session<B: ConsoleBackend>(
         }
         for job in session.take_thumbnail_jobs(Instant::now()) {
             let _ = thumbnails.send(job);
+        }
+        for job in session.take_background_jobs() {
+            let events = events.clone();
+            std::thread::spawn(move || {
+                if let Some(message) = job() {
+                    let _ = events.send(Event::Thumbnail(Box::new(message)));
+                }
+            });
         }
         for job in session.take_console_jobs() {
             console.send(job).expect("the console thread is running");

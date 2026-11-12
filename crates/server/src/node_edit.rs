@@ -588,6 +588,7 @@ impl Session {
             Ok(()) => {
                 self.echo(pen_echo(&pen.nodes, close));
                 self.remember_element_id(&id);
+                self.tool_finished(&id, crate::protocol::Tool::Pen);
                 self.selection = vec![id];
                 self.publish_state();
             }

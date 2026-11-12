@@ -169,11 +169,15 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     ],
     # ---- the scene ----
     "SceneRef.grid()": [
-        ("grid({bad}, 2, 2)", "template", ELEMENT),
+        ("grid({bad}, 2, 2)", "source", ELEMENT),
         ("grid(other, {bad}, 2)", "cols", INTEGER + ["0"]),
         ("grid(other, 2, {bad})", "rows", INTEGER + ["0"]),
-        ("grid(other, 2, 2, gap={bad})", "gap", NUMBER),
-        ("grid(other, 2, 2, at={bad})", "at", POINT),
+        ("grid(other, 2, 2, gap={bad})", "gap", ['"abc"', "True", "-5", "(1,)", "(-1, 2)"]),
+        ("grid(other, 2, 2, at={bad})", "at", ['"ab"', "(1,)", '(1, "a")', "42"]),
+        ("grid(other, 2, 2, cell={bad})", "cell", ['"ab"', "(1,)", "(0, 5)", "42"]),
+        ("grid(other, 2, 2, order={bad})", "order", ['"diagonal"', "42"]),
+        ("grid(other, 2, 2, by={bad})", "by", ['"size"', "42"]),
+        ("grid(other, 2, 2, group={bad})", "group", NAME),
     ],
     "SceneRef.find()": [
         ("scene.find({bad})", "predicate", ["42", "None"]),
@@ -191,6 +195,13 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Element.add()": [
         ("pile.add({bad})", "element", ELEMENT),
         ("pile.add(other, index={bad})", "index", ['"abc"', "True", "1.5", "99"]),
+    ],
+    "Element.add_item()": [
+        # pile holds rectangles, so even good text is refused for it.
+        ("pile.add_item({bad})", "text", ["42", "[1]", '"abc"']),
+    ],
+    "Element.remove()": [
+        ("pile.remove({bad})", "element", ELEMENT + ["box"]),
     ],
     "Element.move_child()": [
         ("pile.move_child({bad}, 0)", "element", ELEMENT),
@@ -349,6 +360,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("scene.pick('box').move(0, {bad})", "dy", NUMBER),
     ],
     "Collection.stagger_births()": [
+        ("scene.pick('box', 'other').stagger_births(cues=True, fade={bad})", "fade", ['"abc"', "True", "[1]", "-5"]),
         ("scene.pick('box', 'other').stagger_births(start={bad})", "start", ['"nosuchcue"', "99"]),
         ("scene.pick('box', 'other').stagger_births(order={bad})", "order", ['"diagonal"', "42"]),
         ("scene.pick('box', 'other').stagger_births(cues={bad})", "cues", BOOLEAN),

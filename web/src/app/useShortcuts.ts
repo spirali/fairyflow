@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { send } from "../connection/client";
+import type { Tool } from "../connection/generated/Tool";
 import { useEditor } from "../connection/store";
 import { addScene, duplicateScene } from "../scenes/commands";
 import { timelineKey } from "../timeline/useTimelineKeys";
@@ -36,19 +37,43 @@ function enterKey(): boolean {
   return false;
 }
 
-/** Escape: finish the pen's path, or leave node editing. */
+/** Escape: finish the pen's path, leave node editing, or go back to select (FR-008). */
 function escapeKey(): boolean {
-  const { tool, nodeEdit } = useEditor.getState();
+  const { tool, nodeEdit, setTool, markup, markupOpening } = useEditor.getState();
+  if (markup?.pending || markupOpening) {
+    // Before the new element's editor has focus: the same as Escape inside it.
+    send({ type: "editor_commit" });
+    useEditor.setState({ markup: null, markupProblem: null, markupOpening: false });
+    setTool("select");
+    return true;
+  }
   if (tool === "pen") {
     send({ type: "pen_finish", close: false });
+    setTool("select");
     return true;
   }
   if (nodeEdit) {
     send({ type: "node_edit", id: null });
     return true;
   }
+  if (tool !== "select") {
+    setTool("select");
+    return true;
+  }
   return false;
 }
+
+const TOOL_KEYS: Record<string, Tool> = {
+  v: "select",
+  r: "rect",
+  e: "ellipse",
+  l: "line",
+  a: "arrow",
+  p: "pen",
+  t: "text",
+  c: "code",
+  i: "image",
+};
 
 function moveCurrentScene(step: number): void {
   const { scenes, currentScene } = useEditor.getState();
@@ -83,11 +108,10 @@ export function useShortcuts(): void {
         moveCurrentScene(-1);
       else if (event.altKey && key === "arrowdown" && editor.focusArea === "scenes")
         moveCurrentScene(1);
+      else if (control && key === "k") useEditor.setState({ paletteOpen: true });
+      else if (control && key === "g") useEditor.setState({ groupMenuOpen: true });
       else if (control || event.altKey) handled = false;
-      else if (key === "v") editor.setTool("select");
-      else if (key === "r") editor.setTool("rect");
-      else if (key === "a") editor.setTool("arrow");
-      else if (key === "p") editor.setTool("pen");
+      else if (key in TOOL_KEYS && !event.shiftKey) editor.setTool(TOOL_KEYS[key]);
       else if (key === "s" && editor.nodeEdit)
         send({ type: "node_command", command: "toggle_smooth" });
       else if (key === "enter" && enterKey()) handled = true;

@@ -1,9 +1,29 @@
-import { useEffect, useRef, useState } from "react";
-import { onFrame, send } from "../connection/client";
+import { type DragEvent, useEffect, useRef, useState } from "react";
+import { importFile, onFrame, send } from "../connection/client";
 import { useEditor } from "../connection/store";
-import { fitSlide } from "./geometry";
+import { fitSlide, toSlide } from "./geometry";
 import { SelectionOverlay } from "./SelectionOverlay";
 import { usePointerGestures } from "./usePointerGestures";
+
+function hasFiles(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+}
+
+/**
+ * Copies files dropped on the canvas into `assets/` and places the readable ones side by
+ * side from the drop point, with any tool active (FR-006a, research R-07).
+ */
+export async function dropImages(files: File[], at: { x: number; y: number }): Promise<void> {
+  const results = await Promise.all(files.map((file) => importFile(file)));
+  const paths: string[] = [];
+  for (const result of results) {
+    if (result.path) paths.push(result.path);
+    else if (result.error) {
+      useEditor.getState().addToast({ level: "warning", text: result.error, action: null });
+    }
+  }
+  if (paths.length > 0) send({ type: "place_images", paths, x: at.x, y: at.y });
+}
 
 /** The keys of the pen and of node editing, in the canvas's top-right info line. */
 function CanvasHint() {
@@ -34,7 +54,29 @@ export function FrameView() {
   const [resolutionW, resolutionH] = useEditor((s) => s.resolution);
   const setFocusArea = useEditor((s) => s.setFocusArea);
   const [slide, setSlide] = useState({ width: 1, height: 1 });
+  const [dropping, setDropping] = useState(false);
+  const slideRef = useRef<HTMLDivElement>(null);
   const gestures = usePointerGestures();
+
+  const onDragOver = (event: DragEvent) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    setDropping(true);
+  };
+  const onDrop = (event: DragEvent) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    setDropping(false);
+    const box = slideRef.current!.getBoundingClientRect();
+    const at = toSlide(
+      event.clientX - box.left,
+      event.clientY - box.top,
+      box.width,
+      useEditor.getState().resolution,
+    );
+    void dropImages(Array.from(event.dataTransfer.files), at);
+  };
 
   useEffect(() => {
     const area = areaRef.current!;
@@ -100,14 +142,33 @@ export function FrameView() {
     <div
       ref={areaRef}
       data-docs-region="canvas"
+      data-dropping={dropping || undefined}
       className="relative flex h-full min-h-0 min-w-0 items-center justify-center overflow-hidden"
       style={{
         background:
           "radial-gradient(circle at 50% 40%, var(--color-neutral-900), var(--color-bg) 70%)",
       }}
+      onDragEnter={onDragOver}
+      onDragOver={onDragOver}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={onDrop}
     >
       <CanvasHint />
+      {dropping && (
+        // Drop feedback (design addendum "Drops on the canvas").
+        <div
+          data-testid="drop-feedback"
+          className="pointer-events-none absolute inset-[6px] z-10 grid place-items-center rounded-[6px] border-2 border-dashed border-accent-400"
+        >
+          <span className="rounded-full bg-accent-900 px-3 py-1 text-[12px] text-accent-100">
+            Drop to copy into assets/
+          </span>
+        </div>
+      )}
       <div
+        ref={slideRef}
         className="relative"
         data-testid="slide"
         style={{ width: slide.width, height: slide.height, boxShadow: "var(--shadow-md)" }}

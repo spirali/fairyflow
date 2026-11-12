@@ -2,6 +2,8 @@
 import type { ElementBounds } from "./ElementBounds";
 import type { OverlayAnchor } from "./OverlayAnchor";
 import type { OverlayArrow } from "./OverlayArrow";
+import type { OverlayGrid } from "./OverlayGrid";
+import type { OverlayLayout } from "./OverlayLayout";
 import type { OverlayMode } from "./OverlayMode";
 import type { OverlayNode } from "./OverlayNode";
 
@@ -12,4 +14,16 @@ export type Overlay = { mode: OverlayMode, arrow: OverlayArrow | null, anchors: 
 /**
  * The node marquee being dragged, if any.
  */
-marquee: ElementBounds | null, };
+marquee: ElementBounds | null, 
+/**
+ * The row or column in focus.
+ */
+layout: OverlayLayout | null, 
+/**
+ * The caret of a new text or code element before its first character: x, y, height.
+ */
+text_cursor: [number, number, number] | null, 
+/**
+ * A row or column child being dragged.
+ */
+ghost: ElementBounds | null, grid: OverlayGrid | null, };

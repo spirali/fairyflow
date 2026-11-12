@@ -89,6 +89,13 @@ pub struct Session {
     pub(crate) panel_gesture: Option<crate::panel_gesture::PanelGesture>,
     /// A committed panel change shown at once while its console command runs (research R-14).
     pub(crate) panel_pending: Option<Scene>,
+    /// The open popover's dry run (research R-12).
+    pub(crate) dry: crate::layout::DryRunView,
+    pub(crate) next_server_request: u32,
+    /// The window's tool session of the latest press (research R-02).
+    pub(crate) tool_session: u32,
+    /// Work waiting to run off the session's thread (previews, image checks, imports).
+    pub(crate) background: Vec<crate::assets::BackgroundJob>,
 }
 
 /// The directories to load fonts from, for the project's font paths.
@@ -213,6 +220,10 @@ impl Session {
             pick_mode: false,
             panel_gesture: None,
             panel_pending: None,
+            dry: Default::default(),
+            next_server_request: 0,
+            tool_session: 0,
+            background: Vec::new(),
         }
     }
 
@@ -306,8 +317,18 @@ impl Session {
                 extend,
                 keep_relation,
                 snap,
-            } => self.pointer_down(x, y, tool, extend, keep_relation, snap),
-            ClientMessage::PointerMove { x, y, snap } => self.pointer_move(x, y, snap),
+                image,
+                tool_session,
+            } => {
+                self.tool_session = tool_session;
+                self.pointer_down(x, y, tool, extend, keep_relation, snap, image)
+            }
+            ClientMessage::PointerMove {
+                x,
+                y,
+                snap,
+                constrain,
+            } => self.pointer_move(x, y, snap, constrain),
             ClientMessage::NodeEdit { id } => {
                 let id = id.and_then(|text| ElementId::parse(&text).ok());
                 self.set_node_edit(id);
@@ -315,7 +336,12 @@ impl Session {
             ClientMessage::NodeCommand { command } => self.node_command(&command),
             ClientMessage::PenFinish { close } => self.pen_finish(close),
             ClientMessage::ArrowToToken { tag } => self.arrow_to_token(&tag),
-            ClientMessage::PointerUp { x, y, snap } => self.pointer_up(x, y, snap),
+            ClientMessage::PointerUp {
+                x,
+                y,
+                snap,
+                constrain,
+            } => self.pointer_up(x, y, snap, constrain),
             ClientMessage::CancelGesture => self.cancel_gesture(),
             ClientMessage::Select { ids } => self.select(&ids),
             ClientMessage::DeleteSelection => self.delete_selection(),
@@ -413,6 +439,13 @@ impl Session {
                     self.open_in_program(&id, None);
                 }
             }
+            ClientMessage::LayoutAction { request, action } => self.layout_action(request, &action),
+            ClientMessage::DryRun { seq, action } => self.dry_run(seq, &action),
+            ClientMessage::DryRunClear => self.dry_run_clear(),
+            ClientMessage::ListAssets => self.list_assets(),
+            ClientMessage::AssetPreview { path } => self.asset_preview(path),
+            ClientMessage::CheckImage { path } => self.check_image(path),
+            ClientMessage::PlaceImages { paths, x, y } => self.place_images(&paths, x, y),
             ClientMessage::FrameAck { seq } => {
                 if self.in_flight == Some(seq) {
                     self.in_flight = None;
@@ -719,6 +752,7 @@ impl Session {
             .as_ref()
             .and_then(|g| g.preview.as_ref())
             .or(self.panel_pending.as_ref())
+            .or(self.dry.preview.as_ref())
             .or_else(|| self.gesture.as_ref().and_then(|g| g.preview.as_ref()))
             .or_else(|| {
                 self.shape_editing
@@ -757,14 +791,29 @@ impl Session {
         let (mode, nodes) = self
             .shape_overlay(resolved)
             .unwrap_or((crate::protocol::OverlayMode::Selected, Vec::new()));
-        (arrow.is_some() || !anchors.is_empty() || !nodes.is_empty() || marquee.is_some())
-            .then_some(crate::protocol::Overlay {
-                mode,
-                arrow,
-                anchors,
-                nodes,
-                marquee,
-            })
+        let layout = self.layout_overlay(resolved);
+        let text_cursor = self.text_cursor();
+        let ghost = self.gesture.as_ref().and_then(|g| g.ghost.clone());
+        let grid = self.dry_run_grid();
+        (arrow.is_some()
+            || !anchors.is_empty()
+            || !nodes.is_empty()
+            || marquee.is_some()
+            || layout.is_some()
+            || text_cursor.is_some()
+            || ghost.is_some()
+            || grid.is_some())
+        .then_some(crate::protocol::Overlay {
+            mode,
+            arrow,
+            anchors,
+            nodes,
+            marquee,
+            layout,
+            text_cursor,
+            ghost,
+            grid,
+        })
     }
 
     /// The next frame to render, if one is wanted and none is in flight. Only
@@ -811,7 +860,7 @@ impl Session {
                 })
             })
             .collect();
-        let overlay = self.overlay(&resolved);
+        let overlay = self.overlay(&resolved).map(Box::new);
         self.publish_properties_with(&resolved);
         self.send(ServerMessage::Geometry {
             seq,
@@ -868,6 +917,9 @@ impl Session {
     }
 
     pub(crate) fn after_change(&mut self, transaction: &Transaction) {
+        // A popover's preview shows the document as it was.
+        self.dry.preview = None;
+        self.dry.grid = None;
         self.autosave.mark(transaction);
         self.diagnostics_dirty = true;
         self.thumbnails_changed();
@@ -912,6 +964,7 @@ impl Session {
         if id != self.current_scene {
             self.current_scene = id;
             self.selection.clear();
+            self.dry = Default::default();
             let scene = self
                 .document
                 .scene(&self.current_scene)
@@ -1088,6 +1141,7 @@ fn stops_playback(message: &ClientMessage) -> bool {
 fn editing_request(message: &ClientMessage) -> Option<&'static str> {
     Some(match message {
         ClientMessage::DeleteSelection => "delete_selection",
+        ClientMessage::PlaceImages { .. } => "place_images",
         ClientMessage::RenameElement { .. } => "rename_element",
         ClientMessage::AddScene => "add_scene",
         ClientMessage::DuplicateScene { .. } => "duplicate_scene",

@@ -34,10 +34,30 @@ box.select()
 
 ## Tools
 
-The toolbar's select tool (V) selects and drags, and the rectangle tool (R) draws rectangles.
-The arrow tool (A) draws arrows, and the pen (P) draws Bézier paths; see
-[Paths and arrows](paths-arrows.md). **New drawing** creates a Krita drawing (see
+| Tool | Key | What it does |
+|---|---|---|
+| Select | V | Selects and drags. |
+| Rectangle, ellipse | R, E | Drag a box, or click for a 200×100 shape. Shift makes a square or a circle. |
+| Line | L | Drag from start to end, or click for a 200-unit line. Shift snaps to 45°. |
+| Arrow, path | A, P | Draw arrows and Bézier paths; see [Paths and arrows](paths-arrows.md). |
+| Text, code | T, C | Click (or drag a box) and type: the element appears as you type and is kept when you leave the editor. Leaving with nothing typed leaves nothing. Clicking a text with the text tool edits it. |
+| Image | I | Opens the image dialog: pick a file from `assets/`, or type a path to a file elsewhere (linked, not copied). Then click to place it at its own size, or drag a box to fit it. |
+
+After one element the tool goes back to select. Press its key twice, or Shift-click its button, to
+keep it: a dot on the button shows it is locked, and Escape or V releases it. Every element a tool
+makes is echoed as the console command that makes the same element, such as
+`Ellipse(x=100, y=100, w=300, h=150)`, and is one undo step.
+
+**Dropping images:** drag image files from the desktop or a file manager onto the canvas, with any
+tool. They are copied into `assets/` (a taken name gets a number: `logo2.png`; nothing is
+overwritten) and placed side by side from where you drop. **Import…** in the image dialog copies
+files the same way. Undo removes the image but keeps the copied file. Files over 50 MB are not
+copied; type their path instead. **New drawing** creates a Krita drawing (see
 [Images and drawings](images.md)).
+
+**Commands (Ctrl+K)** lists the tools and the layout actions by their console names, such as
+`grid() · Arrange in grid…`; type to filter and press Enter. **Ctrl+G** opens the group menu at the
+selection: Group, Wrap in column, Wrap in row and Arrange in grid….
 
 - **Attaching arrow ends:** hold Ctrl while drawing an arrow or dragging one of its ends. Anchor
   dots appear on nearby elements and tags, and releasing on one attaches the end there.
@@ -45,9 +65,8 @@ The arrow tool (A) draws arrows, and the pen (P) draws Bézier paths; see
   and handles. S switches the selected nodes between smooth and corner, Delete removes them, a
   double-click on a segment adds a node, and Escape stops editing.
 
-!!! todo "Tools still to come"
-    The ellipse, line, text, code and image tools are shown but not available yet; create those
-    elements from the console for now. Snapping whole elements while dragging is planned.
+!!! todo "Still to come"
+    Snapping whole elements while dragging is planned.
 
 ## Selecting and dragging
 

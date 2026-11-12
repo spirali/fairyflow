@@ -549,6 +549,7 @@ dependencies = [
  "tiny-skia",
  "tokio",
  "toml_edit",
+ "tower",
  "tower-http",
  "tracing",
  "tracing-subscriber",

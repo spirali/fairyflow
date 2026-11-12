@@ -1,0 +1,158 @@
+//! Ellipse, line and rectangle drawing, Shift constraints and click defaults (FR-003, FR-004).
+
+mod support;
+
+use ff2_core::ElementKind;
+use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};
+use ff2_server::session::Session;
+use support::*;
+
+fn project() -> (tempfile::TempDir, Session) {
+    let dir = tempfile::tempdir().unwrap();
+    let session = session_at(&dir.path().join("talk"));
+    (dir, session)
+}
+
+fn drag_with(s: &mut Session, tool: Tool, from: (f64, f64), to: (f64, f64), constrain: bool) {
+    down(s, from.0, from.1, tool, false);
+    let mid = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+    for (x, y) in [mid, to] {
+        s.handle(ClientMessage::PointerMove {
+            x,
+            y,
+            snap: false,
+            constrain,
+        });
+    }
+    s.handle(ClientMessage::PointerUp {
+        x: to.0,
+        y: to.1,
+        snap: false,
+        constrain,
+    });
+}
+
+fn first(s: &Session) -> ff2_core::Element {
+    s.document().scene(s.current_scene()).unwrap().elements()[0].clone()
+}
+
+fn last_echo(out: &[ServerMessage]) -> String {
+    out.iter()
+        .rev()
+        .find_map(|m| match m {
+            ServerMessage::ConsoleLine { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .expect("an echo")
+}
+
+fn size(kind: &ElementKind) -> (f64, f64) {
+    let (w, h) = match kind {
+        ElementKind::Ellipse(e) => (e.w(), e.h()),
+        ElementKind::Rect(r) => (r.w(), r.h()),
+        _ => panic!("no box"),
+    };
+    (w.px().unwrap().to_f64(), h.px().unwrap().to_f64())
+}
+
+#[test]
+fn an_ellipse_fills_the_dragged_box_and_shift_makes_a_circle() {
+    let (_dir, mut s) = project();
+    s.take_outbound();
+    drag_with(&mut s, Tool::Ellipse, (100.0, 100.0), (400.0, 250.0), false);
+    let out = s.take_outbound();
+    assert_eq!(size(first(&s).kind()), (300.0, 150.0));
+    assert_eq!(last_echo(&out), "Ellipse(x=100, y=100, w=300, h=150)");
+    assert!(out.iter().any(|m| matches!(m,
+        ServerMessage::ToolFinished { id, tool: Tool::Ellipse, .. } if id == "ellipse1")));
+    s.handle(ClientMessage::Undo);
+    drag_with(&mut s, Tool::Ellipse, (400.0, 400.0), (250.0, 300.0), true);
+    let e = first(&s);
+    assert_eq!(size(e.kind()), (150.0, 150.0));
+    assert_eq!(rect_position(&s, e.id().as_str()), (250.0, 250.0));
+}
+
+#[test]
+fn a_click_makes_default_shapes() {
+    let (_dir, mut s) = project();
+    drag(&mut s, (500.0, 400.0), (503.0, 400.0), Tool::Ellipse);
+    assert_eq!(size(first(&s).kind()), (200.0, 100.0));
+    s.handle(ClientMessage::Undo);
+    drag(&mut s, (500.0, 400.0), (503.0, 400.0), Tool::Line);
+    let ElementKind::Line(line) = first(&s).kind().clone() else {
+        panic!("a line");
+    };
+    assert_eq!((line.dx().to_f64(), line.dy().to_f64()), (200.0, 0.0));
+}
+
+#[test]
+fn a_line_runs_start_to_end_and_shift_snaps_to_45_degrees() {
+    let (_dir, mut s) = project();
+    s.take_outbound();
+    drag_with(&mut s, Tool::Line, (100.0, 100.0), (400.0, 200.0), false);
+    assert_eq!(
+        last_echo(&s.take_outbound()),
+        "Line(x=100, y=100, x2=400, y2=200)"
+    );
+    s.handle(ClientMessage::Undo);
+    drag_with(&mut s, Tool::Line, (100.0, 100.0), (400.0, 380.0), true);
+    let ElementKind::Line(line) = first(&s).kind().clone() else {
+        panic!("a line");
+    };
+    let (dx, dy) = (line.dx().to_f64(), line.dy().to_f64());
+    assert!((dx - dy).abs() < 0.02, "45°: {dx}, {dy}");
+    assert!(
+        (dx.hypot(dy) - 300f64.hypot(280.0)).abs() < 0.05,
+        "length kept"
+    );
+}
+
+#[test]
+fn shift_makes_a_square_rectangle() {
+    let (_dir, mut s) = project();
+    drag_with(&mut s, Tool::Rect, (100.0, 100.0), (300.0, 160.0), true);
+    assert_eq!(size(first(&s).kind()), (200.0, 200.0));
+}
+
+#[test]
+fn shapes_use_the_project_defaults() {
+    let (_dir, mut s) = project();
+    drag_with(&mut s, Tool::Ellipse, (100.0, 100.0), (200.0, 200.0), false);
+    let defaults = s.document().settings().defaults.clone();
+    let ElementKind::Ellipse(e) = first(&s).kind().clone() else {
+        panic!("an ellipse");
+    };
+    assert_eq!(e.fill(), Some(defaults.fill));
+}
+
+#[test]
+fn escape_during_a_drag_creates_nothing() {
+    let (_dir, mut s) = project();
+    down(&mut s, 100.0, 100.0, Tool::Line, false);
+    s.handle(ClientMessage::PointerMove {
+        x: 300.0,
+        y: 300.0,
+        snap: false,
+        constrain: false,
+    });
+    s.handle(ClientMessage::CancelGesture);
+    s.handle(ClientMessage::PointerUp {
+        x: 300.0,
+        y: 300.0,
+        snap: false,
+        constrain: false,
+    });
+    assert!(element_ids(&s).is_empty());
+}
+
+#[test]
+fn a_zoomed_canvas_still_maps_to_slide_units() {
+    let (_dir, mut s) = project();
+    s.handle(ClientMessage::Viewport {
+        width: 480.0,
+        height: 270.0,
+        dpr: 2.0,
+    });
+    drag_with(&mut s, Tool::Ellipse, (100.0, 100.0), (400.0, 250.0), false);
+    assert_eq!(size(first(&s).kind()), (300.0, 150.0));
+}

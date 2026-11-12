@@ -28,3 +28,5 @@ toml_edit = "0.25"
 tempfile = "3"
 kurbo = { workspace = true }
 zip = { version = "8", default-features = false, features = ["deflate"] }
+# Already in the tree through axum; drives the /import route in tests.
+tower = { version = "0.5", features = ["util"] }

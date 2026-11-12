@@ -8,14 +8,20 @@ icon: lucide/keyboard
 
 | Key | Action |
 |---|---|
-| V, R | Select tool, rectangle tool |
+| V, R, E, L | Select, rectangle, ellipse and line tools |
 | A, P | Arrow tool, pen (path) tool |
+| T, C, I | Text, code and image tools |
+| A tool's key twice, or Shift+click its button | Keep the tool after each element (Esc or V releases it) |
+| Shift while drawing | Square, circle, or a line at 45° steps |
+| Shift while dragging over a row or column | Drop on top instead of into it |
+| Ctrl+G | Group menu: Group, Wrap in column, Wrap in row, Arrange in grid |
+| Ctrl+K | Commands: the tools and layout actions by their console names |
 | Delete | Delete the selection, or the scene when the scene list is focused. In node editing, delete the selected nodes |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+D | Duplicate the scene |
 | F2 | Rename the selected scene or element |
 | Alt+Up, Alt+Down | Move the scene |
-| Esc | Cancel a drag. With the pen, finish the path open. In node editing, stop editing nodes |
+| Esc | Cancel a drag, or go back to the select tool. With the pen, finish the path open. In node editing, stop editing nodes. In a new text or code element, keep what was typed |
 | Enter | With the pen, finish the path open. With a path or arrow selected, edit its nodes |
 | S | In node editing, switch the selected nodes between smooth and corner |
 | Alt while dragging | Keep the element's relation and change only its offset |
@@ -47,4 +53,5 @@ icon: lucide/keyboard
 | `,` / `.` | One frame back or forward. With Shift, ten |
 
 !!! todo "Command palette"
-    A command palette (Ctrl+K) using the console's names is planned.
+    The command palette (Ctrl+K) lists the tools and layout actions so far; more commands will
+    join it.

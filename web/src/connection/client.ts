@@ -73,6 +73,34 @@ export function parseFrame(buffer: ArrayBuffer) {
 }
 
 let socket: WebSocket | null = null;
+let currentSecret: string | null = null;
+
+/** The answer of `POST /import` for one file. */
+export interface ImportResult {
+  path?: string;
+  w?: number;
+  h?: number;
+  error?: string;
+}
+
+/** Uploads one file into the project's `assets` folder (research R-07). */
+export async function importFile(file: File): Promise<ImportResult> {
+  const query = new URLSearchParams({ secret: currentSecret ?? "", name: file.name });
+  try {
+    const response = await fetch(`/import?${query}`, { method: "POST", body: file });
+    if (response.status === 401 || response.status === 403) {
+      return { error: "The editor refused the upload." };
+    }
+    if (response.status === 413) {
+      return {
+        error: `${file.name}: files over 50 MB are not copied. Type its path in the image dialog to link it instead.`,
+      };
+    }
+    return (await response.json()) as ImportResult;
+  } catch {
+    return { error: `${file.name} could not be uploaded.` };
+  }
+}
 let elementMessages = 0;
 let frameListener: (frame: Frame) => void = () => {};
 const pendingGeometry = new Map<number, FrameGeometry>();
@@ -132,12 +160,14 @@ function handleMessage(message: ServerMessage): void {
       break;
     case "editor_opened":
       useEditor.setState({
+        markupOpening: false,
         markup: {
           id: message.id,
           kind: message.kind,
           source: message.source,
           language: message.language,
           languages: message.languages,
+          pending: message.pending,
         },
         markupProblem: null,
       });
@@ -248,6 +278,46 @@ function handleMessage(message: ServerMessage): void {
         },
       });
       break;
+    case "tool_finished":
+      // Only for the tool choice that made it: a late answer must not undo a newer choice.
+      if (
+        editor.tool === message.tool &&
+        editor.toolSession === message.session &&
+        !editor.toolLocked
+      ) {
+        editor.setTool("select");
+      }
+      break;
+    case "dry_run_result":
+      useEditor.setState({
+        dryRun: {
+          seq: message.seq,
+          error: message.error,
+          births: message.births,
+          cells: message.cells,
+          extraRows: message.extra_rows,
+        },
+      });
+      break;
+    case "assets":
+      useEditor.setState({ assets: message.files });
+      break;
+    case "asset_preview":
+      useEditor.setState({
+        assetPreview: {
+          path: message.path,
+          png: message.png,
+          w: message.w,
+          h: message.h,
+          error: message.error,
+        },
+      });
+      break;
+    case "image_checked":
+      useEditor.setState({
+        imageCheck: { path: message.path, error: message.error, w: message.w, h: message.h },
+      });
+      break;
     case "session_replaced":
       useEditor.setState({ sessionReplaced: true });
       socket?.close();
@@ -256,6 +326,7 @@ function handleMessage(message: ServerMessage): void {
 }
 
 export function connect(secret: string): void {
+  currentSecret = secret;
   socket = new WebSocket(`ws://${location.host}/ws?secret=${secret}`);
   socket.binaryType = "arraybuffer";
   socket.onmessage = (event) => {

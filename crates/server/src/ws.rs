@@ -37,6 +37,12 @@ pub enum Event {
     EditorExited,
     Console(ConsoleReply),
     Thumbnail(Box<ServerMessage>),
+    /// A file uploaded with `POST /import`, answered on `reply`.
+    Import {
+        name: String,
+        bytes: Vec<u8>,
+        reply: tokio::sync::oneshot::Sender<crate::assets::ImportResult>,
+    },
 }
 
 pub struct ConnectionGate {
@@ -52,7 +58,7 @@ pub struct SecretQuery {
 }
 
 /// Compares without stopping at the first difference.
-fn secrets_match(given: &str, expected: &str) -> bool {
+pub(crate) fn secrets_match(given: &str, expected: &str) -> bool {
     let (a, b) = (given.as_bytes(), expected.as_bytes());
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }

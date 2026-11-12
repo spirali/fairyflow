@@ -37,6 +37,8 @@ METHODS = {
     "ungroup",
     "add",
     "move_child",
+    "add_item",
+    "remove",
     "align",
     "distribute_h",
     "distribute_v",

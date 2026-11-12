@@ -363,6 +363,7 @@ fn a_reload_waits_for_a_gesture_and_keeps_only_the_latest() {
         x: 560.0,
         y: 560.0,
         snap: false,
+        constrain: false,
     });
     write_png(&path, 8, 8, Rgba([0, 255, 0, 255]));
     reload(&mut session, &path);
@@ -377,6 +378,7 @@ fn a_reload_waits_for_a_gesture_and_keeps_only_the_latest() {
         x: 560.0,
         y: 560.0,
         snap: false,
+        constrain: false,
     });
     assert_eq!(first_pixel(&session, &path), [0, 0, 255, 255], "the latest");
 }

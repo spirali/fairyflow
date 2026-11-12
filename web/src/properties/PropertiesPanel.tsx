@@ -19,6 +19,9 @@ function kindsText(kinds: { kind: string; count: number }[]): string {
 export function PropertiesPanel() {
   const panel = useEditor((s) => s.panel);
   const markupOpen = useEditor((s) => s.markup !== null);
+  // A new element's editor stays put while the selection changes under it, so typing is
+  // never cut off by a remount.
+  const pending = useEditor((s) => s.markup?.pending ?? false);
   const image = useSelectedImage();
   const single = panel?.single ?? null;
   const multi = panel?.multi ?? null;
@@ -30,7 +33,9 @@ export function PropertiesPanel() {
       data-busy={panel?.busy || undefined}
       className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto border-l border-neutral-800 bg-surface p-3"
     >
-      {multi ? (
+      {pending ? (
+        <MarkupEditor embedded />
+      ) : multi ? (
         <>
           <MultiStrip view={multi} readOnly={readOnly} />
           <header data-testid="panel-header" className="text-[12px] text-neutral-200">

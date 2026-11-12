@@ -1,4 +1,5 @@
 import { FrameView } from "../canvas/FrameView";
+import { Popovers } from "../canvas/Popovers";
 import { ConsolePanel } from "../console/ConsolePanel";
 import { useEditor } from "../connection/store";
 import { ElementTree } from "../elements/ElementTree";
@@ -7,11 +8,16 @@ import { SceneList } from "../scenes/SceneList";
 import { SegmentStrip } from "../timeline/SegmentStrip";
 import { TimelinePanel } from "../timeline/TimelinePanel";
 import { ElementNotice } from "./ElementNotice";
+import { CommandPalette } from "./CommandPalette";
+import { ImageDialog } from "./ImageDialog";
 import { NewDrawingDialog } from "./NewDrawingDialog";
 import { ProgramQuestionPopover } from "./ProgramQuestion";
+import { registerActions } from "./registerActions";
 import { Toasts } from "./Toasts";
 import { ToolBar } from "./ToolBar";
 import { useShortcuts } from "./useShortcuts";
+
+registerActions();
 
 export function SessionReplaced() {
   return (
@@ -24,10 +30,13 @@ export function SessionReplaced() {
 export function EditorShell() {
   useShortcuts();
   const replaced = useEditor((s) => s.sessionReplaced);
+  const canUndo = useEditor((s) => s.canUndo);
   if (replaced) return <SessionReplaced />;
 
   return (
     <div
+      data-testid="editor"
+      data-can-undo={canUndo ? "true" : "false"}
       className="grid h-screen w-screen overflow-hidden bg-bg text-[12.5px]"
       style={{
         gridTemplateColumns: "280px minmax(0,1fr) 280px",
@@ -55,6 +64,9 @@ export function EditorShell() {
       <ElementNotice />
       <ProgramQuestionPopover />
       <NewDrawingDialog />
+      <CommandPalette />
+      <ImageDialog />
+      <Popovers />
     </div>
   );
 }

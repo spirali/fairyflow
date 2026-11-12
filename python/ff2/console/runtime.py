@@ -123,6 +123,21 @@ class Runtime:
         result["output"] = output.text()
         return result
 
+    def dry_run(self, text: str, doc) -> str | None:
+        """Runs a GUI-built command on a copy of the document, in a fresh namespace so nothing
+        it binds stays behind. Returns the error the console would show, or None."""
+        ctx = api.Context()
+        ctx.begin(doc)
+        namespace = {"__builtins__": __builtins__, **api.bindings(ctx)}
+        try:
+            with contextlib.redirect_stdout(_Output()), contextlib.redirect_stderr(_Output()):
+                exec(compile(text, "<dry run>", "exec"), namespace)
+        except KeyboardInterrupt:
+            return "Interrupted"
+        except BaseException as error:
+            return _format_error(error)
+        return None
+
     # ---- typing aids ----------------------------------------------------
 
     def preview(self, text: str, doc) -> list[str]:

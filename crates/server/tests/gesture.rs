@@ -47,12 +47,14 @@ fn dragging_moves_every_selected_element_by_the_same_distance() {
         x: 150.0,
         y: 150.0,
         snap: false,
+        constrain: false,
     });
     down(&mut session, 450.0, 150.0, Tool::Select, true);
     session.handle(ClientMessage::PointerUp {
         x: 450.0,
         y: 150.0,
         snap: false,
+        constrain: false,
     });
     assert_eq!(session.selection().len(), 2);
     drag(&mut session, (150.0, 150.0), (200.0, 180.0), Tool::Select);
@@ -70,6 +72,7 @@ fn clicking_empty_slide_clears_the_selection() {
         x: 1000.0,
         y: 900.0,
         snap: false,
+        constrain: false,
     });
     assert!(session.selection().is_empty());
 }
@@ -98,11 +101,13 @@ fn a_drag_out_and_back_creates_no_undo_step() {
         x: 400.0,
         y: 400.0,
         snap: false,
+        constrain: false,
     });
     session.handle(ClientMessage::PointerUp {
         x: 150.0,
         y: 150.0,
         snap: false,
+        constrain: false,
     });
     assert_eq!(rect_position(&session, "rect1"), (100.0, 100.0));
     session.handle(ClientMessage::Undo);
@@ -118,12 +123,14 @@ fn escape_cancels_a_drag_without_an_undo_step() {
         x: 400.0,
         y: 400.0,
         snap: false,
+        constrain: false,
     });
     session.handle(ClientMessage::CancelGesture);
     session.handle(ClientMessage::PointerUp {
         x: 400.0,
         y: 400.0,
         snap: false,
+        constrain: false,
     });
     assert_eq!(rect_position(&session, "rect1"), (100.0, 100.0));
     session.handle(ClientMessage::Undo);
@@ -143,6 +150,7 @@ fn nothing_changes_on_disk_until_a_drag_is_committed() {
         x: 400.0,
         y: 400.0,
         snap: false,
+        constrain: false,
     });
     session.flush().unwrap();
     assert_eq!(before, snapshot(&root));
@@ -151,6 +159,7 @@ fn nothing_changes_on_disk_until_a_drag_is_committed() {
         x: 400.0,
         y: 400.0,
         snap: false,
+        constrain: false,
     });
     assert!(session.save_deadline().is_some());
     session.flush().unwrap();

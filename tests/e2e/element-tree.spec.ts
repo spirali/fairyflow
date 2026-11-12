@@ -50,6 +50,7 @@ test("each element appears in stored order with its type and ID", async ({ page 
   const editor = await launch();
   await open(page, editor);
   await page.keyboard.press("r");
+  await page.keyboard.press("r"); // again: locked for several rectangles
   await drag(page, [100, 100], [300, 300]);
   await drag(page, [500, 100], [700, 300]);
   await expect
@@ -107,6 +108,7 @@ async function twoRects(page: Page) {
   const editor = await launch();
   await open(page, editor);
   await page.keyboard.press("r");
+  await page.keyboard.press("r"); // again: locked for several rectangles
   await drag(page, [100, 100], [300, 300]);
   await drag(page, [500, 100], [700, 300]);
   await elementRow(page, "rect2").dblclick();

@@ -170,7 +170,7 @@ impl Session {
         }
     }
 
-    fn property_error(&mut self, request: u32, text: impl Into<String>) {
+    pub(crate) fn property_error(&mut self, request: u32, text: impl Into<String>) {
         self.send(ServerMessage::PropertyError {
             request,
             text: text.into(),
@@ -322,7 +322,7 @@ impl Session {
     }
 
     /// The scene evaluated from the document, ignoring any preview.
-    fn resolved_document(&self) -> ResolvedScene {
+    pub(crate) fn resolved_document(&self) -> ResolvedScene {
         ff2_core::evaluate(
             self.current(),
             self.document.settings(),

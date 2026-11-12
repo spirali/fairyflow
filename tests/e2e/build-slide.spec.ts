@@ -56,6 +56,7 @@ test("dragging moves every selected rectangle and follows the pointer", async ({
   const editor = await launch();
   await open(page, editor);
   await page.keyboard.press("r");
+  await page.keyboard.press("r"); // again: locked for several rectangles
   await drag(page, [100, 100], [300, 300]);
   await drag(page, [500, 100], [700, 300]);
   await page.keyboard.press("v");
@@ -109,6 +110,7 @@ test("a project reopens exactly as it was left", async ({ page }) => {
   let editor = await launch(project);
   await open(page, editor);
   await page.keyboard.press("r");
+  await page.keyboard.press("r"); // again: locked for several rectangles
   await drag(page, [200, 200], [600, 500]);
   await drag(page, [800, 200], [1000, 500]);
   await waitForSceneSize(project, "scene-1", 2);
@@ -124,10 +126,12 @@ test("a project reopens exactly as it was left", async ({ page }) => {
   await editor.stop();
 });
 
-test("unavailable tools cannot be used and the Properties panel is active", async ({ page }) => {
+test("every tool is available and the Properties panel is active", async ({ page }) => {
   const editor = await launch();
   await open(page, editor);
-  await expect(page.locator('button[title="Not available yet"]')).toHaveCount(7);
+  // Feature 010: all nine tools work; only Present is still to come.
+  await expect(page.locator("[data-tool]")).toHaveCount(9);
+  await expect(page.locator('button[title="Not available yet"]')).toHaveCount(1);
   // Feature 009: the panel replaced the inactive placeholder.
   await expect(page.getByTestId("panel-hint")).toBeVisible();
   await editor.stop();

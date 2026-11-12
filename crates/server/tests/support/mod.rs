@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod layout;
+
 use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};
 use ff2_server::session::Session;
 use std::fs;
@@ -25,6 +27,8 @@ pub fn down(session: &mut Session, x: f64, y: f64, tool: Tool, extend: bool) {
         extend,
         keep_relation: false,
         snap: false,
+        image: None,
+        tool_session: 0,
     });
 }
 
@@ -34,11 +38,13 @@ pub fn drag(session: &mut Session, from: (f64, f64), to: (f64, f64), tool: Tool)
         x: to.0,
         y: to.1,
         snap: false,
+        constrain: false,
     });
     session.handle(ClientMessage::PointerUp {
         x: to.0,
         y: to.1,
         snap: false,
+        constrain: false,
     });
 }
 

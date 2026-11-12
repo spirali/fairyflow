@@ -1,5 +1,7 @@
 """Rows and columns laying out their children (feature 004 User Story 7, merged into groups by 011)."""
 
+import contextlib
+
 import pytest
 from conftest import read_scene, wait_saved
 
@@ -81,13 +83,19 @@ def test_direction_and_alignment_can_change(column):
     assert column.value("a.y") == "110"
 
 
-def test_dragging_a_child_is_refused_with_a_reason(column):
+def test_dragging_a_child_out_takes_it_out_where_it_is_dropped(column):
+    """Feature 010 (FR-015): a selected child dragged out of its column leaves it, as an
+    ordinary element at the drop point. It used to be refused."""
     column.send(type="select", ids=["rect1"])
     column.wait_for("state")
-    column.messages.clear()
     column.send(type="pointer_down", x=150, y=110, tool="select", extend=False, keep_relation=False)
-    refusal = column.wait_for("refused")
-    assert "row or column" in refusal["reason"]
-    column.send(type="pointer_move", x=300, y=300)
-    column.send(type="pointer_up", x=300, y=300)
-    assert column.value("a.y") == "100"
+    column.send(type="pointer_move", x=300, y=250)
+    column.send(type="pointer_move", x=500, y=400)
+    column.send(type="pointer_up", x=500, y=400)
+    column.wait_for("property_applied")
+    # The GUI command's own messages end with the console going idle; read them first.
+    with contextlib.suppress(TimeoutError):
+        while True:
+            column._next(0.3)
+    assert column.value("a.parent") == "None"
+    assert column.value("(a.x, a.y)") == "(450, 390)"

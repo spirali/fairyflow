@@ -1832,6 +1832,73 @@ class Element(_Anchored):
             element.place(*position)
         self._ctx.touch(self._scene, element._id, "moved")
 
+    @_labelled(_element_label("add_item", True))
+    def add_item(self, text=None) -> "Element":
+        """Adds a child at the end like the last child: the same kind and style, with `text` as
+        the markup or source of a text or code child. It is born in the segment after the last
+        child's birth, adding a cue at the end of the scene if that segment does not exist yet.
+        In an empty group the child is a text in the default style. Selects and returns it.
+        """
+        member = f"{self._id}.add_item()"
+        if text is not None:
+            checks.text(member, "text", text)
+        self._data_of(GROUPS, "add_item")
+        ctx, scene, doc = self._ctx, self._scene, self._ctx.doc
+        children = doc.children(scene, self._id)
+        if not children:
+            if not text:
+                raise ValueError(f"{member}: text is empty")
+            body = json.dumps({"kind": "text", "markup": text})
+            child = Element(ctx, scene, doc.insert(scene, body, None))
+            ctx.created.add((scene, child._id))
+            ctx.counts["created"] += 1
+            self.add(child)
+            child.select()
+            return child
+        last = Element(ctx, scene, children[-1])
+        kind = last.kind
+        if kind in ("text", "code"):
+            if not text:
+                raise ValueError(f"{member}: text is empty")
+        elif text is not None:
+            raise ValueError(f"{member}: text only applies to text and code children")
+        born = last.born
+        child = Element(ctx, scene, doc.duplicate_element(scene, last._id))
+        ctx.created.add((scene, child._id))
+        ctx.counts["created"] += 1
+        if kind == "text":
+            child.markup = text
+        elif kind == "code":
+            child.source = text
+        child.name = None
+        if born is None:
+            doc.set_lifetime(scene, child._id, None, None)
+        else:
+            if born + 1 > len(doc.segments(scene)):
+                doc.append_segment(scene)
+            doc.set_lifetime(scene, child._id, born, None)
+        child.select()
+        return child
+
+    @_labelled(_element_label("remove", True))
+    def remove(self, element: "Element") -> None:
+        """Takes a child out of this group, row or column. It goes into the group's parent, just
+        after the group, and stays where it is on the slide with its current pixel size.
+        """
+        member = f"{self._id}.remove()"
+        checks.element_of(member, "element", element, Element)
+        self._data_of(GROUPS, "remove")
+        ctx, scene, doc = self._ctx, self._scene, self._ctx.doc
+        parent, _ = doc.locate(scene, element._id)
+        if parent != self._id:
+            raise checks.wrong_value(member, "element", f"a child of {self.id}", element)
+        position = doc.position(scene, element._id)
+        _freeze_size(element)
+        outer, index = doc.locate(scene, self._id)
+        doc.reparent(scene, element._id, outer, index + 1)
+        element.place(*position)
+        ctx.touch(scene, element._id, "moved")
+
     @_labelled(_element_label("move_child", True))
     def move_child(self, element: "Element", index: int) -> None:
         """Moves a child of this group to position `index`, counted from 0, which changes its place
@@ -2112,23 +2179,75 @@ def _ungroup(element: Element, data: dict) -> Collection:
     return Collection(freed, ctx)
 
 
-def _grid(ctx: Context, template: Element, cols: int, rows: int, gap, at) -> Collection:
+def _cell_origin(index: int, cols: int, rows: int, order: str) -> tuple[int, int]:
+    """The (column, row) of the `index`-th cell, filling rows or columns first."""
+    if order == "columns":
+        return index // rows, index % rows
+    return index % cols, index // cols
+
+
+def _grid(ctx: Context, template: Element, cols: int, rows: int, gap, at, cell=None, order="rows") -> Collection:
     if cols < 1 or rows < 1:
         raise ValueError("a grid needs at least one row and one column")
+    gx, gy = gap if isinstance(gap, tuple) else (gap, gap)
     _, _, w, h = template._box()
+    w, h = cell if cell is not None else (w, h)
     cells = []
-    for row in range(rows):
-        for col in range(cols):
-            if (row, col) == (0, 0):
-                cell = template
-            else:
-                copy = ctx.doc.duplicate_element(template._scene, template._id)
-                ctx.created.add((template._scene, copy))
-                ctx.counts["created"] += 1
-                cell = Element(ctx, template._scene, copy)
-            _place_box(cell, at[0] + col * (w + gap), at[1] + row * (h + gap))
-            cells.append(cell)
+    for index in range(cols * rows):
+        if index == 0:
+            element = template
+        else:
+            copy = ctx.doc.duplicate_element(template._scene, template._id)
+            ctx.created.add((template._scene, copy))
+            ctx.counts["created"] += 1
+            element = Element(ctx, template._scene, copy)
+        col, row = _cell_origin(index, cols, rows, order)
+        _place_box(element, at[0] + col * (w + gx), at[1] + row * (h + gy))
+        cells.append(element)
     return Collection(cells, ctx)
+
+
+def _id_key(element: "Element"):
+    prefix = element._id.rstrip("0123456789")
+    return (prefix, int(element._id[len(prefix):] or 0))
+
+
+def _arrange(elements, cols: int, rows: int, gap, at, cell, order: str, by: str, member: str) -> Collection:
+    """Arranges existing elements in a grid, writing ordinary positions (feature 010, R-08)."""
+    if not elements:
+        return Collection([], None)
+    ctx = elements[0]._ctx
+    for element in elements:
+        parent = element.parent
+        if parent is not None and _shown_kind(parent._data()) in RUNS:
+            raise ValueError(
+                f"{member}: {parent.id} places its children; take {element.id} out first"
+            )
+    boxes = {element: element._box() for element in elements}
+    if by == "id":
+        ordered = sorted(elements, key=_id_key)
+    else:
+        ordered = sorted(elements, key=lambda e: (boxes[e][1], boxes[e][0]))
+    rows = max(rows, -(-len(ordered) // cols))
+    if at is None:
+        at = (min(b[0] for b in boxes.values()), min(b[1] for b in boxes.values()))
+    w, h = cell if cell is not None else (
+        max(b[2] for b in boxes.values()), max(b[3] for b in boxes.values())
+    )
+    gx, gy = gap
+    for index, element in enumerate(ordered):
+        col, row = _cell_origin(index, cols, rows, order)
+        _place_box(element, at[0] + col * (w + gx), at[1] + row * (h + gy))
+    return Collection(ordered, ctx)
+
+
+def _free_name(ctx: Context, scene: str, stem: str) -> str:
+    """`stem1`, `stem2`, …: the first name no element of the scene has."""
+    taken = {name for name, _ in ctx.doc.element_names(scene)}
+    n = 1
+    while f"{stem}{n}" in taken:
+        n += 1
+    return f"{stem}{n}"
 
 
 def _place_box(element: Element, left, top) -> None:
@@ -2225,16 +2344,19 @@ class Collection:
         for element in self._elements:
             element.born_here(fade)
 
-    def stagger_births(self, start=None, order="top", cues=False) -> None:
+    def stagger_births(self, start=None, order="top", cues=False, fade=None) -> None:
         """Makes the elements appear one per segment, from `start` (a segment number or cue name,
         the playhead's segment by default).
 
         `order` is `top` (top to bottom, the default), `left` or `id`. If the scene has too few
-        segments, pass `cues=True` to add them.
+        segments, pass `cues=True` to add them. With `fade` in seconds, each element also fades in
+        when it appears, as `fade_in` writes it.
         """
         member = "Collection.stagger_births()"
         checks.choice(member, "order", order, ("top", "left", "id"))
         checks.boolean(member, "cues", cues)
+        if fade is not None:
+            checks.non_negative(member, "fade", fade)
         if not self._elements:
             return
         boxes = {e: e._box() for e in self._elements}
@@ -2260,6 +2382,8 @@ class Collection:
             ctx.doc.append_segment(scene)
         for offset, element in enumerate(ordered):
             element.born = begin + offset + 1
+            if fade:
+                element.fade_in = fade
 
     @_labelled("Collection.group()")
     def group(self, name=None) -> Element:
@@ -2369,18 +2493,7 @@ class Collection:
         checks.number(member, "gap", gap)
         if at is not None:
             checks.point(member, "at", at)
-        items = sorted(((e._box(), e) for e in self._elements), key=lambda p: (p[0][1], p[0][0]))
-        if not items:
-            return
-        left, top = at if at is not None else (min(b[0] for b, _ in items), min(b[1] for b, _ in items))
-        width = max(b[2] for b, _ in items)
-        height = max(b[3] for b, _ in items)
-        for index, (_, element) in enumerate(items):
-            _place_box(
-                element,
-                left + (index % cols) * (width + gap),
-                top + (index // cols) * (height + gap),
-            )
+        _arrange(self._elements, cols, 1, (gap, gap), at, None, "rows", "position", member)
 
     def __len__(self) -> int:
         return len(self._elements)
@@ -2792,6 +2905,8 @@ class SceneRef:
             if fields:
                 group._write(**fields)
             return group
+        if direction is not None and elements and position is None and not automatic:
+            return self._wrap(member, elements, fields, name)
         if position is None and not automatic:
             # A row or column of placed elements starts where they do.
             boxes = [e._box() for e in elements]
@@ -2807,6 +2922,32 @@ class SceneRef:
             else:
                 self._ctx.doc.reparent(self._id, element._id, group._id, None)
                 self._ctx.touch(self._id, element._id, "moved")
+        return group
+
+    def _wrap(self, member, elements, fields, name) -> Element:
+        """A row or column of elements that already have places, made in their parent where the
+        topmost one was, starting where they do (feature 010, R-08)."""
+        doc, scene = self._ctx.doc, self._id
+        places = [doc.locate(scene, e._id) for e in elements]
+        parents = {parent for parent, _ in places}
+        if len(parents) != 1:
+            raise ValueError(f"{member}: elements with different parents cannot be wrapped")
+        parent = parents.pop()
+        if parent is not None and _shown_kind(json.loads(doc.element_json(scene, parent))) in RUNS:
+            raise ValueError(f"{member}: the children of a row or column cannot be wrapped")
+        boxes = [e._box() for e in elements]
+        left, top = min(b[0] for b in boxes), min(b[1] for b in boxes)
+        index = max(i for _, i in places) + 1
+        body = json.dumps({"kind": "group", "x": 0, "y": 0, **fields})
+        group = Element(self._ctx, scene, doc.insert(scene, body, name, parent, index))
+        self._ctx.created.add((scene, group._id))
+        self._ctx.counts["created"] += 1
+        for element in elements:
+            group.add(element)
+        # Starts where the elements did, whatever the parent's own place on the slide.
+        x, y, _, _ = group._box()
+        if (x, y) != (left, top):
+            group.move(left - x, top - y)
         return group
 
     @_labelled('Group()')
@@ -2856,21 +2997,57 @@ class SceneRef:
     Col = Column
 
     @_labelled('grid()')
-    def grid(self, template, cols, rows, gap=0, at=(0, 0)) -> Collection:
-        """Copies `template` into a grid of `cols` by `rows` elements, with `gap` pixels between cells
-        and the top left at `at`. Returns all cells, the template first. The copies are ordinary
-        elements, so to change the grid, undo and run it again.
+    def grid(
+        self, source, cols, rows=1, gap=0, at=None, cell=None, order="rows", by="position",
+        group=None,
+    ) -> Collection:
+        """Arranges elements in a grid of `cols` columns and `rows` rows, with `gap` pixels between
+        cells (a number, or `(gx, gy)`), the first cell's top left at `at`.
+
+        With one element as `source`, it is copied into every cell (the template first; `at` is
+        `(0, 0)` unless given). With a collection, its elements are arranged in place, in reading
+        order (`by="position"`) or by ID (`by="id"`), from their current top left; rows grow when
+        there are more elements than cells. `cell=(w, h)` sets the cell size, the largest
+        element's by default. `order="columns"` fills down the columns first. `group=True`, or a
+        name, puts the result in a new group named `gridN`. Positions are ordinary values, so to
+        change the grid, undo and run it again. Returns the cells in order.
         """
-        checks.element_of("grid()", "template", template, Element)
-        checks.integer("grid()", "cols", cols)
-        checks.integer("grid()", "rows", rows)
+        member = "grid()"
+        if not isinstance(source, (Element, Collection)):
+            raise checks.wrong_type(member, "source", "an element or a collection", source)
+        checks.integer(member, "cols", cols)
+        checks.integer(member, "rows", rows)
         if cols < 1:
-            raise checks.wrong_value("grid()", "cols", "1 or more", cols)
+            raise checks.wrong_value(member, "cols", "1 or more", cols)
         if rows < 1:
-            raise checks.wrong_value("grid()", "rows", "1 or more", rows)
-        checks.number("grid()", "gap", gap)
-        checks.point("grid()", "at", at)
-        return _grid(self._ctx, template, cols, rows, gap, at)
+            raise checks.wrong_value(member, "rows", "1 or more", rows)
+        if isinstance(gap, (tuple, list)):
+            gap = checks.point(member, "gap", gap)
+            if gap[0] < 0 or gap[1] < 0:
+                raise checks.wrong_value(member, "gap", "0 or more", gap)
+        else:
+            gap = checks.non_negative(member, "gap", gap)
+            gap = (gap, gap)
+        if at is not None:
+            checks.point(member, "at", at)
+        if cell is not None:
+            cell = checks.point(member, "cell", cell)
+            if cell[0] <= 0 or cell[1] <= 0:
+                raise checks.wrong_value(member, "cell", "positive sizes", cell)
+        checks.choice(member, "order", order, ("rows", "columns"))
+        checks.choice(member, "by", by, ("position", "id"))
+        if group is not None and group is not True and not (
+            isinstance(group, str) and group.isidentifier()
+        ):
+            raise checks.wrong_value(member, "group", "True or a name", group)
+        if isinstance(source, Element):
+            cells = _grid(self._ctx, source, cols, rows, gap, at or (0, 0), cell, order)
+        else:
+            cells = _arrange(source._elements, cols, rows, gap, at, cell, order, by, member)
+        if group is not None and cells:
+            name = group if isinstance(group, str) else _free_name(self._ctx, self._id, "grid")
+            _group(self._ctx, self._id, list(cells), name)
+        return cells
 
     def open(self) -> None:
         """Shows this scene in the editor when the command finishes."""

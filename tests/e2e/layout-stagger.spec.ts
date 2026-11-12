@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { launch, open } from "./support/editor";
-import { run, selectInTree, value } from "./support/panel";
+import { run, selectInTree, showing, value } from "./support/panel";
 import { lastEcho, undoCount } from "./support/tools";
 
 test.use({ viewport: { width: 1600, height: 1000 } });
@@ -65,7 +65,8 @@ test("Cancel changes nothing; one element is refused; children list and palette 
 
   await run(page, "Column(*scene.pick('text1', 'text2', 'text3', 'text4'))");
   await selectInTree(page, "column1");
-  await page.getByTestId("children-stagger").click();
+  // Feature 012: the button is in the Layout tab; the children list is gone (FR-017).
+  await (await showing(page, page.getByTestId("children-stagger"))).click();
   await expect(page.getByTestId("stagger-popover")).toBeVisible();
   await expect(page.locator("[data-birth-badge]")).toHaveCount(0);
   await editor.stop();

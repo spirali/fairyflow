@@ -60,7 +60,7 @@ fn every_stack_becomes_a_group_with_the_same_layout() {
 }
 
 #[test]
-fn opening_leaves_the_files_alone_and_an_edit_writes_schema_4() {
+fn opening_leaves_the_files_alone_and_an_edit_writes_the_current_schema() {
     let dir = tempfile::tempdir().unwrap();
     copy_fixture(dir.path());
     let scene_file = dir.path().join("scenes/scene-1.json");
@@ -82,7 +82,10 @@ fn opening_leaves_the_files_alone_and_an_edit_writes_schema_4() {
         .sync(&project.document, &[scene].into_iter().collect())
         .unwrap();
     let text = fs::read_to_string(&scene_file).unwrap();
-    assert!(text.contains("\"schema_version\": 4"));
+    assert!(text.contains(&format!(
+        "\"schema_version\": {}",
+        ff2_core::format::SCHEMA_VERSION
+    )));
     assert!(!text.contains("\"kind\": \"stack\""));
     assert!(
         text.contains("\"id\": \"stack1\""),
@@ -115,5 +118,5 @@ fn the_step_maps_alignment_per_axis_and_drops_defaults() {
         "center on both axes is the default"
     );
     assert_eq!(inner["reserve"], false);
-    assert_eq!(value["schema_version"], 4);
+    assert_eq!(value["schema_version"], ff2_core::format::SCHEMA_VERSION);
 }

@@ -78,6 +78,44 @@ function NodeOverlay({ overlay, px }: { overlay: Overlay; px: number }) {
             ),
         ),
       )}
+      {/* The node tool's hovered segment, 1px thicker in accent-300 (feature 012 addendum). */}
+      {overlay.hover?.segment && (
+        <path
+          data-testid="hover-segment"
+          d={`M${overlay.hover.segment[0][0]} ${overlay.hover.segment[0][1]}C${overlay.hover.segment[1][0]} ${overlay.hover.segment[1][1]} ${overlay.hover.segment[2][0]} ${overlay.hover.segment[2][1]} ${overlay.hover.segment[3][0]} ${overlay.hover.segment[3][1]}`}
+          fill="none"
+          stroke="var(--color-accent-300)"
+          strokeWidth={3}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+      {/* A pinned path's ends: a 2px accent ring, and the relation badge when attached. */}
+      {overlay.nodes.map((node, i) =>
+        node.pinned ? (
+          <g key={`pinned-${i}`} data-pinned-end={i} data-attached={node.attached ? "" : undefined}>
+            <circle
+              cx={node.x}
+              cy={node.y}
+              r={7 * px}
+              fill="none"
+              stroke="var(--color-accent)"
+              strokeWidth={2}
+              vectorEffect="non-scaling-stroke"
+            />
+            {node.attached && (
+              <text
+                x={node.x + 9 * px}
+                y={node.y - 7 * px}
+                fill="var(--color-accent-300)"
+                fontSize={8 * px}
+                fontFamily="JetBrains Mono, monospace"
+              >
+                ƒ
+              </text>
+            )}
+          </g>
+        ) : null,
+      )}
       {/* Unselected nodes in two paths, so a 500-node path stays cheap to redraw. */}
       <path
         d={unselectedNodes(overlay, px)}

@@ -1,11 +1,12 @@
-//! Arrows on the canvas: candidate anchors for attaching ends, the console
-//! expressions that echo them, and the ops that set an end.
+//! Path ends on the canvas (feature 012, formerly arrows): candidate anchors for attaching
+//! ends, the console expressions that echo them, the ops that set an end, and bending a segment
+//! with the node tool.
 
 use crate::protocol::{ArrowSide, ElementBounds, OverlayArrow, OverlayLabel};
-use ff2_core::arrow::{Arrow, ArrowEnd, DEFAULT_GAP, Head, straight_body};
 use ff2_core::eval::Bounds;
+use ff2_core::path_end::{DEFAULT_GAP, Head, PathEnd, straight_body};
 use ff2_core::{
-    Anchor, Coord, Element, ElementId, ElementKind, Op, Part, Placement, Reference, Relative,
+    Anchor, Coord, Element, ElementId, ElementKind, Op, Part, Path, Placement, Reference, Relative,
     ResolvedKind, ResolvedScene, Scene, SceneId, Stroke,
 };
 
@@ -64,8 +65,11 @@ pub fn candidates(
             id: element.id.clone(),
             part,
         };
-        if let ResolvedKind::Arrow { start, end, .. } = &element.kind {
-            for (anchor, p) in [(Anchor::Start, start), (Anchor::End, end)] {
+        if let ResolvedKind::Path {
+            ends: Some(ends), ..
+        } = &element.kind
+        {
+            for (anchor, p) in [(Anchor::Start, ends.start), (Anchor::End, ends.end)] {
                 found.push(AnchorTarget {
                     reference: reference(None),
                     anchor,
@@ -266,8 +270,8 @@ pub fn new_arrow(
     Some(Element::new(
         id,
         start_placement,
-        ElementKind::Arrow(Arrow::new(
-            ArrowEnd {
+        ElementKind::Path(Path::arrow(
+            PathEnd {
                 placement: end_placement,
                 gap: DEFAULT_GAP,
             },
@@ -293,18 +297,18 @@ pub fn set_end_op(
             placement,
         }),
         ArrowSide::End => {
-            let ElementKind::Arrow(arrow) = element.kind() else {
+            let ElementKind::Path(arrow) = element.kind() else {
                 return None;
             };
             let mut changed = arrow.clone();
-            changed.set_end(ArrowEnd {
+            changed.set_end(Some(PathEnd {
                 placement,
-                gap: arrow.end().gap,
-            });
+                gap: arrow.end().map_or(DEFAULT_GAP, |end| end.gap),
+            }));
             Some(Op::SetElementKind {
                 scene: scene.clone(),
                 id: element.id().clone(),
-                kind: ElementKind::Arrow(changed),
+                kind: ElementKind::Path(changed),
             })
         }
     }
@@ -314,7 +318,7 @@ pub fn set_end_op(
 pub fn end_relation(element: &Element, side: ArrowSide) -> Option<&Relative> {
     let placement = match (side, element.kind()) {
         (ArrowSide::Start, _) => element.placement(),
-        (ArrowSide::End, ElementKind::Arrow(arrow)) => &arrow.end().placement,
+        (ArrowSide::End, ElementKind::Path(arrow)) => &arrow.end()?.placement,
         _ => return None,
     };
     match placement {
@@ -340,82 +344,104 @@ fn target_bounds(resolved: &ResolvedScene, reference: &Reference) -> Option<Elem
     })
 }
 
-/// The transform from an arrow's chord frame to the slide, and its body.
-pub fn body_frame(
-    scene: &Scene,
-    resolved: &ResolvedScene,
-    id: &ElementId,
-) -> Option<(kurbo::Affine, ff2_core::Shape)> {
-    let element = scene.element(id)?;
-    let current = resolved.get(id)?;
-    let (ResolvedKind::Arrow { chord, .. }, ElementKind::Arrow(arrow)) =
-        (&current.kind, element.kind())
-    else {
+/// `shape` with segment `segment` bent so its point at `t` moves by `delta`, both in the
+/// shape's own frame: the two handles of the segment move together by `delta / (3t(1 - t))`,
+/// which moves that point of the cubic by exactly `delta` (research R-06). Corner ends gain a
+/// handle; a smooth node turns its other handle to stay opposite, keeping its length.
+pub fn bend_segment(
+    shape: &ff2_core::Shape,
+    segment: usize,
+    t: f64,
+    delta: kurbo::Vec2,
+) -> Option<ff2_core::Shape> {
+    let nodes = shape.nodes();
+    let count = nodes.len();
+    let from = segment;
+    let to = if segment + 1 < count {
+        segment + 1
+    } else if shape.is_closed() {
+        0
+    } else {
         return None;
     };
-    let frame = ff2_core::arrow::chord_frame(
-        kurbo::Point::new(chord.0.0, chord.0.1),
-        kurbo::Point::new(chord.1.0, chord.1.1),
-    )?;
-    let t = current.transform;
-    let to_slide = kurbo::Affine::new([t.a, t.b, t.c, t.d, t.e, t.f]) * frame;
-    // An animated body is where its track puts it now.
-    let body = ff2_core::timeline::value_at(scene, element, ff2_core::Property::Shape, resolved.at)
-        .as_shape()
-        .map_or_else(|| arrow.body().clone(), |shape| (**shape).clone());
-    Some((to_slide, body))
-}
-
-/// The middle of a two-node body on the slide: the handle that bends it.
-pub fn bend_handle(scene: &Scene, resolved: &ResolvedScene, id: &ElementId) -> Option<(f64, f64)> {
-    let (to_slide, body) = body_frame(scene, resolved, id)?;
-    if body.nodes().len() != 2 {
-        return None;
-    }
-    let segment = body.segments_mapped(|p| to_slide * p)[0];
-    let mid = kurbo::ParamCurve::eval(&segment, 0.5);
-    Some((mid.x, mid.y))
-}
-
-/// A two-node body bent so its middle moves by `delta` in the chord frame:
-/// both end handles move together by 4/3 of it.
-pub fn bent_body(body: &ff2_core::Shape, delta: kurbo::Vec2) -> Option<ff2_core::Shape> {
-    let [first, last] = body.nodes() else {
-        return None;
+    let t = t.clamp(0.1, 0.9);
+    let shift = delta / (3.0 * t * (1.0 - t));
+    let coord = |v: f64| Coord::from_f64(v).ok();
+    let vec_of = |h: Option<(Coord, Coord)>| {
+        h.map_or(kurbo::Vec2::ZERO, |(x, y)| {
+            kurbo::Vec2::new(x.to_f64(), y.to_f64())
+        })
     };
-    let shift = |handle: Option<(Coord, Coord)>| -> Option<Option<(Coord, Coord)>> {
-        let (hx, hy) = handle.map_or((0.0, 0.0), |(x, y)| (x.to_f64(), y.to_f64()));
-        let moved = (hx + delta.x / 0.75, hy + delta.y / 0.75);
-        let rounded = (
-            Coord::from_f64(moved.0).ok()?,
-            Coord::from_f64(moved.1).ok()?,
-        );
+    let handle_of = |v: kurbo::Vec2| -> Option<Option<(Coord, Coord)>> {
+        let rounded = (coord(v.x)?, coord(v.y)?);
         Some((rounded != (Coord::ZERO, Coord::ZERO)).then_some(rounded))
     };
-    let start = ff2_core::Node::new(
-        (first.x(), first.y()),
-        first.in_handle(),
-        shift(first.out_handle())?,
-        false,
-    );
-    let end = ff2_core::Node::new(
-        (last.x(), last.y()),
-        shift(last.in_handle())?,
-        last.out_handle(),
-        false,
-    );
-    Some(ff2_core::Shape::new(vec![start, end], false))
+    // The other handle of a smooth node points away from the moved one, at its own length.
+    let opposite =
+        |moved: kurbo::Vec2, other: Option<(Coord, Coord)>| -> Option<Option<(Coord, Coord)>> {
+            let length = vec_of(other).hypot();
+            if other.is_none() || moved.hypot() < 1e-9 {
+                return Some(other);
+            }
+            handle_of(-moved / moved.hypot() * length)
+        };
+    let mut changed = nodes.to_vec();
+    let a = &nodes[from];
+    let out = vec_of(a.out_handle()) + shift;
+    let a_in = if a.is_smooth() {
+        opposite(out, a.in_handle())?
+    } else {
+        a.in_handle()
+    };
+    changed[from] = ff2_core::Node::new((a.x(), a.y()), a_in, handle_of(out)?, a.is_smooth());
+    let b = &changed[to].clone();
+    let incoming = vec_of(b.in_handle()) + shift;
+    let b_out = if b.is_smooth() {
+        opposite(incoming, b.out_handle())?
+    } else {
+        b.out_handle()
+    };
+    changed[to] = ff2_core::Node::new((b.x(), b.y()), handle_of(incoming)?, b_out, b.is_smooth());
+    Some(ff2_core::Shape::new(changed, shape.is_closed()))
+}
+
+/// The echo of a segment bend: the two handles it moved, in slide units.
+pub fn bend_echo(
+    id: &ElementId,
+    shape: &ff2_core::Shape,
+    segment: usize,
+    to_slide: kurbo::Affine,
+) -> String {
+    let count = shape.nodes().len();
+    let to = if segment + 1 < count { segment + 1 } else { 0 };
+    let slide = |handle: Option<(Coord, Coord)>| match handle {
+        None => "None".to_string(),
+        Some((hx, hy)) => {
+            let v = to_slide * kurbo::Point::new(hx.to_f64(), hy.to_f64())
+                - to_slide * kurbo::Point::ORIGIN;
+            point_expression((v.x, v.y))
+        }
+    };
+    let nodes = shape.nodes();
+    format!(
+        "{id}.nodes[{segment}].out = {}\n{id}.nodes[{to}].in_ = {}",
+        slide(nodes[segment].out_handle()),
+        slide(nodes[to].in_handle())
+    )
 }
 
 /// The overlay of a selected arrow: its handles, labels and targets.
 pub fn overlay(scene: &Scene, resolved: &ResolvedScene, id: &ElementId) -> Option<OverlayArrow> {
     let element = scene.element(id)?;
     let current = resolved.get(id)?;
-    let ResolvedKind::Arrow { start, end, .. } = &current.kind else {
+    let ResolvedKind::Path {
+        ends: Some(ends), ..
+    } = &current.kind
+    else {
         return None;
     };
-    let start = current.transform.apply(start.0, start.1);
-    let end = current.transform.apply(end.0, end.1);
+    let start = current.transform.apply(ends.start.0, ends.start.1);
+    let end = current.transform.apply(ends.end.0, ends.end.1);
     let mut labels = Vec::new();
     let mut targets = Vec::new();
     for (side, point) in [(ArrowSide::Start, start), (ArrowSide::End, end)] {
@@ -432,7 +458,8 @@ pub fn overlay(scene: &Scene, resolved: &ResolvedScene, id: &ElementId) -> Optio
     Some(OverlayArrow {
         start: [start.0, start.1],
         end: [end.0, end.1],
-        mid: bend_handle(scene, resolved, id).map(|(x, y)| [x, y]),
+        // Feature 012: bending is the node tool's, so the select tool shows no middle handle.
+        mid: None,
         labels,
         targets,
     })

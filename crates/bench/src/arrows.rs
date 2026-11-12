@@ -1,10 +1,10 @@
 //! How much 50 attached arrows add to evaluating a scene (feature 008).
 
-use ff2_core::arrow::{Arrow, ArrowEnd, Head, straight_body};
 use ff2_core::eval::NullMeasurer;
+use ff2_core::path_end::{Head, PathEnd, straight_body};
 use ff2_core::{
-    Anchor, Color, Coord, Element, ElementId, ElementKind, Placement, Rect, Reference, Relative,
-    Scene, SceneId, Settings, Stroke, evaluate,
+    Anchor, Color, Coord, Element, ElementId, ElementKind, Path, Placement, Rect, Reference,
+    Relative, Scene, SceneId, Settings, Stroke, evaluate,
 };
 use std::time::Instant;
 
@@ -53,8 +53,8 @@ fn arrows() -> Vec<Element> {
             Element::new(
                 ElementId::new("arrow", i + 1),
                 Placement::Relative(relation(Anchor::Start, i + 1, Anchor::Right)),
-                ElementKind::Arrow(Arrow::new(
-                    ArrowEnd {
+                ElementKind::Path(Path::arrow(
+                    PathEnd {
                         placement: Placement::Relative(relation(
                             Anchor::End,
                             (i + 1) % 50 + 1,

@@ -281,11 +281,12 @@ impl ConsoleDocument {
     ) -> PyResult<(&'e Placement, [Property; 2])> {
         match (element.kind(), side) {
             (_, "element" | "start") => Ok((element.placement(), [Property::X, Property::Y])),
-            (ff2_core::model::ElementKind::Arrow(arrow), "end") => {
-                Ok((&arrow.end().placement, [Property::EndX, Property::EndY]))
-            }
+            (ff2_core::model::ElementKind::Path(path), "end") if path.end().is_some() => Ok((
+                &path.end().expect("checked above").placement,
+                [Property::EndX, Property::EndY],
+            )),
             (_, "end") => Err(PyValueError::new_err(format!(
-                "{} is not an arrow",
+                "{} has no pinned end",
                 element.id()
             ))),
             _ => Err(PyValueError::new_err(format!("unknown side {side}"))),
@@ -358,8 +359,8 @@ impl ConsoleDocument {
         })
     }
 
-    /// The transform from an element's shape frame to the slide: a path's own
-    /// coordinates, or an arrow body's chord frame.
+    /// The transform from a path's stored nodes to the slide: its own coordinates, or for a
+    /// pinned path the similarity of research R-02 first.
     fn shape_frame(&self, scene: &SceneId, id: &ElementId) -> PyResult<kurbo::Affine> {
         let resolved = self.resolved(scene)?;
         let element = resolved
@@ -368,11 +369,30 @@ impl ConsoleDocument {
         let t = element.transform;
         let world = kurbo::Affine::new([t.a, t.b, t.c, t.d, t.e, t.f]);
         match &element.kind {
-            ff2_core::ResolvedKind::Path { .. } => Ok(world),
-            ff2_core::ResolvedKind::Arrow { chord, .. } => {
-                let frame = ff2_core::arrow::chord_frame(
-                    kurbo::Point::new(chord.0.0, chord.0.1),
-                    kurbo::Point::new(chord.1.0, chord.1.1),
+            ff2_core::ResolvedKind::Path {
+                ends: Some(ends), ..
+            } if ends.pinned => {
+                let scene_value = self.scene(scene)?;
+                let stored_element = scene_value
+                    .element(id)
+                    .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+                let shape = ff2_core::timeline::value_at(
+                    scene_value,
+                    stored_element,
+                    Property::Shape,
+                    resolved.at,
+                );
+                let shape = shape
+                    .as_shape()
+                    .ok_or_else(|| PyValueError::new_err(format!("{id} has no nodes")))?;
+                let point = |n: &ff2_core::Node| kurbo::Point::new(n.x().to_f64(), n.y().to_f64());
+                let nodes = shape.nodes();
+                let frame = ff2_core::path_end::stored_frame(
+                    (point(&nodes[0]), point(&nodes[nodes.len() - 1])),
+                    (
+                        kurbo::Point::new(ends.chord.0.0, ends.chord.0.1),
+                        kurbo::Point::new(ends.chord.1.0, ends.chord.1.1),
+                    ),
                 )
                 .ok_or_else(|| {
                     PyValueError::new_err(format!(
@@ -381,6 +401,7 @@ impl ConsoleDocument {
                 })?;
                 Ok(world * frame)
             }
+            ff2_core::ResolvedKind::Path { .. } => Ok(world),
             _ => Err(PyValueError::new_err(format!("{id} has no nodes"))),
         }
     }
@@ -878,8 +899,39 @@ impl ConsoleDocument {
         serde_json::to_string(&local).map_err(value_error)
     }
 
-    /// Changes an element's shape, given on the slide, under the editing rules.
+    /// Changes an element's shape, given on the slide, under the editing rules. On a pinned path,
+    /// a moved first or last node moves that end and the other nodes stay put (FR-007a).
     fn set_shape(&mut self, scene: &str, id: &str, shape: &str) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let element = self.find(scene, id)?.clone();
+        if let ff2_core::ElementKind::Path(path) = element.kind()
+            && path.is_pinned()
+        {
+            let on_slide: ff2_core::Shape = serde_json::from_str(shape).map_err(value_error)?;
+            let current: ff2_core::Shape =
+                serde_json::from_str(&self.shape_on_slide(scene, id)?).map_err(value_error)?;
+            let point = |s: &ff2_core::Shape, i: usize| {
+                let n = &s.nodes()[i];
+                (n.x().to_f64(), n.y().to_f64())
+            };
+            let count = current.nodes().len();
+            let moved = on_slide.nodes().len() == count
+                && [0, count - 1].iter().any(|&i| {
+                    let (a, b) = (point(&on_slide, i), point(&current, i));
+                    (a.0 - b.0).hypot(a.1 - b.1) > 0.005
+                });
+            if moved {
+                let resolved = self.resolved(&scene_value)?;
+                let ops = ff2_core::timeline::move_pinned_nodes(
+                    self.scene(&scene_value)?,
+                    &element,
+                    &resolved,
+                    &on_slide,
+                )
+                .map_err(py_error)?;
+                return self.apply_all(ops);
+            }
+        }
         let local = self.shape_from_slide(scene, id, shape)?;
         let local: ff2_core::Shape = serde_json::from_str(&local).map_err(value_error)?;
         self.edit_values(
@@ -909,18 +961,34 @@ impl ConsoleDocument {
         self.apply_all(ops)
     }
 
-    /// An arrow's resolved start and end on the slide, after clipping.
+    /// Unpins a path: drops its end and bakes the current mapping into its nodes (feature 012).
+    fn unpin(&mut self, scene: &str, id: &str) -> PyResult<()> {
+        let element = self.find(scene, id)?.clone();
+        let scene_value = scene_id(scene)?;
+        let resolved = self.resolved(&scene_value)?;
+        let ops = ff2_core::timeline::unpin(self.scene(&scene_value)?, &element, &resolved)
+            .map_err(py_error)?;
+        self.apply_all(ops)
+    }
+
+    /// An open path's resolved start and end on the slide, after clipping.
     fn arrow_points(&self, scene: &str, id: &str) -> PyResult<((f64, f64), (f64, f64))> {
         let id_value = element_id(id)?;
         let resolved = self.resolved(&scene_id(scene)?)?;
         let element = resolved
             .get(&id_value)
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
-        let ff2_core::ResolvedKind::Arrow { start, end, .. } = &element.kind else {
-            return Err(PyValueError::new_err(format!("{id} is not an arrow")));
+        let ff2_core::ResolvedKind::Path {
+            ends: Some(ends), ..
+        } = &element.kind
+        else {
+            return Err(PyValueError::new_err(format!("{id} is not an open path")));
         };
         let t = element.transform;
-        Ok((t.apply(start.0, start.1), t.apply(end.0, end.1)))
+        Ok((
+            t.apply(ends.start.0, ends.start.1),
+            t.apply(ends.end.0, ends.end.1),
+        ))
     }
 
     /// A point on the slide in the coordinates of an element's parent.

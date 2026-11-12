@@ -1,3 +1,4 @@
+import { showing } from "./support/panel";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { elementRow, expectPixel, launch, open, screen } from "./support/editor";
@@ -16,7 +17,7 @@ test("a double-click opens an image in its program and the row says so", async (
   await page.mouse.dblclick(at.x, at.y);
   await expect.poll(() => programs.calls()).toEqual([[join(root, "assets/a.png")]]);
   await expect(log(page)).toContainText("img1.edit()");
-  const status = page.getByTestId("image-properties").locator("[data-file-status]");
+  const status = (await showing(page, page.getByTestId("image-properties"))).locator("[data-file-status]");
   await expect(status).toHaveText("● Editing in Krita");
 
   // Opening it again while it runs only says so, next to the element.
@@ -44,6 +45,7 @@ test("a program that cannot start is reported next to the element", async ({ pag
   await run(page, 'Image("assets/a.png", x=100, y=100, w=400, h=400)');
   await expectPixel(page, 300, 300, RED);
   await elementRow(page, "img1").click();
+  await showing(page, page.getByTestId("open-in-program"));
   await expect(page.getByTestId("open-in-program")).toHaveText("Open in Krita");
   await page.getByTestId("open-in-program").click();
   await expect(page.getByTestId("element-message")).toHaveText(
@@ -73,7 +75,7 @@ test("a program the project names is started only once allowed", async ({ page }
   await page.getByRole("button", { name: "Allow" }).click();
   await expect.poll(() => programs.calls()).toEqual([["--fast", join(root, "assets/a.png")]]);
   programs.quit();
-  await expect(page.getByTestId("image-properties").locator("[data-file-status]")).toHaveCount(0);
+  await expect((await showing(page, page.getByTestId("image-properties"))).locator("[data-file-status]")).toHaveCount(0);
   programs.resume();
 
   // Remembered: no question the next time.

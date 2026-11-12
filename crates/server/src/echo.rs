@@ -68,7 +68,21 @@ pub fn shape(element: &ff2_core::Element) -> Option<String> {
     Some(match element.kind() {
         ff2_core::ElementKind::Rect(rect) => draw(x, y, rect),
         ff2_core::ElementKind::Ellipse(e) => ellipse(x, y, e.w(), e.h()),
-        ff2_core::ElementKind::Line(l) => line(x, y, l.dx(), l.dy()),
+        // A straight two-node path from its origin is what the line tool draws.
+        ff2_core::ElementKind::Path(p) if !p.is_pinned() && !p.shows_heads() => {
+            let [first, last] = p.shape().nodes() else {
+                return None;
+            };
+            let corner = |n: &ff2_core::Node| n.in_handle().is_none() && n.out_handle().is_none();
+            if p.shape().is_closed()
+                || (first.x(), first.y()) != (ff2_core::Coord::ZERO, ff2_core::Coord::ZERO)
+                || !corner(first)
+                || !corner(last)
+            {
+                return None;
+            }
+            line(x, y, last.x(), last.y())
+        }
         ff2_core::ElementKind::Image(i) => image(
             i.path(),
             x,

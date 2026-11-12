@@ -4,7 +4,7 @@ use ff2_core::eval::Measurer;
 use ff2_core::model::Defaults;
 use ff2_core::{
     Anchor, Bounds, Code, Color, Coord, Diagnostic, Document, Element, ElementId, ElementKind,
-    Ellipse, Group, Image, Line, Op, OpError, Part, Placement, Ratio, Rect, Reference, Relative,
+    Ellipse, Group, Image, Op, OpError, Part, Path, Placement, Ratio, Rect, Reference, Relative,
     Scene, SceneId, Settings, Stroke, TagMetrics, Text, TextMetrics, Transform, evaluate,
 };
 use std::sync::Arc;
@@ -668,7 +668,7 @@ fn a_line_is_hit_within_six_pixels() {
     let out = resolve(vec![Element::new(
         ElementId::new("line", 1),
         at(0, 100),
-        ElementKind::Line(Line::new((px(100), px(0)), stroke(2))),
+        ElementKind::Path(Path::line((px(100), px(0)), stroke(2))),
     )]);
     assert!(out.hit_test(50.0, 105.5, &Fake).is_some());
     assert!(out.hit_test(50.0, 107.0, &Fake).is_none());
@@ -723,7 +723,7 @@ fn a_line_going_backwards_has_positive_bounds() {
     let out = resolve(vec![Element::new(
         ElementId::new("line", 1),
         at(100, 100),
-        ElementKind::Line(Line::new((px(-50), px(-20)), stroke(2))),
+        ElementKind::Path(Path::line((px(-50), px(-20)), stroke(2))),
     )]);
     assert_close(
         out.bounds_of(&ElementId::new("line", 1)).unwrap(),

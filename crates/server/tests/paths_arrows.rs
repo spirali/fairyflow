@@ -2,8 +2,7 @@
 
 mod support;
 
-use ff2_core::arrow::Arrow;
-use ff2_core::{Anchor, ElementId, ElementKind, Placement, Property, Reference};
+use ff2_core::{Anchor, ElementId, ElementKind, Path, Placement, Property, Reference};
 use ff2_server::protocol::{ClientMessage, ConsoleLineKind, ServerMessage, Tool};
 use support::*;
 
@@ -55,11 +54,11 @@ fn drag_with(
     });
 }
 
-fn arrow(session: &ff2_server::session::Session, id: &str) -> (Placement, Arrow) {
+fn arrow(session: &ff2_server::session::Session, id: &str) -> (Placement, Path) {
     let scene = session.document().scene(session.current_scene()).unwrap();
     let element = scene.element(&ElementId::parse(id).unwrap()).unwrap();
-    let ElementKind::Arrow(arrow) = element.kind() else {
-        panic!("{id} is not an arrow");
+    let ElementKind::Path(arrow) = element.kind() else {
+        panic!("{id} is not a path");
     };
     (element.placement().clone(), arrow.clone())
 }
@@ -100,9 +99,9 @@ fn dragging_with_the_arrow_tool_draws_a_selected_arrow() {
         false,
         false,
     );
-    assert_eq!(element_ids(&session), ["arrow1"]);
-    assert_eq!(session.selection()[0].as_str(), "arrow1");
-    let (start, arrow) = arrow(&session, "arrow1");
+    assert_eq!(element_ids(&session), ["path1"]);
+    assert_eq!(session.selection()[0].as_str(), "path1");
+    let (start, arrow) = arrow(&session, "path1");
     assert_eq!(
         start,
         Placement::at(
@@ -111,7 +110,7 @@ fn dragging_with_the_arrow_tool_draws_a_selected_arrow() {
         )
     );
     assert_eq!(
-        arrow.end().placement,
+        arrow.end().unwrap().placement,
         Placement::at(
             ff2_core::Coord::from_pixels(600),
             ff2_core::Coord::from_pixels(400)
@@ -149,13 +148,13 @@ fn with_ctrl_both_ends_attach_to_anchors() {
         false,
         true,
     );
-    let (start, arrow) = arrow(&session, "arrow1");
+    let (start, arrow) = arrow(&session, "path1");
     assert_eq!(
         attached_to(&start),
         Some(("rect1".to_string(), Anchor::Right))
     );
     assert_eq!(
-        attached_to(&arrow.end().placement),
+        attached_to(&arrow.end().unwrap().placement),
         Some(("rect2".to_string(), Anchor::Left))
     );
     assert_eq!(echoes(&mut session), ["Arrow(rect1.right, rect2.left)"]);
@@ -173,7 +172,7 @@ fn without_ctrl_ends_near_anchors_stay_points() {
         false,
         false,
     );
-    let (start, _) = arrow(&session, "arrow1");
+    let (start, _) = arrow(&session, "path1");
     assert!(attached_to(&start).is_none());
 }
 
@@ -203,15 +202,15 @@ fn a_plain_drag_detaches_an_end() {
         false,
         false,
     );
-    let (_, arrow) = arrow(&session, "arrow1");
+    let (_, arrow) = arrow(&session, "path1");
     assert_eq!(
-        arrow.end().placement,
+        arrow.end().unwrap().placement,
         Placement::at(
             ff2_core::Coord::from_pixels(650),
             ff2_core::Coord::from_pixels(500)
         )
     );
-    assert_eq!(echoes(&mut session), ["arrow1.end = (650, 500)"]);
+    assert_eq!(echoes(&mut session), ["path1.end = (650, 500)"]);
 }
 
 #[test]
@@ -226,15 +225,12 @@ fn an_alt_drag_keeps_the_relation_and_changes_its_offset() {
         true,
         false,
     );
-    let (_, arrow) = arrow(&session, "arrow1");
-    let Placement::Relative(r) = &arrow.end().placement else {
+    let (_, arrow) = arrow(&session, "path1");
+    let Placement::Relative(r) = &arrow.end().unwrap().placement else {
         panic!("detached");
     };
     assert_eq!((r.dx.to_f64(), r.dy.to_f64()), (-10.0, 10.0));
-    assert_eq!(
-        echoes(&mut session),
-        ["arrow1.end = rect1.left + (-10, 10)"]
-    );
+    assert_eq!(echoes(&mut session), ["path1.end = rect1.left + (-10, 10)"]);
 }
 
 #[test]
@@ -249,12 +245,12 @@ fn a_ctrl_drag_reattaches_an_end() {
         false,
         true,
     );
-    let (_, arrow) = arrow(&session, "arrow1");
+    let (_, arrow) = arrow(&session, "path1");
     assert_eq!(
-        attached_to(&arrow.end().placement),
+        attached_to(&arrow.end().unwrap().placement),
         Some(("rect1".to_string(), Anchor::Bottom))
     );
-    assert_eq!(echoes(&mut session), ["arrow1.end = rect1.bottom"]);
+    assert_eq!(echoes(&mut session), ["path1.end = rect1.bottom"]);
 }
 
 #[test]
@@ -270,9 +266,9 @@ fn an_end_drag_is_one_undo_step() {
         false,
     );
     session.handle(ClientMessage::Undo);
-    let (_, arrow) = arrow(&session, "arrow1");
+    let (_, arrow) = arrow(&session, "path1");
     assert_eq!(
-        attached_to(&arrow.end().placement),
+        attached_to(&arrow.end().unwrap().placement),
         Some(("rect1".to_string(), Anchor::Left))
     );
 }
@@ -291,7 +287,7 @@ fn with_record_on_an_alt_drag_keys_the_end_offset() {
         false,
     );
     let scene = session.document().scene(session.current_scene()).unwrap();
-    let element = scene.element(&ElementId::parse("arrow1").unwrap()).unwrap();
+    let element = scene.element(&ElementId::parse("path1").unwrap()).unwrap();
     assert!(element.track(Property::EndX).is_some(), "no end_x keyframe");
     assert!(element.track(Property::EndY).is_some(), "no end_y keyframe");
 }
@@ -318,8 +314,65 @@ fn a_selected_arrow_sends_its_overlay() {
     assert_eq!(overlay.targets.len(), 1);
 }
 
+/// A path's curve on the slide now, before trimming for heads: its stored nodes through the
+/// path's frame (research R-02), in slide coordinates.
+fn slide_segments(session: &ff2_server::session::Session, id: &str) -> Vec<kurbo::CubicBez> {
+    let scene = session.document().scene(session.current_scene()).unwrap();
+    let resolved = ff2_core::evaluate(
+        scene,
+        session.document().settings(),
+        0,
+        0.0,
+        &ff2_core::NullMeasurer,
+    );
+    let id_value = ElementId::parse(id).unwrap();
+    let element = resolved.get(&id_value).unwrap();
+    let ff2_core::ResolvedKind::Path {
+        ends: Some(ends), ..
+    } = &element.kind
+    else {
+        panic!("{id} is not an open path");
+    };
+    let ElementKind::Path(path) = scene.element(&id_value).unwrap().kind() else {
+        panic!("{id} is not a path");
+    };
+    let nodes = path.shape().nodes();
+    let point = |n: &ff2_core::Node| kurbo::Point::new(n.x().to_f64(), n.y().to_f64());
+    let frame = if ends.pinned {
+        ff2_core::path_end::stored_frame(
+            (point(&nodes[0]), point(&nodes[nodes.len() - 1])),
+            (
+                kurbo::Point::new(ends.chord.0.0, ends.chord.0.1),
+                kurbo::Point::new(ends.chord.1.0, ends.chord.1.1),
+            ),
+        )
+        .unwrap()
+    } else {
+        kurbo::Affine::IDENTITY
+    };
+    let t = element.transform;
+    let world = kurbo::Affine::new([t.a, t.b, t.c, t.d, t.e, t.f]);
+    path.shape().segments_mapped(|p| world * frame * p)
+}
+
+fn close_to(a: kurbo::Point, b: kurbo::Point, what: &str) {
+    assert!((a - b).hypot() < 0.02, "{what}: {a:?} is not {b:?}");
+}
+
+fn shown_node_edit(session: &mut ff2_server::session::Session) -> Option<Option<String>> {
+    session
+        .take_outbound()
+        .into_iter()
+        .rev()
+        .find_map(|m| match m {
+            ServerMessage::State { node_edit, .. } => Some(node_edit),
+            _ => None,
+        })
+}
+
 #[test]
-fn dragging_the_middle_handle_bends_the_body() {
+fn the_node_tool_bends_a_segment_dragged_by_its_middle() {
+    // Feature 012, FR-007: bending is the node tool's; the select tool has no middle handle.
     let (_dir, mut session) = project();
     drag_with(
         &mut session,
@@ -334,12 +387,11 @@ fn dragging_the_middle_handle_bends_the_body() {
         &mut session,
         (500.0, 400.0),
         (500.0, 300.0),
-        Tool::Select,
+        Tool::Node,
         false,
         false,
     );
-    let (start, arrow) = arrow(&session, "arrow1");
-    // The arrow did not move; its body bent so its middle rose 100 units.
+    let (start, _) = arrow(&session, "path1");
     assert_eq!(
         start,
         Placement::at(
@@ -347,14 +399,234 @@ fn dragging_the_middle_handle_bends_the_body() {
             ff2_core::Coord::from_pixels(400)
         )
     );
-    let segment = arrow.body().segments()[0];
+    let segment = slide_segments(&session, "path1")[0];
     let mid = kurbo::ParamCurve::eval(&segment, 0.5);
-    // In the chord frame 800 slide units are 1000, so 100 up is 125 there.
-    assert!((mid.y + 125.0).abs() < 0.1, "{mid:?}");
+    assert!((mid.y - 300.0).abs() < 0.1, "{mid:?}");
     let lines = echoes(&mut session);
     assert_eq!(lines.len(), 1);
-    assert!(lines[0].starts_with("arrow1.nodes[0].out = ("), "{lines:?}");
-    assert!(lines[0].contains("\narrow1.nodes[-1].in_ = ("), "{lines:?}");
+    assert!(lines[0].starts_with("path1.nodes[0].out = ("), "{lines:?}");
+    assert!(lines[0].contains("\npath1.nodes[1].in_ = ("), "{lines:?}");
+    session.handle(ClientMessage::Undo);
+    let segment = slide_segments(&session, "path1")[0];
+    assert!((kurbo::ParamCurve::eval(&segment, 0.5).y - 400.0).abs() < 0.1);
+}
+
+#[test]
+fn the_select_tool_moves_an_arrow_dragged_by_its_middle() {
+    let (_dir, mut session) = project();
+    drag_with(
+        &mut session,
+        (100.0, 400.0),
+        (900.0, 400.0),
+        Tool::Arrow,
+        false,
+        false,
+    );
+    drag_with(
+        &mut session,
+        (500.0, 400.0),
+        (500.0, 300.0),
+        Tool::Select,
+        false,
+        false,
+    );
+    let segment = slide_segments(&session, "path1")[0];
+    close_to(
+        segment.p0,
+        kurbo::Point::new(100.0, 300.0),
+        "the start moved",
+    );
+    close_to(
+        segment.p3,
+        kurbo::Point::new(900.0, 300.0),
+        "the end moved with it",
+    );
+}
+
+#[test]
+fn a_click_with_the_node_tool_shows_a_paths_nodes_at_once() {
+    let (_dir, mut session) = project();
+    drag_with(
+        &mut session,
+        (100.0, 400.0),
+        (900.0, 400.0),
+        Tool::Line,
+        false,
+        false,
+    );
+    session.handle(ClientMessage::Select { ids: vec![] });
+    session.take_outbound();
+    click(&mut session, (500.0, 400.0), Tool::Node);
+    assert_eq!(
+        shown_node_edit(&mut session),
+        Some(Some("path1".to_string()))
+    );
+    assert_eq!(session.selection()[0].as_str(), "path1");
+}
+
+#[test]
+fn the_node_tool_moves_a_pinned_end_alone() {
+    // Feature 012, FR-007a: dragging an arrow's end node moves only that end.
+    let (_dir, mut session) = project();
+    drag_with(
+        &mut session,
+        (100.0, 400.0),
+        (900.0, 400.0),
+        Tool::Arrow,
+        false,
+        false,
+    );
+    drag_with(
+        &mut session,
+        (500.0, 400.0),
+        (500.0, 300.0),
+        Tool::Node,
+        false,
+        false,
+    );
+    let before = slide_segments(&session, "path1")[0];
+    session.take_outbound();
+    drag_with(
+        &mut session,
+        (900.0, 400.0),
+        (900.0, 600.0),
+        Tool::Node,
+        false,
+        false,
+    );
+    let after = slide_segments(&session, "path1")[0];
+    close_to(after.p0, before.p0, "the start stays");
+    close_to(after.p1, before.p1, "the start's handle stays");
+    close_to(after.p3, kurbo::Point::new(900.0, 600.0), "the end moved");
+    close_to(
+        before.p3 + (after.p2 - after.p3),
+        before.p2,
+        "the end keeps its handle",
+    );
+    let (_, arrow) = arrow(&session, "path1");
+    assert!(arrow.is_pinned(), "the end is still fixed");
+    let lines = echoes(&mut session);
+    assert_eq!(lines, ["path1.nodes[1].move(0, 200)"]);
+    session.handle(ClientMessage::Undo);
+    close_to(
+        slide_segments(&session, "path1")[0].p3,
+        before.p3,
+        "one undo step",
+    );
+}
+
+#[test]
+fn the_select_tool_stretches_a_pinned_path_dragged_by_its_end() {
+    let (_dir, mut session) = project();
+    drag_with(
+        &mut session,
+        (100.0, 400.0),
+        (900.0, 400.0),
+        Tool::Arrow,
+        false,
+        false,
+    );
+    drag_with(
+        &mut session,
+        (500.0, 400.0),
+        (500.0, 300.0),
+        Tool::Node,
+        false,
+        false,
+    );
+    session.handle(ClientMessage::NodeEdit { id: None });
+    session.handle(ClientMessage::Select {
+        ids: vec!["path1".to_string()],
+    });
+    let before = slide_segments(&session, "path1")[0];
+    drag_with(
+        &mut session,
+        (900.0, 400.0),
+        (900.0, 1200.0),
+        Tool::Select,
+        false,
+        false,
+    );
+    let after = slide_segments(&session, "path1")[0];
+    close_to(after.p3, kurbo::Point::new(900.0, 1200.0), "the end moved");
+    assert!((after.p1 - before.p1).hypot() > 1.0, "the curve stretched");
+}
+
+#[test]
+fn the_select_tool_moves_a_free_paths_end_node_alone() {
+    let (_dir, mut session) = project();
+    drag_with(
+        &mut session,
+        (100.0, 400.0),
+        (500.0, 400.0),
+        Tool::Line,
+        false,
+        false,
+    );
+    session.handle(ClientMessage::Select {
+        ids: vec!["path1".to_string()],
+    });
+    session.take_outbound();
+    drag_with(
+        &mut session,
+        (500.0, 400.0),
+        (600.0, 500.0),
+        Tool::Select,
+        false,
+        false,
+    );
+    let segment = slide_segments(&session, "path1")[0];
+    close_to(
+        segment.p0,
+        kurbo::Point::new(100.0, 400.0),
+        "the start stays",
+    );
+    close_to(segment.p3, kurbo::Point::new(600.0, 500.0), "the end moved");
+    let (_, line) = arrow(&session, "path1");
+    assert!(!line.is_pinned(), "a plain drag keeps the line free");
+    assert_eq!(echoes(&mut session), ["path1.nodes[1].move(100, 100)"]);
+}
+
+#[test]
+fn ctrl_attaching_a_free_paths_start_fixes_its_end() {
+    let (_dir, mut session) = project();
+    drag_with(
+        &mut session,
+        (1000.0, 300.0),
+        (1200.0, 500.0),
+        Tool::Rect,
+        false,
+        false,
+    );
+    drag_with(
+        &mut session,
+        (100.0, 400.0),
+        (500.0, 400.0),
+        Tool::Line,
+        false,
+        false,
+    );
+    session.take_outbound();
+    drag_with(
+        &mut session,
+        (100.0, 400.0),
+        (1000.0, 400.0),
+        Tool::Select,
+        false,
+        true,
+    );
+    let (start, line) = arrow(&session, "path1");
+    assert_eq!(
+        attached_to(&start).map(|(id, _)| id),
+        Some("rect1".to_string())
+    );
+    assert!(line.is_pinned());
+    let segment = slide_segments(&session, "path1")[0];
+    close_to(
+        segment.p3,
+        kurbo::Point::new(500.0, 400.0),
+        "the end stayed",
+    );
 }
 
 #[test]
@@ -376,7 +648,7 @@ fn dragging_elsewhere_on_the_body_moves_the_arrow() {
         false,
         false,
     );
-    let (start, arrow) = arrow(&session, "arrow1");
+    let (start, arrow) = arrow(&session, "path1");
     assert_eq!(
         start,
         Placement::at(
@@ -386,13 +658,13 @@ fn dragging_elsewhere_on_the_body_moves_the_arrow() {
     );
     // A fixed end moves with the start.
     assert_eq!(
-        arrow.end().placement,
+        arrow.end().unwrap().placement,
         Placement::at(
             ff2_core::Coord::from_pixels(900),
             ff2_core::Coord::from_pixels(450)
         )
     );
-    assert_eq!(arrow.body().nodes()[0].out_handle(), None);
+    assert_eq!(arrow.shape().nodes()[0].out_handle(), None);
 }
 
 // ---- User Story 3: the pen and node editing -------------------------------
@@ -629,4 +901,30 @@ fn with_record_on_a_node_drag_keys_the_whole_shape() {
         element.track(Property::Shape).is_some(),
         "no shape keyframe"
     );
+}
+
+#[test]
+fn the_node_tool_selects_a_rectangle_without_handles() {
+    let (_dir, mut session) = project();
+    drag_with(
+        &mut session,
+        (100.0, 100.0),
+        (300.0, 200.0),
+        Tool::Rect,
+        false,
+        false,
+    );
+    drag_with(
+        &mut session,
+        (500.0, 400.0),
+        (900.0, 400.0),
+        Tool::Line,
+        false,
+        false,
+    );
+    click(&mut session, (500.0, 400.0), Tool::Node);
+    session.take_outbound();
+    click(&mut session, (200.0, 150.0), Tool::Node);
+    assert_eq!(session.selection()[0].as_str(), "rect1");
+    assert_eq!(shown_node_edit(&mut session), Some(None));
 }

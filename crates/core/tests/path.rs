@@ -166,3 +166,37 @@ fn moving_one_node_of_a_long_path_redraws_only_near_it() {
     // The moved node's neighbourhood is covered.
     assert!(areas.iter().any(|b| b.x <= 900.0 && b.x + b.w >= 900.0));
 }
+
+/// Feature 012 review: a chevron head is a stroked polyline with a mitered tip, which reaches
+/// past the head's points; the painted box (the area redrawn when the path moves) must cover it,
+/// or a drag leaves the tip behind on the canvas.
+#[test]
+fn the_painted_box_covers_a_chevron_heads_mitered_tip() {
+    use ff2_core::path_end::{Head, HeadStyle, PathEnd};
+    let arrow = Path::arrow(
+        PathEnd::at(c(500.0), c(400.0)),
+        ff2_core::path_end::straight_body(),
+        Stroke {
+            color: Color::from_rgba8(0, 0, 0, 255),
+            width: c(10.0),
+        },
+        Head::none(),
+        Head {
+            style: HeadStyle::Chevron,
+            size: c(40.0),
+        },
+    );
+    let resolved = scene(vec![Element::new(
+        ElementId::new("path", 1),
+        Placement::at(c(100.0), c(400.0)),
+        ElementKind::Path(arrow),
+    )]);
+    let painted = resolved.elements[0].painted;
+    // The miter reaches (width / 2) / sin(half the chevron's angle) past the tip: about 15 px.
+    let half_angle = (0.35f64).atan();
+    let tip = 500.0 + 5.0 / half_angle.sin();
+    assert!(
+        painted.x + painted.w >= tip,
+        "{painted:?} does not reach {tip}"
+    );
+}

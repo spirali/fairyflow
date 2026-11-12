@@ -12,13 +12,14 @@ import type { NoticeLevel } from "./NoticeLevel";
 import type { Overlay } from "./Overlay";
 import type { PanelView } from "./PanelView";
 import type { Problem } from "./Problem";
+import type { ProjectFile } from "./ProjectFile";
 import type { SceneRow } from "./SceneRow";
 import type { SegmentRow } from "./SegmentRow";
 import type { Tool } from "./Tool";
 import type { TrackRow } from "./TrackRow";
 import type { TreeRow } from "./TreeRow";
 
-export type ServerMessage = { "type": "state", project_name: string, scenes: Array<SceneRow>, current_scene: string, tree: Array<TreeRow>, selection: Array<string>, resolution: [number, number], can_undo: boolean, can_redo: boolean, segments: Array<SegmentRow>, current_segment: number, record: boolean, 
+export type ServerMessage = { "type": "project_file", file: ProjectFile, text: string, digest: string, } | { "type": "project_file_saved", file: ProjectFile, digest: string, } | { "type": "project_file_error", file: ProjectFile, line: number | null, message: string, } | { "type": "project_file_conflict", file: ProjectFile, digest: string, } | { "type": "state", project_name: string, scenes: Array<SceneRow>, current_scene: string, tree: Array<TreeRow>, selection: Array<string>, resolution: [number, number], can_undo: boolean, can_redo: boolean, segments: Array<SegmentRow>, current_segment: number, record: boolean, 
 /**
  * The path or arrow in node editing, if any.
  */

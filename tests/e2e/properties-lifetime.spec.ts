@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { echoCount, expectEcho, run, selectInTree, start, undo, value } from "./support/panel";
+import { echoCount, expectEcho, run, selectInTree, showTab, start, undo, value } from "./support/panel";
 
 // Quickstart §4 (User Story 4): when an element exists, from the Lifetime section.
 
@@ -7,6 +7,7 @@ async function setup(page: Page) {
   await run(page, "r = Rect(x=100, y=100)\ncue('two')\ncue('three')\ncue()");
   await run(page, "playhead.go(3, 0)");
   await selectInTree(page, "rect1");
+  await showTab(page, "lifetime");
 }
 
 const section = (page: Page) => page.getByTestId("lifetime");

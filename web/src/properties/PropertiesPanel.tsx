@@ -1,3 +1,6 @@
+import { useEffect, useRef } from "react";
+import type { PanelTab } from "../connection/generated/PanelTab";
+import type { PropertyRow } from "../connection/generated/PropertyRow";
 import { useEditor } from "../connection/store";
 import { GroupSection } from "./GroupSection";
 import { ImageProperties, useSelectedImage } from "./ImageProperties";
@@ -5,6 +8,7 @@ import { LifetimeSection } from "./LifetimeSection";
 import { MarkupEditor } from "./MarkupEditor";
 import { MultiStrip } from "./MultiStrip";
 import { PanelHeader } from "./PanelHeader";
+import { PanelTabs, pickTab } from "./PanelTabs";
 import { PlacementInParent } from "./PlacementInParent";
 import { PropertyGrid } from "./PropertyGrid";
 
@@ -12,9 +16,31 @@ function kindsText(kinds: { kind: string; count: number }[]): string {
   return kinds.map((k) => `${k.count} ${k.kind}`).join(", ");
 }
 
+/** The open tab for the current selection, kept in the store across selections (FR-013). */
+function useOpenTab(tabs: readonly PanelTab[]): PanelTab | null {
+  const open = useEditor((s) => s.panelTab);
+  const previous = useRef<readonly PanelTab[]>([]);
+  const chosen = pickTab(open, previous.current, tabs);
+  useEffect(() => {
+    previous.current = tabs;
+    if (chosen !== open) useEditor.setState({ panelTab: chosen });
+  }, [tabs.join(","), chosen]);
+  return chosen;
+}
+
+const rowsIn = (rows: PropertyRow[], tab: PanelTab) => rows.filter((row) => row.tab === tab);
+
 /**
- * The properties panel in column 3 (feature 009): what the server projects for the selection.
- * The markup editor and the image file status stay below the grid (FR-026).
+ * The Text tab: the element's source in the editor at once. Typing there starts the editing
+ * session; keys typed anywhere else stay shortcuts (FR-012, research R-12).
+ */
+function TextTab({ id, kind, source }: { id: string; kind: string; source: string }) {
+  return <MarkupEditor embedded element={{ id, kind, source }} />;
+}
+
+/**
+ * The properties panel in column 3 (feature 009), in tabs (feature 012): what the server
+ * projects for the selection.
  */
 export function PropertiesPanel() {
   const panel = useEditor((s) => s.panel);
@@ -26,11 +52,14 @@ export function PropertiesPanel() {
   const single = panel?.single ?? null;
   const multi = panel?.multi ?? null;
   const readOnly = panel?.read_only ?? false;
+  const tabs = single?.tabs ?? multi?.tabs ?? [];
+  const tab = useOpenTab(pending ? [] : tabs);
   return (
     <section
       data-testid="properties-panel"
       data-docs-region="properties"
       data-busy={panel?.busy || undefined}
+      data-tab={tab ?? undefined}
       className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto border-l border-neutral-800 bg-surface p-3"
     >
       {pending ? (
@@ -41,7 +70,10 @@ export function PropertiesPanel() {
           <header data-testid="panel-header" className="text-[12px] text-neutral-200">
             {multi.count} elements · <span className="text-neutral-500">{kindsText(multi.kinds)}</span>
           </header>
-          <PropertyGrid targets={multi.ids} rows={multi.rows} readOnly={readOnly} />
+          <PanelTabs tabs={multi.tabs} open={tab} />
+          {tab && (
+            <PropertyGrid targets={multi.ids} rows={rowsIn(multi.rows, tab)} readOnly={readOnly} />
+          )}
         </>
       ) : single ? (
         <>
@@ -51,17 +83,39 @@ export function PropertiesPanel() {
               Not alive in this segment
             </p>
           )}
-          <PropertyGrid
-            key={single.id}
-            targets={[single.id]}
-            rows={single.rows}
-            position={single.position}
-            readOnly={readOnly}
-          />
-          {single.group && <GroupSection id={single.id} view={single.group} readOnly={readOnly} />}
-          {single.child && <PlacementInParent id={single.id} view={single.child} readOnly={readOnly} />}
-          <LifetimeSection id={single.id} view={single.lifetime} readOnly={readOnly} />
-          {markupOpen ? <MarkupEditor embedded /> : image ? <ImageProperties row={image} embedded /> : null}
+          <PanelTabs tabs={single.tabs} open={tab} />
+          {tab === "text" && single.source !== null && (
+            <TextTab id={single.id} kind={single.kind} source={single.source} />
+          )}
+          {(tab === "position" || tab === "style" || tab === "text") && (
+            <PropertyGrid
+              key={`${single.id}-${tab}`}
+              targets={[single.id]}
+              rows={rowsIn(single.rows, tab)}
+              position={tab === "position" ? single.position : undefined}
+              readOnly={readOnly}
+            />
+          )}
+          {tab === "position" && single.child && (
+            <PlacementInParent id={single.id} view={single.child} readOnly={readOnly} />
+          )}
+          {tab === "layout" && single.group && (
+            <GroupSection id={single.id} view={single.group} readOnly={readOnly} />
+          )}
+          {tab === "image" && (
+            <>
+              <PropertyGrid
+                key={`${single.id}-image`}
+                targets={[single.id]}
+                rows={rowsIn(single.rows, "image")}
+                readOnly={readOnly}
+              />
+              {image && <ImageProperties row={image} embedded />}
+            </>
+          )}
+          {tab === "lifetime" && (
+            <LifetimeSection id={single.id} view={single.lifetime} readOnly={readOnly} />
+          )}
         </>
       ) : markupOpen ? (
         <MarkupEditor embedded />

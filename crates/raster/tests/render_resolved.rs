@@ -2,7 +2,7 @@
 mod golden;
 
 use ff2_core::{
-    Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Line, Placement,
+    Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Path, Placement,
     Ratio, Rect, ResolvedScene, Scene, SceneId, Settings, Stroke, Text, Transform, evaluate,
 };
 use ff2_raster::{Region, frame_size, render};
@@ -217,7 +217,7 @@ fn ellipses_and_lines() {
         Element::new(
             ElementId::new("line", n),
             at(200, y),
-            ElementKind::Line(Line::new((px(dx), px(dy)), stroke(8, color))),
+            ElementKind::Path(Path::line((px(dx), px(dy)), stroke(8, color))),
         )
     };
     assert_scene_golden(
@@ -420,8 +420,8 @@ fn a_transition_midway_on_elements_that_are_not_groups() {
 
 mod paths_and_arrows {
     use super::*;
-    use ff2_core::arrow::{Arrow, ArrowEnd, Head, HeadStyle, straight_body};
-    use ff2_core::{Anchor, Node, Path, Reference, Relative, Shape};
+    use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
+    use ff2_core::{Anchor, Node, Reference, Relative, Shape};
 
     fn arrow(
         n: u64,
@@ -433,8 +433,8 @@ mod paths_and_arrows {
         Element::new(
             ElementId::new("arrow", n),
             at(start.0, start.1),
-            ElementKind::Arrow(Arrow::new(
-                ArrowEnd {
+            ElementKind::Path(Path::arrow(
+                PathEnd {
                     placement: end,
                     gap: px(8),
                 },
@@ -902,4 +902,20 @@ fn relative_widths_in_a_sized_group() {
         bar(3, 1.0, -200, 100, "#a0e050"),
     ]);
     assert_scene_golden("relative_widths", vec![frame, element]);
+}
+
+/// Feature 012, FR-022: a rectangle without fill draws only its outline.
+#[test]
+fn a_rectangle_without_fill_draws_only_its_outline() {
+    let outlined = Element::new(
+        ElementId::new("rect", 1),
+        at(300, 200),
+        ElementKind::Rect(Rect::new(
+            (px(600), px(300)),
+            None::<Color>,
+            Some(stroke(8, "#e7e5fe")),
+            px(24),
+        )),
+    );
+    assert_scene_golden("rect_without_fill", vec![outlined]);
 }

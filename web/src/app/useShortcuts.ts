@@ -23,15 +23,18 @@ function deleteFocused(): void {
   else send({ type: "delete_selection" });
 }
 
-/** Enter: finish the pen's path, or edit the nodes of the selected path or arrow. */
+/** Enter: finish the pen's path, or switch to the node tool for the selected path (FR-009). */
 function enterKey(): boolean {
-  const { tool, selection, nodeEdit } = useEditor.getState();
+  const { tool, selection, nodeEdit, setTool } = useEditor.getState();
   if (tool === "pen") {
     send({ type: "pen_finish", close: false });
     return true;
   }
   if (!nodeEdit && selection.length === 1) {
-    send({ type: "node_edit", id: selection[0] });
+    // A text or code element opens in the Text tab; any other element with nodes, the node tool.
+    const kind = useEditor.getState().panel?.single?.kind;
+    if (kind === "text" || kind === "code") send({ type: "open_editor", id: selection[0] });
+    else setTool("node");
     return true;
   }
   return false;
@@ -52,6 +55,11 @@ function escapeKey(): boolean {
     setTool("select");
     return true;
   }
+  if (tool === "node") {
+    // Back to select, keeping the selection (research R-06).
+    setTool("select");
+    return true;
+  }
   if (nodeEdit) {
     send({ type: "node_edit", id: null });
     return true;
@@ -65,6 +73,7 @@ function escapeKey(): boolean {
 
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
+  n: "node",
   r: "rect",
   e: "ellipse",
   l: "line",

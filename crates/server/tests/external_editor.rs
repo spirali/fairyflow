@@ -500,32 +500,4 @@ mod configured {
     }
 }
 
-#[test]
-fn project_settings_open_in_the_system_program() {
-    let programs = Programs::new();
-    programs.add("xdg-open", None);
-    let (_dir, root, mut session) = project("", &programs);
-
-    session.open_project_settings(Origin::Settings);
-    let calls = programs.wait_for_calls(1);
-    let expected = std::path::absolute(root.join("project.toml")).unwrap();
-    assert_eq!(calls, vec![vec![expected.display().to_string()]]);
-    programs.quit();
-}
-
-#[test]
-fn project_settings_without_a_system_program_are_reported_as_a_notice() {
-    let programs = Programs::new();
-    let (_dir, _root, mut session) = project("", &programs);
-
-    session.open_project_settings(Origin::Settings);
-    let notices: Vec<String> = session
-        .take_outbound()
-        .into_iter()
-        .filter_map(|m| match m {
-            ServerMessage::Notice { text, .. } => Some(text),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(notices, vec!["Could not start xdg-open: it was not found"]);
-}
+// Feature 012: project settings open in the editor itself (tests/project_files.rs).

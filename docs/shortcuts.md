@@ -8,7 +8,8 @@ icon: lucide/keyboard
 
 | Key | Action |
 |---|---|
-| V, R, E, L | Select, rectangle, ellipse and line tools |
+| V, N | Select tool, node tool |
+| R, E, L | Rectangle, ellipse and line tools |
 | A, P | Arrow tool, pen (path) tool |
 | T, C, I | Text, code and image tools |
 | A tool's key twice, or Shift+click its button | Keep the tool after each element (Esc or V releases it) |
@@ -16,16 +17,18 @@ icon: lucide/keyboard
 | Shift while dragging over a row or column | Drop on top instead of into it |
 | Ctrl+G | Group menu: Group, Wrap in column, Wrap in row, Arrange in grid |
 | Ctrl+K | Commands: the tools and layout actions by their console names |
-| Delete | Delete the selection, or the scene when the scene list is focused. In node editing, delete the selected nodes |
+| Delete | Delete the selection, or the scene when the scene list is focused. In the node tool, delete the selected nodes |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+D | Duplicate the scene |
 | F2 | Rename the selected scene or element |
 | Alt+Up, Alt+Down | Move the scene |
-| Esc | Cancel a drag, or go back to the select tool. With the pen, finish the path open. In node editing, stop editing nodes. In a new text or code element, keep what was typed |
-| Enter | With the pen, finish the path open. With a path or arrow selected, edit its nodes |
-| S | In node editing, switch the selected nodes between smooth and corner |
+| Esc | Cancel a drag, or go back to the select tool. With the pen, finish the path open. In the node tool, go back to the select tool. While picking a relation's target, stop picking. In a new text or code element, keep what was typed |
+| Enter | With the pen, finish the path open. With a path selected, switch to the node tool; with a text or code element selected, edit it in the Text tab |
+| Double-click | On a path, switch to the node tool; on a text or code element, edit it in the Text tab |
+| S | In the node tool, switch the selected nodes between smooth and corner |
 | Alt while dragging | Keep the element's relation and change only its offset |
-| Ctrl while dragging an arrow end | Show anchor dots and attach the end to the one released on |
+| Ctrl while dragging a path's end | Show anchor dots and attach the end to the one released on |
+| Ctrl+S | Save, in the project settings or prologue editor |
 | Ctrl+T or Alt+T | Wrap the selected words in a tag, in the text editor |
 | B, Shift+B | Make the selection appear in this segment, with or without a fade |
 

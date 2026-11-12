@@ -1,0 +1,11 @@
+schema_version = 4
+resolution = [1920, 1080]
+scenes = ["scene-1"]
+font_paths = []
+
+[defaults]
+background = "#14151fff"
+fill = "#968ae0ff"
+stroke_width = 0
+corner_radius = 0
+text_color = "#ffffffff"

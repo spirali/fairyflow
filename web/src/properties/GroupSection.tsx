@@ -1,12 +1,6 @@
-import { BoundingBoxIcon, ColumnsIcon, RectangleIcon, RowsIcon } from "@phosphor-icons/react";
-import { type NodeRendererProps, Tree } from "react-arborist";
-import { useRef } from "react";
-import { send } from "../connection/client";
+import { BoundingBoxIcon, ColumnsIcon, RowsIcon } from "@phosphor-icons/react";
 import { openStagger } from "../canvas/popovers";
-import type { ChildRow } from "../connection/generated/ChildRow";
 import type { GroupView } from "../connection/generated/GroupView";
-import { useElementSize } from "../app/useElementSize";
-import { KIND_ICONS } from "../elements/ElementTree";
 import { NumberField } from "./fields/Field";
 import { Marker } from "./Marker";
 import { PropertyGrid } from "./PropertyGrid";
@@ -83,32 +77,13 @@ export function AlignGrid({
   );
 }
 
-function ChildNode({ node, style, dragHandle }: NodeRendererProps<ChildRow>) {
-  const row = node.data;
-  const Icon = KIND_ICONS[row.kind] ?? RectangleIcon;
-  return (
-    <div
-      ref={dragHandle}
-      style={style}
-      data-child-row={row.id}
-      onClick={() => send({ type: "select", ids: [row.id] })}
-      className="flex h-[22px] cursor-default items-center gap-2 rounded-sm px-1 text-neutral-300 hover:bg-neutral-800"
-    >
-      <Icon size={13} className="shrink-0" />
-      <span className="truncate">{row.name ?? row.id}</span>
-    </div>
-  );
-}
 
-/** Direction, size, padding, alignment, gap, reserve and the children list (FR-023, 10a). */
+/** Direction, size, padding, alignment, gap and reserve (FR-023, 10a), in the Layout tab. */
 export function GroupSection({ id, view, readOnly }: { id: string; view: GroupView; readOnly: boolean }) {
-  const list = useRef<HTMLDivElement>(null);
-  const size = useElementSize(list);
   const rows = [view.w, view.h, view.padding, ...(view.gap ? [view.gap] : []), ...(view.reserve ? [view.reserve] : [])];
   const align = view.align.value.type === "pair" ? view.align.value.value : ([0.5, 0.5] as [number, number]);
   return (
     <section data-testid="group-section" className="flex flex-col gap-2 border-t border-divider pt-3">
-      <div className="text-[11px] tracking-[.06em] text-neutral-400 uppercase">Layout</div>
       <div data-testid="group-direction" className="seg self-start" role="radiogroup" aria-label="direction">
         {DIRECTIONS.map(({ value, label, Icon }) => (
           <label key={value} className="seg-opt" style={{ padding: "4px 10px", fontSize: 12 }}>
@@ -144,36 +119,9 @@ export function GroupSection({ id, view, readOnly }: { id: string; view: GroupVi
           onDot={(fx, fy) => panelEdit([id], { type: "set", member: "align", value: [fx, fy] })}
         />
       </div>
+      {/* Feature 012, FR-017: children are selected and reordered in the element tree. */}
       {view.children.length > 0 && (
         <>
-          <div className="text-[11px] tracking-[.06em] text-neutral-400 uppercase">Children</div>
-          <div
-            ref={list}
-            data-testid="group-children"
-            style={{ height: Math.min(view.children.length, 8) * 22 + 2 }}
-          >
-            <Tree<ChildRow>
-              data={view.children}
-              width={size.width}
-              height={size.height}
-              rowHeight={22}
-              indent={0}
-              disableMultiSelection
-              disableEdit
-              disableDrag={readOnly}
-              disableDrop={({ parentNode }) => !parentNode.isRoot}
-              onMove={({ dragIds, index }) => {
-                const from = view.children.findIndex((c) => c.id === dragIds[0]);
-                panelEdit([id], {
-                  type: "move_child",
-                  child: dragIds[0],
-                  index: index > from ? index - 1 : index,
-                });
-              }}
-            >
-              {ChildNode}
-            </Tree>
-          </div>
           <button
             type="button"
             data-testid="children-stagger"

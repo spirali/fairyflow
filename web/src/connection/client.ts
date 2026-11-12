@@ -145,6 +145,14 @@ function handleMessage(message: ServerMessage): void {
         canRedo: message.can_redo,
         nodeEdit: message.node_edit,
       });
+      // A popover belongs to the element it was opened on (research R-10).
+      if (editor.selection.join() !== message.selection.join() && !editor.pick) {
+        useEditor.setState({ relationOpen: null });
+      }
+      // A double-click on a path shows its nodes: that is the node tool (feature 012, FR-009).
+      if (message.node_edit && useEditor.getState().tool === "select") {
+        useEditor.setState({ tool: "node", toolLocked: false });
+      }
       break;
     case "geometry":
       pendingGeometry.set(message.seq, {
@@ -158,7 +166,48 @@ function handleMessage(message: ServerMessage): void {
         overlay: message.overlay,
       });
       break;
+    case "project_file": {
+      const open = editor.projectFile;
+      useEditor.setState({
+        projectFile: {
+          file: message.file,
+          saved: message.text,
+          digest: message.digest,
+          version: (open?.version ?? 0) + 1,
+          error: null,
+          conflict: null,
+          saving: false,
+        },
+      });
+      break;
+    }
+    case "project_file_saved":
+      if (editor.projectFile?.file === message.file) {
+        // Saved: the editor closes (research R-14).
+        useEditor.setState({ projectFile: null });
+      }
+      break;
+    case "project_file_error":
+      if (editor.projectFile?.file === message.file) {
+        useEditor.setState({
+          projectFile: {
+            ...editor.projectFile,
+            saving: false,
+            error: { line: message.line, message: message.message },
+          },
+        });
+      }
+      break;
+    case "project_file_conflict":
+      if (editor.projectFile?.file === message.file) {
+        useEditor.setState({
+          projectFile: { ...editor.projectFile, saving: false, conflict: message.digest },
+        });
+      }
+      break;
     case "editor_opened":
+      // An existing element's editor is the Text tab (feature 012, FR-014).
+      if (!message.pending) useEditor.setState({ panelTab: "text" });
       useEditor.setState({
         markupOpening: false,
         markup: {

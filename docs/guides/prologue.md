@@ -31,7 +31,10 @@ A prologue runs Python code, so the editor asks before running it for the first 
 whenever the file changes. Approvals are kept on your computer, outside the project, so a project
 cannot mark itself as approved.
 
-After editing `prologue.py`, run `reload_prologue()` to load your latest changes.
+Edit `prologue.py` in the editor from the gear menu (**Prologue**), the command palette, or
+`project.edit_prologue()`. **Save and run** writes it and runs it again in the console without
+asking: you wrote it there. A prologue changed anywhere else still asks before it runs; after
+editing it elsewhere, run `reload_prologue()` to load your latest changes.
 
 ## What a prologue is not
 

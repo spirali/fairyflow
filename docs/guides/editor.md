@@ -36,10 +36,11 @@ box.select()
 
 | Tool | Key | What it does |
 |---|---|---|
-| Select | V | Selects and drags. |
+| Select | V | Selects and drags. A selected line, arrow or open path shows a handle at each end. |
+| Node tool | N | Shows a path's nodes and handles at a click; drags move one node or handle, and a drag on a segment bends it. |
 | Rectangle, ellipse | R, E | Drag a box, or click for a 200×100 shape. Shift makes a square or a circle. |
 | Line | L | Drag from start to end, or click for a 200-unit line. Shift snaps to 45°. |
-| Arrow, path | A, P | Draw arrows and Bézier paths; see [Paths and arrows](paths-arrows.md). |
+| Arrow, path | A, P | Draw arrows and Bézier paths. Lines, arrows and pen paths are all paths; see [Paths and arrows](paths-arrows.md). |
 | Text, code | T, C | Click (or drag a box) and type: the element appears as you type and is kept when you leave the editor. Leaving with nothing typed leaves nothing. Clicking a text with the text tool edits it. |
 | Image | I | Opens the image dialog: pick a file from `assets/`, or type a path to a file elsewhere (linked, not copied). Then click to place it at its own size, or drag a box to fit it. |
 
@@ -59,11 +60,12 @@ copied; type their path instead. **New drawing** creates a Krita drawing (see
 `grid() · Arrange in grid…`; type to filter and press Enter. **Ctrl+G** opens the group menu at the
 selection: Group, Wrap in column, Wrap in row and Arrange in grid….
 
-- **Attaching arrow ends:** hold Ctrl while drawing an arrow or dragging one of its ends. Anchor
-  dots appear on nearby elements and tags, and releasing on one attaches the end there.
-- **Node editing:** double-click a path or arrow, or press Enter with it selected, to drag its nodes
-  and handles. S switches the selected nodes between smooth and corner, Delete removes them, a
-  double-click on a segment adds a node, and Escape stops editing.
+- **Attaching path ends:** hold Ctrl while drawing an arrow or dragging an end of any line, arrow or
+  open path. Anchor dots appear on nearby elements and tags, and releasing on one attaches the end
+  there.
+- **Node tool:** press N, or double-click a path, or press Enter with it selected. Drag nodes and
+  handles, or a segment to bend it. S switches the selected nodes between smooth and corner, Delete
+  removes them, a double-click on a segment adds a node, and Escape goes back to select.
 
 !!! todo "Still to come"
     Snapping whole elements while dragging is planned.
@@ -92,6 +94,10 @@ label.left = box.right + (40, 0)
 box.select()
 ```
 
+- **Tabs:** the panel's properties are in tabs under its header: Text (text and code), Position
+  (place, size, relations and transform), Style (fill, stroke, corners, heads and text styling),
+  Layout (groups, rows and columns), Image and Lifetime. Only the tabs that apply show, the open tab
+  stays as you select other elements, and a text or code element opens on its Text tab.
 - **Values:** type and press Enter, or Escape to keep the old value. Up and Down step a number
   (Shift for ten steps), and dragging a field's label sideways changes it live; either way the
   change is one undo step. A value that is not valid is refused under the field with the
@@ -105,14 +111,17 @@ box.select()
 - **Relations:** a position placed by a relation shows `ƒ box.right + (40, 0)`. Click it to change
   the anchor, the offset, or what it refers to (Pick, then click an element, a tag or a code line),
   to type the expression, or to bake it into a fixed position. A fixed position's
-  "→ make relative" starts a relation that keeps the element where it is.
+  "→ make relative" starts a relation that keeps the element where it is: Pick a target on the
+  canvas or in the tree, and the popover stays open for the anchor and offset. Escape while picking
+  stops picking.
 - **Lifetime:** when the element is born and dies, and its fades, with Born here + fade, Born here,
   Dies here and Always.
 - **Several elements:** align and distribute buttons, center on slide, and the properties they
   share ("mixed" when they differ). Buttons that cannot work, such as aligning a child of a column,
   say why.
-- **Groups:** direction (none, row, column), size, padding, alignment, gap and the children in
-  order (drag to reorder). A child of a row or column chooses how it lines up across.
+- **Groups:** direction (none, row, column), size, padding, alignment, gap and Stagger births, in
+  the Layout tab. Select and reorder children in the element tree. A child of a row or column
+  chooses how it lines up across, in its Position tab.
 
 The console members the panel uses are the same ones you type. For example, the offset field of
 a relation runs:
@@ -126,8 +135,9 @@ label.offset = (60, 0)
 
 ## Editing text and code
 
-Double-click a text or code element to edit its source in the Properties panel. The canvas updates
-as you type, and the whole edit is one undo step. Ctrl+T or Alt+T wraps the selected words in a
+Select a text or code element and click its source in the Text tab, or double-click the element on
+the canvas, or press Enter with it selected. The canvas updates as you type, and the whole edit is
+one undo step when you leave the editor. Ctrl+T or Alt+T wraps the selected words in a
 tag (browsers keep Ctrl+T for themselves in an ordinary window).
 
 ## Undo

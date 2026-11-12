@@ -122,6 +122,8 @@ pub enum OpError {
     LastScene,
     #[error("the geometry is not valid")]
     InvalidGeometry,
+    #[error("a path with arrow heads needs a stroke")]
+    HeadsNeedStroke,
     #[error("a scene with ID {0} already exists")]
     DuplicateScene(String),
     #[error("elements depend on each other in a cycle: {0}")]
@@ -579,38 +581,43 @@ pub fn bake_dependents(scene: &Scene, resolved: &ResolvedScene, removed: &[Eleme
     ops
 }
 
-/// The ops fixing an arrow's end where it is now, when its target goes.
+/// The ops fixing a pinned path's end where it is now, when its target goes.
 fn bake_arrow_end(
     scene: &Scene,
     resolved: &ResolvedScene,
     e: &Element,
     inside: &dyn Fn(&ElementId) -> bool,
 ) -> Option<Vec<Op>> {
-    let ElementKind::Arrow(arrow) = &e.kind else {
+    let ElementKind::Path(path) = &e.kind else {
         return None;
     };
-    let Placement::Relative(relative) = &arrow.end.placement else {
+    let Placement::Relative(relative) = &path.end.as_ref()?.placement else {
         return None;
     };
     if inside(&e.id) || !relative.reference.element_id().is_some_and(inside) {
         return None;
     }
     let current = resolved.get(&e.id)?;
-    let crate::eval::ResolvedKind::Arrow { end, .. } = &current.kind else {
+    let crate::eval::ResolvedKind::Path {
+        ends: Some(ends), ..
+    } = &current.kind
+    else {
         return None;
     };
-    let (wx, wy) = current.transform.apply(end.0, end.1);
+    let (wx, wy) = current.transform.apply(ends.end.0, ends.end.1);
     let (px, py) = resolved
         .parent_transform(current)
         .inverse()
         .map_or((wx, wy), |i| i.apply(wx, wy));
     let (x, y) = (Coord::from_f64(px).ok()?, Coord::from_f64(py).ok()?);
-    let mut fixed = arrow.clone();
-    fixed.end.placement = Placement::at(x, y);
+    let mut fixed = path.clone();
+    if let Some(end) = &mut fixed.end {
+        end.placement = Placement::at(x, y);
+    }
     let mut ops = vec![Op::SetElementKind {
         scene: scene.id.clone(),
         id: e.id.clone(),
-        kind: ElementKind::Arrow(fixed),
+        kind: ElementKind::Path(fixed),
     }];
     // The end's tracks held offsets from the target, so keep the motion.
     let slot = |property| {

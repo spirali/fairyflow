@@ -149,15 +149,42 @@ function finish(id: string, type: "editor_commit" | "editor_cancel"): void {
   if (active instanceof HTMLElement && active.closest("[data-testid=markup-editor]")) active.blur();
 }
 
-export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
-  const session = useEditor((s) => s.markup);
-  const problem = useEditor((s) => s.markupProblem);
+/** A text or code element shown in the Text tab before its editing session starts. */
+export interface ShownSource {
+  id: string;
+  kind: string;
+  source: string;
+}
+
+/**
+ * The markup editor. Given `element` (the Text tab, feature 012), the editor shows that element's
+ * source at once, but its session starts only when it gets focus, so keys typed elsewhere stay
+ * shortcuts and nothing is sent before then (FR-012, research R-12).
+ */
+export function MarkupEditor({
+  embedded = false,
+  element,
+}: {
+  embedded?: boolean;
+  element?: ShownSource;
+}) {
+  const stored = useEditor((s) => s.markup);
+  const session = element ? (stored?.id === element.id ? stored : null) : stored;
+  const problem = useEditor((s) => (session ? s.markupProblem : null));
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const [language, setLanguage] = useState(session?.language ?? "");
+  const target = session ?? element ?? null;
+  // The session for the editor's handlers, which outlive a render.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  // Set once the editor asked the server for a session; edits are sent from then on.
+  const opened = useRef(false);
 
   useEffect(() => {
-    if (!session) return;
+    if (!target) return;
+    const id = target.id;
+    opened.current = session !== null;
     const extensions: Extension[] = [
       history(),
       keymap.of([
@@ -165,18 +192,23 @@ export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
         { key: "Alt-t", run: wrapInTag, preventDefault: true },
         {
           key: "Escape",
-          run: () => {
+          run: (editorView) => {
+            const current = sessionRef.current;
+            if (!current) {
+              editorView.contentDOM.blur();
+              return true;
+            }
             // A new element keeps what was typed and leaves the tool (FR-008); an existing one
             // drops the edit.
-            finish(session.id, session.pending ? "editor_commit" : "editor_cancel");
-            if (session.pending) useEditor.getState().setTool("select");
+            finish(current.id, current.pending ? "editor_commit" : "editor_cancel");
+            if (current.pending) useEditor.getState().setTool("select");
             return true;
           },
         },
         {
           key: "Mod-Enter",
           run: () => {
-            finish(session.id, "editor_commit");
+            finish(id, "editor_commit");
             return true;
           },
         },
@@ -186,24 +218,59 @@ export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
       theme,
       tagHighlight,
       problemField,
-      session.kind === "code" ? lineNumbers() : [],
+      target.kind === "code" ? lineNumbers() : [],
       EditorView.lineWrapping,
+      EditorView.domEventHandlers({
+        // Focus starts the session; until then the editor only shows the source.
+        focus: () => {
+          if (!opened.current && useEditor.getState().markup?.id !== id) {
+            send({ type: "open_editor", id });
+          }
+          opened.current = true;
+          return false;
+        },
+      }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) send({ type: "editor_update", source: update.state.doc.toString() });
+        const external = update.transactions.some((t) => t.isUserEvent("external"));
+        if (update.docChanged && opened.current && !external) {
+          send({ type: "editor_update", source: update.state.doc.toString() });
+        }
       }),
     ];
     const created = new EditorView({
       parent: host.current!,
-      state: EditorState.create({ doc: session.source, extensions }),
+      state: EditorState.create({ doc: target.source, extensions }),
     });
     view.current = created;
-    created.focus();
+    if (session) created.focus();
     return () => {
       created.destroy();
       view.current = null;
     };
-    // One editor per session: reopening on another element changes the ID.
+    // One editor per element: a session opening on the shown element keeps it.
+  }, [target?.id]);
+
+  // A session opened another way (double-click, Enter) focuses the editor already shown.
+  useEffect(() => {
+    if (session && view.current && !view.current.hasFocus) {
+      opened.current = true;
+      view.current.focus();
+    }
+    if (!session) opened.current = false;
   }, [session?.id]);
+
+  // While no session is open, the editor follows changes made elsewhere, such as the console.
+  useEffect(() => {
+    const editorView = view.current;
+    if (!editorView || session || !element) return;
+    const current = editorView.state.doc.toString();
+    if (current !== element.source) {
+      editorView.dispatch({
+        changes: { from: 0, to: current.length, insert: element.source },
+        userEvent: "external",
+      });
+    }
+  }, [element?.source, session !== null]);
 
   useEffect(() => {
     view.current?.dispatch({
@@ -215,11 +282,11 @@ export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
     if (session) setLanguage(session.language);
   }, [session?.id]);
 
-  if (!session) return null;
-  const KindIcon = session.kind === "code" ? CodeIcon : TextTIcon;
+  if (!target) return null;
+  const KindIcon = target.kind === "code" ? CodeIcon : TextTIcon;
   const chooseLanguage = (value: string) => {
     setLanguage(value);
-    if (session.languages.some((known) => known.toLowerCase() === value.toLowerCase())) {
+    if (session?.languages.some((known) => known.toLowerCase() === value.toLowerCase())) {
       send({ type: "editor_set_language", language: value });
     }
   };
@@ -227,9 +294,13 @@ export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
     <section
       data-testid="markup-editor"
       data-docs-region={embedded ? undefined : "properties"}
+      data-session={session ? "open" : undefined}
       onBlur={(event) => {
         // Moving between the text and the language box stays in the session.
-        if (!event.currentTarget.contains(event.relatedTarget)) finish(session.id, "editor_commit");
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          opened.current = false;
+          if (session) finish(session.id, "editor_commit");
+        }
       }}
       className={
         embedded
@@ -239,30 +310,31 @@ export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
     >
       <header className="flex items-center gap-2">
         <KindIcon size={14} className="shrink-0 text-neutral-300" />
-        {session.pending ? (
+        {session?.pending ? (
           <span data-testid="markup-pending" className="min-w-0 flex-1 truncate text-neutral-400">
             new {session.kind}
           </span>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-neutral-200">{session.id}</span>
+          <span className="min-w-0 flex-1 truncate text-neutral-200">{target.id}</span>
         )}
-        <button
-          type="button"
-          className="btn btn-secondary"
-          style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
-          onClick={() => finish(session.id, "editor_commit")}
-        >
-          Done
-        </button>
       </header>
-      {session.kind === "code" && (
+      {/* Laid out the same with or without focus, so starting to type moves nothing; leaving the
+          editor commits, so it needs no Done button (feature 012). */}
+      {target.kind === "code" && (
         <div className="flex items-center gap-1">
           <button
             type="button"
             data-testid="arrow-to-token"
-            title="Arrow to the selected token, tagging it first if needed"
+            disabled={!session}
+            title={
+              session
+                ? "Arrow to the selected token, tagging it first if needed"
+                : "Click into the code and select a token first"
+            }
             className="btn btn-secondary flex items-center gap-1"
             style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
+            // Keeps the focus in the code, so the click does not end the session first.
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               const editor = view.current;
               const tag = editor && tagForArrow(editor);
@@ -274,7 +346,8 @@ export function MarkupEditor({ embedded = false }: { embedded?: boolean }) {
           </button>
         </div>
       )}
-      {session.kind === "code" && (
+      {/* The Text tab shows the language as a panel row instead. */}
+      {!element && session?.kind === "code" && (
         <label className="flex items-center gap-2 text-[11.5px] text-neutral-400">
           Language
           <input

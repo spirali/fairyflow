@@ -195,3 +195,45 @@ def test_the_question_is_asked_again_for_a_new_window(project, tmp_path):
     second = ConsoleClient(editor)
     second.wait_for("prologue_question")
     close(editor, second)
+
+
+# ---- Feature 012, User Story 4: the in-app prologue editor ------------------
+
+
+def save_in_editor(client, text):
+    client.send(type="open_project_file", file="prologue")
+    opened = client.wait_for("project_file")
+    client.send(type="save_project_file", file="prologue", text=text, base_digest=opened["digest"])
+    client.wait_for("project_file_saved")
+    wait_idle(client)
+
+
+def test_saving_in_the_editor_runs_the_prologue_without_asking(project, tmp_path):
+    editor, client = open_project(project, tmp_path / "data")
+    save_in_editor(client, "def hi():\n    return 1\n")
+    assert client.value("hi()") == "1"
+    assert not any(m["type"] == "prologue_question" for m in client.messages)
+    close(editor, client)
+
+    # The saved version counts as approved; a change made elsewhere still asks.
+    editor, client = open_project(project, tmp_path / "data")
+    wait_idle(client)
+    assert client.value("hi()") == "1"
+    close(editor, client)
+    (project / "prologue.py").write_text("def hi():\n    return 2\n")
+    editor, client = open_project(project, tmp_path / "data")
+    client.wait_for("prologue_question")
+    close(editor, client)
+
+
+def test_edit_prologue_asks_the_editor_to_open_it(project, tmp_path):
+    (project / "prologue.py").write_text(HELPER)
+    editor, client = open_project(project, tmp_path / "data")
+    approve(client)
+    client.ok("project.edit_prologue()")
+    opened = next((m for m in client.messages if m["type"] == "project_file"), None)
+    if opened is None:
+        opened = client.wait_for("project_file")
+    assert opened["file"] == "prologue"
+    assert opened["text"] == HELPER
+    close(editor, client)

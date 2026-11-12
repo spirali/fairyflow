@@ -213,7 +213,8 @@ class Runtime:
         try:
             # The same bytes are checked and run.
             data = self._prologue_path().read_bytes()
-            if prologue.digest(data) != hashed:
+            # An empty hash: the editor's own save, run as it is on disk (feature 012, Q3).
+            if hashed and prologue.digest(data) != hashed:
                 raise RuntimeError(
                     "prologue.py changed after it was checked. Run reload_prologue() to load it."
                 )

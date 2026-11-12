@@ -94,14 +94,12 @@ impl Property {
             ),
             Property::StrokeColor | Property::StrokeWidth => matches!(
                 kind,
-                ElementKind::Rect(_)
-                    | ElementKind::Ellipse(_)
-                    | ElementKind::Line(_)
-                    | ElementKind::Path(_)
-                    | ElementKind::Arrow(_)
+                ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Path(_)
             ),
-            Property::Shape => matches!(kind, ElementKind::Path(_) | ElementKind::Arrow(_)),
-            Property::EndX | Property::EndY => matches!(kind, ElementKind::Arrow(_)),
+            Property::Shape => matches!(kind, ElementKind::Path(_)),
+            Property::EndX | Property::EndY => {
+                matches!(kind, ElementKind::Path(path) if path.is_pinned())
+            }
             Property::W | Property::H | Property::AlignX | Property::AlignY => {
                 matches!(kind, ElementKind::Group(_))
             }

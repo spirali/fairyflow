@@ -409,6 +409,11 @@ impl Session {
                 }
             }
             ClientMessage::OpenEditorAt { x, y } => self.open_editor_at(x, y),
+            ClientMessage::OpenEditor { id } => {
+                if let Ok(id) = ElementId::parse(&id) {
+                    self.open_editor(id);
+                }
+            }
             ClientMessage::EditorUpdate { source } => self.editor_update(source),
             ClientMessage::EditorSetLanguage { language } => self.editor_set_language(language),
             ClientMessage::EditorCommit => self.commit_editor(),
@@ -431,9 +436,12 @@ impl Session {
             ClientMessage::ConfirmProgramAnswer { request, allow } => {
                 self.confirm_program_answer(request, allow)
             }
-            ClientMessage::OpenProjectSettings => {
-                self.open_project_settings(crate::external_editor::Origin::Settings);
-            }
+            ClientMessage::OpenProjectFile { file } => self.open_project_file(file),
+            ClientMessage::SaveProjectFile {
+                file,
+                text,
+                base_digest,
+            } => self.save_project_file(file, text, base_digest),
             ClientMessage::OpenInProgram { id } => {
                 if let Ok(id) = ElementId::parse(&id) {
                     self.open_in_program(&id, None);
@@ -779,7 +787,7 @@ impl Session {
     /// while Ctrl-dragging an end.
     fn overlay(&self, resolved: &ResolvedScene) -> Option<crate::protocol::Overlay> {
         let arrow = match self.selection.as_slice() {
-            [id] => crate::arrow_edit::overlay(self.displayed_scene(), resolved, id),
+            [id] => crate::path_ends::overlay(self.displayed_scene(), resolved, id),
             _ => None,
         };
         let anchors = self
@@ -795,7 +803,9 @@ impl Session {
         let text_cursor = self.text_cursor();
         let ghost = self.gesture.as_ref().and_then(|g| g.ghost.clone());
         let grid = self.dry_run_grid();
+        let hover = self.node_hover_overlay(resolved);
         (arrow.is_some()
+            || hover.is_some()
             || !anchors.is_empty()
             || !nodes.is_empty()
             || marquee.is_some()
@@ -813,6 +823,7 @@ impl Session {
             text_cursor,
             ghost,
             grid,
+            hover,
         })
     }
 

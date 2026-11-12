@@ -1,8 +1,10 @@
 import {
   ArrowUpRightIcon,
+  BezierCurveIcon,
   CircleIcon,
   CodeIcon,
   CursorIcon,
+  FileCodeIcon,
   GearSixIcon,
   ImageIcon,
   type Icon,
@@ -14,16 +16,18 @@ import {
   RectangleIcon,
   TextTIcon,
 } from "@phosphor-icons/react";
-import { send } from "../connection/client";
 import type { Tool } from "../connection/generated/Tool";
 import { useEditor } from "../connection/store";
 import { openNewDrawing } from "./NewDrawingDialog";
+import { openProjectFile } from "./ProjectFileEditor";
 import { ProblemsButton } from "./ProblemsButton";
 
 const UNAVAILABLE = "Not available yet";
 
 export const TOOLS: { label: string; icon: Icon; tool: Tool; key: string; consoleName: string }[] = [
   { label: "Select", icon: CursorIcon, tool: "select", key: "V", consoleName: "select" },
+  // Feature 012 (design addendum "Node tool"): moves a path's nodes, not the whole path.
+  { label: "Node tool", icon: BezierCurveIcon, tool: "node", key: "N", consoleName: "node" },
   { label: "Rectangle", icon: RectangleIcon, tool: "rect", key: "R", consoleName: "Rect()" },
   { label: "Ellipse", icon: CircleIcon, tool: "ellipse", key: "E", consoleName: "Ellipse()" },
   { label: "Line", icon: LineSegmentIcon, tool: "line", key: "L", consoleName: "Line()" },
@@ -110,15 +114,26 @@ export function ToolBar() {
       </div>
       <div className="flex min-w-[256px] items-center justify-end gap-2">
         <ProblemsButton />
+        {/* Feature 012: project.toml and prologue.py open in the editor, one button each. */}
         <button
           type="button"
           data-testid="project-settings"
-          title="Project settings (opens project.toml)"
+          title="Project settings (project.toml)"
           aria-label="Project settings"
-          onClick={() => send({ type: "open_project_settings" })}
+          onClick={() => openProjectFile("settings")}
           className="grid h-[28px] w-8 place-items-center rounded-sm text-neutral-300 hover:bg-neutral-800"
         >
           <GearSixIcon size={14} />
+        </button>
+        <button
+          type="button"
+          data-testid="edit-prologue"
+          title="Prologue (prologue.py)"
+          aria-label="Prologue"
+          onClick={() => openProjectFile("prologue")}
+          className="grid h-[28px] w-8 place-items-center rounded-sm text-neutral-300 hover:bg-neutral-800"
+        >
+          <FileCodeIcon size={14} />
         </button>
         <button
           type="button"

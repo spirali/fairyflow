@@ -42,7 +42,7 @@ test("arrow and path return to select; a locked rectangle stays until Escape", a
   await open(page, editor);
   await chooseTool(page, "a");
   await drag(page, [100, 600], [400, 700]);
-  await expect(elementRow(page, "arrow1")).toBeVisible();
+  await expect(elementRow(page, "path1")).toBeVisible();
   await expect.poll(() => activeTool(page)).toBe("select");
 
   await chooseTool(page, "p");
@@ -50,7 +50,7 @@ test("arrow and path return to select; a locked rectangle stays until Escape", a
   await click(page, 300, 100);
   await click(page, 300, 300);
   await page.keyboard.press("Enter");
-  await expect(elementRow(page, "path1")).toBeVisible();
+  await expect(elementRow(page, "path2")).toBeVisible();
   await expect.poll(() => activeTool(page)).toBe("select");
 
   await chooseTool(page, "r");

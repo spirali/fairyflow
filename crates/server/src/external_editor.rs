@@ -31,9 +31,6 @@ pub fn program_for(
         .or_else(|| default_program(extension))
 }
 
-/// The project file the settings button opens.
-const MANIFEST_FILE: &str = "project.toml";
-
 /// The system's "open with the default program" command.
 pub fn system_opener() -> Vec<String> {
     let name = if cfg!(target_os = "macos") {
@@ -339,25 +336,6 @@ impl Session {
             }),
             Origin::Settings => self.notice(crate::protocol::NoticeLevel::Warning, &text, None),
         }
-    }
-
-    /// Opens project.toml in the program set under `[editors]` for `toml`, or else in the
-    /// system's default program for it. Saved changes are picked up by the file watcher.
-    pub fn open_project_settings(&mut self, origin: Origin) {
-        let full = self.files.root().join(MANIFEST_FILE);
-        let file = std::path::absolute(&full).unwrap_or(full.clone());
-        if !file.is_file() {
-            return self.report_open(&origin, format!("{MANIFEST_FILE} cannot be found."));
-        }
-        let editors = self.document.settings().editors.clone();
-        let (program, from_project) = match editors.get("toml") {
-            Some(program) => (program.clone(), true),
-            None => (system_opener(), false),
-        };
-        if from_project && !self.program_allowed(&program) {
-            return self.ask_to_allow(full, file, "toml".to_string(), program, origin);
-        }
-        self.launch(full, file, program, origin);
     }
 
     /// Opens an image element's file of the current scene in its program.

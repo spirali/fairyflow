@@ -72,6 +72,18 @@ fn an_ellipse_fills_the_dragged_box_and_shift_makes_a_circle() {
     assert_eq!(rect_position(&s, e.id().as_str()), (250.0, 250.0));
 }
 
+/// The end of a line, a two-node path from its origin (feature 012).
+fn line_end(kind: &ElementKind) -> (f64, f64) {
+    let ElementKind::Path(path) = kind else {
+        panic!("a line is a path");
+    };
+    let [first, last] = path.shape().nodes() else {
+        panic!("a line has two nodes");
+    };
+    assert_eq!((first.x().to_f64(), first.y().to_f64()), (0.0, 0.0));
+    (last.x().to_f64(), last.y().to_f64())
+}
+
 #[test]
 fn a_click_makes_default_shapes() {
     let (_dir, mut s) = project();
@@ -79,10 +91,8 @@ fn a_click_makes_default_shapes() {
     assert_eq!(size(first(&s).kind()), (200.0, 100.0));
     s.handle(ClientMessage::Undo);
     drag(&mut s, (500.0, 400.0), (503.0, 400.0), Tool::Line);
-    let ElementKind::Line(line) = first(&s).kind().clone() else {
-        panic!("a line");
-    };
-    assert_eq!((line.dx().to_f64(), line.dy().to_f64()), (200.0, 0.0));
+    let (dx, dy) = line_end(first(&s).kind());
+    assert_eq!((dx, dy), (200.0, 0.0));
 }
 
 #[test]
@@ -96,10 +106,7 @@ fn a_line_runs_start_to_end_and_shift_snaps_to_45_degrees() {
     );
     s.handle(ClientMessage::Undo);
     drag_with(&mut s, Tool::Line, (100.0, 100.0), (400.0, 380.0), true);
-    let ElementKind::Line(line) = first(&s).kind().clone() else {
-        panic!("a line");
-    };
-    let (dx, dy) = (line.dx().to_f64(), line.dy().to_f64());
+    let (dx, dy) = line_end(first(&s).kind());
     assert!((dx - dy).abs() < 0.02, "45°: {dx}, {dy}");
     assert!(
         (dx.hypot(dy) - 300f64.hypot(280.0)).abs() < 0.05,

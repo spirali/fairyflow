@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode } from "react";
+import { useEditor } from "../connection/store";
 import type { PositionView } from "../connection/generated/PositionView";
 import type { PropertyRow } from "../connection/generated/PropertyRow";
 import type { RelationView } from "../connection/generated/RelationView";
@@ -154,6 +155,18 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
   }
 }
 
+/** Whether the relation popover of `id`'s `member` is open, kept in the store (research R-10). */
+function useRelationOpen(id: string, member: string): [boolean, (open: boolean) => void] {
+  const key = `${id}:${member}`;
+  const open = useEditor((s) => s.relationOpen === key);
+  const setOpen = (next: boolean) => {
+    const current = useEditor.getState().relationOpen;
+    if (next) useEditor.setState({ relationOpen: key });
+    else if (current === key) useEditor.setState({ relationOpen: null });
+  };
+  return [open, setOpen];
+}
+
 /** The `ƒ expression` row of a relation; clicking it opens the popover (FR-014). */
 function RelationRow({
   id,
@@ -168,7 +181,7 @@ function RelationRow({
   relation: RelationView;
   readOnly: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRelationOpen(id, member);
   const error = relation.error;
   const tone = error
     ? error.type === "cycle"
@@ -205,7 +218,8 @@ function RelationRow({
 
 /** An absolute position row's menu: "→ make relative" opens the popover with Pick (FR-016). */
 function MakeRelative({ id, readOnly }: { id: string; readOnly: boolean }) {
-  const [open, setOpen] = useState(false);
+  // The same key as the relation row it becomes, so the popover stays open (FR-015).
+  const [open, setOpen] = useRelationOpen(id, "position");
   if (readOnly) return null;
   const empty: RelationView = {
     own_anchor: "top_left",

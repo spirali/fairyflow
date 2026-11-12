@@ -8,6 +8,7 @@ import {
   rowError,
   run,
   selectInTree,
+  showing,
   start,
   typeInRow,
   undo,
@@ -87,6 +88,7 @@ test("optional properties switch on and off", async ({ page }) => {
   const editor = await start(page);
   await run(page, "Rect(x=100, y=100)");
   await selectInTree(page, "rect1");
+  await showing(page, panelRow(page, "stroke"));
   await panelRow(page, "stroke").getByTestId("switch-stroke").click();
   await expect.poll(async () => (await value(page, "rect1.stroke")).textContent()).not.toBe("None");
   await panelRow(page, "stroke").getByTestId("switch-stroke").click();

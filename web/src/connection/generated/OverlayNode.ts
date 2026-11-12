@@ -7,4 +7,12 @@ export type OverlayNode = { x: number, y: number, smooth: boolean, selected: boo
 /**
  * Handle ends on the slide, sent only for selected nodes.
  */
-in: [number, number] | null, out: [number, number] | null, };
+in: [number, number] | null, out: [number, number] | null, 
+/**
+ * A pinned path's first or last node: drawn with a ring (feature 012, design addendum).
+ */
+pinned: boolean, 
+/**
+ * That end is attached to another element: drawn with the relation badge.
+ */
+attached: boolean, };

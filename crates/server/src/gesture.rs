@@ -1,9 +1,9 @@
 //! Pointer gestures. While a gesture runs, ops are applied to a copy of the
 //! scene; only the final state is committed, as one undo step.
 
-use crate::arrow_edit::{self, AnchorTarget, EndChoice, SNAP_PIXELS};
 use crate::echo;
 use crate::node_edit::{self, HandleSide, PenNode};
+use crate::path_ends::{self, AnchorTarget, EndChoice, SNAP_PIXELS};
 use crate::protocol::NoticeAction;
 use crate::protocol::{ArrowSide, NoticeLevel, OverlayAnchor, ServerMessage, Tool};
 use crate::session::Session;
@@ -34,8 +34,8 @@ struct MoveItem {
     slot: (f64, f64),
     /// Whether its position goes through the rules for animated properties.
     animated: bool,
-    /// An arrow whose end is a fixed point, which moves with its start.
-    arrow: Option<ff2_core::arrow::Arrow>,
+    /// A pinned path whose end is a fixed point, which moves with its start.
+    arrow: Option<ff2_core::Path>,
     /// That end's two numbers at the playhead.
     end_slot: (f64, f64),
 }
@@ -110,14 +110,16 @@ enum Kind {
         /// Whether the end keeps its relation with a new offset (Alt).
         offset_kept: bool,
     },
-    /// Bending a selected arrow's two-node body by its middle.
+    /// Bending one segment of a path with the node tool (feature 012, research R-06).
     Bend {
         id: ElementId,
         original: Box<Element>,
-        /// The body when the drag began, and the transform from its chord
-        /// frame to the slide.
+        /// The shape when the drag began, and the transform from its frame to the slide.
         body: ff2_core::Shape,
         to_slide: kurbo::Affine,
+        /// The segment pressed and where on it, as a curve parameter.
+        segment: usize,
+        t: f64,
         bent: Option<ff2_core::Shape>,
     },
     /// Placing a pen node: a click makes a corner, a drag a smooth node.
@@ -240,6 +242,7 @@ impl Session {
                 }
                 self.gesture = Some(Gesture::new(Kind::PenNode, (x, y), false));
             }
+            Tool::Node => self.press_node_tool(x, y, extend, keep_relation, snap),
             Tool::Select if self.shape_editing.node_edit.is_some() => {
                 if self.press_node_edit(x, y, extend, keep_relation, snap) {
                     return;
@@ -286,8 +289,41 @@ impl Session {
         }
     }
 
+    /// A press with the node tool (feature 012, FR-006): on the shown path's handles, nodes or
+    /// segments, or else on another element, which it selects: a path shows its nodes at once.
+    fn press_node_tool(&mut self, x: f64, y: f64, extend: bool, keep_relation: bool, snap: bool) {
+        if self.shape_editing.node_edit.is_some()
+            && self.press_node_edit(x, y, extend, keep_relation, snap)
+        {
+            return;
+        }
+        let hit = self.resolved().hit_test(x, y, &*self.context).cloned();
+        let is_path = hit.as_ref().is_some_and(|id| {
+            self.document
+                .scene(&self.current_scene)
+                .and_then(|scene| scene.element(id))
+                .is_some_and(|e| matches!(e.kind(), ElementKind::Path(_)))
+        });
+        match hit {
+            Some(id) if is_path => {
+                self.set_node_edit(Some(id));
+                // The same press may already grab a node or bend a segment.
+                self.press_node_edit(x, y, extend, keep_relation, snap);
+            }
+            Some(_) => {
+                self.set_node_edit(None);
+                self.select_at(x, y, extend, keep_relation);
+            }
+            None if self.shape_editing.node_edit.is_some() => {
+                // Away from the path: a marquee selects nodes, a click lets the path go.
+                self.gesture = Some(Gesture::new(Kind::Marquee, (x, y), false));
+            }
+            None => self.select_at(x, y, extend, keep_relation),
+        }
+    }
+
     /// Handles a press in node editing: on a selected node's handle, on a
-    /// node, on an arrow's end, or on the shape itself.
+    /// node, on a path's end with Ctrl or Alt, or on a segment, which it bends.
     fn press_node_edit(
         &mut self,
         x: f64,
@@ -308,6 +344,17 @@ impl Session {
             .map(|n| n.selected.clone())
             .unwrap_or_default();
         let near = |p: (f64, f64)| (p.0 - x).hypot(p.1 - y) <= reach;
+        // Ctrl attaches an end and Alt changes an attached end's offset, as with the select tool.
+        if (snap || keep_relation) && !slide.is_closed() {
+            let count = slide.nodes().len();
+            let on_end = [0, count - 1].iter().any(|&i| {
+                let n = &slide.nodes()[i];
+                near((n.x().to_f64(), n.y().to_f64()))
+            });
+            if on_end && self.press_arrow_end(x, y, keep_relation, snap) {
+                return true;
+            }
+        }
         // Handles of selected nodes come first: they sit on top.
         for &index in &selected {
             let Some(n) = slide.nodes().get(index) else {
@@ -364,18 +411,26 @@ impl Session {
             }
             return true;
         }
-        // An arrow's ends keep their own handles in node editing.
-        if matches!(element.kind(), ElementKind::Arrow(_))
-            && self.press_arrow_end(x, y, keep_relation, snap)
-        {
-            return true;
-        }
-        let on_shape = slide
+        let nearest = slide
             .nearest(kurbo::Point::new(x, y))
-            .is_some_and(|n| n.distance <= reach);
-        if on_shape {
+            .filter(|n| n.distance <= reach);
+        if let Some(nearest) = nearest {
             if let Some(editing) = self.shape_editing.node_edit.as_mut() {
                 editing.selected.clear();
+            }
+            // A drag on a segment bends it (FR-007): its handles move, in the shape's frame.
+            let stored = node_edit::mapped(&slide, frame.inverse());
+            if let Some(body) = stored {
+                let kind = Kind::Bend {
+                    id: element.id().clone(),
+                    original: Box::new(element.clone()),
+                    body,
+                    to_slide: frame,
+                    segment: nearest.segment,
+                    t: nearest.t,
+                    bent: None,
+                };
+                self.gesture = Some(Gesture::new(kind, (x, y), false));
             }
             self.request_frame();
             return true;
@@ -394,7 +449,7 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        arrow_edit::candidates(scene, &self.resolved(), point, arrow)
+        path_ends::candidates(scene, &self.resolved(), point, arrow)
     }
 
     /// Where an end goes for the pointer at `point`: the nearest anchor with
@@ -404,7 +459,7 @@ impl Session {
             return EndChoice::Point(point);
         }
         let candidates = self.anchor_candidates(point, arrow);
-        match arrow_edit::nearest(&candidates, point, self.snap_reach()) {
+        match path_ends::nearest(&candidates, point, self.snap_reach()) {
             Some(target) => EndChoice::Attached(target.clone()),
             None => EndChoice::Point(point),
         }
@@ -431,41 +486,6 @@ impl Session {
             .collect()
     }
 
-    /// Starts bending the selected arrow if the press is on its middle handle.
-    fn press_bend_handle(
-        &mut self,
-        id: &ElementId,
-        resolved: &ResolvedScene,
-        (x, y): (f64, f64),
-        reach: f64,
-    ) -> bool {
-        let scene = self
-            .document
-            .scene(&self.current_scene)
-            .expect("the current scene exists");
-        let Some(mid) = arrow_edit::bend_handle(scene, resolved, id) else {
-            return false;
-        };
-        if (mid.0 - x).hypot(mid.1 - y) > reach {
-            return false;
-        }
-        let (Some(element), Some((to_slide, body))) = (
-            scene.element(id),
-            arrow_edit::body_frame(scene, resolved, id),
-        ) else {
-            return false;
-        };
-        let kind = Kind::Bend {
-            id: id.clone(),
-            original: Box::new(element.clone()),
-            body,
-            to_slide,
-            bent: None,
-        };
-        self.gesture = Some(Gesture::new(kind, (x, y), false));
-        true
-    }
-
     /// Starts dragging an end of the one selected arrow if the press is on
     /// one of its handles.
     fn press_arrow_end(&mut self, x: f64, y: f64, keep_relation: bool, snap: bool) -> bool {
@@ -477,9 +497,13 @@ impl Session {
         let Some(current) = resolved.get(&id) else {
             return false;
         };
-        let ff2_core::ResolvedKind::Arrow { start, end, .. } = &current.kind else {
+        let ff2_core::ResolvedKind::Path {
+            ends: Some(ends), ..
+        } = &current.kind
+        else {
             return false;
         };
+        let (start, end) = (&ends.start, &ends.end);
         let reach = self.snap_reach();
         let near = |p: &(f64, f64)| {
             let (px, py) = current.transform.apply(p.0, p.1);
@@ -491,7 +515,7 @@ impl Session {
         } else if near(start) {
             ArrowSide::Start
         } else {
-            return self.press_bend_handle(&id, &resolved, (x, y), reach);
+            return false;
         };
         let scene = self
             .document
@@ -599,6 +623,11 @@ impl Session {
             // Moving without a press previews the pen's next segment.
             pen.hover = Some((x, y));
             self.update_pen_preview();
+            return;
+        } else if self.shape_editing.node_edit.is_some() {
+            // The node tool shows what a press would grab (design addendum).
+            let reach = self.snap_reach();
+            self.update_node_hover(x, y, reach);
             return;
         }
         self.update_gesture(x, y);
@@ -735,6 +764,7 @@ impl Session {
             Kind::Bend {
                 id,
                 to_slide,
+                segment,
                 bent: Some(bent),
                 ..
             } => {
@@ -743,18 +773,7 @@ impl Session {
                     return;
                 }
                 // Handles are echoed in slide units, as the console shows them.
-                let slide = |handle: Option<(Coord, Coord)>| {
-                    let (hx, hy) = handle.map_or((0.0, 0.0), |(x, y)| (x.to_f64(), y.to_f64()));
-                    let v = to_slide * kurbo::Vec2::new(hx, hy).to_point()
-                        - to_slide * kurbo::Point::ORIGIN;
-                    arrow_edit::point_expression((v.x, v.y))
-                };
-                let nodes = bent.nodes();
-                let text = format!(
-                    "{id}.nodes[0].out = {}\n{id}.nodes[-1].in_ = {}",
-                    slide(nodes[0].out_handle()),
-                    slide(nodes[1].in_handle())
-                );
+                let text = path_ends::bend_echo(&id, &bent, segment, to_slide);
                 match self.commit(gesture.ops) {
                     Ok(()) => {
                         self.echo(text);
@@ -781,7 +800,7 @@ impl Session {
                     ArrowSide::Start => "start",
                     ArrowSide::End => "end",
                 };
-                let had_relation = arrow_edit::end_relation(&original, side).is_some();
+                let had_relation = path_ends::end_relation(&original, side).is_some();
                 let value = match (&choice, offset_kept) {
                     (EndChoice::Point(p), true) => {
                         // Alt kept the relation; echo it with its new offset.
@@ -789,16 +808,11 @@ impl Session {
                             .preview
                             .as_ref()
                             .and_then(|scene| scene.element(&id))
-                            .and_then(|e| arrow_edit::end_relation(e, side).cloned())
+                            .and_then(|e| path_ends::end_relation(e, side).cloned())
                             .map_or_else(
-                                || arrow_edit::point_expression(*p),
+                                || path_ends::point_expression(*p),
                                 |r| {
-                                    arrow_edit::anchor_expression(
-                                        &r.reference,
-                                        r.anchor,
-                                        r.dx,
-                                        r.dy,
-                                    )
+                                    path_ends::anchor_expression(&r.reference, r.anchor, r.dx, r.dy)
                                 },
                             )
                     }
@@ -806,9 +820,20 @@ impl Session {
                 };
                 let detached =
                     had_relation && !keep_relation && matches!(choice, EndChoice::Point(_));
+                // A free path's end is its first or last node, which moves alone (feature 012).
+                let free_node = free_end_node(&original, side)
+                    .filter(|_| !had_relation && matches!(choice, EndChoice::Point(_)));
+                let text = match free_node {
+                    Some(index) => node_edit::move_echo(
+                        &id,
+                        &[index],
+                        (x - gesture.start.0, y - gesture.start.1),
+                    ),
+                    None => format!("{id}.{name} = {value}"),
+                };
                 match self.commit(gesture.ops) {
                     Ok(()) => {
-                        self.echo(format!("{id}.{name} = {value}"));
+                        self.echo(text);
                         if detached {
                             self.notice(
                                 NoticeLevel::Info,
@@ -1205,8 +1230,8 @@ impl Session {
                         Coord::from_pixels(2)
                     },
                 };
-                let kind = ElementKind::Line(ff2_core::Line::new((c(dx)?, c(dy)?), stroke));
-                ("line", Placement::at(c(start.0)?, c(start.1)?), kind)
+                let kind = ElementKind::Path(ff2_core::Path::line((c(dx)?, c(dy)?), stroke));
+                ("path", Placement::at(c(start.0)?, c(start.1)?), kind)
             }
             DrawShape::Image { path, size } => {
                 let (left, top, w, h) = match end {
@@ -1276,12 +1301,12 @@ impl Session {
                         Coord::from_pixels(2)
                     },
                 };
-                let id = self.peek_element_id("arrow");
+                let id = self.peek_element_id("path");
                 let scene = self
                     .document
                     .scene(&scene_id)
                     .expect("the current scene exists");
-                let ops = arrow_edit::new_arrow(id, from, &end, stroke)
+                let ops = path_ends::new_arrow(id, from, &end, stroke)
                     .map(|element| Op::InsertElement {
                         scene: scene_id.clone(),
                         parent: None,
@@ -1301,10 +1326,29 @@ impl Session {
                 indexes,
             } => {
                 let moved = node_edit::moved_nodes(base, indexes, kurbo::Vec2::new(dx, dy));
-                moved
-                    .and_then(|slide| node_edit::mapped(&slide, frame.inverse()))
-                    .and_then(|local| self.shape_ops(original, &local, &mut hint))
-                    .unwrap_or_default()
+                let last = base.nodes().len().saturating_sub(1);
+                let pinned_end = matches!(original.kind(), ElementKind::Path(p) if p.is_pinned())
+                    && indexes.iter().any(|&i| i == 0 || i == last);
+                if pinned_end {
+                    // Only the dragged end moves; the other nodes stay where they are (FR-007a).
+                    let scene = self.document.scene(&self.current_scene);
+                    let resolved = self.resolved_document();
+                    moved
+                        .zip(scene)
+                        .and_then(|(slide, scene)| {
+                            ff2_core::timeline::move_pinned_nodes(
+                                scene, original, &resolved, &slide,
+                            )
+                            .map_err(|error| hint = Some(error.to_string()))
+                            .ok()
+                        })
+                        .unwrap_or_default()
+                } else {
+                    moved
+                        .and_then(|slide| node_edit::mapped(&slide, frame.inverse()))
+                        .and_then(|local| self.shape_ops(original, &local, &mut hint))
+                        .unwrap_or_default()
+                }
             }
             Kind::HandleDrag {
                 original,
@@ -1329,12 +1373,14 @@ impl Session {
                 original,
                 body,
                 to_slide,
+                segment,
+                t,
                 ..
             } => {
-                // The drag on the slide, in the body's chord frame.
+                // The drag on the slide, in the shape's own frame.
                 let delta = to_slide.inverse() * kurbo::Point::new(dx, dy)
                     - to_slide.inverse() * kurbo::Point::ORIGIN;
-                let Some(bent) = arrow_edit::bent_body(body, delta) else {
+                let Some(bent) = path_ends::bend_segment(body, *segment, *t, delta) else {
                     return;
                 };
                 let ops = self
@@ -1361,7 +1407,7 @@ impl Session {
                 if snap {
                     anchors = self.anchor_dots((x, y), Some(id), &choice);
                 }
-                let relation = arrow_edit::end_relation(original, *side);
+                let relation = path_ends::end_relation(original, *side);
                 let offset_kept =
                     *keep_relation && relation.is_some() && matches!(choice, EndChoice::Point(_));
                 let ops = self
@@ -1517,7 +1563,9 @@ fn move_items(
             (slot_of(Property::X), slot_of(Property::Y))
         };
         let arrow = match element.kind() {
-            ElementKind::Arrow(arrow) if !arrow.end().placement.is_relative() => {
+            ElementKind::Path(arrow)
+                if arrow.end().is_some_and(|end| !end.placement.is_relative()) =>
+            {
                 Some(arrow.clone())
             }
             _ => None,
@@ -1573,21 +1621,22 @@ impl Session {
                     placement: moved_placement(item, keep_relation, dx, dy)?,
                 });
                 if let Some(arrow) = &item.arrow
-                    && let Placement::Absolute { x, y } = arrow.end().placement
+                    && let Some(end) = arrow.end()
+                    && let Placement::Absolute { x, y } = end.placement
                 {
                     let (local_dx, local_dy) = local_delta(item, dx, dy);
                     let mut moved = arrow.clone();
-                    moved.set_end(ff2_core::arrow::ArrowEnd {
+                    moved.set_end(Some(ff2_core::PathEnd {
                         placement: Placement::at(
                             Coord::from_f64(x.to_f64() + local_dx).ok()?,
                             Coord::from_f64(y.to_f64() + local_dy).ok()?,
                         ),
-                        gap: arrow.end().gap,
-                    });
+                        gap: end.gap,
+                    }));
                     edit.ops.push(Op::SetElementKind {
                         scene: self.current_scene.clone(),
                         id: item.id.clone(),
-                        kind: ElementKind::Arrow(moved),
+                        kind: ElementKind::Path(moved),
                     });
                 }
             }
@@ -1630,7 +1679,58 @@ impl Session {
             to_parent.a * dx + to_parent.c * dy,
             to_parent.b * dx + to_parent.d * dy,
         );
-        let relation = arrow_edit::end_relation(original, side);
+        let relation = path_ends::end_relation(original, side);
+        // A free path: a plain drag moves its first or last node; attaching its start fixes its
+        // end where it is, so the path stretches between them from now on (research R-02).
+        if let Some(index) = free_end_node(original, side) {
+            match choice {
+                EndChoice::Point(_) if relation.is_none() => {
+                    let scene = self.document.scene(&self.current_scene)?;
+                    let at = (self.timeline.index(), self.timeline.ms());
+                    let stored = node_edit::current_shape(scene, original, at)?;
+                    let resolved = self.resolved_document();
+                    let frame = node_edit::shape_frame(&resolved, original.id(), &stored)?;
+                    let slide = node_edit::mapped(&stored, frame)?;
+                    let moved = node_edit::moved_nodes(&slide, &[index], kurbo::Vec2::new(dx, dy))?;
+                    let back = node_edit::mapped(&moved, frame.inverse())?;
+                    return self.shape_ops(original, &back, hint);
+                }
+                EndChoice::Attached(_) if side == ArrowSide::Start => {
+                    let resolved = self.resolved_document();
+                    let current = resolved.get(original.id())?;
+                    let ff2_core::ResolvedKind::Path {
+                        ends: Some(ends), ..
+                    } = &current.kind
+                    else {
+                        return None;
+                    };
+                    let (ex, ey) = current.transform.apply(ends.end.0, ends.end.1);
+                    let (px, py) = resolved.parent_transform(current).inverse()?.apply(ex, ey);
+                    let ElementKind::Path(path) = original.kind() else {
+                        return None;
+                    };
+                    let mut pinned = path.clone();
+                    pinned.set_end(Some(ff2_core::PathEnd::at(
+                        Coord::from_f64(px).ok()?,
+                        Coord::from_f64(py).ok()?,
+                    )));
+                    let placement = choice.placement(side, |p| to_parent.apply(p.0, p.1))?;
+                    return Some(vec![
+                        Op::SetElementKind {
+                            scene: self.current_scene.clone(),
+                            id: original.id().clone(),
+                            kind: ElementKind::Path(pinned),
+                        },
+                        Op::SetPlacement {
+                            scene: self.current_scene.clone(),
+                            id: original.id().clone(),
+                            placement,
+                        },
+                    ]);
+                }
+                _ => {}
+            }
+        }
         let (px, py) = match side {
             ArrowSide::Start => (Property::X, Property::Y),
             ArrowSide::End => (Property::EndX, Property::EndY),
@@ -1684,7 +1784,7 @@ impl Session {
             }),
             _ => choice.placement(side, |p| to_parent.apply(p.0, p.1))?,
         };
-        arrow_edit::set_end_op(&self.current_scene, original, side, placement).map(|op| vec![op])
+        path_ends::set_end_op(&self.current_scene, original, side, placement).map(|op| vec![op])
     }
 }
 
@@ -1731,4 +1831,19 @@ fn move_echo(
         lines.push(echo::move_elements(&ids, coord(dx), coord(dy)));
     }
     lines.join("\n")
+}
+
+/// The node a free open path's `side` is: its first or last. `None` for a pinned path, whose
+/// ends are its placement and its `end`.
+fn free_end_node(element: &Element, side: ArrowSide) -> Option<usize> {
+    let ElementKind::Path(path) = element.kind() else {
+        return None;
+    };
+    if path.is_pinned() || path.shape().is_closed() {
+        return None;
+    }
+    Some(match side {
+        ArrowSide::Start => 0,
+        ArrowSide::End => path.shape().nodes().len() - 1,
+    })
 }

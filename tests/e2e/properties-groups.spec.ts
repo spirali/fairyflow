@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { echoCount, expectEcho, field, panelRow, run, selectInTree, start, typeInRow, undo, value } from "./support/panel";
+import { echoCount, expectEcho, field, panelRow, run, selectInTree, showTab, start, typeInRow, undo, value } from "./support/panel";
 
 // Quickstart §6 (User Story 6): a group's layout from the panel.
 
@@ -8,6 +8,7 @@ const section = (page: Page) => page.getByTestId("group-section");
 async function column(page: Page) {
   await run(page, "col = Column(Rect(w=200, h=50), Rect(w=100, h=50), Rect(w=150, h=50), gap=10)");
   await selectInTree(page, "column1");
+  await showTab(page, "layout");
   await expect(section(page)).toBeVisible();
 }
 
@@ -43,22 +44,20 @@ test("turning a direction on over related children offers Undo", async ({ page }
   const editor = await start(page);
   await run(page, "a = Rect(100, 100, 50, 50)\nb = Rect(0, 0, 50, 50)\nb.left = a.right + (20, 0)\ng = Group(a, b)");
   await selectInTree(page, "group1");
+  await showTab(page, "layout");
   await section(page).getByTestId("group-direction").getByText("column").click();
   await expect(page.getByText(/removed the relation of 1 element/)).toBeVisible();
   await editor.stop();
 });
 
-test("children reorder by dragging and select on click", async ({ page }) => {
+test("a column's Layout tab has no children list, and Stagger births stays", async ({ page }) => {
+  // Feature 012, FR-017: children are selected and reordered in the element tree.
   const editor = await start(page);
   await column(page);
-  const children = section(page).getByTestId("group-children");
-  const last = children.locator('[data-child-row="rect3"]');
-  const first = children.locator('[data-child-row="rect1"]');
-  await last.dragTo(first, { targetPosition: { x: 10, y: 2 } });
-  await expectEcho(page, "column1.move_child(rect3, 0)");
-  await expect(await value(page, "[e.id for e in col.children]")).toHaveText("['rect3', 'rect1', 'rect2']");
-  await children.locator('[data-child-row="rect2"]').click();
-  await expect(page.getByTestId("panel-title")).toHaveText("rect2");
+  await expect(page.getByTestId("group-children")).toHaveCount(0);
+  await expect(page.getByTestId("children-stagger")).toBeEnabled();
+  await page.getByTestId("children-stagger").click();
+  await expect(page.getByTestId("stagger-popover")).toBeVisible();
   await editor.stop();
 });
 

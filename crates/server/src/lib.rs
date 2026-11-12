@@ -1,6 +1,5 @@
 //! The local editor server.
 
-mod arrow_edit;
 pub mod assets;
 mod autosave;
 pub mod console;
@@ -21,7 +20,9 @@ pub mod moments;
 mod node_edit;
 pub mod panel;
 mod panel_gesture;
+mod path_ends;
 pub mod playback;
+pub mod project_files;
 pub mod properties;
 pub mod protocol;
 pub mod render_worker;

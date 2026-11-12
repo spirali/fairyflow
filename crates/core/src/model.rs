@@ -1,13 +1,13 @@
 //! The persistent document. Fields are private to this crate, so the op layer
 //! is the only way to change a document.
 
-use crate::arrow::Arrow;
 use crate::color::Color;
 use crate::coord::{Coord, Ratio};
 use crate::eval;
 use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
 use crate::markup;
 use crate::op::OpError;
+use crate::path_end::{Head, PathEnd};
 use crate::shape::Shape;
 use crate::track::{self, Ease, Key, Property, Track};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -246,25 +246,27 @@ impl<'de> Deserialize<'de> for Length {
 pub struct Rect {
     pub(crate) w: Length,
     pub(crate) h: Length,
-    pub(crate) fill: Color,
+    /// Absent means no fill, as for ellipses (feature 012, FR-022).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fill: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stroke: Option<Stroke>,
     pub(crate) corner_radius: Coord,
 }
 
-getters!(Rect { w: Length, h: Length, fill: Color, stroke: Option<Stroke>, corner_radius: Coord });
+getters!(Rect { w: Length, h: Length, fill: Option<Color>, stroke: Option<Stroke>, corner_radius: Coord });
 
 impl Rect {
     pub fn new(
         (w, h): (impl Into<Length>, impl Into<Length>),
-        fill: Color,
+        fill: impl Into<Option<Color>>,
         stroke: Option<Stroke>,
         corner_radius: Coord,
     ) -> Rect {
         Rect {
             w: w.into(),
             h: h.into(),
-            fill,
+            fill: fill.into(),
             stroke,
             corner_radius,
         }
@@ -308,29 +310,6 @@ impl Ellipse {
 
     fn validate(&self) -> Result<(), OpError> {
         check(self.w.is_valid() && self.h.is_valid() && stroke_is_valid(self.stroke))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Line {
-    pub(crate) dx: Coord,
-    pub(crate) dy: Coord,
-    pub(crate) stroke: Stroke,
-}
-
-getters!(Line {
-    dx: Coord,
-    dy: Coord,
-    stroke: Stroke
-});
-
-impl Line {
-    pub fn new((dx, dy): (Coord, Coord), stroke: Stroke) -> Line {
-        Line { dx, dy, stroke }
-    }
-
-    fn validate(&self) -> Result<(), OpError> {
-        check(self.stroke.width > Coord::ZERO)
     }
 }
 
@@ -744,7 +723,10 @@ impl Lifetime {
     }
 }
 
-/// A Bézier path. Its nodes are in the element's own coordinates.
+/// A Bézier path: the one element kind for lines, arrows and free shapes (feature 012). Its
+/// nodes are in the element's own coordinates. An open path may have a head at each end. A path
+/// with `end` set is *pinned*: its body is mapped between its start and its end by the
+/// similarity that takes the stored first and last nodes onto them (research R-02).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Path {
     pub(crate) shape: Shape,
@@ -752,6 +734,17 @@ pub struct Path {
     pub(crate) fill: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stroke: Option<Stroke>,
+    #[serde(default, skip_serializing_if = "Head::is_default")]
+    pub(crate) start_head: Head,
+    #[serde(default, skip_serializing_if = "Head::is_default")]
+    pub(crate) end_head: Head,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) end: Option<PathEnd>,
+    #[serde(
+        default = "crate::path_end::default_gap",
+        skip_serializing_if = "crate::path_end::is_default_gap"
+    )]
+    pub(crate) start_gap: Coord,
 }
 
 impl Path {
@@ -760,7 +753,85 @@ impl Path {
             shape,
             fill,
             stroke,
+            start_head: Head::none(),
+            end_head: Head::none(),
+            end: None,
+            start_gap: crate::path_end::DEFAULT_GAP,
         }
+    }
+
+    /// A two-node path from the origin to `(dx, dy)`, as the line tool and `Line()` make.
+    pub fn line((dx, dy): (Coord, Coord), stroke: Stroke) -> Path {
+        let shape = Shape::new(
+            vec![
+                crate::shape::Node::corner(Coord::ZERO, Coord::ZERO),
+                crate::shape::Node::corner(dx, dy),
+            ],
+            false,
+        );
+        Path::new(shape, None, Some(stroke))
+    }
+
+    /// A pinned path with heads, as the arrow tool and `Arrow()` make: `body` in the chord
+    /// frame, its start at the element's placement and its end at `end`.
+    pub fn arrow(
+        end: PathEnd,
+        body: Shape,
+        stroke: Stroke,
+        start_head: Head,
+        end_head: Head,
+    ) -> Path {
+        Path {
+            start_head,
+            end_head,
+            end: Some(end),
+            ..Path::new(body, None, Some(stroke))
+        }
+    }
+
+    pub fn with_heads(mut self, start: Head, end: Head) -> Path {
+        self.start_head = start;
+        self.end_head = end;
+        self
+    }
+
+    pub fn with_end(mut self, end: Option<PathEnd>) -> Path {
+        self.end = end;
+        self
+    }
+
+    pub fn with_start_gap(mut self, gap: Coord) -> Path {
+        self.start_gap = gap;
+        self
+    }
+
+    pub fn start_head(&self) -> Head {
+        self.start_head
+    }
+    pub fn end_head(&self) -> Head {
+        self.end_head
+    }
+    pub fn end(&self) -> Option<&PathEnd> {
+        self.end.as_ref()
+    }
+    pub fn start_gap(&self) -> Coord {
+        self.start_gap
+    }
+    pub fn set_end(&mut self, end: Option<PathEnd>) {
+        self.end = end;
+    }
+    pub fn set_shape(&mut self, shape: Shape) {
+        self.shape = shape;
+    }
+
+    /// Whether the body is mapped between a start and an end (research R-02).
+    pub fn is_pinned(&self) -> bool {
+        self.end.is_some()
+    }
+
+    /// Whether any head is drawn: only open paths draw them.
+    pub fn shows_heads(&self) -> bool {
+        !self.shape.is_closed() && (self.start_head.is_shown() || self.end_head.is_shown())
     }
 
     pub fn shape(&self) -> &Shape {
@@ -775,7 +846,25 @@ impl Path {
 
     fn validate(&self) -> Result<(), OpError> {
         self.shape.validate()?;
-        check(stroke_is_valid(self.stroke))
+        check(
+            stroke_is_valid(self.stroke)
+                && self.start_head.size > Coord::ZERO
+                && self.end_head.size > Coord::ZERO
+                && self.start_gap >= Coord::ZERO,
+        )?;
+        let heads = self.start_head.is_shown() || self.end_head.is_shown();
+        if heads && self.stroke.is_none() {
+            return Err(OpError::HeadsNeedStroke);
+        }
+        if let Some(end) = &self.end {
+            let nodes = self.shape.nodes();
+            let (first, last) = (&nodes[0], &nodes[nodes.len() - 1]);
+            if self.shape.is_closed() || (first.x(), first.y()) == (last.x(), last.y()) {
+                return Err(OpError::InvalidGeometry);
+            }
+            end.validate()?;
+        }
+        Ok(())
     }
 }
 
@@ -784,13 +873,11 @@ impl Path {
 pub enum ElementKind {
     Rect(Rect),
     Ellipse(Ellipse),
-    Line(Line),
     Text(Text),
     Code(Code),
     Image(Image),
     Group(Group),
     Path(Path),
-    Arrow(Arrow),
 }
 
 impl ElementKind {
@@ -798,13 +885,11 @@ impl ElementKind {
         match self {
             ElementKind::Rect(_) => "rect",
             ElementKind::Ellipse(_) => "ellipse",
-            ElementKind::Line(_) => "line",
             ElementKind::Text(_) => "text",
             ElementKind::Code(_) => "code",
             ElementKind::Image(_) => "image",
             ElementKind::Group(_) => "group",
             ElementKind::Path(_) => "path",
-            ElementKind::Arrow(_) => "arrow",
         }
     }
 
@@ -840,13 +925,11 @@ impl ElementKind {
         match self {
             ElementKind::Rect(kind) => kind.validate(),
             ElementKind::Ellipse(kind) => kind.validate(),
-            ElementKind::Line(kind) => kind.validate(),
             ElementKind::Text(kind) => kind.validate(),
             ElementKind::Code(kind) => kind.validate(),
             ElementKind::Image(kind) => kind.validate(),
             ElementKind::Group(kind) => kind.validate(),
             ElementKind::Path(kind) => kind.validate(),
-            ElementKind::Arrow(kind) => kind.validate(),
         }
     }
 }
@@ -865,10 +948,10 @@ pub enum Anchor {
     BottomLeft,
     BottomRight,
     Baseline,
-    /// An arrow's start: its own anchor when placing it, or a point of a
-    /// referenced arrow.
+    /// An open path's start: its own anchor when placing it, or a point of a
+    /// referenced open path.
     Start,
-    /// An arrow's end, as for `Start`.
+    /// An open path's end, as for `Start`.
     End,
     /// A point at fractions of the box: `(0, 0)` is the top left, `(0.5, 0.5)` the center and
     /// `(1, 1)` the bottom right. Stored as `{"fraction": [x, y]}`.
@@ -1121,13 +1204,11 @@ pub struct Element {
 enum KindFields<'a> {
     Rect(&'a Rect),
     Ellipse(&'a Ellipse),
-    Line(&'a Line),
     Text(&'a Text),
     Code(&'a Code),
     Image(&'a Image),
     Group(&'a Group),
     Path(&'a Path),
-    Arrow(&'a Arrow),
 }
 
 #[derive(Serialize)]
@@ -1198,13 +1279,11 @@ impl Serialize for Element {
         let fields = match &self.kind {
             ElementKind::Rect(kind) => KindFields::Rect(kind),
             ElementKind::Ellipse(kind) => KindFields::Ellipse(kind),
-            ElementKind::Line(kind) => KindFields::Line(kind),
             ElementKind::Text(kind) => KindFields::Text(kind),
             ElementKind::Code(kind) => KindFields::Code(kind),
             ElementKind::Image(kind) => KindFields::Image(kind),
             ElementKind::Group(kind) => KindFields::Group(kind),
             ElementKind::Path(kind) => KindFields::Path(kind),
-            ElementKind::Arrow(kind) => KindFields::Arrow(kind),
         };
         // Free groups have always written these. Other kinds, rows and columns write what is
         // not the default.
@@ -1320,14 +1399,15 @@ impl Element {
         self.tracks.get(&property).map(Vec::as_slice)
     }
 
-    /// Every relation of this element: its placement's, and an arrow end's.
+    /// Every relation of this element: its placement's, and a pinned path end's.
     pub fn relations(&self) -> Vec<&Relative> {
         let mut found = Vec::new();
         if let Placement::Relative(relative) = &self.placement {
             found.push(relative);
         }
-        if let ElementKind::Arrow(arrow) = &self.kind
-            && let Placement::Relative(relative) = &arrow.end.placement
+        if let ElementKind::Path(path) = &self.kind
+            && let Some(end) = &path.end
+            && let Placement::Relative(relative) = &end.placement
         {
             found.push(relative);
         }
@@ -1368,13 +1448,10 @@ impl Element {
             return Err(OpError::PlacementInStack);
         }
         let shape_owner = match &self.kind {
-            ElementKind::Path(p) => Some((p.shape().nodes().len(), false)),
-            ElementKind::Arrow(a) => Some((a.body().nodes().len(), true)),
+            ElementKind::Path(p) => Some(p.shape().nodes().len()),
             _ => None,
         };
-        if let (Some(track), Some((count, is_arrow))) =
-            (self.tracks.get(&Property::Shape), shape_owner)
-        {
+        if let (Some(track), Some(count)) = (self.tracks.get(&Property::Shape), shape_owner) {
             for key in track {
                 let Some(shape) = key.v.as_shape() else {
                     continue;
@@ -1382,11 +1459,7 @@ impl Element {
                 if shape.nodes().len() != count {
                     return Err(OpError::ShapeMismatch(self.id.to_string()));
                 }
-                if is_arrow {
-                    crate::arrow::validate_body(shape)?;
-                } else {
-                    shape.validate()?;
-                }
+                shape.validate()?;
             }
         }
         if let Some(property) = self.tracks.keys().find(|p| !p.applies_to(&self.kind)) {
@@ -1402,32 +1475,35 @@ impl Element {
     }
 }
 
-/// Checks that a relation places what an element of this kind has: an
-/// arrow's start, or a box's anchor.
+/// Checks that a relation places what an element of this kind has: an open
+/// path's start, or a box's anchor (research R-04).
 pub(crate) fn check_own_anchor(kind: &ElementKind, placement: &Placement) -> Result<(), OpError> {
-    // An arrow's start is its placement, so it cannot be left to its parent.
-    if matches!(kind, ElementKind::Arrow(_)) && matches!(placement, Placement::Auto { .. }) {
+    let pinned = matches!(kind, ElementKind::Path(path) if path.is_pinned());
+    // A pinned path's start is its placement, so it cannot be left to its parent.
+    if pinned && matches!(placement, Placement::Auto { .. }) {
         return Err(OpError::InvalidRelation(
-            "an arrow's start needs a position".to_string(),
+            "a pinned path's start needs a position".to_string(),
         ));
     }
     let Placement::Relative(relative) = placement else {
         return Ok(());
     };
-    let is_arrow = matches!(kind, ElementKind::Arrow(_));
+    let open_path = matches!(kind, ElementKind::Path(path) if !path.shape().is_closed());
     let own = relative.own_anchor;
-    let ok = if is_arrow {
-        own == Anchor::Start
-    } else {
-        own != Anchor::Start && own != Anchor::End
+    let ok = match own {
+        Anchor::End => false,
+        Anchor::Start => open_path,
+        _ => !pinned,
     };
     if ok {
         return Ok(());
     }
-    Err(OpError::InvalidRelation(if is_arrow {
-        "an arrow's relation must place its start".to_string()
+    Err(OpError::InvalidRelation(if pinned {
+        "a pinned path's relation must place its start".to_string()
+    } else if own == Anchor::End {
+        "a relation places a path's start; its end has its own relation".to_string()
     } else {
-        "only an arrow has a start and an end".to_string()
+        "only an open path has a start and an end".to_string()
     }))
 }
 
@@ -1634,7 +1710,11 @@ impl Scene {
                     None => missing = Some(id.clone()),
                     Some(target) => {
                         let arrow_point = matches!(relative.anchor, Anchor::Start | Anchor::End);
-                        if arrow_point && !matches!(target.kind, ElementKind::Arrow(_)) {
+                        let open_path = matches!(
+                            &target.kind,
+                            ElementKind::Path(path) if !path.shape().is_closed()
+                        );
+                        if arrow_point && !open_path {
                             not_arrow = Some(id.clone());
                         }
                         // A group without a fixed size is made from its children, so none of
@@ -1699,7 +1779,7 @@ impl Scene {
         }
         if let Some(id) = not_arrow {
             return Err(OpError::InvalidRelation(format!(
-                "{id} is not an arrow, so it has no start or end"
+                "{id} is not an open path, so it has no start or end"
             )));
         }
         if !any_relation {

@@ -72,7 +72,8 @@ def test_every_settable_member_of_every_kind_is_in_the_panel(console):
                 continue
             if name in rows or name in ELSEWHERE:
                 continue
-            if name in ("x2", "y2") and kind != "line":
+            # Shortcuts for the end point, which the canvas end handles edit (feature 012).
+            if name in ("x2", "y2"):
                 continue
             # Their size comes from their content: w and h can be read but not set (011, FR-023).
             if name in ("w", "h") and kind in ("line", "text", "code", "path", "arrow"):

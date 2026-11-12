@@ -210,9 +210,9 @@ fn migrated_files_are_written_after_an_edit() {
         .sync(&project.document, &[id].into_iter().collect())
         .unwrap();
     let text = fs::read_to_string(dir.path().join("scenes/old.json")).unwrap();
-    assert!(text.contains("\"schema_version\": 4"));
+    assert!(text.contains("\"schema_version\": 5"));
     let manifest = fs::read_to_string(dir.path().join("project.toml")).unwrap();
-    assert!(manifest.contains("schema_version = 4"));
+    assert!(manifest.contains("schema_version = 5"));
     assert!(manifest.contains("# A project in the unreleased"));
     document(dir.path());
 }

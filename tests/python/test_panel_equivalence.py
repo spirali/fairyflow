@@ -112,7 +112,7 @@ def test_showing_the_panel_changes_no_file(console, editor):
     )
     time.sleep(1.5)
     before = files_of(editor.project)
-    for element in ["rect1", "ellipse1", "line1", "text1", "code1", "path1", "arrow1", "column1", "rect2"]:
+    for element in ["rect1", "ellipse1", "path1", "text1", "code1", "path2", "path3", "column1", "rect2"]:
         console.view(element)
     console.view("rect1", "ellipse1")
     time.sleep(1.5)

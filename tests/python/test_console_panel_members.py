@@ -71,9 +71,11 @@ def test_an_ellipse_or_path_fill_can_be_removed_and_restored(console):
     assert console.value("p.fill") == "None"
 
 
-def test_a_rectangle_always_has_a_fill(console):
+def test_a_rectangle_may_have_no_fill(console):
+    # Feature 012, FR-022: as for ellipses.
     console.ok("r = Rect(x=0, y=0)")
-    assert errors(console.run("r.fill = None"))
+    console.ok("r.fill = None")
+    assert console.value("r.fill") == "None"
 
 
 # ---- G5: offset of a relation ---------------------------------------------------------------

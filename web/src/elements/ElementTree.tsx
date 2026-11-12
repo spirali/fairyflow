@@ -1,4 +1,5 @@
 import {
+  BezierCurveIcon,
   BoundingBoxIcon,
   CircleIcon,
   CodeIcon,
@@ -34,6 +35,8 @@ export const KIND_ICONS: Record<string, Icon> = {
   rect: RectangleIcon,
   ellipse: CircleIcon,
   line: LineSegmentIcon,
+  // Lines and arrows are paths (feature 012).
+  path: BezierCurveIcon,
   text: TextTIcon,
   code: CodeIcon,
   image: ImageIcon,

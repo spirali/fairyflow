@@ -5,8 +5,8 @@ use crate::{
     Camera, Color, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand, Position,
     RasterRenderer, Region, RenderContext, Scene, Size, Style, TextAlign,
 };
-use ff2_core::arrow::HeadShape;
 use ff2_core::eval::{Bounds, ResolvedElement};
+use ff2_core::path_end::HeadShape;
 use ff2_core::{ResolvedKind, ResolvedScene, Settings, Stroke};
 use tiny_skia::Pixmap;
 
@@ -383,7 +383,8 @@ impl Builder<'_> {
                 size.w,
                 size.h,
                 RectStyle {
-                    fill: color(*fill),
+                    // A rectangle without fill draws only its stroke (feature 012, FR-022).
+                    fill: fill.map_or_else(|| Color::from_rgba8(0, 0, 0, 0), color),
                     stroke: stroke.map(|s| (color(s.color), s.width.to_f64())),
                     corner_radius: *corner_radius,
                 },
@@ -395,42 +396,35 @@ impl Builder<'_> {
                     style: shape_style(fill.map(color), *stroke),
                 },
             }),
-            ResolvedKind::Line { dx, dy, stroke } => {
-                let (x, y) = (origin_x, origin_y);
-                Some(path_node(
-                    id,
-                    shape_style(None, Some(*stroke)),
-                    line_commands((x, y), (x + dx, y + dy)),
-                ))
-            }
             ResolvedKind::Path {
                 segments,
                 closed,
                 fill,
                 stroke,
-            } => (!segments.is_empty()).then(|| {
-                path_node(
-                    id,
-                    shape_style(fill.map(color), *stroke),
-                    cubic_commands((origin_x, origin_y), segments, *closed),
-                )
-            }),
-            ResolvedKind::Arrow {
-                segments,
                 heads,
-                stroke,
                 ..
             } => {
                 let origin = (origin_x, origin_y);
                 let mut children = Vec::new();
                 if !segments.is_empty() {
+                    // A straight two-node path is drawn as a line, as lines always were, so
+                    // lines from before feature 012 keep every pixel.
+                    let commands = match segments.as_slice() {
+                        [s] if !*closed && s.p1 == s.p0 && s.p2 == s.p3 => line_commands(
+                            (origin.0 + s.p0.x, origin.1 + s.p0.y),
+                            (origin.0 + s.p3.x, origin.1 + s.p3.y),
+                        ),
+                        _ => cubic_commands(origin, segments, *closed),
+                    };
                     children.push(path_node(
                         id,
-                        shape_style(None, Some(*stroke)),
-                        cubic_commands(origin, segments, false),
+                        shape_style(fill.map(color), *stroke),
+                        commands,
                     ));
                 }
-                children.extend(head_nodes(id, origin, heads, *stroke));
+                if let Some(stroke) = stroke {
+                    children.extend(head_nodes(id, origin, heads, *stroke));
+                }
                 match children.len() {
                     0 => None,
                     1 => children.pop(),

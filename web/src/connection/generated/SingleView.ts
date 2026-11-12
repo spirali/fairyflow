@@ -2,6 +2,7 @@
 import type { ChildPlacement } from "./ChildPlacement";
 import type { GroupView } from "./GroupView";
 import type { LifetimeView } from "./LifetimeView";
+import type { PanelTab } from "./PanelTab";
 import type { PositionView } from "./PositionView";
 import type { PropertyRow } from "./PropertyRow";
 
@@ -9,4 +10,12 @@ export type SingleView = { id: string, name: string | null,
 /**
  * As the tree shows it: `rect`, `row`, `column`, `group`, …
  */
-kind: string, alive: boolean, rows: Array<PropertyRow>, position: PositionView, lifetime: LifetimeView, group: GroupView | null, child: ChildPlacement | null, };
+kind: string, alive: boolean, 
+/**
+ * The panel's tabs for this element, in order (feature 012, research R-11).
+ */
+tabs: Array<PanelTab>, 
+/**
+ * A text or code element's source, shown in the Text tab until its editor opens.
+ */
+source: string | null, rows: Array<PropertyRow>, position: PositionView, lifetime: LifetimeView, group: GroupView | null, child: ChildPlacement | null, };

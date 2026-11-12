@@ -5,7 +5,7 @@ use ff2_core::model::Defaults;
 use ff2_core::timeline::hold_lost_tags;
 use ff2_core::{
     Anchor, Bounds, Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse,
-    Group, Key, Line, Op, OpError, Part, Placement, Property, Ratio, Rect, Reference, Relative,
+    Group, Key, Op, OpError, Part, Path, Placement, Property, Ratio, Rect, Reference, Relative,
     ResolvedKind, ResolvedScene, Scene, SceneId, Segment, SegmentId, Settings, Stroke, TagMetrics,
     Text, TextMetrics, Transform, Value, evaluate,
 };
@@ -197,14 +197,14 @@ fn a_line_animates_its_stroke_width() {
     let line = Element::new(
         ElementId::new("line", 1),
         at(0, 0),
-        ElementKind::Line(Line::new((px(10), px(0)), stroke)),
+        ElementKind::Path(Path::line((px(10), px(0)), stroke)),
     )
     .with_track(Property::StrokeWidth, ramp(2.0, 6.0));
     let out = resolve(vec![line], 0, 500.0);
-    let ResolvedKind::Line { stroke, .. } = out.elements[0].kind else {
-        panic!("expected a line");
+    let ResolvedKind::Path { stroke, .. } = &out.elements[0].kind else {
+        panic!("expected a path");
     };
-    assert_eq!(stroke.width, px(4));
+    assert_eq!(stroke.unwrap().width, px(4));
 }
 
 fn relation(target: u64) -> Placement {

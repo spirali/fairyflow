@@ -130,12 +130,7 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .and_then(|scene| scene.element(&id))
-            .is_some_and(|e| {
-                matches!(
-                    e.kind(),
-                    ff2_core::model::ElementKind::Path(_) | ff2_core::model::ElementKind::Arrow(_)
-                )
-            });
+            .is_some_and(|e| matches!(e.kind(), ff2_core::model::ElementKind::Path(_)));
         if has_nodes {
             return self.set_node_edit(Some(id));
         }
@@ -450,7 +445,7 @@ impl Session {
         if self.editor.as_ref().is_some_and(|e| e.pending.is_some()) {
             return self.refuse(
                 "arrow_to_token",
-                "The new code is not on the slide yet: press Done first.",
+                "The new code is not on the slide yet: click outside its editor first.",
             );
         }
         let Some(session) = self.editor.take() else {
@@ -505,11 +500,11 @@ impl Session {
                 ff2_core::OpError::InvalidRelation(format!("{} has no tag {tag}", session.element)),
             );
         };
-        let start = crate::arrow_edit::EndChoice::Point((
+        let start = crate::path_ends::EndChoice::Point((
             element_box.x - 200.0,
             tag_box.y + tag_box.h / 2.0,
         ));
-        let end = crate::arrow_edit::EndChoice::Attached(crate::arrow_edit::AnchorTarget {
+        let end = crate::path_ends::EndChoice::Attached(crate::path_ends::AnchorTarget {
             reference: ff2_core::Reference::Element {
                 id: session.element.clone(),
                 part: Some(part),
@@ -517,11 +512,11 @@ impl Session {
             anchor: ff2_core::Anchor::Left,
             point: (tag_box.x, tag_box.y + tag_box.h / 2.0),
         });
-        let id = self.peek_element_id("arrow");
+        let id = self.peek_element_id("path");
         let Some(stroke) = self.pen_stroke() else {
             return;
         };
-        let Some(arrow) = crate::arrow_edit::new_arrow(id.clone(), &start, &end, stroke) else {
+        let Some(arrow) = crate::path_ends::new_arrow(id.clone(), &start, &end, stroke) else {
             return;
         };
         ops.push(Op::InsertElement {

@@ -1,11 +1,11 @@
 use ff2_core::format::{parse_scene, write_scene};
 use ff2_core::{
-    Anchor, Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Line, Op,
-    Part, Placement, Rect, Reference, Relative, Scene, SceneId, Stroke, Text, Transform,
+    Anchor, Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Op, Part,
+    Path, Placement, Rect, Reference, Relative, Scene, SceneId, Stroke, Text, Transform,
 };
 
 const CONTRACT_EXAMPLE: &str = r##"{
-  "schema_version": 4,
+  "schema_version": 5,
   "id": "k3v9q2xa",
   "elements": [
     {
@@ -130,7 +130,7 @@ fn every_kind() -> Vec<Element> {
         Element::new(
             ElementId::new("line", 1),
             at(0, 0),
-            ElementKind::Line(Line::new((px(100), px(50)), white_stroke())),
+            ElementKind::Path(Path::line((px(100), px(50)), white_stroke())),
         ),
         Element::new(
             ElementId::new("text", 1),
@@ -339,7 +339,7 @@ fn a_name_reserved_later_stays_valid_in_a_file() {
 }
 
 fn paths_and_arrows() -> Vec<Element> {
-    use ff2_core::arrow::{Arrow, ArrowEnd, Head, HeadStyle, straight_body};
+    use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
     use ff2_core::{Ease, Key, Node, Path, Property, SegmentId, Shape, Value};
     use std::sync::Arc;
     let shape = Shape::new(
@@ -389,8 +389,8 @@ fn paths_and_arrows() -> Vec<Element> {
     let absolute = Element::new(
         ElementId::new("arrow", 1),
         Placement::at(px(100), px(100)),
-        ElementKind::Arrow(Arrow::new(
-            ArrowEnd::at(px(900), px(100)),
+        ElementKind::Path(Path::arrow(
+            PathEnd::at(px(900), px(100)),
             straight_body(),
             white_stroke(),
             Head::none(),
@@ -410,8 +410,8 @@ fn paths_and_arrows() -> Vec<Element> {
             dy: Coord::ZERO,
             held: None,
         }),
-        ElementKind::Arrow(Arrow::new(
-            ArrowEnd {
+        ElementKind::Path(Path::arrow(
+            PathEnd {
                 placement: Placement::Relative(Relative {
                     own_anchor: Anchor::End,
                     reference: Reference::Element {

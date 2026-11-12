@@ -4,7 +4,6 @@
 //! bounds), its `local` position in the parent, and its `world` transform. A value
 //! requested while it is being computed is a real cycle.
 
-use crate::arrow::{ArrowGeometry, EndInput, Outline};
 use crate::color::Color;
 use crate::coord::Coord;
 use crate::ids::ElementId;
@@ -12,6 +11,7 @@ use crate::model::{
     Anchor, Code, Defaults, Direction, Element, ElementKind, Group, Length, Part, Placement,
     Reference, Relative, Scene, Settings, Stroke, Text,
 };
+use crate::path_end::{ArrowGeometry, EndInput, Outline};
 use crate::track::{Property, SegmentOrder, sample};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -84,7 +84,7 @@ impl Bounds {
             Anchor::Right => (right, cy),
             Anchor::Top => (cx, self.y),
             Anchor::Bottom | Anchor::Baseline => (cx, bottom),
-            // Only arrows have these, and validation keeps them off boxes.
+            // Only open paths have these, and validation keeps them off boxes.
             Anchor::Start | Anchor::End => (cx, cy),
             Anchor::TopLeft => (self.x, self.y),
             Anchor::TopRight => (right, self.y),
@@ -324,18 +324,13 @@ impl Measurer for NullMeasurer {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResolvedKind {
     Rect {
-        fill: Color,
+        fill: Option<Color>,
         stroke: Option<Stroke>,
         corner_radius: f64,
     },
     Ellipse {
         fill: Option<Color>,
         stroke: Option<Stroke>,
-    },
-    Line {
-        dx: f64,
-        dy: f64,
-        stroke: Stroke,
     },
     Text {
         text: Text,
@@ -349,24 +344,28 @@ pub enum ResolvedKind {
     },
     Group,
     Path {
-        /// The curve in the element's own coordinates.
+        /// The curve in the element's own coordinates: for a pinned path or one with heads,
+        /// after mapping and trimming for clipped ends and heads.
         segments: Vec<kurbo::CubicBez>,
         closed: bool,
         fill: Option<Color>,
         stroke: Option<Stroke>,
+        heads: Vec<crate::path_end::HeadShape>,
+        /// The resolved ends of an open path; `None` when closed.
+        ends: Option<PathEnds>,
     },
-    Arrow {
-        /// The body after trimming for clipped ends and heads, in the
-        /// element's own coordinates.
-        segments: Vec<kurbo::CubicBez>,
-        heads: Vec<crate::arrow::HeadShape>,
-        stroke: Stroke,
-        /// The resolved start and end points, in the element's coordinates.
-        start: (f64, f64),
-        end: (f64, f64),
-        /// The aim points the body's chord frame runs between.
-        chord: ((f64, f64), (f64, f64)),
-    },
+}
+
+/// The ends of an open path as resolved, in the element's coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PathEnds {
+    /// The start and end points after clipping and gaps, before heads.
+    pub start: (f64, f64),
+    pub end: (f64, f64),
+    /// The aim points the body is mapped between (research R-02).
+    pub chord: ((f64, f64), (f64, f64)),
+    /// Whether the body is mapped between its ends (a pinned path).
+    pub pinned: bool,
 }
 
 impl ResolvedKind {
@@ -436,54 +435,39 @@ fn point_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 impl ResolvedElement {
-    /// The position `x` and `y` report: a line's start, otherwise its top left.
+    /// The position `x` and `y` report: a pinned path's origin, which is its start, otherwise
+    /// the top left. Lines and arrows have always reported their start.
     pub fn slide_position(&self) -> (f64, f64) {
-        match self.kind {
-            ResolvedKind::Line { .. } | ResolvedKind::Arrow { .. } => {
-                self.transform.apply(0.0, 0.0)
-            }
+        match &self.kind {
+            ResolvedKind::Path {
+                ends: Some(ends), ..
+            } if ends.pinned || ends.chord.0 == (0.0, 0.0) => self.transform.apply(0.0, 0.0),
             _ => (self.bounds.x, self.bounds.y),
         }
     }
 
     fn hit<M: Measurer + ?Sized>(&self, x: f64, y: f64, measurer: &M) -> bool {
-        if let ResolvedKind::Line { dx, dy, stroke } = &self.kind {
-            let start = self.transform.apply(0.0, 0.0);
-            let end = self.transform.apply(*dx, *dy);
-            let reach = LINE_HIT_DISTANCE.max(stroke.width.to_f64() / 2.0);
-            return point_to_segment((x, y), start, end) <= reach;
-        }
         let Some((lx, ly)) = self.transform.inverse().map(|i| i.apply(x, y)) else {
             return false;
         };
         let local = kurbo::Point::new(lx, ly);
-        match &self.kind {
-            ResolvedKind::Arrow {
-                segments,
-                heads,
-                stroke,
-                ..
-            } => {
-                let reach = LINE_HIT_DISTANCE.max(stroke.width.to_f64() / 2.0);
-                let near_body =
-                    crate::shape::nearest_on(segments, local).is_some_and(|n| n.distance <= reach);
-                return near_body || heads.iter().any(|h| head_contains(h, local, reach));
+        if let ResolvedKind::Path {
+            segments,
+            closed,
+            fill,
+            stroke,
+            heads,
+            ..
+        } = &self.kind
+        {
+            let width = stroke.map_or(0.0, |s| s.width.to_f64());
+            let reach = LINE_HIT_DISTANCE.max(width / 2.0);
+            if *closed && fill.is_some() && crate::shape::winding_of(segments, local) != 0 {
+                return true;
             }
-            ResolvedKind::Path {
-                segments,
-                closed,
-                fill,
-                stroke,
-            } => {
-                let width = stroke.map_or(0.0, |s| s.width.to_f64());
-                let reach = LINE_HIT_DISTANCE.max(width / 2.0);
-                if *closed && fill.is_some() && crate::shape::winding_of(segments, local) != 0 {
-                    return true;
-                }
-                return crate::shape::nearest_on(segments, local)
-                    .is_some_and(|n| n.distance <= reach);
-            }
-            _ => {}
+            let near_body =
+                crate::shape::nearest_on(segments, local).is_some_and(|n| n.distance <= reach);
+            return near_body || heads.iter().any(|h| head_contains(h, local, reach));
         }
         if !self.local_bounds.contains(lx, ly) {
             return false;
@@ -505,8 +489,8 @@ impl ResolvedElement {
 }
 
 /// Whether a point is on a head, or within `reach` of an open one.
-fn head_contains(head: &crate::arrow::HeadShape, p: kurbo::Point, reach: f64) -> bool {
-    use crate::arrow::HeadShape;
+fn head_contains(head: &crate::path_end::HeadShape, p: kurbo::Point, reach: f64) -> bool {
+    use crate::path_end::HeadShape;
     let outline = |points: &[(f64, f64)]| -> Vec<kurbo::Point> {
         points
             .iter()
@@ -691,15 +675,29 @@ fn changed_segments(old: &ResolvedElement, new: &ResolvedElement) -> Option<Vec<
                 closed: ca,
                 fill: fa,
                 stroke: sa,
+                heads: ha,
+                ends: ea,
             },
             ResolvedKind::Path {
                 segments: b,
                 closed: cb,
                 fill: fb,
                 stroke: sb,
+                heads: hb,
+                ends: eb,
             },
-        ) if ca == cb && fa == fb && sa == sb => (a, b, sa.map_or(0.0, |s| s.width.to_f64())),
-        // Arrows move their heads with the body's ends, so they are redrawn whole.
+        ) if ca == cb
+            && fa == fb
+            && sa == sb
+            && ha.is_empty()
+            && hb.is_empty()
+            && !ea.is_some_and(|e| e.pinned)
+            && !eb.is_some_and(|e| e.pinned) =>
+        {
+            (a, b, sa.map_or(0.0, |s| s.width.to_f64()))
+        }
+        // Paths with heads or pinned ends move their heads with the body's ends, so they are
+        // redrawn whole.
         _ => return None,
     };
     // The world transform covers position, scale, rotation and pivot.
@@ -858,10 +856,10 @@ impl Animated {
             rotation: number(Property::Rotation, transform.rotation().to_f64()),
             opacity: number(Property::Opacity, transform.opacity().to_f64()),
             pivot,
-            // An arrow turns about its start, so it never needs its size here.
+            // A pinned path turns about its start, so it never needs its size here.
             needs_size: turns
                 && pivot.is_none()
-                && !matches!(element.kind(), ElementKind::Arrow(_)),
+                && !matches!(element.kind(), ElementKind::Path(path) if path.is_pinned()),
             end_x: value(Property::EndX).and_then(|v| v.as_number()),
             end_y: value(Property::EndY).and_then(|v| v.as_number()),
             fill: color(Property::Fill),
@@ -1189,10 +1187,6 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 let (w, h) = self.lengths(node, e.w(), e.h());
                 Bounds::new(0.0, 0.0, w, h)
             }
-            ElementKind::Line(line) => {
-                let (dx, dy) = (line.dx().to_f64(), line.dy().to_f64());
-                Bounds::new(dx.min(0.0), dy.min(0.0), dx.abs(), dy.abs())
-            }
             ElementKind::Text(_) | ElementKind::Code(_) => {
                 let metrics = self.text_metrics(node).unwrap_or_default();
                 Bounds::new(0.0, 0.0, metrics.w, metrics.h)
@@ -1223,15 +1217,15 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 };
                 Bounds::new(x, y, w, h)
             }
+            ElementKind::Path(path) if uses_geometry(path) => {
+                let geometry = self.path_geometry(node, path);
+                let b = geometry.bounds();
+                Bounds::new(b.x0, b.y0, b.width(), b.height())
+            }
             ElementKind::Path(path) => {
                 let shape = self.shapes[node].clone();
                 let shape = shape.as_deref().unwrap_or(path.shape());
                 let b = shape.bounds();
-                Bounds::new(b.x0, b.y0, b.width(), b.height())
-            }
-            ElementKind::Arrow(arrow) => {
-                let geometry = self.arrow_geometry(node, arrow);
-                let b = geometry.bounds();
                 Bounds::new(b.x0, b.y0, b.width(), b.height())
             }
         };
@@ -1473,9 +1467,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     let (x, y) = relative.held.unwrap_or_default();
                     return (x.to_f64(), y.to_f64());
                 };
-                // An arrow's start is its origin, so it needs no size.
+                // An open path's start is its first node, so it needs no size.
                 let (ox, oy) = if relative.own_anchor == Anchor::Start {
-                    (0.0, 0.0)
+                    self.first_node(node)
                 } else {
                     let size = self.size(node);
                     let visual = animated.placed(0.0, 0.0, size).apply_bounds(size);
@@ -1625,9 +1619,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             let above = self.parent_world(target);
             above.then_inner(local)
         };
-        let arrow_point = match (relative.anchor, &self.arrows[target]) {
-            (Anchor::Start, Some(geometry)) => Some(geometry.start),
-            (Anchor::End, Some(geometry)) => Some(geometry.end),
+        let arrow_point = match relative.anchor {
+            Anchor::Start | Anchor::End => self.path_ends(target).map(|(start, end)| {
+                if relative.anchor == Anchor::Start {
+                    start
+                } else {
+                    end
+                }
+            }),
             _ => None,
         };
         let point = match (relative.anchor, baseline, arrow_point) {
@@ -1686,8 +1685,41 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         Some((rect, ellipse, to_parent))
     }
 
-    /// An arrow resolved in its own coordinates, computed once per moment.
-    fn arrow_geometry(&mut self, node: usize, arrow: &crate::arrow::Arrow) -> Arc<ArrowGeometry> {
+    /// The first node of a path's current shape, in its own coordinates.
+    fn first_node(&self, node: usize) -> (f64, f64) {
+        let ElementKind::Path(path) = self.nodes[node].element.kind() else {
+            return (0.0, 0.0);
+        };
+        let shape = self.shapes[node].clone();
+        let shape = shape.as_deref().unwrap_or(path.shape());
+        let first = &shape.nodes()[0];
+        (first.x().to_f64(), first.y().to_f64())
+    }
+
+    /// The resolved start and end of an open path, in its own coordinates.
+    fn path_ends(&mut self, node: usize) -> Option<(kurbo::Point, kurbo::Point)> {
+        let ElementKind::Path(path) = self.nodes[node].element.kind() else {
+            return None;
+        };
+        if path.shape().is_closed() {
+            return None;
+        }
+        if uses_geometry(path) {
+            // Through `size`, whose slot notices a cycle of ends before it recurses.
+            self.size(node);
+            let geometry = self.arrows[node].clone()?;
+            return Some((geometry.start, geometry.end));
+        }
+        let shape = self.shapes[node].clone();
+        let shape = shape.as_deref().unwrap_or(path.shape());
+        let nodes = shape.nodes();
+        let point = |n: &crate::shape::Node| kurbo::Point::new(n.x().to_f64(), n.y().to_f64());
+        Some((point(&nodes[0]), point(&nodes[nodes.len() - 1])))
+    }
+
+    /// A pinned path or one with heads, resolved in its own coordinates, computed once per
+    /// moment (research R-02).
+    fn path_geometry(&mut self, node: usize, arrow: &crate::model::Path) -> Arc<ArrowGeometry> {
         if let Some(found) = &self.arrows[node] {
             return found.clone();
         }
@@ -1718,7 +1750,33 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             }
             Placement::Absolute { .. } | Placement::Auto { .. } => None,
         };
-        let end = arrow.end();
+        let body = self.shapes[node].clone();
+        let body = body.as_deref().unwrap_or(arrow.shape());
+        let point = |n: &crate::shape::Node| kurbo::Point::new(n.x().to_f64(), n.y().to_f64());
+        let first = point(&body.nodes()[0]);
+        let last = point(&body.nodes()[body.nodes().len() - 1]);
+        let Some(end) = arrow.end() else {
+            // A free path with heads: its ends are its first and last nodes.
+            let stroke = animated.stroke(arrow.stroke());
+            let geometry = Arc::new(crate::path_end::geometry(
+                body,
+                &EndInput {
+                    aim: first,
+                    outline: None,
+                    gap: arrow.start_gap().to_f64(),
+                    head: arrow.start_head(),
+                },
+                &EndInput {
+                    aim: last,
+                    outline: None,
+                    gap: crate::path_end::DEFAULT_GAP.to_f64(),
+                    head: arrow.end_head(),
+                },
+                stroke.map_or(0.0, |s| s.width.to_f64()),
+            ));
+            self.arrows[node] = Some(geometry.clone());
+            return geometry;
+        };
         let (end_parent, end_outline) = match &end.placement {
             Placement::Auto { .. } => ((0.0, 0.0), None),
             Placement::Absolute { x: ex, y: ey } => (
@@ -1744,15 +1802,11 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             }
         };
         let end_local = to_local.apply(end_parent.0, end_parent.1);
-        let body = self.shapes[node].clone();
-        let body = body.as_deref().unwrap_or(arrow.body());
-        let stroke = animated
-            .stroke(Some(arrow.stroke()))
-            .unwrap_or(arrow.stroke());
-        let geometry = Arc::new(crate::arrow::geometry(
+        let stroke = animated.stroke(arrow.stroke());
+        let geometry = Arc::new(crate::path_end::geometry(
             body,
             &EndInput {
-                aim: kurbo::Point::ZERO,
+                aim: first,
                 outline: start_outline,
                 gap: arrow.start_gap().to_f64(),
                 head: arrow.start_head(),
@@ -1763,7 +1817,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 gap: end.gap.to_f64(),
                 head: arrow.end_head(),
             },
-            stroke.width.to_f64(),
+            stroke.map_or(0.0, |s| s.width.to_f64()),
         ));
         self.arrows[node] = Some(geometry.clone());
         geometry
@@ -1846,20 +1900,13 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let animated = self.animated[node];
         match self.nodes[node].element.kind() {
             ElementKind::Rect(rect) => ResolvedKind::Rect {
-                fill: animated.fill.unwrap_or(rect.fill()),
+                fill: animated.fill.or(rect.fill()),
                 stroke: animated.stroke(rect.stroke()),
                 corner_radius: rect.corner_radius().to_f64(),
             },
             ElementKind::Ellipse(ellipse) => ResolvedKind::Ellipse {
                 fill: animated.fill.or(ellipse.fill()),
                 stroke: animated.stroke(ellipse.stroke()),
-            },
-            ElementKind::Line(line) => ResolvedKind::Line {
-                dx: line.dx().to_f64(),
-                dy: line.dy().to_f64(),
-                stroke: animated
-                    .stroke(Some(line.stroke()))
-                    .unwrap_or(line.stroke()),
             },
             ElementKind::Text(text) => ResolvedKind::Text { text: text.clone() },
             ElementKind::Code(code) => ResolvedKind::Code { code: code.clone() },
@@ -1871,27 +1918,50 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             ElementKind::Path(path) => {
                 let shape = self.shapes[node].clone();
                 let shape = shape.as_deref().unwrap_or(path.shape());
-                ResolvedKind::Path {
-                    segments: shape.segments(),
-                    closed: shape.is_closed(),
-                    fill: animated.fill.or(path.fill()).filter(|_| shape.is_closed()),
-                    stroke: animated.stroke(path.stroke()),
+                let fill = animated.fill.or(path.fill()).filter(|_| shape.is_closed());
+                let stroke = animated.stroke(path.stroke());
+                let pair = |p: kurbo::Point| (p.x, p.y);
+                if shape.is_closed() {
+                    return ResolvedKind::Path {
+                        segments: shape.segments(),
+                        closed: true,
+                        fill,
+                        stroke,
+                        heads: Vec::new(),
+                        ends: None,
+                    };
                 }
-            }
-            ElementKind::Arrow(arrow) => {
-                let geometry = self.arrow_geometry(node, arrow);
-                ResolvedKind::Arrow {
+                if !uses_geometry(path) {
+                    let nodes = shape.nodes();
+                    let point = |n: &crate::shape::Node| (n.x().to_f64(), n.y().to_f64());
+                    let (start, end) = (point(&nodes[0]), point(&nodes[nodes.len() - 1]));
+                    return ResolvedKind::Path {
+                        segments: shape.segments(),
+                        closed: false,
+                        fill,
+                        stroke,
+                        heads: Vec::new(),
+                        ends: Some(PathEnds {
+                            start,
+                            end,
+                            chord: (start, end),
+                            pinned: false,
+                        }),
+                    };
+                }
+                let geometry = self.path_geometry(node, path);
+                ResolvedKind::Path {
                     segments: geometry.segments.clone(),
+                    closed: false,
+                    fill,
+                    stroke,
                     heads: geometry.heads.clone(),
-                    stroke: animated
-                        .stroke(Some(arrow.stroke()))
-                        .unwrap_or(arrow.stroke()),
-                    start: (geometry.start.x, geometry.start.y),
-                    end: (geometry.end.x, geometry.end.y),
-                    chord: (
-                        (geometry.chord.0.x, geometry.chord.0.y),
-                        (geometry.chord.1.x, geometry.chord.1.y),
-                    ),
+                    ends: Some(PathEnds {
+                        start: pair(geometry.start),
+                        end: pair(geometry.end),
+                        chord: (pair(geometry.chord.0), pair(geometry.chord.1)),
+                        pinned: path.is_pinned(),
+                    }),
                 }
             }
         }
@@ -1903,9 +1973,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         match self.nodes[node].element.kind() {
             ElementKind::Rect(r) => half(animated.stroke(r.stroke())),
             ElementKind::Ellipse(e) => half(animated.stroke(e.stroke())),
-            ElementKind::Line(l) => half(animated.stroke(Some(l.stroke()))),
-            ElementKind::Path(p) => half(animated.stroke(p.stroke())),
-            ElementKind::Arrow(a) => half(animated.stroke(Some(a.stroke()))),
+            // Strokes join with miters (limit 4), so a sharp corner or a chevron head's tip reaches
+            // up to four half-widths past the curve; the redrawn area must cover it.
+            ElementKind::Path(p) => half(animated.stroke(p.stroke())) * MITER_LIMIT,
             ElementKind::Text(_) | ElementKind::Code(_) => self
                 .text_metrics(node)
                 .map_or(0.0, |metrics| metrics.max_font_size / 4.0),
@@ -2029,4 +2099,14 @@ pub(crate) fn find_cycle(scene: &Scene) -> Option<Vec<ElementId>> {
         }
     }
     resolver.cycle
+}
+
+/// How far a mitered join may reach past a stroke's edge, in half stroke widths: the renderer's
+/// default miter limit.
+const MITER_LIMIT: f64 = 4.0;
+
+/// Whether a path resolves through the head and end machinery: when it is pinned, or open with
+/// a head shown (research R-02).
+fn uses_geometry(path: &crate::model::Path) -> bool {
+    path.is_pinned() || path.shows_heads()
 }

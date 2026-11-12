@@ -72,7 +72,8 @@ or a raw string `r"\<"`.
 
 ## Editing
 
-Double-click a text on the canvas to edit its markup in the Properties panel. The canvas updates as
+Select a text and click its markup in the Properties panel's Text tab (or double-click the text on
+the canvas) to edit it. The canvas updates as
 you type, and Ctrl+T or Alt+T wraps the selected words in a tag. From the console, set `markup`:
 
 ```python

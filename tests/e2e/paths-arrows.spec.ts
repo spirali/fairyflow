@@ -40,7 +40,7 @@ test("an arrow drawn with Ctrl onto an anchor follows its target", async ({ page
 
   await run(page, "box.move(0, 100)");
   await expect.poll(async () => (await endHandle(page)).y).toBe(550);
-  await expect(await value(page, "arrow1.end.y")).toHaveText("550");
+  await expect(await value(page, "path1.end.y")).toHaveText("550");
 });
 
 test("the A key picks the arrow tool and a click draws nothing", async ({ page }) => {
@@ -78,7 +78,9 @@ test("the pen draws a closed path and node editing changes it", async ({ page })
   await expect(log(page)).toContainText("Path([(0, 0), (400, 0), (200, 400)], closed=True, x=400, y=300)");
 
   await page.getByTitle("Select (V)").click();
+  // Feature 012: a double-click on a path switches to the node tool.
   await slideDoubleClick(page, 600, 700);
+  await expect(page.getByTitle("Node tool (N)")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("canvas-hint")).toContainText("nodes");
   await expect(page.getByTestId("node-overlay")).toHaveAttribute("data-node-count", "3");
 
@@ -92,6 +94,7 @@ test("the pen draws a closed path and node editing changes it", async ({ page })
 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("canvas-hint")).toHaveCount(0);
+  await expect(page.getByTitle("Select (V)")).toHaveAttribute("aria-pressed", "true");
   await expect(await value(page, "len(path1.nodes)")).toHaveText("2");
 });
 

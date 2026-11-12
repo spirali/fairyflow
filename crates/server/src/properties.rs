@@ -3,9 +3,9 @@
 
 use crate::panel::{color_text, parent_content_size, parent_of};
 use crate::protocol::{
-    ChildPlacement, ChildRow, Fade, GroupView, KindCount, LifetimeView, MultiView, PanelView,
-    PositionView, PropertyRow, RelationError, RelationView, RowState, RowValue, SegmentRef,
-    SingleView, StripState,
+    ChildPlacement, ChildRow, Fade, GroupView, KindCount, LifetimeView, MultiView, PanelTab,
+    PanelView, PositionView, PropertyRow, RelationError, RelationView, RowState, RowValue,
+    SegmentRef, SingleView, StripState,
 };
 use ff2_core::eval::{Diagnostic, ResolvedKind};
 use ff2_core::model::{ElementKind, Part, Placement, Reference, Relative};
@@ -117,6 +117,7 @@ fn row(member: &str, label: &str, section: &str, value: RowValue) -> PropertyRow
         member: member.to_string(),
         label: label.to_string(),
         section: section.to_string(),
+        tab: PanelTab::Position,
         value,
         state: RowState::Static,
         keys: 0,
@@ -283,7 +284,7 @@ fn relation_view(
     let dx = ctx.number(element, offset_properties[0]);
     let dy = ctx.number(element, offset_properties[1]);
     let coord = |v: f64| ff2_core::Coord::from_f64(v).unwrap_or(ff2_core::Coord::ZERO);
-    let expression = crate::arrow_edit::anchor_expression(
+    let expression = crate::path_ends::anchor_expression(
         &relative.reference,
         relative.anchor,
         coord(dx),
@@ -293,7 +294,9 @@ fn relation_view(
         .reference
         .element_id()
         .and_then(|id| ctx.scene().element(id))
-        .is_some_and(|target| matches!(target.kind(), ElementKind::Arrow(_)));
+        .is_some_and(
+            |target| matches!(target.kind(), ElementKind::Path(path) if !path.shape().is_closed()),
+        );
     let mut allowed: Vec<String> = FIXED_ANCHORS.iter().map(|a| a.to_string()).collect();
     if target_is_arrow {
         allowed.push("start".into());
@@ -308,13 +311,13 @@ fn relation_view(
     let (offset_state, _) = ctx.state(element, &offset_properties);
     RelationView {
         own_anchor: own.map_or_else(
-            || crate::arrow_edit::anchor_member(relative.own_anchor).into_owned(),
+            || crate::path_ends::anchor_member(relative.own_anchor).into_owned(),
             str::to_string,
         ),
         reference: reference_text(&relative.reference),
-        reference_expression: crate::arrow_edit::reference_expression(&relative.reference),
+        reference_expression: crate::path_ends::reference_expression(&relative.reference),
         reference_id: relative.reference.element_id().map(ToString::to_string),
-        anchor: crate::arrow_edit::anchor_member(relative.anchor).into_owned(),
+        anchor: crate::path_ends::anchor_member(relative.anchor).into_owned(),
         allowed_anchors: allowed,
         offset: [round2(dx), round2(dy)],
         offset_state,
@@ -537,7 +540,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         ElementKind::Rect(rect) => {
             rows.push(length_row("w", Some(rect.w()), px.0, false, true));
             rows.push(length_row("h", Some(rect.h()), px.1, false, true));
-            rows.push(fill_row(ctx, element, true, false));
+            rows.push(fill_row(ctx, element, rect.fill().is_some(), true));
             rows.push(stroke_row(ctx, element, rect.stroke().is_some(), true));
             rows.push(number_row(
                 "corner_radius",
@@ -551,15 +554,6 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             rows.push(length_row("h", Some(ellipse.h()), px.1, false, true));
             rows.push(fill_row(ctx, element, ellipse.fill().is_some(), true));
             rows.push(stroke_row(ctx, element, ellipse.stroke().is_some(), true));
-        }
-        ElementKind::Line(_) => {
-            let end = match resolved.map(|r| (&r.kind, r.transform)) {
-                Some((ResolvedKind::Line { dx, dy, .. }, transform)) => transform.apply(*dx, *dy),
-                _ => (slide_x, slide_y),
-            };
-            rows.push(number_row("x2", "x2", "position", end.0));
-            rows.push(number_row("y2", "y2", "position", end.1));
-            rows.push(stroke_row(ctx, element, true, false));
         }
         ElementKind::Image(image) => {
             let mut path = row(
@@ -629,7 +623,10 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             }
             rows.push(size);
             rows.push(text_row("theme", code.theme(), "project default"));
-            rows.push(text_row("language", Some(code.language()), ""));
+            // "language" does not fit the 52 px label column (feature 012 review).
+            let mut language = text_row("language", Some(code.language()), "");
+            language.label = "lang".to_string();
+            rows.push(language);
         }
         ElementKind::Path(path) => {
             rows.push(fill_row(ctx, element, path.fill().is_some(), true));
@@ -642,22 +639,47 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
                     value: path.shape().is_closed(),
                 },
             ));
+            // A closed path keeps its heads but draws none (design addendum: "open paths only").
+            for (member, label, head) in [
+                ("start_head", "start", path.start_head()),
+                ("end_head", "end", path.end_head()),
+            ] {
+                let mut head_row = head_row(member, label, head);
+                if path.shape().is_closed() {
+                    head_row.value = RowValue::Off;
+                    head_row.editable = false;
+                    head_row.hint = Some("open paths only".to_string());
+                }
+                rows.push(head_row);
+            }
         }
-        ElementKind::Arrow(arrow) => {
-            let end_point = match resolved.map(|r| (&r.kind, r.transform)) {
-                Some((ResolvedKind::Arrow { end, .. }, transform)) => transform.apply(end.0, end.1),
-                _ => (slide_x, slide_y),
-            };
-            let end_state = ctx.state(element, &[Property::EndX, Property::EndY]);
-            let mut end_row = row(
-                "end",
-                "end",
-                "position",
-                RowValue::Pair {
-                    value: [round2(end_point.0), round2(end_point.1)],
+        _ => {}
+    }
+    // An open path's end and gaps (feature 012: every open path; `end_gap` once the end is
+    // fixed or attached).
+    if let ElementKind::Path(arrow) = element.kind()
+        && !arrow.shape().is_closed()
+    {
+        let end_point = match resolved.map(|r| (&r.kind, r.transform)) {
+            Some((
+                ResolvedKind::Path {
+                    ends: Some(ends), ..
                 },
-            );
-            if let Placement::Relative(relative) = &arrow.end().placement {
+                transform,
+            )) => transform.apply(ends.end.0, ends.end.1),
+            _ => (slide_x, slide_y),
+        };
+        let end_state = ctx.state(element, &[Property::EndX, Property::EndY]);
+        let mut end_row = row(
+            "end",
+            "end",
+            "position",
+            RowValue::Pair {
+                value: [round2(end_point.0), round2(end_point.1)],
+            },
+        );
+        match arrow.end().map(|end| &end.placement) {
+            Some(Placement::Relative(relative)) => {
                 let view = relation_view(
                     ctx,
                     element,
@@ -672,27 +694,24 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
                 };
                 end_row.keys = end_state.1;
                 end_relation = Some(view);
-            } else {
-                end_row = animated(end_row, end_state);
             }
-            rows.push(end_row);
-            rows.push(head_row("start_head", "start", arrow.start_head()));
-            rows.push(head_row("end_head", "end", arrow.end_head()));
-            rows.push(number_row(
-                "start_gap",
-                "gap ‹",
-                "appearance",
-                arrow.start_gap().to_f64(),
-            ));
+            _ => end_row = animated(end_row, end_state),
+        }
+        rows.push(end_row);
+        rows.push(number_row(
+            "start_gap",
+            "gap ‹",
+            "appearance",
+            arrow.start_gap().to_f64(),
+        ));
+        if let Some(path_end) = arrow.end() {
             rows.push(number_row(
                 "end_gap",
                 "gap ›",
                 "appearance",
-                arrow.end().gap.to_f64(),
+                path_end.gap.to_f64(),
             ));
-            rows.push(stroke_row(ctx, element, true, false));
         }
-        ElementKind::Group(_) => {}
     }
 
     // Transform.
@@ -765,9 +784,56 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
     )
 }
 
+/// The tab a row goes in (research R-11): position, size and transform in Position; fill, stroke,
+/// corners, heads, gaps and text styling in Style; a code element's language in Text; an image's
+/// file in Image.
+fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
+    match (member, kind) {
+        ("language", _) => PanelTab::Text,
+        ("path", ElementKind::Image(_)) => PanelTab::Image,
+        (
+            "fill" | "stroke" | "corner_radius" | "closed" | "start_head" | "end_head"
+            | "start_gap" | "end_gap" | "font" | "color" | "theme",
+            _,
+        ) => PanelTab::Style,
+        ("size", ElementKind::Text(_) | ElementKind::Code(_)) => PanelTab::Style,
+        _ => PanelTab::Position,
+    }
+}
+
+/// The tabs an element of this kind shows, in order (FR-011).
+fn tabs_of(kind: &ElementKind) -> Vec<PanelTab> {
+    match kind {
+        ElementKind::Text(_) | ElementKind::Code(_) => vec![
+            PanelTab::Text,
+            PanelTab::Position,
+            PanelTab::Style,
+            PanelTab::Lifetime,
+        ],
+        ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Path(_) => {
+            vec![PanelTab::Position, PanelTab::Style, PanelTab::Lifetime]
+        }
+        ElementKind::Image(_) => vec![PanelTab::Position, PanelTab::Image, PanelTab::Lifetime],
+        ElementKind::Group(_) => vec![PanelTab::Position, PanelTab::Layout, PanelTab::Lifetime],
+    }
+}
+
+fn with_tabs(mut rows: Vec<PropertyRow>, kind: &ElementKind) -> Vec<PropertyRow> {
+    for row in &mut rows {
+        row.tab = tab_of(&row.member, kind);
+    }
+    rows
+}
+
 fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
     let scene = ctx.scene();
     let (rows, position) = element_rows(ctx, element);
+    let rows = with_tabs(rows, element.kind());
+    let source = match element.kind() {
+        ElementKind::Text(text) => Some(text.markup().to_string()),
+        ElementKind::Code(code) => Some(code.source().to_string()),
+        _ => None,
+    };
     let resolved = ctx.input.resolved.get(element.id());
     let px = resolved
         .map(|r| (r.local_bounds.w, r.local_bounds.h))
@@ -789,6 +855,8 @@ fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
         name: element.name().map(str::to_string),
         kind: shown_kind(element.kind()).to_string(),
         alive: resolved.is_none_or(|r| r.alive),
+        tabs: tabs_of(element.kind()),
+        source,
         rows,
         position,
         lifetime: lifetime_view(ctx, element),
@@ -810,7 +878,10 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
             }),
         }
     }
-    let all_rows: Vec<Vec<PropertyRow>> = elements.iter().map(|e| element_rows(ctx, e).0).collect();
+    let all_rows: Vec<Vec<PropertyRow>> = elements
+        .iter()
+        .map(|e| with_tabs(element_rows(ctx, e).0, e.kind()))
+        .collect();
     let mut rows = Vec::new();
     if let Some((first, rest)) = all_rows.split_first() {
         for candidate in first {
@@ -852,11 +923,15 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
         distribute: placed.clone().or_else(|| need(3)),
         center: placed,
     };
+    let mut tabs: Vec<PanelTab> = rows.iter().map(|r| r.tab).collect();
+    tabs.sort();
+    tabs.dedup();
     MultiView {
         ids: elements.iter().map(|e| e.id().to_string()).collect(),
         count,
         kinds,
         rows,
+        tabs,
         strip,
     }
 }

@@ -5,7 +5,7 @@
 mod golden;
 
 use ff2_core::{
-    Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Line, Placement, Ratio,
+    Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Path, Placement, Ratio,
     Rect, ResolvedScene, Scene, SceneId, Settings, Stroke, Text, Transform, evaluate,
 };
 use ff2_raster::{Region, frame_size, render};
@@ -144,7 +144,7 @@ fn ellipses_and_lines() {
     let line = Element::new(
         ElementId::new("line", 1),
         Placement::at(px(300), px(600)),
-        ElementKind::Line(Line::new((px(900), px(-400)), stroke)),
+        ElementKind::Path(Path::line((px(900), px(-400)), stroke)),
     );
     assert_region_matches(vec![ellipse, line], &Settings::default(), ROTATED_TOLERANCE);
 }

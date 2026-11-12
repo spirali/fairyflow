@@ -1,14 +1,13 @@
 //! Any sequence of ops, followed by its inverses, restores the document exactly.
 //! Set `PROPTEST_CASES=10000` for the full SC-002 run.
 
-use ff2_core::arrow::{Arrow, ArrowEnd, Head, HeadStyle, straight_body};
 use ff2_core::format::write_scene;
 use ff2_core::model::Defaults;
+use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
 use ff2_core::{
     Anchor, Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group,
-    History, Image, Key, Lifetime, Line, Op, Part, Placement, Property, Ratio, Rect, Reference,
-    Relative, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text, Transaction, Transform,
-    Value,
+    History, Image, Key, Lifetime, Op, Part, Placement, Property, Ratio, Rect, Reference, Relative,
+    Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text, Transaction, Transform, Value,
 };
 use ff2_core::{Node, Path, Shape};
 use proptest::prelude::*;
@@ -65,9 +64,9 @@ fn path_kind(bend: i32, closed: bool) -> ElementKind {
 }
 
 fn arrow_kind(end: Placement, bend: i32, head: HeadStyle, gap: i32) -> ElementKind {
-    ElementKind::Arrow(
-        Arrow::new(
-            ArrowEnd {
+    ElementKind::Path(
+        Path::arrow(
+            PathEnd {
                 placement: end,
                 gap: Coord::from_hundredths(gap),
             },
@@ -81,6 +80,57 @@ fn arrow_kind(end: Placement, bend: i32, head: HeadStyle, gap: i32) -> ElementKi
         )
         .with_start_gap(Coord::from_hundredths(gap)),
     )
+}
+
+/// Any path with every combination of heads, pinned end, start gap, stroke and closing,
+/// valid or not (feature 012).
+fn any_path() -> impl Strategy<Value = ElementKind> {
+    let head = (
+        prop_oneof![
+            Just(HeadStyle::None),
+            Just(HeadStyle::Triangle),
+            Just(HeadStyle::Chevron),
+            Just(HeadStyle::Dot)
+        ],
+        prop_oneof![Just(20i32), Just(0), Just(35)],
+    )
+        .prop_map(|(style, size)| Head {
+            style,
+            size: Coord::from_pixels(size),
+        });
+    let end = prop_oneof![
+        Just(None),
+        (any::<i16>(), any::<i16>()).prop_map(|(x, y)| Some(PathEnd {
+            placement: at(i32::from(x), i32::from(y)),
+            gap: Coord::from_pixels(8),
+        })),
+        (any_element_id(), -100i32..1600).prop_map(|(id, gap)| Some(PathEnd {
+            placement: end_at(id),
+            gap: Coord::from_hundredths(gap),
+        })),
+    ];
+    (
+        -5000i32..5000,
+        any::<bool>(),
+        any::<bool>(),
+        head.clone(),
+        head,
+        end,
+        prop_oneof![Just(800i32), Just(-5), Just(0)],
+    )
+        .prop_map(|(bend, closed, stroked, start, end_head, end, gap)| {
+            let shape = shape(bend);
+            ElementKind::Path(
+                Path::new(
+                    Shape::new(shape.nodes().to_vec(), closed),
+                    None,
+                    stroked.then(stroke),
+                )
+                .with_heads(start, end_head)
+                .with_end(end)
+                .with_start_gap(Coord::from_hundredths(gap)),
+            )
+        })
 }
 
 fn end_at(target: ElementId) -> Placement {
@@ -216,7 +266,7 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
             None,
             None,
         ))),
-        any::<i16>().prop_map(move |dx| ElementKind::Line(Line::new(
+        any::<i16>().prop_map(move |dx| ElementKind::Path(Path::line(
             (Coord::from_hundredths(i32::from(dx)), Coord::ZERO),
             stroke,
         ))),
@@ -241,6 +291,13 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
             Coord::ZERO,
         ))),
         (-5000i32..5000, any::<bool>()).prop_map(|(bend, closed)| path_kind(bend, closed)),
+        any_path(),
+        Just(ElementKind::Rect(Rect::new(
+            (Coord::from_pixels(5), Coord::from_pixels(5)),
+            None::<Color>,
+            None,
+            Coord::ZERO,
+        ))),
         (
             prop_oneof![Just(0i32), Just(-2500), Just(7)],
             prop_oneof![

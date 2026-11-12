@@ -1,12 +1,12 @@
-//! Arrows: the chord frame, clipping at outlines, heads, arrow ends as
-//! anchors, and relations through arrow ends.
+//! Path ends (feature 012, formerly arrows): the stored frame, clipping at outlines, heads, path
+//! ends as anchors, relations through path ends, and the rules for heads and pinned ends.
 
-use ff2_core::arrow::{Arrow, ArrowEnd, Head, HeadStyle, chord_frame, straight_body};
 use ff2_core::eval::NullMeasurer;
+use ff2_core::path_end::{Head, HeadStyle, PathEnd, chord_frame, straight_body};
 use ff2_core::{
     Anchor, Color, Coord, Diagnostic, Document, Element, ElementId, ElementKind, Ellipse, Lifetime,
-    OpError, Placement, Rect, Reference, Relative, ResolvedKind, ResolvedScene, Scene, SceneId,
-    Segment, SegmentId, Settings, Stroke, Transform, evaluate,
+    OpError, Path, Placement, Rect, Reference, Relative, ResolvedKind, ResolvedScene, Scene,
+    SceneId, Segment, SegmentId, Settings, Stroke, Transform, evaluate,
 };
 use kurbo::Point;
 
@@ -49,8 +49,8 @@ fn relation(own: Anchor, target: &str, anchor: Anchor, dx: f64, dy: f64) -> Rela
 }
 
 fn arrow_kind(end: Placement, end_head: Head) -> ElementKind {
-    ElementKind::Arrow(Arrow::new(
-        ArrowEnd {
+    ElementKind::Path(Path::arrow(
+        PathEnd {
             placement: end,
             gap: c(8.0),
         },
@@ -95,10 +95,13 @@ fn resolve(doc: &Document, segment: usize) -> ResolvedScene {
 /// An arrow's resolved end on the slide.
 fn end_on_slide(scene: &ResolvedScene, id: &str) -> (f64, f64) {
     let element = scene.get(&ElementId::parse(id).unwrap()).unwrap();
-    let ResolvedKind::Arrow { end, .. } = &element.kind else {
-        panic!("{id} is not an arrow");
+    let ResolvedKind::Path {
+        ends: Some(ends), ..
+    } = &element.kind
+    else {
+        panic!("{id} is not an open path");
     };
-    element.transform.apply(end.0, end.1)
+    element.transform.apply(ends.end.0, ends.end.1)
 }
 
 fn close(actual: (f64, f64), expected: (f64, f64)) {
@@ -209,7 +212,7 @@ fn a_triangle_head_ends_the_body_at_its_base() {
     );
     let doc = document(vec![element]).unwrap();
     let scene = resolve(&doc, 0);
-    let ResolvedKind::Arrow {
+    let ResolvedKind::Path {
         segments, heads, ..
     } = &scene.elements[0].kind
     else {
@@ -228,7 +231,7 @@ fn a_zero_length_arrow_draws_nothing() {
     )])
     .unwrap();
     let scene = resolve(&doc, 0);
-    let ResolvedKind::Arrow {
+    let ResolvedKind::Path {
         segments, heads, ..
     } = &scene.elements[0].kind
     else {
@@ -336,8 +339,8 @@ fn heads_shrink_together_on_a_short_arrow() {
     let element = Element::new(
         ElementId::new("arrow", 1),
         Placement::at(c(0.0), c(0.0)),
-        ElementKind::Arrow(Arrow::new(
-            ArrowEnd::at(c(20.0), c(0.0)),
+        ElementKind::Path(Path::arrow(
+            PathEnd::at(c(20.0), c(0.0)),
             straight_body(),
             stroke(),
             Head {
@@ -349,11 +352,11 @@ fn heads_shrink_together_on_a_short_arrow() {
     );
     let doc = document(vec![element]).unwrap();
     let scene = resolve(&doc, 0);
-    let ResolvedKind::Arrow { heads, .. } = &scene.elements[0].kind else {
+    let ResolvedKind::Path { heads, .. } = &scene.elements[0].kind else {
         panic!();
     };
     // Each head is 9 long: together 90% of the 20-unit body.
-    let ff2_core::arrow::HeadShape::Polygon { points, .. } = &heads[1] else {
+    let ff2_core::path_end::HeadShape::Polygon { points, .. } = &heads[1] else {
         panic!();
     };
     assert!((points[0].0 - points[1].0 - 9.0).abs() < 0.01, "{points:?}");
@@ -376,18 +379,21 @@ fn removing_the_target_fixes_the_end_where_it_was() {
     });
     doc.apply_transaction(ff2_core::Transaction::new(ops))
         .unwrap();
-    let ElementKind::Arrow(arrow) = doc.scenes()[0].elements()[0].kind() else {
+    let ElementKind::Path(arrow) = doc.scenes()[0].elements()[0].kind() else {
         panic!();
     };
-    assert_eq!(arrow.end().placement, Placement::at(c(500.0), c(50.0)));
+    assert_eq!(
+        arrow.end().unwrap().placement,
+        Placement::at(c(500.0), c(50.0))
+    );
 }
 
 fn geometry_of(
     heads: (Head, Head),
     body: ff2_core::Shape,
     end: (f64, f64),
-) -> ff2_core::arrow::ArrowGeometry {
-    use ff2_core::arrow::{EndInput, geometry};
+) -> ff2_core::path_end::ArrowGeometry {
+    use ff2_core::path_end::{EndInput, geometry};
     geometry(
         &body,
         &EndInput {
@@ -415,8 +421,8 @@ fn head(style: HeadStyle) -> Head {
 
 #[test]
 fn each_style_has_its_shape_and_inset() {
-    use ff2_core::arrow::HeadShape;
-    let last_x = |g: &ff2_core::arrow::ArrowGeometry| g.segments.last().unwrap().p3.x;
+    use ff2_core::path_end::HeadShape;
+    let last_x = |g: &ff2_core::path_end::ArrowGeometry| g.segments.last().unwrap().p3.x;
     let triangle = geometry_of(
         (Head::none(), head(HeadStyle::Triangle)),
         straight_body(),
@@ -451,7 +457,7 @@ fn each_style_has_its_shape_and_inset() {
 
 #[test]
 fn heads_follow_a_curved_body() {
-    use ff2_core::arrow::HeadShape;
+    use ff2_core::path_end::HeadShape;
     // Handles pull the curve up at both ends, so heads point down into them.
     let bent = ff2_core::Shape::new(
         vec![
@@ -476,7 +482,7 @@ fn heads_follow_a_curved_body() {
 
 #[test]
 fn head_size_does_not_follow_the_stroke() {
-    use ff2_core::arrow::{EndInput, HeadShape, geometry};
+    use ff2_core::path_end::{EndInput, HeadShape, geometry};
     let thick = geometry(
         &straight_body(),
         &EndInput {
@@ -567,4 +573,257 @@ fn end_keys_move_a_fixed_end_and_an_attached_offset() {
     let scene = resolve_at(&doc, 500.0);
     close(end_on_slide(&scene, "arrow1"), (200.0, 0.0));
     close(end_on_slide(&scene, "arrow2"), (500.0, 270.0));
+}
+
+// ---- Feature 012: one path kind ------------------------------------------------
+
+fn nodes(points: &[(f64, f64)]) -> ff2_core::Shape {
+    ff2_core::Shape::new(
+        points
+            .iter()
+            .map(|(x, y)| ff2_core::Node::corner(c(*x), c(*y)))
+            .collect(),
+        false,
+    )
+}
+
+fn free_path(n: u64, origin: (f64, f64), shape: ff2_core::Shape) -> Element {
+    Element::new(
+        ElementId::new("path", n),
+        Placement::at(c(origin.0), c(origin.1)),
+        ElementKind::Path(Path::new(shape, None, Some(stroke()))),
+    )
+}
+
+fn resolved_path(scene: &ResolvedScene, id: &str) -> (Vec<kurbo::CubicBez>, ff2_core::PathEnds) {
+    let element = scene.get(&ElementId::parse(id).unwrap()).unwrap();
+    let ResolvedKind::Path {
+        segments,
+        ends: Some(ends),
+        ..
+    } = &element.kind
+    else {
+        panic!("{id} is not an open path");
+    };
+    (segments.clone(), *ends)
+}
+
+#[test]
+fn a_pinned_path_maps_its_stored_first_and_last_nodes_onto_its_ends() {
+    // Stored from (0, 0) to (100, 0) with a middle node 50 up: pinned to an end at (0, 200),
+    // the body turns a quarter and doubles.
+    let shape = nodes(&[(0.0, 0.0), (50.0, -50.0), (100.0, 0.0)]);
+    let path = Path::new(shape, None, Some(stroke())).with_end(Some(PathEnd::at(c(0.0), c(200.0))));
+    let element = Element::new(
+        ElementId::new("path", 1),
+        Placement::at(c(0.0), c(0.0)),
+        ElementKind::Path(path),
+    );
+    let doc = document(vec![element]).unwrap();
+    let scene = resolve(&doc, 0);
+    let (segments, ends) = resolved_path(&scene, "path1");
+    assert!(ends.pinned);
+    close((segments[0].p3.x, segments[0].p3.y), (100.0, 100.0));
+    close((segments[1].p3.x, segments[1].p3.y), (0.0, 200.0));
+}
+
+#[test]
+fn a_free_path_draws_its_nodes_unchanged() {
+    let doc = document(vec![free_path(
+        1,
+        (10.0, 20.0),
+        nodes(&[(5.0, 5.0), (50.0, 5.0), (50.0, 60.0)]),
+    )])
+    .unwrap();
+    let scene = resolve(&doc, 0);
+    let (segments, ends) = resolved_path(&scene, "path1");
+    assert!(!ends.pinned);
+    assert_eq!(ends.start, (5.0, 5.0));
+    assert_eq!(ends.end, (50.0, 60.0));
+    assert_eq!((segments[1].p3.x, segments[1].p3.y), (50.0, 60.0));
+}
+
+#[test]
+fn a_free_path_draws_heads_at_its_first_and_last_nodes() {
+    let path = Path::new(nodes(&[(0.0, 0.0), (300.0, 0.0)]), None, Some(stroke()))
+        .with_heads(Head::none(), Head::triangle());
+    let element = Element::new(
+        ElementId::new("path", 1),
+        Placement::at(c(0.0), c(0.0)),
+        ElementKind::Path(path),
+    );
+    let doc = document(vec![element]).unwrap();
+    let scene = resolve(&doc, 0);
+    let ResolvedKind::Path {
+        segments, heads, ..
+    } = &scene.elements[0].kind
+    else {
+        panic!();
+    };
+    assert_eq!(heads.len(), 1);
+    assert!((segments.last().unwrap().p3.x - 280.0).abs() < 0.01);
+}
+
+#[test]
+fn an_open_free_path_has_start_and_end_anchors() {
+    let label = Element::new(
+        ElementId::new("rect", 2),
+        Placement::Relative(relation(Anchor::Left, "path1", Anchor::End, 0.0, 0.0)),
+        rect(2, 0.0, 0.0, 40.0, 20.0).kind().clone(),
+    );
+    let doc = document(vec![
+        free_path(1, (100.0, 100.0), nodes(&[(0.0, 0.0), (200.0, 50.0)])),
+        label,
+    ])
+    .unwrap();
+    let scene = resolve(&doc, 0);
+    let bounds = scene.bounds_of(&ElementId::new("rect", 2)).unwrap();
+    close((bounds.x, bounds.y + bounds.h / 2.0), (300.0, 150.0));
+}
+
+#[test]
+fn a_closed_path_has_no_start_or_end() {
+    let mut shape_nodes = nodes(&[(0.0, 0.0), (100.0, 0.0), (50.0, 80.0)])
+        .nodes()
+        .to_vec();
+    let closed = ff2_core::Shape::new(std::mem::take(&mut shape_nodes), true);
+    let label = Element::new(
+        ElementId::new("rect", 2),
+        Placement::Relative(relation(Anchor::Left, "path1", Anchor::End, 0.0, 0.0)),
+        rect(2, 0.0, 0.0, 40.0, 20.0).kind().clone(),
+    );
+    assert!(matches!(
+        document(vec![free_path(1, (0.0, 0.0), closed), label]),
+        Err(OpError::InvalidRelation(_))
+    ));
+}
+
+#[test]
+fn heads_need_a_stroke() {
+    let path = Path::new(nodes(&[(0.0, 0.0), (100.0, 0.0)]), None, None)
+        .with_heads(Head::none(), Head::triangle());
+    let element = Element::new(
+        ElementId::new("path", 1),
+        Placement::at(c(0.0), c(0.0)),
+        ElementKind::Path(path),
+    );
+    let result = document(vec![element]);
+    assert!(
+        matches!(result, Err(OpError::HeadsNeedStroke)),
+        "{result:?}"
+    );
+    assert_eq!(
+        OpError::HeadsNeedStroke.to_string(),
+        "a path with arrow heads needs a stroke"
+    );
+}
+
+#[test]
+fn a_pinned_end_needs_an_open_path_with_distinct_ends() {
+    let closed = ff2_core::Shape::new(
+        nodes(&[(0.0, 0.0), (100.0, 0.0), (50.0, 80.0)])
+            .nodes()
+            .to_vec(),
+        true,
+    );
+    let coincide = nodes(&[(0.0, 0.0), (100.0, 0.0), (0.0, 0.0)]);
+    for shape in [closed, coincide] {
+        let path =
+            Path::new(shape, None, Some(stroke())).with_end(Some(PathEnd::at(c(9.0), c(9.0))));
+        let element = Element::new(
+            ElementId::new("path", 1),
+            Placement::at(c(0.0), c(0.0)),
+            ElementKind::Path(path),
+        );
+        assert!(matches!(
+            document(vec![element]),
+            Err(OpError::InvalidGeometry)
+        ));
+    }
+}
+
+#[test]
+fn end_keys_need_a_pinned_end() {
+    let mut element = free_path(1, (0.0, 0.0), nodes(&[(0.0, 0.0), (100.0, 0.0)]));
+    element = element.with_track(ff2_core::Property::EndX, vec![number_key(0, 10.0)]);
+    assert!(matches!(
+        document(vec![element]),
+        Err(OpError::PropertyNotOnKind(..))
+    ));
+}
+
+#[test]
+fn a_closed_path_keeps_its_heads_without_drawing_them() {
+    let shape = ff2_core::Shape::new(
+        nodes(&[(0.0, 0.0), (100.0, 0.0), (50.0, 80.0)])
+            .nodes()
+            .to_vec(),
+        true,
+    );
+    let path =
+        Path::new(shape, None, Some(stroke())).with_heads(Head::triangle(), Head::triangle());
+    let element = Element::new(
+        ElementId::new("path", 1),
+        Placement::at(c(0.0), c(0.0)),
+        ElementKind::Path(path),
+    );
+    let doc = document(vec![element]).unwrap();
+    let ElementKind::Path(stored) = doc.scenes()[0].elements()[0].kind() else {
+        panic!();
+    };
+    assert!(stored.start_head().is_shown());
+    let scene = resolve(&doc, 0);
+    let ResolvedKind::Path { heads, .. } = &scene.elements[0].kind else {
+        panic!();
+    };
+    assert!(heads.is_empty());
+}
+
+#[test]
+fn a_cycle_through_path_ends_is_found() {
+    let first = Element::new(
+        ElementId::new("path", 1),
+        Placement::at(c(0.0), c(0.0)),
+        arrow_kind(
+            Placement::Relative(relation(Anchor::End, "path2", Anchor::End, 0.0, 0.0)),
+            Head::none(),
+        ),
+    );
+    let second = Element::new(
+        ElementId::new("path", 2),
+        Placement::at(c(0.0), c(100.0)),
+        arrow_kind(
+            Placement::Relative(relation(Anchor::End, "path1", Anchor::End, 0.0, 0.0)),
+            Head::none(),
+        ),
+    );
+    assert!(matches!(
+        document(vec![first, second]),
+        Err(OpError::ReferenceCycle(_))
+    ));
+}
+
+#[test]
+fn unpinning_bakes_the_mapping_so_nothing_moves() {
+    let doc = document(vec![arrow(
+        1,
+        (100.0, 100.0),
+        Placement::at(c(500.0), c(300.0)),
+    )])
+    .unwrap();
+    let scene = &doc.scenes()[0];
+    let before = resolve(&doc, 0);
+    let element = scene.element(&ElementId::new("arrow", 1)).unwrap();
+    let ops = ff2_core::timeline::unpin(scene, element, &before).unwrap();
+    let mut changed = doc.clone();
+    changed
+        .apply_transaction(ff2_core::Transaction::new(ops))
+        .unwrap();
+    let after = resolve(&changed, 0);
+    let ElementKind::Path(path) = changed.scenes()[0].elements()[0].kind() else {
+        panic!();
+    };
+    assert!(!path.is_pinned());
+    close(end_on_slide(&after, "arrow1"), (500.0, 300.0));
+    close(end_on_slide(&before, "arrow1"), (500.0, 300.0));
 }

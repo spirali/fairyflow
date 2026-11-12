@@ -211,9 +211,7 @@ fn stroke_of(kind: &ElementKind) -> Option<ff2_core::Stroke> {
     match kind {
         ElementKind::Rect(r) => r.stroke(),
         ElementKind::Ellipse(e) => e.stroke(),
-        ElementKind::Line(l) => Some(l.stroke()),
         ElementKind::Path(p) => p.stroke(),
-        ElementKind::Arrow(a) => Some(a.stroke()),
         _ => None,
     }
 }
@@ -253,9 +251,9 @@ fn stroke_command(
     ))
 }
 
-fn head_of(element: &ff2_core::Element, member: &str) -> Option<ff2_core::arrow::Head> {
+fn head_of(element: &ff2_core::Element, member: &str) -> Option<ff2_core::path_end::Head> {
     match element.kind() {
-        ElementKind::Arrow(arrow) => Some(if member.starts_with("start") {
+        ElementKind::Path(arrow) => Some(if member.starts_with("start") {
             arrow.start_head()
         } else {
             arrow.end_head()
@@ -537,7 +535,7 @@ fn current_relation<'a>(
     own: &str,
 ) -> Option<&'a ff2_core::model::Relative> {
     let placement = match (element.kind(), own) {
-        (ElementKind::Arrow(arrow), "end") => &arrow.end().placement,
+        (ElementKind::Path(arrow), "end") => &arrow.end()?.placement,
         _ => element.placement(),
     };
     match placement {
@@ -548,7 +546,7 @@ fn current_relation<'a>(
 
 /// The console name of an anchor.
 pub fn anchor_name(anchor: Anchor) -> String {
-    crate::arrow_edit::anchor_member(anchor).into_owned()
+    crate::path_ends::anchor_member(anchor).into_owned()
 }
 
 /// The member a relation is set through: the own anchor, or `start`/`end` for an arrow.
@@ -557,8 +555,10 @@ fn relation_member(element: &ff2_core::Element, own: &str) -> Result<String, Str
         return Err(format!("unknown anchor {own}"));
     }
     match (element.kind(), own) {
-        (ElementKind::Arrow(_), "start" | "end") => Ok(own.to_string()),
-        (_, "start" | "end") => Err(format!("{own} is only for arrows")),
+        (ElementKind::Path(path), "start" | "end") if !path.shape().is_closed() => {
+            Ok(own.to_string())
+        }
+        (_, "start" | "end") => Err(format!("{own} is only for open paths")),
         _ => Ok(own.to_string()),
     }
 }
@@ -585,8 +585,8 @@ fn relation_command(
             return Err(format!("{id} has no relation; use place()"));
         }
         let offset_member = match (element.kind(), own) {
-            (ElementKind::Arrow(_), "start") => "start_offset",
-            (ElementKind::Arrow(_), "end") => "end_offset",
+            (ElementKind::Path(_), "start") => "start_offset",
+            (ElementKind::Path(_), "end") => "end_offset",
             _ => "offset",
         };
         return Ok(format!("{id}.{offset_member} = {}", pair(dx, dy)));
@@ -599,7 +599,7 @@ fn relation_command(
             text.to_string()
         }
         None => match current {
-            Some(relative) => crate::arrow_edit::reference_expression(&relative.reference),
+            Some(relative) => crate::path_ends::reference_expression(&relative.reference),
             None => return Err("pick what to relate to first".to_string()),
         },
     };
@@ -693,14 +693,17 @@ fn bake_command(
         .get(id)
         .ok_or_else(|| format!("no element with ID {id}"))?;
     match (element.kind(), own) {
-        (ElementKind::Arrow(_), "end") => {
-            let ff2_core::eval::ResolvedKind::Arrow { end, .. } = &resolved.kind else {
+        (ElementKind::Path(_), "end") => {
+            let ff2_core::eval::ResolvedKind::Path {
+                ends: Some(ends), ..
+            } = &resolved.kind
+            else {
                 return Err(format!("{id} has no end"));
             };
-            let (x, y) = resolved.transform.apply(end.0, end.1);
+            let (x, y) = resolved.transform.apply(ends.end.0, ends.end.1);
             Ok(format!("{id}.end = {}", pair(x, y)))
         }
-        (ElementKind::Arrow(_), "start") => {
+        (ElementKind::Path(_), "start") => {
             let (x, y) = resolved.slide_position();
             Ok(format!("{id}.start = {}", pair(x, y)))
         }

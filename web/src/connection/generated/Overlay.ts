@@ -3,6 +3,7 @@ import type { ElementBounds } from "./ElementBounds";
 import type { OverlayAnchor } from "./OverlayAnchor";
 import type { OverlayArrow } from "./OverlayArrow";
 import type { OverlayGrid } from "./OverlayGrid";
+import type { OverlayHover } from "./OverlayHover";
 import type { OverlayLayout } from "./OverlayLayout";
 import type { OverlayMode } from "./OverlayMode";
 import type { OverlayNode } from "./OverlayNode";
@@ -26,4 +27,8 @@ text_cursor: [number, number, number] | null,
 /**
  * A row or column child being dragged.
  */
-ghost: ElementBounds | null, grid: OverlayGrid | null, };
+ghost: ElementBounds | null, grid: OverlayGrid | null, 
+/**
+ * The node tool's hover.
+ */
+hover: OverlayHover | null, };

@@ -32,17 +32,22 @@ export function ImageProperties({ row, embedded = false }: { row: TreeRow; embed
       data-docs-region={embedded ? undefined : "properties"}
       className={
         embedded
-          ? "flex min-w-0 flex-col gap-2 border-t border-divider pt-3"
+          ? "flex min-w-0 flex-col gap-2"
           : "flex min-h-0 min-w-0 flex-col gap-2 border-l border-neutral-800 bg-surface p-[10px]"
       }
     >
-      <header className="flex items-center gap-2">
-        <ImageIcon size={14} className="shrink-0 text-neutral-300" />
-        <span className="min-w-0 flex-1 truncate text-neutral-200">{row.name ?? row.id}</span>
-      </header>
-      <div className="truncate text-[11.5px] text-neutral-400" title={row.file ?? ""}>
-        {row.file}
-      </div>
+      {/* In the panel's Image tab the "file" row above already shows the path (feature 012). */}
+      {!embedded && (
+        <>
+          <header className="flex items-center gap-2">
+            <ImageIcon size={14} className="shrink-0 text-neutral-300" />
+            <span className="min-w-0 flex-1 truncate text-neutral-200">{row.name ?? row.id}</span>
+          </header>
+          <div className="truncate text-[11.5px] text-neutral-400" title={row.file ?? ""}>
+            {row.file}
+          </div>
+        </>
+      )}
       {row.program && (
         <button
           type="button"

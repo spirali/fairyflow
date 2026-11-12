@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "id": "abc",
   "elements": [
     {
@@ -123,15 +123,10 @@ expression: text
     },
     {
       "id": "arrow1",
-      "kind": "arrow",
+      "kind": "path",
       "x": 100,
       "y": 100,
-      "end": {
-        "x": 900,
-        "y": 100,
-        "gap": 8
-      },
-      "body": {
+      "shape": {
         "closed": false,
         "nodes": [
           {
@@ -148,19 +143,18 @@ expression: text
         "color": "#ffffffff",
         "width": 2
       },
-      "start_head": {
-        "style": "none",
-        "size": 20
-      },
       "end_head": {
         "style": "triangle",
         "size": 20
       },
-      "start_gap": 8
+      "end": {
+        "x": 900,
+        "y": 100
+      }
     },
     {
       "id": "arrow2",
-      "kind": "arrow",
+      "kind": "path",
       "at": {
         "own_anchor": "start",
         "ref": "path1",
@@ -168,17 +162,7 @@ expression: text
         "dx": 10,
         "dy": 0
       },
-      "end": {
-        "at": {
-          "own_anchor": "end",
-          "ref": "arrow1",
-          "anchor": "end",
-          "dx": 0,
-          "dy": 20
-        },
-        "gap": 8
-      },
-      "body": {
+      "shape": {
         "closed": false,
         "nodes": [
           {
@@ -203,7 +187,15 @@ expression: text
         "style": "chevron",
         "size": 30
       },
-      "start_gap": 8
+      "end": {
+        "at": {
+          "own_anchor": "end",
+          "ref": "arrow1",
+          "anchor": "end",
+          "dx": 0,
+          "dy": 20
+        }
+      }
     }
   ]
 }

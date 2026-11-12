@@ -3,12 +3,19 @@
 ROWS = {
     "rect": ["x", "y", "w", "h", "fill", "stroke", "corner_radius", "scale", "rotation", "opacity", "pivot"],
     "ellipse": ["x", "y", "w", "h", "fill", "stroke", "scale", "rotation", "opacity", "pivot"],
-    "line": ["x", "y", "x2", "y2", "stroke", "scale", "rotation", "opacity", "pivot"],
+    # Feature 012: lines and arrows are paths, with the same rows; a pinned end adds its own.
+    "line": [
+        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end", "start_gap",
+        "scale", "rotation", "opacity", "pivot",
+    ],
     "text": ["x", "y", "font", "size", "color", "scale", "rotation", "opacity", "pivot"],
     "code": ["x", "y", "font", "size", "theme", "language", "scale", "rotation", "opacity", "pivot"],
-    "path": ["x", "y", "fill", "stroke", "closed", "scale", "rotation", "opacity", "pivot"],
+    "path": [
+        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end", "start_gap",
+        "scale", "rotation", "opacity", "pivot",
+    ],
     "arrow": [
-        "x", "y", "end", "start_head", "end_head", "start_gap", "end_gap", "stroke",
+        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end", "start_gap", "end_gap",
         "scale", "rotation", "opacity", "pivot",
     ],
     "group": ["x", "y", "scale", "rotation", "opacity", "pivot"],
@@ -35,7 +42,7 @@ def test_every_kind_shows_its_rows_in_order(console):
         console.ok(f"_e = {make}")
         element = console.value("_e.id").strip("'")
         view = console.view(element)
-        assert view["single"]["kind"] == kind
+        assert view["single"]["kind"] == ("path" if kind in ("line", "arrow") else kind)
         assert [r["member"] for r in view["single"]["rows"]] == ROWS[kind], kind
 
 
@@ -44,7 +51,7 @@ def test_optional_rows_and_units(console):
     rect = rows(console.view("rect1"))
     assert rect["stroke"]["optional"] and rect["stroke"]["value"]["type"] == "off"
     assert rect["w"]["units"] == ["px", "fill", "relative"]
-    assert rect["fill"]["optional"] is False
+    assert rect["fill"]["optional"] is True
     ellipse = rows(console.view("ellipse1"))
     assert ellipse["fill"]["optional"] and ellipse["fill"]["value"]["type"] == "off"
 
@@ -130,7 +137,7 @@ def test_an_arrow_reference_allows_its_ends_and_attached_ends_are_relations(cons
     console.ok("t = Text('T'); t.left = a.end + (5, 0)")
     view = console.view("text1")["single"]
     assert {"start", "end"} <= set(view["position"]["relation"]["allowed_anchors"])
-    arrow = console.view("arrow1")["single"]
+    arrow = console.view("path1")["single"]
     assert arrow["position"]["end_relation"]["expression"] == "rect1.left"
     assert rows({"single": arrow})["end"]["state"] == "relation"
 
@@ -253,3 +260,53 @@ def test_animated_group_size_and_alignment_have_states(console):
     assert group["w"]["state"] == "interpolated"
     assert group["align"]["state"] == "interpolated"
     assert group["padding"]["state"] == "static"
+
+
+# ---- tabs (feature 012, User Story 2) -------------------------------------------------------
+
+TABS = {
+    "rect": ["position", "style", "lifetime"],
+    "ellipse": ["position", "style", "lifetime"],
+    "line": ["position", "style", "lifetime"],
+    "text": ["text", "position", "style", "lifetime"],
+    "code": ["text", "position", "style", "lifetime"],
+    "path": ["position", "style", "lifetime"],
+    "arrow": ["position", "style", "lifetime"],
+    "group": ["position", "layout", "lifetime"],
+}
+
+
+def test_every_kind_shows_its_tabs_and_every_row_has_one(console):
+    for kind, make in MAKE.items():
+        console.ok(f"_e = {make}")
+        element = console.value("_e.id").strip("'")
+        view = console.view(element)["single"]
+        assert view["tabs"] == TABS[kind], kind
+        for row in view["rows"]:
+            assert row["tab"] in view["tabs"], (kind, row["member"], row["tab"])
+
+
+def test_rows_go_to_their_tabs(console):
+    console.ok('c = Code("x = 1", "python", x=10, y=700)')
+    rows_of = {r["member"]: r["tab"] for r in console.view("code1")["single"]["rows"]}
+    assert rows_of["language"] == "text"
+    assert rows_of["font"] == rows_of["size"] == rows_of["theme"] == "style"
+    assert rows_of["x"] == rows_of["scale"] == "position"
+    console.ok("a = Arrow((900, 100), (1100, 300))")
+    arrow = {r["member"]: r["tab"] for r in console.view("path1")["single"]["rows"]}
+    assert arrow["end_head"] == arrow["stroke"] == arrow["start_gap"] == "style"
+    assert arrow["end"] == "position"
+
+
+def test_a_text_shows_its_source_for_the_text_tab(console):
+    console.ok('t = Text("Hello «who:world»", x=10, y=10)')
+    assert console.view("text1")["single"]["source"] == "Hello «who:world»"
+    console.ok("r = Rect(x=300, y=10)")
+    assert console.view("rect1")["single"]["source"] is None
+
+
+def test_a_mixed_selection_has_no_text_tab(console):
+    console.ok('t = Text("Hi", x=10, y=10); r = Rect(x=300, y=10)')
+    view = console.view("text1", "rect1")["multi"]
+    assert "text" not in view["tabs"]
+    assert view["tabs"]

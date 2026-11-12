@@ -135,7 +135,7 @@ fn colors_blend_per_channel() {
     let ff2_core::ResolvedKind::Rect { fill, .. } = resolved.elements[0].kind else {
         panic!("expected a rectangle");
     };
-    assert_eq!(fill.rgba8(), [100, 0, 0, 255]);
+    assert_eq!(fill.unwrap().rgba8(), [100, 0, 0, 255]);
 }
 
 #[test]

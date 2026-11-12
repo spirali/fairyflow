@@ -263,6 +263,7 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
         (Some("undo"), _) => CommandRequest::Undo,
         (Some("redo"), _) => CommandRequest::Redo,
         (Some("edit_settings"), _) => CommandRequest::EditSettings,
+        (Some("edit_prologue"), _) => CommandRequest::EditPrologue,
         (_, Some(scene)) => SceneId::parse(&scene)
             .map(CommandRequest::Open)
             .unwrap_or_default(),

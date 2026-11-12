@@ -62,7 +62,7 @@ test("a whole slide is built from the console and every kind works like a rectan
   const cases: [string, string, [number, number], string][] = [
     ["text1", "title", [130, 70], "100"],
     ["img1", "picture", [200, 760], "100"],
-    ["line1", "shape_line", [1500, 800], "1300"],
+    ["path1", "shape_line", [1500, 800], "1300"],
     ["rect1", "shape_box", [1400, 900], "1300"],
   ];
   for (const [id, name, at, before] of cases) {
@@ -79,7 +79,7 @@ test("a whole slide is built from the console and every kind works like a rectan
   await editor.stop();
   editor = await launch(root);
   await open(page, editor);
-  for (const id of ["text1", "column1", "code1", "img1", "ellipse1", "line1", "rect1"]) {
+  for (const id of ["text1", "column1", "code1", "img1", "ellipse1", "path1", "rect1"]) {
     await expect(elementRow(page, id)).toBeVisible();
   }
   const after = await (await value(page, "pin.x")).textContent();

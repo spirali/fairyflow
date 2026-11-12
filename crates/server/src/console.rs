@@ -74,6 +74,8 @@ pub enum CommandRequest {
     Open(SceneId),
     /// Open project.toml in its program, after the command's edits.
     EditSettings,
+    /// `project.edit_prologue()`: opens prologue.py in the editor (feature 012).
+    EditPrologue,
 }
 
 #[derive(Debug, Clone)]
@@ -189,6 +191,9 @@ pub(crate) struct ConsoleControl {
     pub deferred_files: Vec<PathBuf>,
     prologue: PrologueState,
     pending_load: Option<(String, bool)>,
+    /// The prologue editor saved prologue.py, so a check still in flight must not ask about it:
+    /// the editor's load approves it (feature 012, clarification Q3).
+    saved_in_editor: bool,
     /// The command being run and the scene current when it started.
     active: Option<(String, SceneId)>,
     /// Set while the running command came from the properties panel: the request to answer.
@@ -464,6 +469,17 @@ impl Session {
         }
     }
 
+    /// Runs prologue.py as the editor just saved it, approving it: the author wrote it there
+    /// (feature 012, clarification Q3). An empty hash tells the runtime to take the file as it is.
+    pub(crate) fn run_saved_prologue(&mut self) {
+        self.console.saved_in_editor = true;
+        if self.console.state == ConsoleState::Idle {
+            self.start_prologue_load(String::new(), true);
+        } else {
+            self.console.pending_load = Some((String::new(), true));
+        }
+    }
+
     fn start_prologue_load(&mut self, hash: String, remember: bool) {
         self.console.state = ConsoleState::Running;
         self.console.loading_prologue = true;
@@ -681,7 +697,10 @@ impl Session {
             CommandRequest::Undo => self.undo(),
             CommandRequest::Redo => self.redo(),
             CommandRequest::EditSettings => {
-                self.open_project_settings(crate::external_editor::Origin::Console);
+                self.open_project_file(crate::protocol::ProjectFile::Settings);
+            }
+            CommandRequest::EditPrologue => {
+                self.open_project_file(crate::protocol::ProjectFile::Prologue);
             }
             CommandRequest::Open(scene) => {
                 if self.document.scene(&scene).is_some() {
@@ -751,6 +770,7 @@ impl Session {
                     self.console.pending_load = Some((hash, false));
                 }
             }
+            PrologueStatus::Ask { .. } if self.console.saved_in_editor => {}
             PrologueStatus::Ask { hash, path } => {
                 self.console.prologue = PrologueState::AwaitingApproval {
                     hash,

@@ -18,6 +18,8 @@ pile = Column(Rect(800, 100, 50, 50), Rect(800, 200, 50, 50), x=0, y=0, align="s
 team = Group(Rect(1000, 100, 50, 50), Rect(1100, 100, 50, 50))
 wave = Path([(0, 0), (100, 0), (100, 100)], x=1200, y=600)
 pointer = Arrow((100, 900), box.center)
+bare = Path([(0, 0), (100, 0), (50, 50)], x=1500, y=900, closed=True, fill="red")
+bare.stroke = None
 cue("two")
 """.strip()
 
@@ -226,7 +228,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ('box.clear_key("x", at={bad})', "at", ['"abc"', "True", "-1"]),
         ('box.clear_key("x", segment={bad})', "segment", SEGMENT[:1] + ["99"]),
     ],
-    "Element.closed=": [("wave.closed = {bad}", None, BOOLEAN)],
+    "Element.closed=": [("wave.closed = {bad}", None, BOOLEAN), ("pointer.closed = {bad}", None, ["True"])],
     "Element.corner_radius=": [("box.corner_radius = {bad}", None, NON_NEGATIVE)],
     "Element.delete_node()": [("wave.delete_node({bad})", "i", INDEX_NODES)],
     "Element.insert_node()": [
@@ -237,13 +239,39 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Element.align=": [("pile.align = {bad}", None, ['"middle"', "(1, 2, 3)", "None"])],
     "Element.gap=": [("pile.gap = {bad}", None, NON_NEGATIVE)],
     "Element.reserve=": [("pile.reserve = {bad}", None, BOOLEAN)],
-    "Element.end=": [("pointer.end = {bad}", None, ANCHOR_OR_POINT)],
-    "Element.start=": [("pointer.start = {bad}", None, ANCHOR_OR_POINT)],
-    "Element.end_gap=": [("pointer.end_gap = {bad}", None, NON_NEGATIVE)],
-    "Element.start_gap=": [("pointer.start_gap = {bad}", None, NON_NEGATIVE)],
-    "Element.end_head=": [("pointer.end_head = {bad}", None, HEAD)],
-    "Element.start_head=": [("pointer.start_head = {bad}", None, HEAD)],
-    "Element.fill=": [("box.fill = {bad}", None, COLOR + ["None"])],
+    # `None` unpins an end (feature 012), so it is a valid value here.
+    # Feature 012: every path takes these, whatever made it; heads need a stroke, a closed path has
+    # no start or end, a free path has no end gap, and a pinned path cannot be closed.
+    "Element.end=": [
+        ("pointer.end = {bad}", None, ['"ab"', "(1,)", "42"]),
+        ("wave.end = {bad}", None, ['"ab"', "(1,)", "42"]),
+        ("bare.end = {bad}", None, ["(1, 2)"]),
+    ],
+    "Element.start=": [
+        ("pointer.start = {bad}", None, ANCHOR_OR_POINT),
+        ("line1.start = {bad}", None, ANCHOR_OR_POINT),
+        ("bare.start = {bad}", None, ["(1, 2)"]),
+    ],
+    "Element.end_gap=": [
+        ("pointer.end_gap = {bad}", None, NON_NEGATIVE),
+        ("line1.end_gap = {bad}", None, ["5"]),
+    ],
+    "Element.start_gap=": [
+        ("pointer.start_gap = {bad}", None, NON_NEGATIVE),
+        ("wave.start_gap = {bad}", None, NON_NEGATIVE),
+    ],
+    "Element.end_head=": [
+        ("pointer.end_head = {bad}", None, HEAD),
+        ("line1.end_head = {bad}", None, HEAD),
+        ("bare.end_head = {bad}", None, ['"triangle"']),
+    ],
+    "Element.start_head=": [
+        ("pointer.start_head = {bad}", None, HEAD),
+        ("wave.start_head = {bad}", None, HEAD),
+        ("bare.start_head = {bad}", None, ['"dot"']),
+    ],
+    # A rectangle takes `None` for no fill (feature 012, FR-022); words is text, which has no fill.
+    "Element.fill=": [("box.fill = {bad}", None, COLOR), ("words.fill = {bad}", None, ["None"])],
     "Element.stroke=": [("box.stroke = {bad}", None, STROKE)],
     "Element.font=": [("snippet.font = {bad}", None, OPTIONAL_TEXT)],
     "Element.theme=": [("snippet.theme = {bad}", None, OPTIONAL_TEXT)],
@@ -388,7 +416,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
 # Members that take no arguments, or only read. `SceneRef.Col()` is an alias of `Column()`,
 # which reports errors under that name, so its cases are those of Column().
 NO_ARGUMENTS = {
-    "Project.edit()", "SceneRef.Col()", "SceneRef.delete()", "SceneRef.open()", "SceneRef.elements", "SceneRef.all_elements", "SceneRef.id",
+    "Project.edit()", "Project.edit_prologue()", "SceneRef.Col()", "SceneRef.delete()", "SceneRef.open()", "SceneRef.elements", "SceneRef.all_elements", "SceneRef.id",
     "SceneRef.segments",
     "Element.always()", "Element.alive", "Element.children", "Element.descendants", "Element.delete()",
     "Element.edit()", "Element.id", "Element.kind", "Element.nodes", "Element.parent",

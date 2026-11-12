@@ -1,0 +1,284 @@
+---
+source: crates/project/tests/migrate_v5.rs
+expression: "serde_json::to_string_pretty(&value).unwrap()"
+---
+{
+  "elements": [
+    {
+      "corner_radius": 0,
+      "fill": "#968ae0ff",
+      "h": 150,
+      "id": "rect1",
+      "kind": "rect",
+      "name": "box",
+      "w": 300,
+      "x": 1200,
+      "y": 600
+    },
+    {
+      "id": "line1",
+      "kind": "path",
+      "name": "line",
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 500,
+            "y": 100
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#968ae0ff",
+        "width": 2
+      },
+      "tracks": {
+        "opacity": [
+          {
+            "at": 0,
+            "ease": "ease_in_out",
+            "seg": "s2",
+            "v": 1
+          },
+          {
+            "at": 1000,
+            "ease": "ease_in_out",
+            "seg": "s2",
+            "v": 0.3
+          }
+        ]
+      },
+      "x": 100,
+      "y": 900
+    },
+    {
+      "end": {
+        "gap": 8,
+        "x": 700,
+        "y": 200
+      },
+      "end_head": {
+        "size": 20,
+        "style": "triangle"
+      },
+      "id": "arrow1",
+      "kind": "path",
+      "name": "free",
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "out": [
+              333.33,
+              -266.67
+            ],
+            "x": 0,
+            "y": 0
+          },
+          {
+            "in": [
+              -333.33,
+              -266.67
+            ],
+            "x": 1000,
+            "y": 0
+          }
+        ]
+      },
+      "start_gap": 8,
+      "start_head": {
+        "size": 20,
+        "style": "none"
+      },
+      "stroke": {
+        "color": "#968ae0ff",
+        "width": 2
+      },
+      "x": 100,
+      "y": 100
+    },
+    {
+      "at": {
+        "anchor": "right",
+        "dx": 10,
+        "dy": 0,
+        "own_anchor": "start",
+        "ref": "rect1"
+      },
+      "end": {
+        "at": {
+          "anchor": "end",
+          "dx": 0,
+          "dy": 40,
+          "own_anchor": "end",
+          "ref": "arrow1"
+        },
+        "gap": 8
+      },
+      "end_head": {
+        "size": 20,
+        "style": "triangle"
+      },
+      "id": "arrow2",
+      "kind": "path",
+      "name": "tied",
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 1000,
+            "y": 0
+          }
+        ]
+      },
+      "start_gap": 8,
+      "start_head": {
+        "size": 20,
+        "style": "none"
+      },
+      "stroke": {
+        "color": "#968ae0ff",
+        "width": 2
+      }
+    },
+    {
+      "end": {
+        "gap": 8,
+        "x": 800,
+        "y": 450
+      },
+      "end_head": {
+        "size": 20,
+        "style": "triangle"
+      },
+      "id": "arrow3",
+      "kind": "path",
+      "name": "moving",
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "out": [
+              333.33,
+              400
+            ],
+            "x": 0,
+            "y": 0
+          },
+          {
+            "in": [
+              -333.33,
+              400
+            ],
+            "x": 1000,
+            "y": 0
+          }
+        ]
+      },
+      "start_gap": 8,
+      "start_head": {
+        "size": 20,
+        "style": "none"
+      },
+      "stroke": {
+        "color": "#968ae0ff",
+        "width": 2
+      },
+      "tracks": {
+        "end_x": [
+          {
+            "at": 0,
+            "ease": "ease_in_out",
+            "seg": "s1",
+            "v": 800
+          },
+          {
+            "at": 0,
+            "ease": "ease_in_out",
+            "seg": "s2",
+            "v": 800
+          },
+          {
+            "at": 1000,
+            "ease": "ease_in_out",
+            "seg": "s2",
+            "v": 1100
+          }
+        ],
+        "end_y": [
+          {
+            "at": 1000,
+            "ease": "ease_in_out",
+            "seg": "s2",
+            "v": 300
+          }
+        ],
+        "shape": [
+          {
+            "at": 0,
+            "ease": "ease_in_out",
+            "seg": "s1",
+            "v": {
+              "closed": false,
+              "nodes": [
+                {
+                  "out": [
+                    333.33,
+                    400
+                  ],
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "in": [
+                    -333.33,
+                    400
+                  ],
+                  "x": 1000,
+                  "y": 0
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "x": 200,
+      "y": 500
+    },
+    {
+      "at": {
+        "anchor": "end",
+        "dx": 10,
+        "dy": 10,
+        "own_anchor": "top_left",
+        "ref": "arrow3"
+      },
+      "corner_radius": 0,
+      "fill": "#968ae0ff",
+      "h": 40,
+      "id": "rect2",
+      "kind": "rect",
+      "name": "label",
+      "w": 40
+    }
+  ],
+  "id": "qy7gzwhj",
+  "schema_version": 5,
+  "segments": [
+    {
+      "cue": "second",
+      "id": "s1"
+    },
+    {
+      "id": "s2"
+    }
+  ]
+}

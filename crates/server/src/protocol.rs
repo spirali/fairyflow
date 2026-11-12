@@ -9,6 +9,8 @@ use ts_rs::TS;
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum Tool {
     Select,
+    /// Edits the nodes and handles of a path: a click shows them, a drag moves one (feature 012).
+    Node,
     Rect,
     Ellipse,
     Line,
@@ -115,6 +117,21 @@ pub enum ClientMessage {
         x: f64,
         y: f64,
     },
+    /// Asks for `project.toml` or `prologue.py`, to edit it in the editor (feature 012, R-14).
+    OpenProjectFile {
+        file: ProjectFile,
+    },
+    /// Saves a project file edited in the editor; `base_digest` is the digest it was opened at.
+    SaveProjectFile {
+        file: ProjectFile,
+        text: String,
+        base_digest: String,
+    },
+    /// Opens the markup editor on a text or code element: the Text tab's editor got focus
+    /// (feature 012, FR-012).
+    OpenEditor {
+        id: String,
+    },
     OpenEditorAt {
         x: f64,
         y: f64,
@@ -169,8 +186,6 @@ pub enum ClientMessage {
     OpenInProgram {
         id: String,
     },
-    /// Opens project.toml in its program (the top bar's settings button).
-    OpenProjectSettings,
     /// Creates a drawing from the dialog, centered on the slide, and opens it.
     NewDrawing {
         name: Option<String>,
@@ -531,6 +546,20 @@ pub struct OverlayNode {
     #[ts(rename = "in")]
     pub in_: Option<[f64; 2]>,
     pub out: Option<[f64; 2]>,
+    /// A pinned path's first or last node: drawn with a ring (feature 012, design addendum).
+    pub pinned: bool,
+    /// That end is attached to another element: drawn with the relation badge.
+    pub attached: bool,
+}
+
+/// What the node tool's pointer is over, without a press (design addendum "Node tool").
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct OverlayHover {
+    /// A node: the cursor shows `move`.
+    pub node: bool,
+    /// A segment's cubic on the slide, drawn thicker; the cursor shows `grab`.
+    pub segment: Option<[[f64; 2]; 4]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -595,6 +624,8 @@ pub struct Overlay {
     /// A row or column child being dragged.
     pub ghost: Option<ElementBounds>,
     pub grid: Option<OverlayGrid>,
+    /// The node tool's hover.
+    pub hover: Option<OverlayHover>,
 }
 
 /// An image file in the project's `assets` folder.
@@ -639,6 +670,28 @@ pub enum NoticeAction {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum ServerMessage {
+    /// A project file's text, to open in the editor (feature 012, research R-14).
+    ProjectFile {
+        file: ProjectFile,
+        text: String,
+        digest: String,
+    },
+    /// The file was written; `digest` is its new digest.
+    ProjectFileSaved {
+        file: ProjectFile,
+        digest: String,
+    },
+    /// The text was not saved: settings that are not valid, or a file that could not be written.
+    ProjectFileError {
+        file: ProjectFile,
+        line: Option<u32>,
+        message: String,
+    },
+    /// The file changed on disk since it was opened; nothing was written.
+    ProjectFileConflict {
+        file: ProjectFile,
+        digest: String,
+    },
     State {
         project_name: String,
         scenes: Vec<SceneRow>,
@@ -826,6 +879,10 @@ pub struct SingleView {
     /// As the tree shows it: `rect`, `row`, `column`, `group`, …
     pub kind: String,
     pub alive: bool,
+    /// The panel's tabs for this element, in order (feature 012, research R-11).
+    pub tabs: Vec<PanelTab>,
+    /// A text or code element's source, shown in the Text tab until its editor opens.
+    pub source: Option<String>,
     pub rows: Vec<PropertyRow>,
     pub position: PositionView,
     pub lifetime: LifetimeView,
@@ -842,6 +899,8 @@ pub struct PropertyRow {
     pub label: String,
     /// `position`, `size`, `appearance` or `transform`; a divider separates them.
     pub section: String,
+    /// The tab the row is shown in.
+    pub tab: PanelTab,
     pub value: RowValue,
     pub state: RowState,
     /// Keys on this property's track in the scene.
@@ -1031,7 +1090,31 @@ pub struct MultiView {
     pub kinds: Vec<KindCount>,
     /// The properties every selected element has.
     pub rows: Vec<PropertyRow>,
+    /// The tabs those rows are in, in order.
+    pub tabs: Vec<PanelTab>,
     pub strip: StripState,
+}
+
+/// A project file the editor edits as text (feature 012, research R-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum ProjectFile {
+    Settings,
+    Prologue,
+}
+
+/// A tab of the Properties panel (feature 012, research R-11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum PanelTab {
+    Text,
+    Position,
+    Style,
+    Layout,
+    Image,
+    Lifetime,
 }
 
 /// Why each group of strip buttons is disabled, or `None` when enabled.

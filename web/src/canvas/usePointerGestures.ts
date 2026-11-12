@@ -41,8 +41,10 @@ export function usePointerGestures() {
   }, []);
 
   const onPointerMove = useCallback((event: PointerEvent<HTMLElement>) => {
-    // The pen previews its next segment without a press.
-    if (dragging.current || useEditor.getState().tool === "pen")
+    // The pen previews its next segment without a press, and the node tool shows what a press
+    // would grab (feature 012).
+    const { tool, nodeEdit } = useEditor.getState();
+    if (dragging.current || tool === "pen" || (tool === "node" && nodeEdit))
       send({
         type: "pointer_move",
         ...position(event),

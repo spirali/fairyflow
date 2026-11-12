@@ -18,6 +18,8 @@ import type { AssetFile } from "./generated/AssetFile";
 import type { BirthBadge } from "./generated/BirthBadge";
 import type { TrackRow } from "./generated/TrackRow";
 import type { TreeRow } from "./generated/TreeRow";
+import type { PanelTab } from "./generated/PanelTab";
+import type { ProjectFile } from "./generated/ProjectFile";
 
 export interface LogLine {
   id: number;
@@ -43,6 +45,19 @@ export interface FrameGeometry {
   ms: number;
   playing: boolean;
   overlay: Overlay | null;
+}
+
+export interface ProjectFileState {
+  file: ProjectFile;
+  /** The text as opened or last saved, and its digest on disk. */
+  saved: string;
+  digest: string;
+  /** Bumped when the server sends new text, so the editor reloads it. */
+  version: number;
+  error: { line: number | null; message: string } | null;
+  /** The file changed on disk since it was opened: its new digest. */
+  conflict: string | null;
+  saving: boolean;
 }
 
 export type RenameTarget = "element" | "scene" | "cue";
@@ -195,6 +210,15 @@ export interface EditorState {
   newDrawing: { pending: boolean; error: string | null } | null;
   /** What the properties panel shows, from the server. */
   panel: PanelView | null;
+  /** The Properties panel's open tab (feature 012); kept across selections when it applies. */
+  panelTab: PanelTab | null;
+  /**
+   * The relation popover that is open, as `id:member` (feature 012, research R-10). Kept here so
+   * it stays open when "make relative" turns the row into a relation row.
+   */
+  relationOpen: string | null;
+  /** project.toml or prologue.py open in the editor (feature 012, research R-14). */
+  projectFile: ProjectFileState | null;
   /** Outcomes of panel changes, by request number. */
   panelOutcomes: Record<number, PanelOutcome>;
   /** Set while a relation popover picks its reference. */
@@ -213,6 +237,16 @@ let nextToast = 1;
 let nextLine = 1;
 
 
+/** The kind of the element `id` in the tree, if it is there. */
+function findKind(rows: TreeRow[], id: string | undefined): string | null {
+  for (const row of rows) {
+    if (row.id === id) return row.kind;
+    const inside = findKind(row.children, id);
+    if (inside) return inside;
+  }
+  return null;
+}
+
 /** The state for choosing `tool` (R-02, FR-003a). */
 function chooseTool(
   state: EditorState,
@@ -221,6 +255,14 @@ function chooseTool(
 ): Partial<EditorState> {
   // Leaving the pen finishes its path, open.
   if (state.tool === "pen" && tool !== "pen") send({ type: "pen_finish", close: false });
+  // The node tool shows the selected path's nodes; leaving it hides them (feature 012, FR-006).
+  if (tool === "node" && state.tool !== "node") {
+    const [only] = state.selection;
+    const isPath = state.selection.length === 1 && findKind(state.tree, only) === "path";
+    send({ type: "node_edit", id: isPath ? only : null });
+    return { tool, toolLocked: false, chosenImage: null, imageDialogOpen: false };
+  }
+  if (state.tool === "node" && tool !== "node" && state.nodeEdit) send({ type: "node_edit", id: null });
   if (tool === "select") {
     return { tool, toolLocked: false, chosenImage: null, imageDialogOpen: false };
   }
@@ -286,6 +328,9 @@ export const useEditor = create<EditorState>((set, get) => ({
   programQuestion: null,
   newDrawing: null,
   panel: null,
+  panelTab: null,
+  relationOpen: null,
+  projectFile: null,
   panelOutcomes: {},
   pick: null,
   appendConsoleLine: (kind, text) =>

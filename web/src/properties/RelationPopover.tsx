@@ -1,6 +1,6 @@
 import { CrosshairIcon, XIcon } from "@phosphor-icons/react";
 import { Popover } from "radix-ui";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { send } from "../connection/client";
 import type { RelationView } from "../connection/generated/RelationView";
 import { useEditor } from "../connection/store";
@@ -74,6 +74,7 @@ export function RelationPopover({
   const own = relation.own_anchor;
   const [state, dispatch] = useField();
   const picking = useEditor((s) => s.pick !== null);
+  const [pickError, setPickError] = useState<string | null>(null);
   const isNew = relation.reference === "";
 
   const change = (patch: { anchor?: string; reference?: string }) =>
@@ -89,10 +90,17 @@ export function RelationPopover({
     });
 
   const pick = () => {
+    setPickError(null);
     useEditor.setState({
       pick: {
         onPick: (reference) => {
           lastPick = performance.now();
+          // An element cannot be relative to itself (FR-016); a cycle is refused by the server
+          // and shown under the expression.
+          if (reference === id || reference.startsWith(`${id}.`)) {
+            setPickError("An element cannot be relative to itself.");
+            return;
+          }
           change({ reference });
         },
       },
@@ -139,6 +147,13 @@ export function RelationPopover({
           align="start"
           sideOffset={10}
           data-testid="relation-popover"
+          // Escape while picking only stops picking (FR-016).
+          onEscapeKeyDown={(event) => {
+            if (useEditor.getState().pick) {
+              event.preventDefault();
+              stopPicking();
+            }
+          }}
           // Picking clicks the canvas and the tree, which must not close the popover.
           onInteractOutside={(event) => {
             if (useEditor.getState().pick || performance.now() - lastPick < 500) event.preventDefault();
@@ -191,6 +206,11 @@ export function RelationPopover({
                 <CrosshairIcon size={12} /> Pick
               </button>
             </div>
+            {pickError && (
+              <span data-testid="pick-error" className="col-span-2 text-[11px] text-danger">
+                {pickError}
+              </span>
+            )}
 
             <span className="text-neutral-400">anchor</span>
             <div className="flex items-center gap-3">

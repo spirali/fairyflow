@@ -1,14 +1,15 @@
-//! Arrows: their ends, heads and the chord frame their body is stored in.
+//! Path ends and heads: where a pinned path ends, the marks at its ends, and the frame its
+//! stored nodes are mapped from (feature 012, research R-02).
 
 use crate::coord::Coord;
-use crate::model::{Anchor, Placement, Stroke};
+use crate::model::{Anchor, Placement};
 use crate::op::OpError;
 use crate::shape::Shape;
 use kurbo::{Affine, ParamCurve, Point, Vec2};
 use serde::{Deserialize, Serialize};
 
-/// The length of the chord in the frame an arrow's body is stored in: the
-/// start is at `(0, 0)` and the end at `(CHORD, 0)`.
+/// The length of the chord in the frame arrow bodies were stored in before feature 012, and
+/// that the arrow tool still uses: the start is at `(0, 0)` and the end at `(CHORD, 0)`.
 pub const CHORD: f64 = 1000.0;
 
 /// How far a center-attached end stops short of its target, by default.
@@ -37,14 +38,30 @@ impl HeadStyle {
     }
 }
 
-/// The mark at one end of an arrow.
+/// The mark at one end of an open path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Head {
     pub style: HeadStyle,
     pub size: Coord,
 }
 
+impl Default for Head {
+    fn default() -> Head {
+        Head::none()
+    }
+}
+
 impl Head {
+    /// Whether the head is drawn at all.
+    pub fn is_shown(&self) -> bool {
+        self.style != HeadStyle::None
+    }
+
+    /// No head with the default size, which files leave out.
+    pub fn is_default(&self) -> bool {
+        *self == Head::none()
+    }
+
     pub fn none() -> Head {
         Head {
             style: HeadStyle::None,
@@ -60,33 +77,56 @@ impl Head {
     }
 }
 
-/// Where an arrow ends: a point in its parent's coordinates or a relation,
-/// and how far it stops short of a target it is attached to at its center.
+pub(crate) fn default_gap() -> Coord {
+    DEFAULT_GAP
+}
+
+pub(crate) fn is_default_gap(gap: &Coord) -> bool {
+    *gap == DEFAULT_GAP
+}
+
+/// Where a pinned path ends: a fixed point in its parent's coordinates
+/// (`Placement::Absolute`) or an attachment (`Placement::Relative` with own anchor `end`), and
+/// how far it stops short of a target it is attached to at its center.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ArrowEnd {
+pub struct PathEnd {
     #[serde(flatten)]
     pub placement: Placement,
+    #[serde(default = "default_gap", skip_serializing_if = "is_default_gap")]
     pub gap: Coord,
 }
 
-impl ArrowEnd {
-    pub fn at(x: Coord, y: Coord) -> ArrowEnd {
-        ArrowEnd {
+impl PathEnd {
+    pub fn at(x: Coord, y: Coord) -> PathEnd {
+        PathEnd {
             placement: Placement::at(x, y),
             gap: DEFAULT_GAP,
         }
     }
-}
 
-/// The element kind of an arrow. Its start is the element's placement.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Arrow {
-    pub(crate) end: ArrowEnd,
-    pub(crate) body: Shape,
-    pub(crate) stroke: Stroke,
-    pub(crate) start_head: Head,
-    pub(crate) end_head: Head,
-    pub(crate) start_gap: Coord,
+    pub fn is_attached(&self) -> bool {
+        matches!(self.placement, Placement::Relative(_))
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), OpError> {
+        if self.gap < Coord::ZERO {
+            return Err(OpError::InvalidGeometry);
+        }
+        match &self.placement {
+            Placement::Absolute { .. } => Ok(()),
+            Placement::Auto { .. } => Err(OpError::InvalidRelation(
+                "a path's end needs a position".to_string(),
+            )),
+            Placement::Relative(relative) => {
+                if relative.own_anchor != Anchor::End {
+                    return Err(OpError::InvalidRelation(
+                        "a path's end relation must place its end".to_string(),
+                    ));
+                }
+                relative.validate()
+            }
+        }
+    }
 }
 
 /// A body with no bend: the start and end of the chord.
@@ -99,93 +139,6 @@ pub fn straight_body() -> Shape {
         ],
         false,
     )
-}
-
-impl Arrow {
-    pub fn new(
-        end: ArrowEnd,
-        body: Shape,
-        stroke: Stroke,
-        start_head: Head,
-        end_head: Head,
-    ) -> Arrow {
-        Arrow {
-            end,
-            body,
-            stroke,
-            start_head,
-            end_head,
-            start_gap: DEFAULT_GAP,
-        }
-    }
-
-    pub fn end(&self) -> &ArrowEnd {
-        &self.end
-    }
-    pub fn body(&self) -> &Shape {
-        &self.body
-    }
-    pub fn stroke(&self) -> Stroke {
-        self.stroke
-    }
-    pub fn start_head(&self) -> Head {
-        self.start_head
-    }
-    pub fn end_head(&self) -> Head {
-        self.end_head
-    }
-    pub fn start_gap(&self) -> Coord {
-        self.start_gap
-    }
-
-    pub fn set_end(&mut self, end: ArrowEnd) {
-        self.end = end;
-    }
-
-    pub fn set_body(&mut self, body: Shape) {
-        self.body = body;
-    }
-
-    pub fn with_start_gap(mut self, gap: Coord) -> Arrow {
-        self.start_gap = gap;
-        self
-    }
-
-    pub(crate) fn validate(&self) -> Result<(), OpError> {
-        validate_body(&self.body)?;
-        let heads_ok = self.start_head.size > Coord::ZERO && self.end_head.size > Coord::ZERO;
-        let gaps_ok = self.start_gap >= Coord::ZERO && self.end.gap >= Coord::ZERO;
-        if !heads_ok || !gaps_ok || self.stroke.width <= Coord::ZERO {
-            return Err(OpError::InvalidGeometry);
-        }
-        match &self.end.placement {
-            Placement::Absolute { .. } => Ok(()),
-            Placement::Auto { .. } => Err(OpError::InvalidRelation(
-                "an arrow's end needs a position".to_string(),
-            )),
-            Placement::Relative(relative) => {
-                if relative.own_anchor != Anchor::End {
-                    return Err(OpError::InvalidRelation(
-                        "an arrow's end relation must place its end".to_string(),
-                    ));
-                }
-                relative.validate()
-            }
-        }
-    }
-}
-
-/// Checks that a body is pinned to the chord's ends and open.
-pub fn validate_body(body: &Shape) -> Result<(), OpError> {
-    body.validate()?;
-    let nodes = body.nodes();
-    let end = Coord::from_f64(CHORD).unwrap_or(Coord::ZERO);
-    let first = (nodes[0].x(), nodes[0].y());
-    let last = (nodes[nodes.len() - 1].x(), nodes[nodes.len() - 1].y());
-    if body.is_closed() || first != (Coord::ZERO, Coord::ZERO) || last != (end, Coord::ZERO) {
-        return Err(OpError::InvalidGeometry);
-    }
-    Ok(())
 }
 
 /// The transform from the chord frame onto the chord from `start` to `end`:
@@ -201,7 +154,35 @@ pub fn chord_frame(start: Point, end: Point) -> Option<Affine> {
     Some(Affine::translate(start.to_vec2()) * Affine::rotate(angle) * Affine::scale(scale))
 }
 
-/// A head as drawn: in the arrow's own coordinates.
+/// The similarity transform (translate, rotate, uniform scale) taking the stored first node
+/// `from.0` onto `to.0` and the stored last node `from.1` onto `to.1` (research R-02). Bodies
+/// stored in the chord frame use `chord_frame` exactly, so old arrows draw as before. `None`
+/// when either pair of points coincides.
+pub fn stored_frame(from: (Point, Point), to: (Point, Point)) -> Option<Affine> {
+    let chord_end = Point::new(CHORD, 0.0);
+    if from.0 == Point::ZERO && from.1 == chord_end {
+        return chord_frame(to.0, to.1);
+    }
+    if from == to {
+        return Some(Affine::IDENTITY);
+    }
+    let stored: Vec2 = from.1 - from.0;
+    let stored_length = stored.hypot();
+    let target: Vec2 = to.1 - to.0;
+    let length = target.hypot();
+    if stored_length < 1e-9 || length < 1e-9 {
+        return None;
+    }
+    let angle = target.y.atan2(target.x) - stored.y.atan2(stored.x);
+    Some(
+        Affine::translate(to.0.to_vec2())
+            * Affine::rotate(angle)
+            * Affine::scale(length / stored_length)
+            * Affine::translate(-from.0.to_vec2()),
+    )
+}
+
+/// A head as drawn: in the path's own coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub enum HeadShape {
     /// A closed polygon, filled or stroked with the arrow's stroke.
@@ -491,7 +472,7 @@ fn inset(head: Head, size: f64, stroke_width: f64) -> f64 {
     }
 }
 
-/// Resolves an arrow: places its body by the chord frame, clips ends attached
+/// Resolves an open path with heads or a pinned end: maps its body by `stored_frame`, clips ends attached
 /// at a center, applies gaps, and adds heads (research R-05, R-07, R-08).
 pub fn geometry(
     body: &Shape,
@@ -499,7 +480,15 @@ pub fn geometry(
     end: &EndInput,
     stroke_width: f64,
 ) -> ArrowGeometry {
-    let Some(frame) = chord_frame(start.aim, end.aim) else {
+    let nodes = body.nodes();
+    let stored = (
+        Point::new(nodes[0].x().to_f64(), nodes[0].y().to_f64()),
+        Point::new(
+            nodes[nodes.len() - 1].x().to_f64(),
+            nodes[nodes.len() - 1].y().to_f64(),
+        ),
+    );
+    let Some(frame) = stored_frame(stored, (start.aim, end.aim)) else {
         return ArrowGeometry {
             start: start.aim,
             end: end.aim,

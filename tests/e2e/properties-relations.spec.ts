@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { screen } from "./support/editor";
-import { echoCount, expectEcho, run, selectInTree, start, undo, value } from "./support/panel";
+import { echoCount, expectEcho, run, selectInTree, showTab, start, undo, value } from "./support/panel";
 
 // Quickstart §3 (User Story 3): a relation's expression, the popover, Pick, bake.
 
@@ -9,6 +9,8 @@ const popover = (page: Page) => page.getByTestId("relation-popover");
 async function related(page: Page) {
   await run(page, "box = Rect(x=100, y=100)\nother = Rect(x=600, y=400)\nlabel = Text('Hi')\nlabel.left = box.right + (10, 0)");
   await selectInTree(page, "text1");
+  // A text opens on its Text tab (feature 012); its position is in the Position tab.
+  await showTab(page, "position");
   await expect(page.getByTestId("relation-position")).toContainText("rect1.right + (10, 0)");
   await page.getByTestId("relation-position").click();
   await expect(popover(page)).toBeVisible();
@@ -87,6 +89,7 @@ test("Bake makes the position absolute and closes the popover; Go to ref selects
   await popover(page).getByTestId("relation-go-to-ref").click();
   await expect(page.getByTestId("panel-title")).toHaveText("rect1");
   await selectInTree(page, "text1");
+  await showTab(page, "position");
   await page.getByTestId("relation-position").click();
   await popover(page).getByTestId("relation-bake").click();
   await expect(popover(page)).toBeHidden();
@@ -105,5 +108,43 @@ test("make relative opens the popover picking, and keeps the element in place", 
   await page.locator('[data-element-row="rect1"]').click();
   await expect.poll(async () => (await echoes(page)).at(-1) ?? "").toMatch(/^rect2\.top_left = rect1\.center/);
   await expect(await value(page, "r.x")).toHaveText(x ?? "");
+  await editor.stop();
+});
+
+// Feature 012, User Story 3: Pick fills the reference and keeps the popover and the selection.
+
+test("make relative with Pick on the canvas keeps the popover open and the element selected", async ({ page }) => {
+  const editor = await start(page);
+  await run(page, "box = Rect(x=100, y=100)\nr = Rect(x=600, y=400)");
+  await selectInTree(page, "rect2");
+  await page.getByTestId("make-relative").click();
+  await expect(popover(page).getByTestId("relation-pick")).toHaveAttribute("aria-pressed", "true");
+  await clickSlide(page, 150, 150);
+  await expect.poll(async () => (await echoes(page)).at(-1) ?? "").toMatch(/^rect2\.top_left = rect1\.center/);
+  await expect(popover(page)).toBeVisible();
+  await expect(popover(page).getByTestId("relation-reference")).toContainText("rect1");
+  await expect(page.getByTestId("panel-title")).toHaveText("rect2");
+  // The anchor can be chosen next, in the same popover.
+  await popover(page).locator('[data-anchor="right"]').click();
+  await expect.poll(async () => (await echoes(page)).at(-1) ?? "").toMatch(/^rect2\.top_left = rect1\.right/);
+  await editor.stop();
+});
+
+test("Escape while picking stops picking and keeps the popover; picking itself is refused", async ({ page }) => {
+  const editor = await start(page);
+  await run(page, "box = Rect(x=100, y=100)\nr = Rect(x=600, y=400)");
+  await selectInTree(page, "rect2");
+  await page.getByTestId("make-relative").click();
+  await expect(popover(page).getByTestId("relation-pick")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(popover(page).getByTestId("relation-pick")).toHaveAttribute("aria-pressed", "false");
+  await expect(popover(page)).toBeVisible();
+
+  const before = await echoCount(page);
+  await popover(page).getByTestId("relation-pick").click();
+  await clickSlide(page, 650, 450);
+  await expect(popover(page).getByTestId("pick-error")).toHaveText("An element cannot be relative to itself.");
+  expect(await echoCount(page)).toBe(before);
+  await expect(popover(page)).toBeVisible();
   await editor.stop();
 });

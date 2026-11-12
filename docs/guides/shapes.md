@@ -4,7 +4,7 @@ icon: lucide/shapes
 
 # Shapes
 
-Rectangles, ellipses and lines. Colors are CSS colors (`"red"`, `"#968ae0"`, `"#f5c54280"` with
+Rectangles, ellipses and lines. A line is a [path](paths-arrows.md) with two nodes. Colors are CSS colors (`"red"`, `"#968ae0"`, `"#f5c54280"` with
 alpha), and sizes are slide pixels on the 1920×1080 slide.
 
 ## Rectangles and ellipses
@@ -12,12 +12,14 @@ alpha), and sizes are slide pixels on the 1920×1080 slide.
 ```ff2
 Rect(x=160, y=200, w=420, h=260)
 Rect(x=660, y=200, w=420, h=260, fill="#f5c542", corner_radius=40)
-Rect(x=1160, y=200, w=420, h=260, fill="#00000000", stroke="#f5c542", stroke_width=8)
+r = Rect(x=1160, y=200, w=420, h=260, stroke="#f5c542", stroke_width=8)
+r.fill = None
 Ellipse(x=160, y=600, w=420, h=260, fill="#e06c75")
 Ellipse(x=660, y=600, w=260, h=260, fill="#56b6c2", stroke="white", stroke_width=6)
 ```
 
-`x` and `y` are the top left corner. Unset fills, strokes and corner radii come from the project
+`x` and `y` are the top left corner. A rectangle or an ellipse with `fill = None` has no fill, only
+its outline. Unset fills, strokes and corner radii come from the project
 defaults in `project.toml`.
 
 ## Lines
@@ -27,7 +29,8 @@ Line(x=160, y=300, x2=1700, y2=300, stroke="white", stroke_width=4)
 Line(x=160, y=500, x2=900, y2=900, stroke="#f5c542", stroke_width=12)
 ```
 
-A line's start is `(x, y)` and its end `(x2, y2)`. Set either afterwards like any property.
+A line's start is `(x, y)` and its end `(x2, y2)`. Set either afterwards like any property. A line
+is a path, so `l.end_head = "triangle"` turns it into an arrow; see [Paths and arrows](paths-arrows.md).
 
 ## Changing shapes
 

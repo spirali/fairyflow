@@ -113,6 +113,7 @@ def _anchor_point(box, anchor) -> tuple[float, float]:
 HEAD_STYLES = ("none", "triangle", "chevron", "dot")
 _DEFAULT_HEAD_SIZE = 20
 _DEFAULT_GAP = 8
+_NO_HEAD = {"style": "none", "size": _DEFAULT_HEAD_SIZE}
 
 
 def _is_point(value) -> bool:
@@ -526,9 +527,7 @@ def _paint_field(doc: str | None = None):
         data = self._data_of(kinds, "fill")
         member = f"{self._id}.fill"
         if value is None:
-            # Ellipses and paths may have no fill; a rectangle always has one.
-            if data["kind"] == "rect":
-                raise checks.wrong_type(member, None, 'a CSS color such as "red" or "#968ae0"', value)
+            # Rectangles, ellipses and paths may have no fill (feature 012, FR-022).
             if self._ctx.doc.is_animated(self._scene, self._id, ["fill"]):
                 raise ValueError(f"{member}: fill is animated; clear its keys first")
             self._write(fill=None)
@@ -824,7 +823,20 @@ class Element(_Anchored):
         return _anchor_point(self._box(), name)
 
     def _arrow_data(self, member: str) -> dict:
-        return self._data_of(("arrow",), member)
+        """An open path's data: lines, arrows and pen paths alike (feature 012)."""
+        data = self._data_of(("path",), member)
+        if data["shape"].get("closed"):
+            raise AttributeError(f"a closed path has no {member}; open it first")
+        return data
+
+    def _pinned_data(self, member: str) -> dict:
+        """An open path whose end is set, as `Arrow()` makes and attaching an end does."""
+        data = self._arrow_data(member)
+        if "end" not in data:
+            raise AttributeError(
+                f"{self._id} has no fixed or attached end, so it has no {member}; set {self._id}.end first"
+            )
+        return data
 
     @_labelled(_element_label("arrow_to", True))
     def arrow_to(self, tag) -> "Element":
@@ -843,11 +855,13 @@ class Element(_Anchored):
         return arrow
 
     def _shape_data(self, member: str) -> dict:
-        return self._data_of(("path", "arrow"), member)
+        return self._data_of(("path",), member)
 
     @property
     def nodes(self) -> NodeList:
-        """A path's or arrow's nodes, at the playhead, in slide pixels. See [Node](node.md)."""
+        """A path's nodes, at the playhead, in slide pixels. Lines and arrows are paths. See
+        [Node](node.md).
+        """
         self._shape_data("nodes")
         return NodeList(self)
 
@@ -858,8 +872,8 @@ class Element(_Anchored):
         """
         data = self._shape_data("insert_node")
         member = f"{self._id}.insert_node()"
-        shape = data.get("shape") or data.get("body")
-        count = len(shape["nodes"]) - (0 if shape["closed"] else 1)
+        shape = data["shape"]
+        count = len(shape["nodes"]) - (0 if shape.get("closed") else 1)
         checks.index(member, "segment", segment, count)
         checks.fraction(member, "t", t)
         self._ctx.doc.insert_node(self._scene, self._id, segment, float(t))
@@ -867,38 +881,42 @@ class Element(_Anchored):
 
     @_labelled(_element_label("delete_node", True))
     def delete_node(self, i) -> None:
-        """Removes node `i`, joining its neighbours. A path keeps at least 2 nodes, and an arrow keeps
-        its first and last, which are its ends.
+        """Removes node `i`, joining its neighbours. A path keeps at least 2 nodes. Removing an end
+        node makes its neighbour the new end, and an attached end stays attached.
         """
         data = self._shape_data("delete_node")
         member = f"{self._id}.delete_node()"
-        shape = data.get("shape") or data.get("body")
+        shape = data["shape"]
         index = checks.index(member, "i", i, len(shape["nodes"]))
         if len(shape["nodes"]) <= 2:
             raise checks.wrong_value(member, "i", "a node of a shape with more than 2 nodes", i)
-        if data["kind"] == "arrow" and index in (0, len(shape["nodes"]) - 1):
-            raise checks.wrong_value(member, "i", "a node between the arrow's ends", i)
         self._ctx.doc.delete_node(self._scene, self._id, index)
         self._ctx.touch(self._scene, self._id, "changed")
 
     @property
     def closed(self) -> bool:
-        """Whether a path joins its last node to its first. Only a closed path is filled."""
-        return self._data_of(("path",), "closed")["shape"]["closed"]
+        """Whether a path joins its last node to its first. Only a closed path is filled, and only an
+        open path draws its heads. A path with a fixed or attached end cannot be closed: set `end` to
+        `None` first.
+        """
+        return bool(self._data_of(("path",), "closed")["shape"].get("closed", False))
 
     @closed.setter
     @_labelled(_element_label("closed", False))
     def closed(self, value) -> None:
         data = self._data_of(("path",), "closed")
         checks.boolean(f"{self._id}.closed", None, value)
+        if value and "end" in data:
+            raise ValueError(f"{self._id}.closed: unpin it first: set `end` to `None`")
         self._write(shape={**data["shape"], "closed": value})
 
     @property
     def start(self) -> Anchor:
-        """An arrow's start, as an anchor on the slide.
+        """An open path's start, as an anchor on the slide. Lines, arrows and pen paths have one.
 
-        Assign a point `(x, y)` to fix the start there, or an anchor such as `box.right + (10, 0)`
-        to attach it, so it follows that element.
+        Assign a point `(x, y)` to move the start there, or an anchor such as `box.right + (10, 0)`
+        to attach it, so it follows that element. Attaching the start fixes the end where it is, so
+        the path then stretches between its two ends.
         """
         self._arrow_data("start")
         return Anchor(self, "start")
@@ -906,11 +924,25 @@ class Element(_Anchored):
     @start.setter
     @_labelled(_element_label("start", False))
     def start(self, value) -> None:
-        self._arrow_data("start")
+        data = self._arrow_data("start")
         if isinstance(value, Anchor):
+            if "end" not in data:
+                self._pin()
             self._relate("start", value)
         elif _is_point(value):
-            self.place(*value)
+            checks.number(f"{self._id}.start", "x", value[0])
+            checks.number(f"{self._id}.start", "y", value[1])
+            sx, sy = self._ctx.doc.arrow_points(self._scene, self._id)[0]
+            if "end" in data:
+                # The end stays where it is: only the start moves, and the body follows.
+                end = self._ctx.doc.arrow_points(self._scene, self._id)[1]
+                self.place(*self._ctx.doc.slide_to_parent(self._scene, self._id, *value))
+                nx, ny = self._ctx.doc.arrow_points(self._scene, self._id)[0]
+                self._ctx.doc.move_by(self._scene, self._id, value[0] - nx, value[1] - ny)
+                self._set_end_point(end)
+            else:
+                self._ctx.doc.move_by(self._scene, self._id, value[0] - sx, value[1] - sy)
+            self._ctx.touch(self._scene, self._id, "moved")
         else:
             raise TypeError(
                 f"{self._id}.start: must be a point (x, y) or an anchor such as box.right, got {value!r}"
@@ -918,20 +950,36 @@ class Element(_Anchored):
 
     @property
     def end(self) -> Anchor:
-        """An arrow's end, as an anchor on the slide.
+        """An open path's end, as an anchor on the slide. Lines, arrows and pen paths have one.
 
         Assign a point `(x, y)` to fix the end there, or an anchor such as
-        `code1.tag("ret").right + (10, 0)` to attach it. An end attached at a `center` stops at its
-        target's outline, `end_gap` short of it.
+        `code1.tag("ret").right + (10, 0)` to attach it; the path then stretches between its start
+        and end, as arrows do. An end attached at a `center` stops at its target's outline,
+        `end_gap` short of it. Assign `None` to unpin the end: the path keeps its current shape and
+        moves as one piece again.
         """
         self._arrow_data("end")
         return Anchor(self, "end")
+
+    def _pin(self) -> None:
+        """Fixes a free path's end where it is now. Nothing moves (research R-02)."""
+        self._set_end_point(self._ctx.doc.arrow_points(self._scene, self._id)[1])
+
+    def _set_end_point(self, point) -> None:
+        data = self._data()
+        gap = data.get("end", {}).get("gap", _DEFAULT_GAP)
+        x, y = self._ctx.doc.slide_to_parent(self._scene, self._id, *point)
+        self._write("moved", end={"x": x, "y": y, "gap": gap})
 
     @end.setter
     @_labelled(_element_label("end", False))
     def end(self, value) -> None:
         data = self._arrow_data("end")
-        gap = data["end"].get("gap", _DEFAULT_GAP)
+        gap = data.get("end", {}).get("gap", _DEFAULT_GAP)
+        if value is None:
+            self._ctx.doc.unpin(self._scene, self._id)
+            self._ctx.touch(self._scene, self._id, "moved")
+            return
         if isinstance(value, Anchor):
             end = {"at": _relation_json("end", value, self._scene), "gap": gap}
         elif _is_point(value):
@@ -939,14 +987,16 @@ class Element(_Anchored):
             end = {"x": x, "y": y, "gap": gap}
         else:
             raise TypeError(
-                f"{self._id}.end: must be a point (x, y) or an anchor such as box.right, got {value!r}"
+                f"{self._id}.end: must be a point (x, y), an anchor such as box.right, or None, got {value!r}"
             )
         self._write("moved", end=end)
 
     @property
     def start_gap(self):
-        """How far an arrow's start stops short of its target when attached at a `center`. 8 by default."""
-        return _number(self._arrow_data("start_gap")["start_gap"])
+        """How far an open path's start stops short of its target when attached at a `center`. 8 by
+        default.
+        """
+        return _number(self._arrow_data("start_gap").get("start_gap", _DEFAULT_GAP))
 
     @start_gap.setter
     @_labelled(_element_label("start_gap", False))
@@ -957,14 +1007,16 @@ class Element(_Anchored):
 
     @property
     def end_gap(self):
-        """How far an arrow's end stops short of its target when attached at a `center`. 8 by default."""
-        return _number(self._arrow_data("end_gap")["end"]["gap"])
+        """How far a path's end stops short of its target when attached at a `center`. 8 by
+        default. Only a path whose end is fixed or attached has one.
+        """
+        return _number(self._pinned_data("end_gap")["end"].get("gap", _DEFAULT_GAP))
 
     @end_gap.setter
     @_labelled(_element_label("end_gap", False))
     def end_gap(self, value) -> None:
         checks.non_negative(f"{self._id}.end_gap", None, value)
-        data = self._arrow_data("end_gap")
+        data = self._pinned_data("end_gap")
         self._write(end={**data["end"], "gap": value})
 
     def _offset_of(self, side: str):
@@ -979,7 +1031,7 @@ class Element(_Anchored):
 
     @property
     def start_offset(self):
-        """The offset of an arrow's attached start, as `(dx, dy)`, or `None` when the start is a
+        """The offset of an open path's attached start, as `(dx, dy)`, or `None` when the start is a
         point. Setting it follows the editing rules of any move, so with record on it makes a key.
         """
         self._arrow_data("start_offset")
@@ -993,45 +1045,53 @@ class Element(_Anchored):
 
     @property
     def end_offset(self):
-        """The offset of an arrow's attached end, as `(dx, dy)`, or `None` when the end is a point.
+        """The offset of a path's attached end, as `(dx, dy)`, or `None` when the end is a point.
         Setting it follows the editing rules of any move, so with record on it makes a key.
         """
-        self._arrow_data("end_offset")
+        if "end" not in self._arrow_data("end_offset"):
+            return None
         return self._offset_of("end")
 
     @end_offset.setter
     @_labelled(_element_label("end_offset", False))
     def end_offset(self, value) -> None:
-        self._arrow_data("end_offset")
+        self._pinned_data("end_offset")
         self._set_offset("end_offset", "end", value)
 
     @property
     def start_head(self):
-        """An arrow's head at its start, as `(style, size)`. Styles are `none`, `triangle`, `chevron`
-        and `dot`. Assign a style alone to keep the size, or `(style, size)`.
+        """A path's head at its start, as `(style, size)`. Styles are `none`, `triangle`, `chevron`
+        and `dot`. Assign a style alone to keep the size, or `(style, size)`. Any path may have
+        heads; only open paths draw them, and they need a stroke.
         """
-        head = self._arrow_data("start_head")["start_head"]
+        head = self._data_of(("path",), "start_head").get("start_head", _NO_HEAD)
         return (head["style"], _number(head["size"]))
 
     @start_head.setter
     @_labelled(_element_label("start_head", False))
     def start_head(self, value) -> None:
-        _check_head(f"{self._id}.start_head", value)
-        data = self._arrow_data("start_head")
-        self._write(start_head=_head_json(value, data["start_head"]))
+        self._set_head("start_head", value)
+
+    def _set_head(self, member: str, value) -> None:
+        _check_head(f"{self._id}.{member}", value)
+        data = self._data_of(("path",), member)
+        head = _head_json(value, data.get(member, _NO_HEAD))
+        if head["style"] != "none" and data.get("stroke") is None:
+            raise ValueError(f"{self._id}.{member}: a path with arrow heads needs a stroke; set its stroke first")
+        self._write(**{member: head})
 
     @property
     def end_head(self):
-        """An arrow's head at its end, as `(style, size)`. A `triangle` by default."""
-        head = self._arrow_data("end_head")["end_head"]
+        """A path's head at its end, as `(style, size)`. `Arrow()` sets a `triangle`; lines and pen
+        paths have none until you set one.
+        """
+        head = self._data_of(("path",), "end_head").get("end_head", _NO_HEAD)
         return (head["style"], _number(head["size"]))
 
     @end_head.setter
     @_labelled(_element_label("end_head", False))
     def end_head(self, value) -> None:
-        _check_head(f"{self._id}.end_head", value)
-        data = self._arrow_data("end_head")
-        self._write(end_head=_head_json(value, data["end_head"]))
+        self._set_head("end_head", value)
 
     @property
     def id(self) -> str:
@@ -1040,8 +1100,9 @@ class Element(_Anchored):
 
     @property
     def kind(self) -> str:
-        """What the element is: `rect`, `ellipse`, `line`, `path`, `arrow`, `text`, `code`, `image`
-        or `group`. A group with a `direction` is a row or a column.
+        """What the element is: `rect`, `ellipse`, `path`, `text`, `code`, `image` or `group`. Lines
+        and arrows are paths: a line has two nodes and no heads, an arrow has a head. A group with
+        a `direction` is a row or a column.
         """
         return self._data()["kind"]
 
@@ -1147,8 +1208,8 @@ class Element(_Anchored):
         self._set_size("h", 3, value)
 
     corner_radius = _field("corner_radius", ("rect",), doc="A rectangle's corner radius in slide pixels.", check=checks.non_negative)
-    fill = _paint_field(doc='The fill color of a rectangle, ellipse or path, as a CSS color such as `"red"` or `"#968ae0"`.\nEllipses and paths take `None` for no fill. Animatable with `key()`.')
-    stroke = _stroke_field(("rect", "ellipse", "line", "path", "arrow"), doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses, lines, paths and\narrows; an arrow always has one.\nThe color and width animate separately as `stroke_color` and `stroke_width`.')
+    fill = _paint_field(doc='The fill color of a rectangle, ellipse or path, as a CSS color such as `"red"` or `"#968ae0"`.\n`None` means no fill. Animatable with `key()`.')
+    stroke = _stroke_field(("rect", "ellipse", "path"), doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and paths (lines and\narrows are paths); a path with heads needs one.\nThe color and width animate separately as `stroke_color` and `stroke_width`.')
     markup = _field("markup", ("text",), doc="A text element's markup: words, `<text color=… size=… font=… weight=… italic=…>` spans and\n`«name:…»` tags. Write `\\<`, `\\«` and `\\»` for the characters themselves.", check=checks.text)
     source = _field("source", ("code",), doc="A code element's source code, with `«name:…»` tags marking parts to point at.", check=checks.text)
     language = _field("language", ("code",), doc="A code element's language for highlighting, such as `python` or `rust`, or `text` for none.", check=checks.text)
@@ -1208,29 +1269,40 @@ class Element(_Anchored):
 
     @property
     def x2(self):
-        """A line's end point x, in slide pixels."""
-        data = self._data_of(("line",), "x2")
-        return _number(self.x + data["dx"])
+        """An open path's end point x, in slide pixels: a shortcut for `end.x`."""
+        self._arrow_data("x2")
+        return _number(self._ctx.doc.arrow_points(self._scene, self._id)[1][0])
 
     @x2.setter
     @_labelled(_element_label("x2", False))
     def x2(self, value):
         checks.number(f"{self._id}.x2", None, value)
-        self._data_of(("line",), "x2")
-        self._write(dx=value - self.x)
+        self._move_end("x2", x=value)
 
     @property
     def y2(self):
-        """A line's end point y, in slide pixels."""
-        data = self._data_of(("line",), "y2")
-        return _number(self.y + data["dy"])
+        """An open path's end point y, in slide pixels: a shortcut for `end.y`."""
+        self._arrow_data("y2")
+        return _number(self._ctx.doc.arrow_points(self._scene, self._id)[1][1])
 
     @y2.setter
     @_labelled(_element_label("y2", False))
     def y2(self, value):
         checks.number(f"{self._id}.y2", None, value)
-        self._data_of(("line",), "y2")
-        self._write(dy=value - self.y)
+        self._move_end("y2", y=value)
+
+    def _move_end(self, member: str, x=None, y=None) -> None:
+        """Moves an open path's end: a fixed or attached end becomes this point; on a free path the
+        last node moves, so the path stays free.
+        """
+        data = self._arrow_data(member)
+        ex, ey = self._ctx.doc.arrow_points(self._scene, self._id)[1]
+        target = (ex if x is None else x, ey if y is None else y)
+        if "end" in data:
+            self._set_end_point(target)
+            return
+        nodes = self.nodes
+        nodes[len(nodes) - 1].move(target[0] - ex, target[1] - ey)
 
     def _edit(self, **changes) -> None:
         self._ctx.doc.edit(self._scene, self._id, json.dumps(changes))
@@ -1664,8 +1736,8 @@ class Element(_Anchored):
         checks.number(f"{self._id}.move()", "dy", dy)
         data = self._data()
         self._ctx.doc.move_by(self._scene, self._id, dx, dy)
-        # An arrow moves whole: a fixed end goes with its start.
-        if data["kind"] == "arrow" and "x" in data["end"]:
+        # A pinned path moves whole: a fixed end goes with its start.
+        if data["kind"] == "path" and "x" in data.get("end", {}):
             ex, ey = self._ctx.doc.arrow_points(self._scene, self._id)[1]
             self.end = (ex + dx, ey + dy)
         self._ctx.touch(self._scene, self._id, "moved")
@@ -2697,7 +2769,8 @@ class SceneRef:
     @_labelled('Line()')
     @_content_sized
     def Line(self, x=None, y=None, x2=200, y2=0, stroke=None, stroke_width=None, name=None) -> Element:
-        """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`.
+        """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`: a path
+        with two corner nodes and no heads. Set `end_head` to turn it into an arrow.
 
         With no `(x, y)`, the line runs from its own origin to `(x2, y2)` and is placed by its parent.
         """
@@ -2711,9 +2784,8 @@ class SceneRef:
         color = stroke or defaults["stroke"] or defaults["fill"]
         width = stroke_width if stroke_width is not None else (defaults["stroke_width"] or 2)
         ox, oy = (0, 0) if x is None else (x, y)
-        return self._create(
-            "line", x, y, name, dx=x2 - ox, dy=y2 - oy, stroke={"color": color, "width": width}
-        )
+        shape = {"closed": False, "nodes": [{"x": 0, "y": 0}, {"x": x2 - ox, "y": y2 - oy}]}
+        return self._create("path", x, y, name, shape=shape, stroke={"color": color, "width": width})
 
     @_labelled("Path()")
     @_content_sized
@@ -2763,7 +2835,8 @@ class SceneRef:
         curve=None,
         name=None,
     ) -> Element:
-        """Creates an arrow from `start` to `end`.
+        """Creates an arrow from `start` to `end`: a path with heads whose body stretches between its
+        two ends.
 
         Each end is a point `(x, y)` or an anchor such as `box.right + (10, 0)`,
         `code1.tag("ret").center` or `arrow2.end`. An attached end follows its target, and one attached
@@ -2787,12 +2860,12 @@ class SceneRef:
         start_point = start if _is_point(start) else (0, 0)
         end_point = end if _is_point(end) else start_point
         element = self._create(
-            "arrow",
+            "path",
             start_point[0],
             start_point[1],
             name,
             end={"x": end_point[0], "y": end_point[1], "gap": _DEFAULT_GAP},
-            body=_curved_body(curve),
+            shape=_curved_body(curve),
             stroke={"color": color, "width": width},
             start_head=_head_json((start_head, head_size)),
             end_head=_head_json((end_head, head_size)),
@@ -3171,10 +3244,16 @@ class Project:
             self._ctx.counts["changed setting"] += 1
 
     def edit(self) -> None:
-        """Opens project.toml in the program set under `[editors]` for `toml`, or in the system's
-        default program. Saved changes apply at once.
+        """Opens project.toml in the editor's settings editor once the command has finished. Saved
+        changes apply at once and undo in one step; settings that are not valid are not saved.
         """
         self._ctx.request = "edit_settings"
+
+    def edit_prologue(self) -> None:
+        """Opens prologue.py in the editor once the command has finished. "Save and run" writes it
+        and runs it again in the console, without asking to trust it: you wrote it there.
+        """
+        self._ctx.request = "edit_prologue"
 
     @_labelled("project.add_scene()")
     def add_scene(self, name=None) -> SceneRef:

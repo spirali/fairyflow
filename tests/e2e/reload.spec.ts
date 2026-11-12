@@ -1,3 +1,4 @@
+import { field, showing } from "./support/panel";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -16,8 +17,8 @@ test("a saved image reloads by itself and is not an undo step", async ({ page })
   // The tree shows only the element, like any other; the details are in Properties.
   await expect(elementRow(page, "img1")).not.toContainText("a.png");
   await elementRow(page, "img1").click();
-  const properties = page.getByTestId("image-properties");
-  await expect(properties).toContainText("assets/a.png");
+  const properties = (await showing(page, page.getByTestId("image-properties")));
+  await expect(field(page, "path")).toHaveValue("assets/a.png");
   await expect(properties.locator("[data-file-status]")).toHaveText(/^↻ reloaded \d+s ago$/);
 
   // The last step to undo is still placing the image.
@@ -39,6 +40,7 @@ test("a removed image keeps its last version and raises the problem count", asyn
   rmSync(join(root, "assets/a.png"));
   await expect(page.getByTestId("problem-count")).toHaveText("1", { timeout: 10_000 });
   await elementRow(page, "img1").click();
+  await showing(page, page.getByTestId("image-problem"));
   await expect(page.getByTestId("image-problem")).toHaveText("a.png cannot be found.");
   await expectPixel(page, 300, 300, RED);
 

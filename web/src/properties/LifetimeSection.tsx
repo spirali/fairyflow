@@ -60,7 +60,7 @@ export function LifetimeSection({ id, view, readOnly }: { id: string; view: Life
     send({ type: "set_lifetime", id, from, to });
   return (
     <section data-testid="lifetime" className="flex flex-col gap-2 border-t border-divider pt-3">
-      <div className="text-[11px] tracking-[.06em] text-neutral-400 uppercase">Lifetime</div>
+      {/* The Lifetime tab names this section (feature 012 design addendum). */}
       <div className="grid items-center gap-[6px] text-[12px]" style={{ gridTemplateColumns: "52px minmax(0,1fr)" }}>
         <span className="text-neutral-400">born</span>
         <select

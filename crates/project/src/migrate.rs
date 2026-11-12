@@ -30,6 +30,15 @@ pub fn migrate_scene(value: &mut Value, mut version: u32) -> Result<(), String> 
                     }
                 }
             }
+            // Version 5 merged lines and arrows into paths (feature 012).
+            4 => {
+                let object = value.as_object_mut().ok_or("scene is not an object")?;
+                if let Some(Value::Array(elements)) = object.get_mut("elements") {
+                    for element in elements {
+                        lines_and_arrows_to_paths(element)?;
+                    }
+                }
+            }
             other => return Err(format!("no migration from version {other}")),
         }
         version += 1;
@@ -66,6 +75,38 @@ fn stacks_to_groups(element: &mut Value) -> Result<(), String> {
     if let Some(Value::Array(children)) = object.get_mut("children") {
         for child in children {
             stacks_to_groups(child)?;
+        }
+    }
+    Ok(())
+}
+
+/// Rewrites a version 4 line or arrow, and any inside a group, as a path. Only names change:
+/// every value is kept, so the evaluator draws the same picture (research R-03).
+fn lines_and_arrows_to_paths(element: &mut Value) -> Result<(), String> {
+    let object = element.as_object_mut().ok_or("element is not an object")?;
+    match object.get("kind").and_then(Value::as_str) {
+        Some("line") => {
+            let dx = object.remove("dx").unwrap_or_else(|| 0.into());
+            let dy = object.remove("dy").unwrap_or_else(|| 0.into());
+            object.insert("kind".to_string(), "path".into());
+            object.insert(
+                "shape".to_string(),
+                serde_json::json!({
+                    "closed": false,
+                    "nodes": [{"x": 0, "y": 0}, {"x": dx, "y": dy}],
+                }),
+            );
+        }
+        Some("arrow") => {
+            object.insert("kind".to_string(), "path".into());
+            let body = object.remove("body").ok_or("an arrow has no body")?;
+            object.insert("shape".to_string(), body);
+        }
+        _ => {}
+    }
+    if let Some(Value::Array(children)) = object.get_mut("children") {
+        for child in children {
+            lines_and_arrows_to_paths(child)?;
         }
     }
     Ok(())

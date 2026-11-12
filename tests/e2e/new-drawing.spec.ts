@@ -1,3 +1,4 @@
+import { field, showing } from "./support/panel";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -27,8 +28,9 @@ test("the New drawing dialog creates a named image, opens it, and undoes in one 
   await expect(elementRow(page, "img1")).toContainText("bird");
   await expect(log(page)).toContainText('Drawing("bird", w=400, h=300)');
   await expect.poll(() => programs.calls()).toEqual([[file]]);
-  await expect(page.getByTestId("image-properties")).toContainText("assets/bird.kra");
-  await expect(page.getByTestId("image-properties").locator("[data-file-status]")).toHaveText(
+  await showing(page, page.getByTestId("image-properties"));
+  await expect(field(page, "path")).toHaveValue("assets/bird.kra");
+  await expect((await showing(page, page.getByTestId("image-properties"))).locator("[data-file-status]")).toHaveText(
     "● Editing in Krita",
   );
 

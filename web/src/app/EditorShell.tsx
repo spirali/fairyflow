@@ -10,6 +10,7 @@ import { TimelinePanel } from "../timeline/TimelinePanel";
 import { ElementNotice } from "./ElementNotice";
 import { CommandPalette } from "./CommandPalette";
 import { ImageDialog } from "./ImageDialog";
+import { ProjectFileEditor } from "./ProjectFileEditor";
 import { NewDrawingDialog } from "./NewDrawingDialog";
 import { ProgramQuestionPopover } from "./ProgramQuestion";
 import { registerActions } from "./registerActions";
@@ -66,6 +67,7 @@ export function EditorShell() {
       <NewDrawingDialog />
       <CommandPalette />
       <ImageDialog />
+      <ProjectFileEditor />
       <Popovers />
     </div>
   );

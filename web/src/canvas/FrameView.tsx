@@ -57,6 +57,9 @@ export function FrameView() {
   const [dropping, setDropping] = useState(false);
   const slideRef = useRef<HTMLDivElement>(null);
   const gestures = usePointerGestures();
+  // The node tool's cursor: `move` over a node, `grab` over a segment (design addendum).
+  const hover = useEditor((s) => s.geometry?.overlay?.hover ?? null);
+  const cursor = hover ? (hover.node ? "move" : "grab") : undefined;
 
   const onDragOver = (event: DragEvent) => {
     if (!hasFiles(event)) return;
@@ -171,7 +174,12 @@ export function FrameView() {
         ref={slideRef}
         className="relative"
         data-testid="slide"
-        style={{ width: slide.width, height: slide.height, boxShadow: "var(--shadow-md)" }}
+        style={{
+          width: slide.width,
+          height: slide.height,
+          boxShadow: "var(--shadow-md)",
+          cursor,
+        }}
         onPointerDownCapture={() => setFocusArea("canvas")}
         {...gestures}
       >

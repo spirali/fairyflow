@@ -77,8 +77,9 @@ test("an edit is one undo step and echoes", async ({ page }) => {
   await text(page).click();
   await page.keyboard.press("End");
   await page.keyboard.type(" two");
-  await panel(page).getByRole("button", { name: "Done" }).click();
-  await expect(panel(page)).toHaveCount(0);
+  // Leaving the editor commits; it stays shown in the Text tab (feature 012).
+  await prompt(page).click();
+  await expect(panel(page)).not.toHaveAttribute("data-session", "open");
   await expect(log(page).locator('[data-kind="echo"]').last()).toHaveText(
     '# text1.markup = "one two"',
   );
@@ -95,7 +96,7 @@ test("an invalid final state keeps the last valid source and says so", async ({ 
   await replaceAll(page, "good more");
   await page.keyboard.insertText(" <");
   await expect(page.getByTestId("markup-error")).toBeVisible();
-  await panel(page).getByRole("button", { name: "Done" }).click();
+  await page.getByTestId("slide").click({ position: { x: 5, y: 5 } });
   await expect(page.getByText("the last valid version was kept")).toBeVisible();
   await run(page, "print(text1.markup)");
   await expect(log(page).locator('[data-kind="output"]').last()).toHaveText("good more");
@@ -106,7 +107,7 @@ test("leaving the editor commits it", async ({ page }) => {
   await doubleClick(page, 120, 130);
   await replaceAll(page, "changed");
   await prompt(page).click();
-  await expect(panel(page)).toHaveCount(0);
+  await expect(panel(page)).not.toHaveAttribute("data-session", "open");
   await run(page, "print(text1.markup)");
   await expect(log(page).locator('[data-kind="output"]').last()).toHaveText("changed");
 });
@@ -123,21 +124,24 @@ test("Ctrl+T wraps the selection in a tag with its name selected", async ({ page
   await expect(text(page)).toHaveText("«name:word»");
 });
 
-test("code opens with line numbers and a language selector", async ({ page }) => {
+test("code opens with line numbers, and its language is one row of the Text tab", async ({ page }) => {
   await start(page, 'Code("fn main() {}\\nlet x = 1;", language="rust", x=100, y=100)');
   await doubleClick(page, 120, 120);
   await expect(panel(page)).toBeVisible();
   await expect(panel(page).locator(".cm-lineNumbers .cm-gutterElement").last()).toHaveText("2");
-  await expect(page.getByTestId("language-select")).toHaveValue("rust");
+  // Feature 012: the language is shown once, as the Text tab's row, not in the editor too.
+  await expect(page.getByTestId("language-select")).toHaveCount(0);
+  await expect(page.getByTestId("field-language")).toHaveValue("rust");
 });
 
-test("changing the language highlights again and commits with the session", async ({ page }) => {
-  await start(page, 'Code("fn main() {}", language="klingon", x=100, y=100)');
-  await doubleClick(page, 120, 120);
-  await expect(panel(page)).toBeVisible();
-  await page.getByTestId("language-select").fill("Rust");
-  await panel(page).getByRole("button", { name: "Done" }).click();
-  await expect(log(page).locator('[data-kind="echo"]').last()).toHaveText(
-    '# code1.language = "Rust"',
-  );
+test("the editor keeps its layout when it gets focus", async ({ page }) => {
+  await start(page, 'Code("fn main() {}", language="rust", x=100, y=100)');
+  await page.getByTestId("slide").click({ position: { x: 5, y: 5 } });
+  await page.locator('[data-element-row="code1"]').click();
+  const box = page.getByTestId("markup-text");
+  const before = await box.boundingBox();
+  await text(page).click();
+  await expect(panel(page)).toHaveAttribute("data-session", "open");
+  expect(await box.boundingBox()).toEqual(before);
+  await expect(page.getByTestId("arrow-to-token")).toBeEnabled();
 });

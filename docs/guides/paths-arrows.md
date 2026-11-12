@@ -8,6 +8,12 @@ Arrows that point at things are one of the main reasons ff2 exists, together wit
 An arrow's end can be attached to an element, a tag in text or code, or a code line, so it follows
 whatever it points at.
 
+Lines, arrows and Bézier paths are one kind of element, a **path**. `Line()`, `Arrow()` and
+`Path()` (and the line, arrow and pen tools) are shortcuts that make one: a line is a path with two
+nodes and no heads, an arrow is a path with a head whose end is fixed or attached. Every path has
+the same members and is edited the same way, so a line can grow a head and a pen path can point at
+something. `element.kind` reads `"path"` for all of them.
+
 ## Arrows
 
 ```ff2
@@ -38,7 +44,14 @@ a.end_gap = 20              # stop further from a center-attached target
 ```
 
 Other elements can be placed relative to an arrow's ends, which are anchors too:
-`label.left = a.end + (8, 0)`.
+`label.left = a.end + (8, 0)`. Every open path has `start` and `end`, and `x2`, `y2` read and move
+its end point.
+
+When an end is fixed or attached, the path is *pinned*: its curve stretches and turns between its
+start and its end, as an arrow's does. A free path, such as a fresh `Line()` or pen path, moves as
+one piece. Setting `end` (or attaching `start`) pins a free path without moving it, and
+`a.end = None` unpins it again, keeping its current shape. A pinned path cannot be closed; unpin it
+first.
 
 ## Heads and curves
 
@@ -51,9 +64,15 @@ for i, style in enumerate(styles):
 ```
 
 Each end has a head: `none`, `triangle`, `chevron` or `dot`, with a size in slide pixels that does
-not follow the stroke width. By default only the end has one, a triangle. Set heads with
-`a.end_head = "chevron"` or `a.start_head = ("dot", 30)`. On a short arrow, the heads shrink
-together to fit.
+not follow the stroke width. `Arrow()` puts a triangle at the end; lines and pen paths start with
+none. Set heads on any path with `a.end_head = "chevron"` or `a.start_head = ("dot", 30)`. Heads use
+the stroke's color, so a path with heads needs a stroke. Only open paths draw them; a closed path
+keeps its heads for when it is opened again. On a short arrow, the heads shrink together to fit.
+
+```ff2
+l = Line(300, 540, 1600, 540, stroke_width=6)
+l.end_head = "triangle"
+```
 
 `curve` bends the arrow to the left of its direction by that fraction of its length; a negative
 value bends it to the right. The curve keeps its shape relative to the ends, so it stretches and
@@ -84,30 +103,33 @@ p.delete_node(2)
 p.closed = True
 ```
 
-A path keeps at least two nodes, and an arrow keeps its first and last nodes, which are its ends.
+A path keeps at least two nodes. Deleting an end node makes its neighbour the new end, and an
+attached end stays attached. On a pinned path, moving the first or last node with `nodes[i].move()`
+moves that end alone: the other nodes stay where they are.
 
 ## On the canvas
 
 - **Arrow tool (A):** drag from one point to another. Hold **Ctrl** to see anchor dots on nearby
   elements and tags, and release on one to attach that end.
-- **Dragging an end** of a selected arrow follows the usual rules for relations: a plain drag fixes
-  it in place, **Alt**-drag keeps the relation and changes its offset, and **Ctrl**-drag attaches it
-  to another anchor.
-- **Bending:** drag the small handle in the middle of a selected arrow to curve it. Dragging
-  anywhere else on the arrow moves it.
+- **Line tool (L):** drag from one point to another for a two-node path.
 - **Pen tool (P):** click to place sharp corners and click-drag to place smooth nodes. Click the
   first node to close the path, or press Enter or Escape to finish it open.
-- **Node editing:** double-click a path or arrow, or press Enter with it selected. Drag nodes and
-  handles, Shift-click or drag a box to select several, press **S** to switch the selected nodes
-  between smooth and corner, **Delete** to remove them, and double-click a segment to add a node.
-  Escape or a click away ends node editing.
+- **Select tool (V):** a selected open path shows a handle at each end. Dragging an end follows the
+  usual rules for relations: a plain drag moves it (on a pinned path the curve stretches to it),
+  **Alt**-drag keeps the relation and changes its offset, and **Ctrl**-drag attaches it to an
+  anchor. Dragging anywhere else on the path moves it.
+- **Node tool (N):** click a path and its nodes and handles show at once. Drag a node or handle to
+  move only it; drag a segment to bend it. Shift-click or drag a box to select several nodes, press
+  **S** to switch them between smooth and corner, **Delete** to remove them, and double-click a
+  segment to add a node. Ctrl- and Alt-drags of an end work as with the select tool. Double-click a
+  path or press Enter with it selected to switch to the node tool; Escape goes back to select.
 - **Arrow to token:** in the code editor, select a token and press **Arrow to token**. The token
   is tagged if it is not already, and a new arrow points at it, as one undo step. From the console
   this is `code1.arrow_to("ret")`.
 
 ## Animating a shape
 
-A path's or arrow's whole shape is one animatable property, `shape`. Every node moves together
+A path's whole shape is one animatable property, `shape`. Every node moves together
 between keyframes, with the keyframe's easing:
 
 ```ff2 animate
@@ -123,7 +145,7 @@ points or Nodes on the slide, with as many nodes as the path has. With record mo
 node keys the whole shape. Adding or deleting a node changes every keyframe the same way, so no
 keyframe's shape changes.
 
-An arrow's end offset animates too, as `end_x` and `end_y`; see [Animation](animation.md).
+A pinned path's end animates too, as `end_x` and `end_y`; see [Animation](animation.md).
 
 !!! todo "Path morphing"
     Morphing between unrelated paths with different node counts is undecided: later or never.

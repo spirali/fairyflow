@@ -6,8 +6,20 @@ import { connectPresent } from "./presentClient";
 /** How long the mouse pointer stays visible without moving. */
 const POINTER_IDLE_MS = 2000;
 
+/** Set while the page unloads (reload, or Present loading it afresh), when nothing may close it. */
+let unloading = false;
+// Firefox closes the page's sockets as soon as a navigation starts, before `pagehide`, so the
+// flag is set on `beforeunload`, the first event of a navigation, and again on `pagehide`.
+for (const event of ["beforeunload", "pagehide"]) {
+  window.addEventListener(event, () => {
+    unloading = true;
+  });
+}
+
 function closeWindow() {
-  window.close();
+  // Firefox runs the socket's close handler while the page unloads; closing the window then would
+  // turn a reload into closing it.
+  if (!unloading) window.close();
 }
 
 /** "Present from here": only the slide, fitted on black, driven by Next and Back keys. */
@@ -135,6 +147,19 @@ export function PresentApp({ secret }: { secret: string }) {
         data-testid="present-canvas"
         style={{ width: slide.width, height: slide.height, display: "block" }}
       />
+    </div>
+  );
+}
+
+/** Shown instead of a blank page when the window has no connection key. */
+export function PresentNoKey() {
+  return (
+    <div
+      data-testid="present-no-key"
+      className="fixed inset-0 flex items-center justify-center"
+      style={{ background: "#000", color: "var(--color-neutral-400)", font: "12.5px Inter, sans-serif" }}
+    >
+      Not connected to the editor. Press Present in the editor to show the slides here.
     </div>
   );
 }

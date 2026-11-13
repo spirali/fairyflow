@@ -12,5 +12,7 @@ PROPTEST_CASES=10000 cargo test -p ff2-core op_roundtrip
 npm --prefix web test
 uv run --no-sync pytest tests/python
 npm --prefix web run playwright -- test
+# The present window also runs in Firefox (one-time setup: npm --prefix web run playwright -- install firefox).
+npm --prefix web run playwright -- test present.spec.ts --browser=firefox
 uv run --no-sync pytest tests/docs
 uv run --no-sync ff2-docs check

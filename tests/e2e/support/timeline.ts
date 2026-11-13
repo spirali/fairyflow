@@ -6,8 +6,16 @@ export const log = (page: Page) => page.getByTestId("console-log");
 export const thumb = (page: Page, index: number) => page.locator(`[data-segment="${index}"]`);
 
 export async function run(page: Page, command: string) {
-  await prompt(page).click();
-  await page.keyboard.insertText(command);
+  const first = command.split("\n")[0];
+  // A closing menu can hand the focus back to its trigger just after the prompt is clicked, and
+  // the text would then go nowhere. Retry until the prompt really holds the command.
+  await expect(async () => {
+    await prompt(page).click();
+    if (!((await prompt(page).textContent()) ?? "").includes(first)) {
+      await page.keyboard.insertText(command);
+    }
+    await expect(prompt(page)).toContainText(first, { timeout: 1000 });
+  }).toPass();
   await page.keyboard.press("Shift+Enter");
   await expect(prompt(page)).not.toContainText(command.split("\n")[0]);
 }

@@ -58,6 +58,7 @@ test("dragging a key retimes it with one undo step and an echo", async ({ page }
   const second = await pxPerSecond(page);
   const release = await dragBy(page, "rect1.x", 1000, -second * 0.2);
   await expect(page.getByTestId("drag-offset")).toHaveText("−0.20 s");
+  await expect(page.locator("[data-replaced-key]")).toHaveCount(0);
   await release();
   await expectEcho(page, 'rect1.shift_keys(-0.2, "x", at=1.0)');
   await expect(await value(page, "[k[1] for k in r.keys('x')]")).toHaveText("[0.0, 0.5, 0.8]");
@@ -83,7 +84,11 @@ test("dragging past the segment start stops at 0", async ({ page }) => {
   const second = await pxPerSecond(page);
   const release = await dragBy(page, "rect1.opacity", 1000, -second * 1.2);
   await expect(page.getByTestId("drag-offset")).toHaveText("−1.00 s");
+  // The key at 0 that the drop replaces is ringed while the drag runs, on its own track only.
+  await expect(page.locator('[data-track="rect1.opacity"] [data-replaced-key="0"]')).toBeVisible();
+  await expect(page.locator("[data-replaced-key]")).toHaveCount(1);
   await release();
+  await expect(page.locator("[data-replaced-key]")).toHaveCount(0);
   await expect(await value(page, "r.keys('opacity')")).toHaveText("[(1, 0.0, 0.4, 'ease-in-out')]");
 });
 

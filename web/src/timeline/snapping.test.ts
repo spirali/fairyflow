@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { roundToFrame, snapOffset } from "./snapping";
+import { replacedKeys, roundToFrame, snapOffset } from "./snapping";
 
 const base = { anchor: 1000, picked: [1000], targets: [], pxPerMs: 0.5, frameOnly: false };
 
@@ -40,5 +40,20 @@ describe("snapOffset", () => {
   it("no dragged key goes below 0", () => {
     expect(snapOffset({ ...base, picked: [400, 1000], raw: -900 })).toEqual({ offset: -400, guide: null });
     expect(snapOffset({ ...base, raw: -5000 })).toEqual({ offset: -1000, guide: null });
+  });
+});
+
+describe("replacedKeys", () => {
+  const kept = [
+    { element: "rect1", property: "opacity", at: 0 },
+    { element: "rect1", property: "x", at: 500 },
+  ];
+  it("finds a kept key that a dragged key lands on, on the same track only", () => {
+    expect(replacedKeys([{ element: "rect1", property: "opacity", at: 0 }], kept)).toEqual([kept[0]]);
+    expect(replacedKeys([{ element: "rect1", property: "x", at: 0 }], kept)).toEqual([]);
+    expect(replacedKeys([{ element: "rect2", property: "opacity", at: 0 }], kept)).toEqual([]);
+  });
+  it("finds nothing when no dragged key lands on a kept one", () => {
+    expect(replacedKeys([{ element: "rect1", property: "x", at: 533 }], kept)).toEqual([]);
   });
 });

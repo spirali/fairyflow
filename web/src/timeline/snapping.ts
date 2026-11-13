@@ -53,3 +53,18 @@ export function snapOffset(input: SnapInput): Snapped {
   }
   return { offset: clamp(roundToFrame(anchor + raw) - anchor), guide: null };
 }
+
+/** A key on a track, as far as replacing goes. */
+export interface TrackKey {
+  element: string;
+  property: string;
+  at: number;
+}
+
+/** The keys not being dragged that dragged keys now sit on, and so would replace on drop
+ * (FR-003). Times are whole milliseconds on the server, so they are compared rounded. */
+export function replacedKeys(moved: TrackKey[], kept: TrackKey[]): TrackKey[] {
+  return kept.filter((k) =>
+    moved.some((m) => m.element === k.element && m.property === k.property && Math.round(m.at) === Math.round(k.at)),
+  );
+}

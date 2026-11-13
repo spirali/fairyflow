@@ -269,6 +269,18 @@ function TracksView({ fromMs, toMs }: { fromMs: number; toMs: number }) {
                 className="relative h-full"
                 data-track-area={`${row.element}:${row.property}`}
               >
+                {drag.view?.replaced
+                  .filter((k) => k.element === row.element && k.property === row.property && shown(k.at))
+                  .map((k) => (
+                    // The key this drop would replace (FR-003): a ring behind the dragged marker.
+                    <span
+                      key={`replaced.${k.at}`}
+                      data-replaced-key={k.at}
+                      aria-hidden
+                      className="pointer-events-none absolute top-1/2 h-[17px] w-[17px] rounded-full border-2 border-danger bg-danger/25"
+                      style={{ left: `${pct(k.at)}%`, transform: "translate(-50%, -50%)" }}
+                    />
+                  ))}
                 {row.keys.filter((info) => shown(info.at)).map((info) => (
                   <KeyMarker
                     key={info.at}

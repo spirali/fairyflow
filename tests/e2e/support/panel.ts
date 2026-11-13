@@ -59,7 +59,11 @@ export async function echoCount(page: Page): Promise<number> {
 /** Selects elements as the console would, through the tree. */
 export async function selectInTree(page: Page, ...ids: string[]): Promise<void> {
   for (const [i, id] of ids.entries()) {
-    await page.locator(`[data-element-row="${id}"]`).click({ modifiers: i ? ["Control"] : [] });
+    const row = page.locator(`[data-element-row="${id}"]`);
+    await row.click({ modifiers: i ? ["Control"] : [] });
+    // Wait for the selection to come back before the next Ctrl+click, which adds to it; a click
+    // made earlier can be computed from a stale selection and drop an element.
+    await expect(row).toHaveAttribute("data-selected", "true");
   }
 }
 

@@ -137,3 +137,18 @@ test("stopping the editor closes the present window", async ({ page }) => {
   await editor.stop();
   await closed;
 });
+
+test("Present reloads a window left without a connection, instead of leaving it blank", async ({ page }) => {
+  await talk(page);
+  const button = page.getByTestId("present-button").getByRole("button").first();
+  const present = await openPresent(page, () => button.click());
+  // The window loses its key (as after a reload without session storage): the page is blank.
+  await present.evaluate(() => sessionStorage.clear());
+  await present.reload();
+  await expect(present.getByTestId("present-canvas")).toHaveCount(0);
+  await expect(present.getByTestId("present-no-key")).toBeVisible();
+  // Presenting again must load the present page afresh in the same window, with its key.
+  await button.click();
+  await expect(present.getByTestId("present-canvas")).toBeVisible();
+  await title(present).toMatch(/^timing · seg \d\/3 — Present$/);
+});

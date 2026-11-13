@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
 import type { KeyPickRow } from "../connection/generated/KeyPickRow";
 import { useEditor } from "../connection/store";
-import { roundToFrame, snapOffset } from "./snapping";
+import { type TrackKey, replacedKeys, roundToFrame, snapOffset } from "./snapping";
 
 /** Pixels the pointer must move before a press becomes a drag. */
 const DRAG_THRESHOLD = 3;
@@ -14,6 +14,8 @@ export interface DragView {
   guide: number | null;
   /** The dragged keys at the times they are shown at now. */
   moved: KeyPickRow[];
+  /** Keys not being dragged that a dragged key sits on, which the drop would replace. */
+  replaced: TrackKey[];
 }
 
 interface Drag {
@@ -25,6 +27,8 @@ interface Drag {
   about: number;
   picks: KeyPickRow[];
   targets: number[];
+  /** The keys not being dragged, as they were when the drag began. */
+  kept: TrackKey[];
   started: boolean;
   pointerId: number;
 }
@@ -63,14 +67,18 @@ export function useKeyDrag(pxPerMs: () => number) {
       const { tracks, geometry } = useEditor.getState();
       const isPicked = (element: string, property: string, at: number) =>
         picks.some((p) => p.element === element && p.property === property && p.at === at);
-      const targets = tracks.flatMap((row) =>
-        row.keys.filter((k) => !isPicked(row.element, row.property, k.at)).map((k) => k.at),
+      // Taken now: while the drag runs, the server's preview leaves out the keys it replaces.
+      const kept = tracks.flatMap((row) =>
+        row.keys
+          .filter((k) => !isPicked(row.element, row.property, k.at))
+          .map((k) => ({ element: row.element, property: row.property, at: k.at })),
       );
+      const targets = kept.map((k) => k.at);
       if (geometry) targets.push(geometry.ms);
       // The pressed marker may be re-rendered as the keys move, so the drag is captured by a
       // container that stays.
       capture.setPointerCapture(event.pointerId);
-      drag.current = { mode, startX: event.clientX, anchor, about, picks, targets, started: false, pointerId: event.pointerId };
+      drag.current = { mode, startX: event.clientX, anchor, about, picks, targets, kept, started: false, pointerId: event.pointerId };
     },
     [],
   );
@@ -116,11 +124,8 @@ export function useKeyDrag(pxPerMs: () => number) {
           frameOnly: event.shiftKey,
         });
         send({ type: "key_gesture_update", by_ms: snapped.offset, factor: null });
-        setView({
-          chip: seconds(snapped.offset),
-          guide: snapped.guide,
-          moved: current.picks.map((p) => ({ ...p, at: p.at + snapped.offset })),
-        });
+        const moved = current.picks.map((p) => ({ ...p, at: p.at + snapped.offset }));
+        setView({ chip: seconds(snapped.offset), guide: snapped.guide, moved, replaced: replacedKeys(moved, current.kept) });
         return;
       }
       // A stretch: the dragged edge lands on a frame, and stays on its own side of the other.
@@ -131,11 +136,8 @@ export function useKeyDrag(pxPerMs: () => number) {
       else edge = Math.min(edge, current.about - frame);
       const factor = (edge - current.about) / span;
       send({ type: "key_gesture_update", by_ms: null, factor });
-      setView({
-        chip: `×${factor.toFixed(2)}`,
-        guide: null,
-        moved: current.picks.map((p) => ({ ...p, at: roundToFrame(current.about + (p.at - current.about) * factor) })),
-      });
+      const moved = current.picks.map((p) => ({ ...p, at: roundToFrame(current.about + (p.at - current.about) * factor) }));
+      setView({ chip: `×${factor.toFixed(2)}`, guide: null, moved, replaced: replacedKeys(moved, current.kept) });
     },
     [pxPerMs],
   );

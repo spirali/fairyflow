@@ -1,6 +1,6 @@
 //! The operation layer: every document change is an `Op` with a computed inverse.
 
-use crate::color::Color;
+use crate::color::ColorRef;
 use crate::coord::Coord;
 use crate::coord::Ratio;
 use crate::eval::ResolvedScene;
@@ -105,7 +105,7 @@ pub enum Op {
     /// Sets a scene's own background, or `None` for the project's.
     SetSceneBackground {
         id: SceneId,
-        background: Option<Color>,
+        background: Option<ColorRef>,
     },
     SetProjectSettings {
         settings: Settings,
@@ -114,6 +114,8 @@ pub enum Op {
 
 #[derive(Debug, Clone, Error, PartialEq, Eq)]
 pub enum OpError {
+    #[error("unknown color \"{0}\" (no such project color)")]
+    UnknownColor(String),
     #[error("no scene with ID {0}")]
     UnknownScene(String),
     #[error("no element with ID {0}")]
@@ -575,7 +577,7 @@ pub fn bake_dependents(scene: &Scene, resolved: &ResolvedScene, removed: &[Eleme
             });
             // A relation's position tracks hold its offset, so keep the motion.
             let slot = |property| {
-                crate::timeline::value_at(scene, e, property, resolved.at)
+                crate::timeline::value_at(scene, e, property, resolved.at, &[])
                     .as_number()
                     .unwrap_or_default()
             };
@@ -647,7 +649,7 @@ fn bake_arrow_end(
     }];
     // The end's tracks held offsets from the target, so keep the motion.
     let slot = |property| {
-        crate::timeline::value_at(scene, e, property, resolved.at)
+        crate::timeline::value_at(scene, e, property, resolved.at, &[])
             .as_number()
             .unwrap_or_default()
     };
@@ -678,7 +680,35 @@ fn bake_arrow_end(
 
 impl Document {
     /// Applies `op` and returns its inverse. On error the document is unchanged.
+    ///
+    /// Every color name in the changed scene (or, for new settings, anywhere) must be a project
+    /// color afterwards (feature 015, R-08).
     pub fn apply(&mut self, op: Op) -> Result<Op, OpError> {
+        let touched = match &op {
+            Op::SetProjectSettings { .. } => None,
+            other => Some(other.scene().cloned()),
+        };
+        let inverse = self.apply_unchecked(op)?;
+        let unknown = match touched {
+            Some(Some(id)) => self
+                .scene(&id)
+                .and_then(|scene| scene.unknown_color(&self.settings.colors)),
+            Some(None) => None,
+            None => self.settings.unknown_color().or_else(|| {
+                self.scenes
+                    .iter()
+                    .find_map(|scene| scene.unknown_color(&self.settings.colors))
+            }),
+        };
+        if let Some(name) = unknown {
+            self.apply_unchecked(inverse)
+                .expect("an op's inverse always applies");
+            return Err(OpError::UnknownColor(name));
+        }
+        Ok(inverse)
+    }
+
+    fn apply_unchecked(&mut self, op: Op) -> Result<Op, OpError> {
         match op {
             Op::InsertElement { .. }
             | Op::RemoveElement { .. }

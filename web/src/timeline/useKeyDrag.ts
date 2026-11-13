@@ -52,6 +52,7 @@ export function useKeyDrag(pxPerMs: () => number) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (useEditor.getState().connection !== "open") return;
       if (event.key === "Escape" && drag.current) {
         event.preventDefault();
         event.stopPropagation();

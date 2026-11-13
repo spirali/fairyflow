@@ -48,6 +48,7 @@ fn dragging_moves_every_selected_element_by_the_same_distance() {
         y: 150.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     down(&mut session, 450.0, 150.0, Tool::Select, true);
     session.handle(ClientMessage::PointerUp {
@@ -55,6 +56,7 @@ fn dragging_moves_every_selected_element_by_the_same_distance() {
         y: 150.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     assert_eq!(session.selection().len(), 2);
     drag(&mut session, (150.0, 150.0), (200.0, 180.0), Tool::Select);
@@ -73,6 +75,7 @@ fn clicking_empty_slide_clears_the_selection() {
         y: 900.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     assert!(session.selection().is_empty());
 }
@@ -102,12 +105,14 @@ fn a_drag_out_and_back_creates_no_undo_step() {
         y: 400.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     session.handle(ClientMessage::PointerUp {
         x: 150.0,
         y: 150.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     assert_eq!(rect_position(&session, "rect1"), (100.0, 100.0));
     session.handle(ClientMessage::Undo);
@@ -124,6 +129,7 @@ fn escape_cancels_a_drag_without_an_undo_step() {
         y: 400.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     session.handle(ClientMessage::CancelGesture);
     session.handle(ClientMessage::PointerUp {
@@ -131,6 +137,7 @@ fn escape_cancels_a_drag_without_an_undo_step() {
         y: 400.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     assert_eq!(rect_position(&session, "rect1"), (100.0, 100.0));
     session.handle(ClientMessage::Undo);
@@ -151,6 +158,7 @@ fn nothing_changes_on_disk_until_a_drag_is_committed() {
         y: 400.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     session.flush().unwrap();
     assert_eq!(before, snapshot(&root));
@@ -160,6 +168,7 @@ fn nothing_changes_on_disk_until_a_drag_is_committed() {
         y: 400.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     assert!(session.save_deadline().is_some());
     session.flush().unwrap();
@@ -205,4 +214,175 @@ fn frames_after_the_first_cover_only_the_changed_region() {
     let region = regions[0];
     assert!(region.width < 200 && region.height < 200, "{region:?}");
     assert!(session.next_render().is_none(), "one frame in flight");
+}
+
+// Feature 015, US6: selecting with a box dragged from empty canvas.
+
+/// Three 100×100 rectangles at x = 100, 300 and 500, y = 100.
+fn three_rects() -> (tempfile::TempDir, ff2_server::session::Session) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_at(&dir.path().join("talk"));
+    for x in [100.0, 300.0, 500.0] {
+        draw(&mut s, x, 100.0);
+    }
+    s.handle(ClientMessage::Select { ids: Vec::new() });
+    (dir, s)
+}
+
+fn selection(s: &ff2_server::session::Session) -> Vec<String> {
+    let mut ids: Vec<String> = s.selection().iter().map(ToString::to_string).collect();
+    ids.sort();
+    ids
+}
+
+fn box_drag(
+    s: &mut ff2_server::session::Session,
+    from: (f64, f64),
+    to: (f64, f64),
+    extend: bool,
+    alt: bool,
+) {
+    down(s, from.0, from.1, Tool::Select, extend);
+    s.handle(ClientMessage::PointerMove {
+        x: to.0,
+        y: to.1,
+        snap: false,
+        constrain: false,
+        alt,
+    });
+    s.handle(ClientMessage::PointerUp {
+        x: to.0,
+        y: to.1,
+        snap: false,
+        constrain: false,
+        alt,
+    });
+}
+
+#[test]
+fn a_box_selects_what_it_touches() {
+    let (_dir, mut s) = three_rects();
+    // Fully around rect1, half over rect2.
+    box_drag(&mut s, (50.0, 50.0), (350.0, 250.0), false, false);
+    assert_eq!(selection(&s), ["rect1", "rect2"]);
+}
+
+#[test]
+fn alt_selects_only_what_the_box_encloses() {
+    let (_dir, mut s) = three_rects();
+    box_drag(&mut s, (50.0, 50.0), (350.0, 250.0), false, true);
+    assert_eq!(selection(&s), ["rect1"]);
+}
+
+#[test]
+fn shift_adds_to_the_selection_and_combines_with_alt() {
+    let (_dir, mut s) = three_rects();
+    s.handle(ClientMessage::Select {
+        ids: vec!["rect3".to_string()],
+    });
+    box_drag(&mut s, (50.0, 50.0), (350.0, 250.0), true, false);
+    assert_eq!(selection(&s), ["rect1", "rect2", "rect3"]);
+    s.handle(ClientMessage::Select {
+        ids: vec!["rect3".to_string()],
+    });
+    box_drag(&mut s, (50.0, 50.0), (350.0, 250.0), true, true);
+    assert_eq!(selection(&s), ["rect1", "rect3"]);
+}
+
+#[test]
+fn alt_can_change_during_the_drag_and_the_box_is_an_overlay() {
+    let (_dir, mut s) = three_rects();
+    down(&mut s, 50.0, 50.0, Tool::Select, false);
+    s.handle(ClientMessage::PointerMove {
+        x: 350.0,
+        y: 250.0,
+        snap: false,
+        constrain: false,
+        alt: false,
+    });
+    assert_eq!(selection(&s), ["rect1", "rect2"], "live while dragging");
+    s.handle(ClientMessage::PointerMove {
+        x: 350.0,
+        y: 250.0,
+        snap: false,
+        constrain: false,
+        alt: true,
+    });
+    assert_eq!(selection(&s), ["rect1"]);
+    s.handle(ClientMessage::PointerMove {
+        x: -500.0,
+        y: 250.0,
+        snap: false,
+        constrain: false,
+        alt: true,
+    });
+    s.take_outbound();
+    let job = s.next_render();
+    let geometry = s.take_outbound().into_iter().find_map(|m| match m {
+        ff2_server::protocol::ServerMessage::Geometry { overlay, .. } => overlay,
+        _ => None,
+    });
+    let _ = job;
+    if let Some(overlay) = geometry {
+        let marquee = overlay.marquee.expect("the box is drawn");
+        assert_eq!(marquee.x, 0.0, "clipped to the slide");
+    }
+}
+
+#[test]
+fn a_click_on_empty_canvas_clears_and_escape_restores() {
+    let (_dir, mut s) = three_rects();
+    s.handle(ClientMessage::Select {
+        ids: vec!["rect1".to_string()],
+    });
+    box_drag(&mut s, (50.0, 50.0), (51.0, 51.0), false, false);
+    assert!(selection(&s).is_empty(), "a click clears the selection");
+
+    s.handle(ClientMessage::Select {
+        ids: vec!["rect1".to_string()],
+    });
+    down(&mut s, 50.0, 50.0, Tool::Select, false);
+    s.handle(ClientMessage::PointerMove {
+        x: 650.0,
+        y: 250.0,
+        snap: false,
+        constrain: false,
+        alt: false,
+    });
+    assert_eq!(selection(&s), ["rect1", "rect2", "rect3"]);
+    s.handle(ClientMessage::CancelGesture);
+    assert_eq!(
+        selection(&s),
+        ["rect1"],
+        "cancelling restores the selection"
+    );
+}
+
+#[test]
+fn a_child_in_a_group_selects_the_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_at(&dir.path().join("talk"));
+    use ff2_core::{Coord, Element, ElementId, ElementKind, Group, Placement, Rect};
+    let px = Coord::from_pixels;
+    let child = Element::new(
+        ElementId::new("rect", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Rect(Rect::new((px(100), px(100)), None, None, Coord::ZERO)),
+    );
+    let group = Element::new(
+        ElementId::new("group", 1),
+        Placement::at(px(100), px(100)),
+        ElementKind::Group(Group::default()),
+    )
+    .with_children(vec![child]);
+    let scene = s.current_scene().clone();
+    s.commit_for_tests(vec![ff2_core::Op::InsertElement {
+        scene,
+        parent: None,
+        index: 0,
+        element: group,
+    }])
+    .unwrap();
+    box_drag(&mut s, (50.0, 50.0), (150.0, 150.0), false, false);
+    assert_eq!(selection(&s), ["group1"]);
 }

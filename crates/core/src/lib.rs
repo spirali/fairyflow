@@ -12,6 +12,7 @@ pub mod layout;
 pub mod markup;
 pub mod model;
 pub mod op;
+pub mod palette;
 pub mod path_end;
 pub mod shape;
 pub mod timeline;
@@ -19,7 +20,7 @@ pub mod track;
 pub mod transaction;
 pub mod working;
 
-pub use color::Color;
+pub use color::{Color, ColorRef};
 pub use coord::{Coord, Ratio};
 pub use eval::{
     Affine, Bounds, Diagnostic, Measurer, NullMeasurer, PathEnds, ResolvedElement, ResolvedKind,
@@ -29,9 +30,9 @@ pub use history::History;
 pub use ids::{ElementId, IdAllocator, SceneId, SegmentId};
 pub use key_edit::{KeyEdit, KeyEditResult, KeyPick};
 pub use model::{
-    Anchor, Code, Defaults, Direction, Document, Element, ElementKind, Ellipse, Group, Image,
-    Length, Lifetime, Part, Path, Placement, Rect, Reference, Relative, Scene, Segment, Settings,
-    Stroke, Text, Transform,
+    Anchor, Code, Defaults, Direction, Document, Element, ElementKind, Ellipse, FontSettings,
+    Group, Image, Length, Lifetime, Part, Path, Placement, Rect, Reference, Relative, Scene,
+    Segment, Settings, Stroke, StyleDefaults, Text, TextStyle, Transform,
 };
 pub use op::{Op, OpError, bake_dependents};
 pub use path_end::{Head, HeadStyle, PathEnd};

@@ -1,7 +1,7 @@
 //! What the properties panel shows (research R-03): a projection of the selection built from
 //! the document and the evaluated scene, so the browser keeps no scene model.
 
-use crate::panel::{color_text, parent_content_size, parent_of};
+use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
     ChildPlacement, ChildRow, Fade, GroupView, KindCount, LifetimeView, MultiView, PanelTab,
     PanelView, PositionView, PropertyRow, RelationError, RelationView, RowState, RowValue,
@@ -23,6 +23,8 @@ pub struct PanelInput<'a> {
     pub resolution: (f64, f64),
     pub playing: bool,
     pub busy: bool,
+    /// The project colors, for showing named colors and sampling transitions between them.
+    pub colors: &'a [(String, ff2_core::Color)],
 }
 
 const FIXED_ANCHORS: [&str; 10] = [
@@ -75,14 +77,26 @@ impl Ctx<'_> {
     }
 
     fn number(&self, element: &Element, property: Property) -> f64 {
-        value_at(self.scene(), element, property, self.at())
-            .as_number()
-            .unwrap_or_default()
+        value_at(
+            self.scene(),
+            element,
+            property,
+            self.at(),
+            self.input.colors,
+        )
+        .as_number()
+        .unwrap_or_default()
     }
 
     fn color(&self, element: &Element, property: Property) -> Option<String> {
-        match value_at(self.scene(), element, property, self.at()) {
-            Value::Color(color) => Some(color_text(color)),
+        match value_at(
+            self.scene(),
+            element,
+            property,
+            self.at(),
+            self.input.colors,
+        ) {
+            Value::Color(color) => Some(color_ref_text(&color)),
             _ => None,
         }
     }
@@ -125,6 +139,7 @@ fn row(member: &str, label: &str, section: &str, value: RowValue) -> PropertyRow
         editable: true,
         optional: false,
         units: Vec::new(),
+        problem: None,
     }
 }
 
@@ -226,6 +241,40 @@ fn head_row(member: &str, label: &str, head: ff2_core::Head) -> PropertyRow {
             size: round2(head.size.to_f64()),
         },
     )
+}
+
+/// The style rows of a text or code element: every value concrete (feature 015, FR-001).
+fn style_rows(ctx: &Ctx<'_>, element: &Element, style: &ff2_core::TextStyle) -> Vec<PropertyRow> {
+    // A font that was not found is shown at the font field (feature 015, FR-016).
+    let mut font = text_row("font", Some(&style.font), "");
+    font.problem = ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
+        Diagnostic::MissingFont {
+            element: Some(id),
+            font: name,
+        } if id == element.id() && *name == style.font => Some(d.to_string()),
+        _ => None,
+    });
+    vec![
+        font,
+        number_row("size", "size", "appearance", style.size.to_f64()),
+        number_row("weight", "weight", "appearance", f64::from(style.weight)),
+        row(
+            "italic",
+            "italic",
+            "appearance",
+            RowValue::Bool {
+                value: style.italic,
+            },
+        ),
+        row(
+            "color",
+            "color",
+            "appearance",
+            RowValue::Color {
+                value: color_ref_text(&style.color),
+            },
+        ),
+    ]
 }
 
 fn text_row(member: &str, value: Option<&str>, default_hint: &str) -> PropertyRow {
@@ -581,48 +630,11 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             }
         }
         ElementKind::Text(text) => {
-            rows.push(text_row("font", text.font(), "project default"));
-            let mut size = row(
-                "size",
-                "size",
-                "appearance",
-                text.size().map_or(RowValue::Off, |s| RowValue::Number {
-                    value: round2(s.to_f64()),
-                }),
-            );
-            if text.size().is_none() {
-                size.hint = Some("project default".into());
-            }
-            rows.push(size);
-            let mut color = row(
-                "color",
-                "color",
-                "appearance",
-                text.color().map_or(RowValue::Off, |c| RowValue::Color {
-                    value: color_text(c),
-                }),
-            );
-            color.optional = true;
-            if text.color().is_none() {
-                color.hint = Some("project default".into());
-            }
-            rows.push(color);
+            rows.extend(style_rows(ctx, element, &text.style()));
         }
         ElementKind::Code(code) => {
-            rows.push(text_row("font", code.font(), "project default"));
-            let mut size = row(
-                "size",
-                "size",
-                "appearance",
-                code.size().map_or(RowValue::Off, |s| RowValue::Number {
-                    value: round2(s.to_f64()),
-                }),
-            );
-            if code.size().is_none() {
-                size.hint = Some("project default".into());
-            }
-            rows.push(size);
-            rows.push(text_row("theme", code.theme(), "project default"));
+            rows.extend(style_rows(ctx, element, &code.style()));
+            rows.push(text_row("theme", Some(code.theme()), ""));
             // "language" does not fit the 52 px label column (feature 012 review).
             let mut language = text_row("language", Some(code.language()), "");
             language.label = "lang".to_string();
@@ -793,7 +805,7 @@ fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
         ("path", ElementKind::Image(_)) => PanelTab::Image,
         (
             "fill" | "stroke" | "corner_radius" | "closed" | "start_head" | "end_head"
-            | "start_gap" | "end_gap" | "font" | "color" | "theme",
+            | "start_gap" | "end_gap" | "font" | "color" | "theme" | "weight" | "italic",
             _,
         ) => PanelTab::Style,
         ("size", ElementKind::Text(_) | ElementKind::Code(_)) => PanelTab::Style,

@@ -8,8 +8,12 @@ ROWS = {
         "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end", "start_gap",
         "scale", "rotation", "opacity", "pivot",
     ],
-    "text": ["x", "y", "font", "size", "color", "scale", "rotation", "opacity", "pivot"],
-    "code": ["x", "y", "font", "size", "theme", "language", "scale", "rotation", "opacity", "pivot"],
+    # Feature 015: text and code show their whole style.
+    "text": ["x", "y", "font", "size", "weight", "italic", "color", "scale", "rotation", "opacity", "pivot"],
+    "code": [
+        "x", "y", "font", "size", "weight", "italic", "color", "theme", "language",
+        "scale", "rotation", "opacity", "pivot",
+    ],
     "path": [
         "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end", "start_gap",
         "scale", "rotation", "opacity", "pivot",

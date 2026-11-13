@@ -6,7 +6,8 @@ use crate::migrate::migrate_scene;
 use crate::random::new_scene_id;
 use crate::scene_files::ProjectFiles;
 use ff2_core::format::{SCHEMA_VERSION, scene_from_value, write_scene};
-use ff2_core::{Document, Scene, SceneId, Settings};
+use ff2_core::model::Defaults;
+use ff2_core::{Color, Document, Scene, SceneId, Settings};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -32,6 +33,8 @@ pub enum ProjectError {
 pub struct LoadedProject {
     pub document: Document,
     pub files: ProjectFiles,
+    /// Manifest values that could not be used and fell back on their own (feature 015).
+    pub problems: Vec<String>,
 }
 
 fn invalid(file: &Path, reason: impl ToString) -> ProjectError {
@@ -52,8 +55,14 @@ pub fn scene_path(root: &Path, name: &str) -> PathBuf {
     root.join(SCENES_DIR).join(format!("{name}.json"))
 }
 
-/// Parses the text of a scene file at any supported version.
-pub fn parse_scene_file(path: &Path, name: &str, text: &str) -> Result<Scene, ProjectError> {
+/// Parses the text of a scene file at any supported version. `defaults` are the project's,
+/// which older text and code elements are migrated with.
+pub fn parse_scene_file(
+    path: &Path,
+    name: &str,
+    text: &str,
+    defaults: &Defaults,
+) -> Result<Scene, ProjectError> {
     let mut value: serde_json::Value = serde_json::from_str(text).map_err(|e| invalid(path, e))?;
     let found = value
         .get("schema_version")
@@ -65,16 +74,19 @@ pub fn parse_scene_file(path: &Path, name: &str, text: &str) -> Result<Scene, Pr
             found,
         });
     }
-    migrate_scene(&mut value, found as u32).map_err(|e| invalid(path, e))?;
+    migrate_scene(&mut value, found as u32, defaults).map_err(|e| invalid(path, e))?;
     scene_from_value(name, value).map_err(|e| invalid(path, e))
 }
 
-/// Parses manifest text, checking its version.
+/// Parses manifest text, checking its version. `previous` are the project colors before this
+/// version of the file (empty when opening).
 pub fn parse_manifest_file(
     path: &Path,
     text: &str,
+    previous: &[(String, Color)],
 ) -> Result<(DocumentMut, ManifestData), ProjectError> {
-    let (document, data) = manifest::parse(text).map_err(|e| invalid(path, e))?;
+    let (document, data) =
+        manifest::parse_with_previous(text, previous).map_err(|e| invalid(path, e))?;
     if data.schema_version > SCHEMA_VERSION {
         return Err(ProjectError::TooNew {
             file: path.to_path_buf(),
@@ -131,7 +143,7 @@ pub fn open_or_create(root: &Path) -> Result<LoadedProject, ProjectError> {
         create_project(root)?;
     }
     let text = fs::read_to_string(&manifest_path).map_err(|e| io_error(&manifest_path, e))?;
-    let (toml, data) = parse_manifest_file(&manifest_path, &text)?;
+    let (toml, data) = parse_manifest_file(&manifest_path, &text, &[])?;
 
     let mut last_written: HashMap<PathBuf, Vec<u8>> = HashMap::new();
     last_written.insert(manifest_path.clone(), text.into_bytes());
@@ -145,7 +157,7 @@ pub fn open_or_create(root: &Path) -> Result<LoadedProject, ProjectError> {
             _ => io_error(&path, e),
         })?;
         let text = std::str::from_utf8(&bytes).map_err(|e| invalid(&path, e))?;
-        let scene = parse_scene_file(&path, name, text)?;
+        let scene = parse_scene_file(&path, name, text, &data.settings.defaults)?;
         if let Some(other) = id_owner.insert(scene.id().clone(), name.clone()) {
             return Err(invalid(
                 &path,
@@ -165,5 +177,9 @@ pub fn open_or_create(root: &Path) -> Result<LoadedProject, ProjectError> {
         &document,
         last_written,
     );
-    Ok(LoadedProject { document, files })
+    Ok(LoadedProject {
+        document,
+        files,
+        problems: data.problems,
+    })
 }

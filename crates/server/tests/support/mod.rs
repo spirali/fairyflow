@@ -39,12 +39,14 @@ pub fn drag(session: &mut Session, from: (f64, f64), to: (f64, f64), tool: Tool)
         y: to.1,
         snap: false,
         constrain: false,
+        alt: false,
     });
     session.handle(ClientMessage::PointerUp {
         x: to.0,
         y: to.1,
         snap: false,
         constrain: false,
+        alt: false,
     });
 }
 

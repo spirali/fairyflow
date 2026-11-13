@@ -106,7 +106,7 @@ fn the_step_maps_alignment_per_axis_and_drops_defaults() {
             ]}
         ]
     });
-    migrate_scene(&mut value, 3).unwrap();
+    migrate_scene(&mut value, 3, &ff2_core::Defaults::default()).unwrap();
     let outer = &value["elements"][0];
     assert_eq!(outer["kind"], "group");
     assert_eq!(outer["align"], serde_json::json!([0.5, 1.0]));

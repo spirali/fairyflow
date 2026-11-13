@@ -4,6 +4,7 @@
 //! Every edit becomes `Op::SetTrack` ops, one per track it changes, so undo,
 //! echo and validation work as for any other track change.
 
+use crate::color::Color;
 use crate::ids::{ElementId, SegmentId};
 use crate::model::Scene;
 use crate::op::{Op, OpError};
@@ -135,7 +136,13 @@ fn finish(
 
 /// Turns an edit of existing keys into ops. Nothing is changed if any pick does
 /// not name an existing key. An edit that changes nothing gives no ops.
-pub fn apply(scene: &Scene, picks: &[KeyPick], edit: &KeyEdit) -> Result<KeyEditResult, OpError> {
+/// `colors` are the project colors, for keys added in the middle of a color transition.
+pub fn apply(
+    scene: &Scene,
+    colors: &[(String, Color)],
+    picks: &[KeyPick],
+    edit: &KeyEdit,
+) -> Result<KeyEditResult, OpError> {
     if let KeyEdit::AddHere {
         element,
         property,
@@ -144,7 +151,7 @@ pub fn apply(scene: &Scene, picks: &[KeyPick], edit: &KeyEdit) -> Result<KeyEdit
         ease,
     } = edit
     {
-        return add_here(scene, element, *property, segment, *at, *ease);
+        return add_here(scene, colors, element, *property, segment, *at, *ease);
     }
     if let KeyEdit::HoldHere {
         element,
@@ -287,6 +294,7 @@ fn retime(
 
 fn add_here(
     scene: &Scene,
+    colors: &[(String, Color)],
     id: &ElementId,
     property: Property,
     segment: &SegmentId,
@@ -304,7 +312,7 @@ fn add_here(
     }
     let index = segment_index(scene, segment)?;
     let at = round_to_frame(f64::from(at));
-    let value = value_at(scene, element, property, (index, f64::from(at)));
+    let value = value_at(scene, element, property, (index, f64::from(at)), colors);
     let old: Track = element
         .track(property)
         .map(<[Key]>::to_vec)

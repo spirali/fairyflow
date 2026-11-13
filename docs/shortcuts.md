@@ -15,6 +15,9 @@ icon: lucide/keyboard
 | A tool's key twice, or Shift+click its button | Keep the tool after each element (Esc or V releases it) |
 | Shift while drawing | Square, circle, or a line at 45° steps |
 | Shift while dragging over a row or column | Drop on top instead of into it |
+| Drag from an empty part of the slide | Select everything the box touches |
+| Alt while dragging a box | Select only what lies fully inside the box |
+| Shift while dragging a box | Add to the selection |
 | Ctrl+G | Group menu: Group, Wrap in column, Wrap in row, Arrange in grid |
 | Ctrl+K | Commands: the tools and layout actions by their console names |
 | Delete | Delete the selection, or the scene when the scene list is focused. In the node tool, delete the selected nodes |

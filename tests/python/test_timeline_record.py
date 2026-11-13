@@ -98,7 +98,7 @@ def test_with_record_off_a_drag_between_keys_shifts_the_track(box):
     box.send(type="pointer_down", x=80, y=150, tool="select", extend=False, keep_relation=False)
     box.send(type="pointer_move", x=102, y=150)
     hint = box.wait_for("edit_hint")
-    assert "shifts all 2 keyframes +22" in hint["text"]
+    assert "(2 keyframes) by +22" in hint["text"]
     box.send(type="pointer_up", x=102, y=150)
     box.wait_for("console_line")
     assert box.value("[k[2] for k in r.keys('x')]") == "[22, 122]"

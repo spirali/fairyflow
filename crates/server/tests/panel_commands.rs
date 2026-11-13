@@ -283,3 +283,143 @@ fn a_change_while_a_command_runs_is_refused_with_the_busy_message() {
     let error = command(&mut s, &["rect1"], set("w", EditValue::Number(300.0))).unwrap_err();
     assert_eq!(error, ff2_server::console::BUSY);
 }
+
+fn add_text(session: &mut Session) {
+    use ff2_core::{Coord, Element, ElementId, ElementKind, Placement, Text, TextStyle};
+    let scene = session.current_scene().clone();
+    session
+        .commit_for_tests(vec![Op::InsertElement {
+            scene,
+            parent: None,
+            index: 0,
+            element: Element::new(
+                ElementId::new("text", 1),
+                Placement::at(Coord::from_pixels(10), Coord::from_pixels(10)),
+                ElementKind::Text(Text::new("hi", TextStyle::builtin_text())),
+            ),
+        }])
+        .unwrap();
+}
+
+#[test]
+fn weight_and_italic_become_their_console_commands() {
+    let (_dir, mut s) = setup();
+    add_text(&mut s);
+    for (change, expected) in [
+        (
+            set("weight", EditValue::Number(800.0)),
+            "text1.weight = 800",
+        ),
+        (
+            set("weight", EditValue::Text("bold".into())),
+            "text1.weight = \"bold\"",
+        ),
+        (set("italic", EditValue::Bool(true)), "text1.italic = True"),
+    ] {
+        assert_eq!(
+            command(&mut s, &["text1"], change),
+            Ok(expected.to_string())
+        );
+        finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    }
+    assert!(command(&mut s, &["text1"], set("weight", EditValue::Number(1001.0))).is_err());
+}
+
+#[test]
+fn clearing_a_style_member_is_refused_at_the_field() {
+    let (_dir, mut s) = setup();
+    add_text(&mut s);
+    for member in ["font", "size", "color", "weight"] {
+        assert!(
+            command(
+                &mut s,
+                &["text1"],
+                set(member, EditValue::Text(String::new()))
+            )
+            .is_err(),
+            "{member}"
+        );
+        assert!(
+            command(&mut s, &["text1"], set(member, EditValue::Null(None))).is_err(),
+            "{member}"
+        );
+    }
+}
+
+/// The text with another font, as the console would change it.
+fn with_font(session: &Session, font: &str) -> Op {
+    use ff2_core::{ElementId, ElementKind, TextStyle};
+    let id = ElementId::parse("text1").unwrap();
+    let scene = session.document().scene(session.current_scene()).unwrap();
+    let ElementKind::Text(text) = scene.element(&id).unwrap().kind() else {
+        panic!("text1 is a text")
+    };
+    let style = TextStyle {
+        font: font.to_string(),
+        ..text.style()
+    };
+    Op::SetElementKind {
+        scene: session.current_scene().clone(),
+        id,
+        kind: ElementKind::Text(ff2_core::Text::new(text.markup(), style)),
+    }
+}
+
+fn font_warnings(session: &mut Session) -> Vec<String> {
+    session.handle(ClientMessage::Viewport {
+        width: 960.0,
+        height: 540.0,
+        dpr: 1.0,
+    });
+    while session.next_render().is_some() {}
+    session
+        .take_outbound()
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMessage::Notice { text, .. } if text.contains("Nonexistent") => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_missing_font_typed_in_the_panel_is_not_a_notice() {
+    let (_dir, mut s) = setup();
+    add_text(&mut s);
+    command(
+        &mut s,
+        &["text1"],
+        set("font", EditValue::Text("Nonexistent Sans".into())),
+    )
+    .unwrap();
+    let op = with_font(&s, "Nonexistent Sans");
+    finish(&mut s, CommandStatus::Ok, vec![op], None);
+    assert!(
+        font_warnings(&mut s).is_empty(),
+        "shown at the field instead (FR-016)"
+    );
+}
+
+#[test]
+fn a_missing_font_set_from_the_console_is_a_notice() {
+    let (_dir, mut s) = setup();
+    add_text(&mut s);
+    let op = with_font(&s, "Nonexistent Sans");
+    s.commit_for_tests(vec![op]).unwrap();
+    assert_eq!(font_warnings(&mut s).len(), 1);
+}
+
+#[test]
+fn a_ping_is_answered_by_the_session_even_while_a_command_runs() {
+    let (_dir, mut s) = setup();
+    add_text(&mut s);
+    command(&mut s, &["text1"], set("weight", EditValue::Number(800.0))).unwrap();
+    s.take_outbound();
+    s.handle(ClientMessage::Ping);
+    assert!(
+        s.take_outbound()
+            .iter()
+            .any(|m| matches!(m, ServerMessage::Pong)),
+        "the heartbeat does not wait for the console (R-15)"
+    );
+}

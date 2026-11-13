@@ -7,7 +7,6 @@ use parley::FontContext;
 use parley::fontique::{
     Blob, Collection, CollectionOptions, GenericFamily, SourceCache, SourceCacheOptions,
 };
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use syntect::highlighting::ThemeSet;
@@ -129,22 +128,42 @@ impl RenderContext {
     /// Map CSS generic family names to specific fonts via fontique's shared collection.
     /// Only entries present in `aliases` are overridden; unmentioned generic families
     /// continue to use fontique's system defaults.
-    pub fn set_font_aliases(&self, aliases: &HashMap<String, String>) {
+    ///
+    /// Returns the aliases that could not be set, as (generic name, font), so the caller can
+    /// tell the author.
+    pub fn set_font_aliases<'a>(
+        &self,
+        aliases: impl IntoIterator<Item = (&'a String, &'a String)>,
+    ) -> Vec<(String, String)> {
         let mut font_cx = self.font_cx.lock().unwrap();
+        let mut unresolved = Vec::new();
         for (css_name, font_name) in aliases {
-            let Some(generic) = GenericFamily::parse(css_name) else {
-                tracing::warn!("font-aliases: unknown generic family '{css_name}'");
-                continue;
-            };
-            match font_cx.collection.family_by_name(font_name) {
-                Some(family) => {
+            let family =
+                GenericFamily::parse(css_name).zip(font_cx.collection.family_by_name(font_name));
+            match family {
+                Some((generic, family)) => {
                     font_cx
                         .collection
                         .set_generic_families(generic, std::iter::once(family.id()));
                 }
-                None => tracing::warn!("font-aliases: font not found '{font_name}'"),
+                None => unresolved.push((css_name.clone(), font_name.clone())),
             }
         }
+        unresolved
+    }
+
+    /// A context for a project: fonts from its font folders (relative to `root`), then its
+    /// generic-family aliases (feature 015, R-12). Also returns the aliases that could not be set.
+    pub fn for_project(
+        root: &std::path::Path,
+        fonts: &ff2_core::FontSettings,
+        system_fonts: bool,
+    ) -> (RenderContext, Vec<(String, String)>) {
+        let dirs: Vec<PathBuf> = fonts.paths.iter().map(|path| root.join(path)).collect();
+        let context = RenderContext::new(&dirs, system_fonts);
+        context.set_project_root(root.to_path_buf());
+        let unresolved = context.set_font_aliases(&fonts.aliases);
+        (context, unresolved)
     }
 
     /// Load all font files found (recursively) in the given directories into

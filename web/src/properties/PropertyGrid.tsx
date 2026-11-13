@@ -105,7 +105,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
         </div>
       );
     case "text":
-      return <TextField targets={targets} member={row.member} value={v.value} />;
+      return <TextField targets={targets} member={row.member} value={v.value} problem={row.problem} />;
     case "choice":
       return (
         <ChoiceField targets={targets} member={row.member} value={v.value} options={v.options} editable={editable} />
@@ -139,18 +139,6 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
       );
     case "off":
       if (row.member === "pivot") return <span className="text-[12px] text-neutral-500">center</span>;
-      if (row.member === "font" || row.member === "theme" || row.member === "size")
-        return row.member === "size" ? (
-          <NumberField
-            targets={targets}
-            member="size"
-            value={null}
-            placeholder={row.hint ?? ""}
-            editable={editable}
-          />
-        ) : (
-          <TextField targets={targets} member={row.member} value="" placeholder={row.hint ?? ""} />
-        );
       return <span className="text-[12px] text-neutral-500">none</span>;
   }
 }

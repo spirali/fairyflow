@@ -11,6 +11,7 @@ import type { KeyPickRow } from "./KeyPickRow";
 import type { NoticeAction } from "./NoticeAction";
 import type { NoticeLevel } from "./NoticeLevel";
 import type { Overlay } from "./Overlay";
+import type { PaletteEntry } from "./PaletteEntry";
 import type { PanelView } from "./PanelView";
 import type { Problem } from "./Problem";
 import type { ProjectFile } from "./ProjectFile";
@@ -24,7 +25,11 @@ export type ServerMessage = { "type": "project_file", file: ProjectFile, text: s
 /**
  * The path or arrow in node editing, if any.
  */
-node_edit: string | null, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, overlay: Overlay | null, } | { "type": "notice", level: NoticeLevel, text: string, action: NoticeAction | null, } | { "type": "refused", request: string, reason: string, } | { "type": "session_replaced" } | { "type": "console_line", kind: ConsoleLineKind, text: string, } | { "type": "console_state", state: ConsoleStateName, } | { "type": "console_finished", ok: boolean, } | { "type": "console_preview", bounds: Array<ElementBounds>, } | { "type": "console_completions", from: number, items: Array<string>, } | { "type": "console_history", scene: string, entries: Array<string>, } | { "type": "prologue_question", path: string, } | { "type": "hit_result", id: string | null, 
+node_edit: string | null, 
+/**
+ * The project colors in file order, as `#rrggbbaa` (feature 015).
+ */
+palette: Array<PaletteEntry>, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, overlay: Overlay | null, } | { "type": "notice", level: NoticeLevel, text: string, action: NoticeAction | null, } | { "type": "refused", request: string, reason: string, } | { "type": "session_replaced" } | { "type": "pong" } | { "type": "console_line", kind: ConsoleLineKind, text: string, } | { "type": "console_state", state: ConsoleStateName, } | { "type": "console_finished", ok: boolean, } | { "type": "console_preview", bounds: Array<ElementBounds>, } | { "type": "console_completions", from: number, items: Array<string>, } | { "type": "console_history", scene: string, entries: Array<string>, } | { "type": "prologue_question", path: string, } | { "type": "hit_result", id: string | null, 
 /**
  * When picking: the tag or code line under the pointer, as a console expression
  * such as `code1.tag("ret")` or `code1.line(3)`.

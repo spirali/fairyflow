@@ -45,12 +45,14 @@ fn drag_with(
         y: to.1,
         snap,
         constrain: false,
+        alt: false,
     });
     session.handle(ClientMessage::PointerUp {
         x: to.0,
         y: to.1,
         snap,
         constrain: false,
+        alt: false,
     });
 }
 

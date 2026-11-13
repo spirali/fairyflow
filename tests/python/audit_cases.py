@@ -277,6 +277,8 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Element.theme=": [("snippet.theme = {bad}", None, OPTIONAL_TEXT)],
     "Element.language=": [("snippet.language = {bad}", None, TEXT)],
     "Element.size=": [("snippet.size = {bad}", None, ['"abc"', "True", "-5", "0"])],
+    "Element.weight=": [("words.weight = {bad}", None, ['"heavy"', "True", "0", "1001", "None"])],
+    "Element.italic=": [("words.italic = {bad}", None, ['"yes"', "1", "None"])],
     "Element.source=": [("snippet.source = {bad}", None, TEXT)],
     "Element.markup=": [("words.markup = {bad}", None, TEXT)],
     "Element.color=": [("words.color = {bad}", None, OPTIONAL_COLOR)],
@@ -400,6 +402,10 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     # ---- collections ----
     "Collection.__getitem__()": [("scene.elements[{bad}]", "index", ['"a"', "None", "999"])],
     "Collection.align()": [("scene.pick('box', 'other').align({bad})", "edge", ['"diagonal"', "42"])],
+    "Collection.align_to()": [
+        ("scene.pick('box', 'other').align_to(x={bad})", "x", ['"abc"', "True", "[1]"]),
+        ("scene.pick('box', 'other').align_to(x=0.5, to={bad})", "to", ["42", '"box"']),
+    ],
     "Collection.center_on_slide()": [
         ("scene.pick('box', 'other').center_on_slide(keep={bad})", "keep", ['"yes"', "1", "None"]),
     ],

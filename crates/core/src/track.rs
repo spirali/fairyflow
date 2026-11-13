@@ -1,6 +1,6 @@
 //! Keyframes: how a property changes over a scene's segments.
 
-use crate::color::Color;
+use crate::color::{Color, ColorRef};
 use crate::coord::Ratio;
 use crate::ids::SegmentId;
 use crate::model::ElementKind;
@@ -152,7 +152,7 @@ impl Ease {
 #[serde(untagged)]
 pub enum Value {
     Number(Ratio),
-    Color(Color),
+    Color(ColorRef),
     Shape(Arc<Shape>),
 }
 
@@ -164,9 +164,9 @@ impl Value {
         }
     }
 
-    pub fn as_color(&self) -> Option<Color> {
+    pub fn as_color(&self) -> Option<&ColorRef> {
         match self {
-            Value::Color(c) => Some(*c),
+            Value::Color(c) => Some(c),
             _ => None,
         }
     }
@@ -218,24 +218,27 @@ pub(crate) fn validate_track(
     Ok(())
 }
 
-fn blend(a: &Value, b: &Value, u: f64) -> Value {
+fn blend(a: &Value, b: &Value, u: f64, colors: &[(String, Color)]) -> Value {
     match (a, b) {
         (Value::Shape(a), Value::Shape(b)) => Value::Shape(Arc::new(a.blend(b, u))),
         (Value::Number(a), Value::Number(b)) => {
             let value = a.to_f64() + (b.to_f64() - a.to_f64()) * u;
             Value::Number(Ratio::from_f64(value).unwrap_or(*a))
         }
+        (Value::Color(a), Value::Color(b)) if a == b => Value::Color(a.clone()),
         (Value::Color(a), Value::Color(b)) => {
-            let (from, to) = (a.rgba8(), b.rgba8());
+            // Project colors take their current values (feature 015).
+            let resolve = |c: &ColorRef| c.resolve(colors).unwrap_or(crate::model::UNKNOWN_COLOR);
+            let (from, to) = (resolve(a).rgba8(), resolve(b).rgba8());
             let channel = |i: usize| {
                 (f64::from(from[i]) + (f64::from(to[i]) - f64::from(from[i])) * u).round() as u8
             };
-            Value::Color(Color::from_rgba8(
+            Value::Color(ColorRef::Literal(Color::from_rgba8(
                 channel(0),
                 channel(1),
                 channel(2),
                 channel(3),
-            ))
+            )))
         }
         _ => a.clone(),
     }
@@ -250,6 +253,7 @@ pub(crate) fn sample(
     order: &SegmentOrder<'_>,
     segment: usize,
     t: f64,
+    colors: &[(String, Color)],
 ) -> Option<Value> {
     let index_of = |key: &Key| order.get(&key.seg).copied().unwrap_or(0);
     let before = |key: &Key| {
@@ -268,6 +272,7 @@ pub(crate) fn sample(
                 &earlier.v,
                 &later.v,
                 later.ease.apply(u.clamp(0.0, 1.0)),
+                colors,
             ))
         }
         _ => Some(earlier.v.clone()),

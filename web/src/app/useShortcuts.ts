@@ -104,6 +104,8 @@ function startRename(): void {
 export function useShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // While disconnected, shortcuts do nothing; the overlay explains why (FR-027).
+      if (useEditor.getState().connection !== "open") return;
       if (isTyping(event.target)) return;
       const control = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();

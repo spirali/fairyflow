@@ -207,7 +207,7 @@ fn find<'a>(
         .ok_or_else(|| format!("no element with ID {id}"))
 }
 
-fn stroke_of(kind: &ElementKind) -> Option<ff2_core::Stroke> {
+fn stroke_of(kind: &ElementKind) -> Option<&ff2_core::Stroke> {
     match kind {
         ElementKind::Rect(r) => r.stroke(),
         ElementKind::Ellipse(e) => e.stroke(),
@@ -218,11 +218,11 @@ fn stroke_of(kind: &ElementKind) -> Option<ff2_core::Stroke> {
 
 fn default_stroke(context: &CommandContext<'_>) -> (String, f64) {
     let defaults = context.defaults;
-    let color = defaults.stroke.unwrap_or(defaults.fill);
+    let color = defaults.stroke.as_ref().unwrap_or(&defaults.fill);
     let width = Some(defaults.stroke_width.to_f64())
         .filter(|w| *w > 0.0)
         .unwrap_or(2.0);
-    (color_text(color), width)
+    (color_ref_text(color), width)
 }
 
 /// `el.stroke = (color, width)` with one part changed.
@@ -240,7 +240,7 @@ fn stroke_command(
     let current = stroke_of(element.kind());
     let color = color.unwrap_or_else(|| {
         current
-            .map(|s| color_text(s.color))
+            .map(|s| color_ref_text(&s.color))
             .unwrap_or(default_color)
     });
     let width = width.unwrap_or_else(|| current.map(|s| s.width.to_f64()).unwrap_or(default_width));
@@ -279,6 +279,14 @@ pub fn color_text(color: ff2_core::Color) -> String {
     }
 }
 
+/// A stored color as the panel shows and types it: a project color's name, or as `color_text`.
+pub fn color_ref_text(color: &ff2_core::ColorRef) -> String {
+    match color {
+        ff2_core::ColorRef::Literal(color) => color_text(*color),
+        ff2_core::ColorRef::Named(name) => name.clone(),
+    }
+}
+
 fn set_command(
     context: &CommandContext<'_>,
     ids: &[ElementId],
@@ -287,13 +295,27 @@ fn set_command(
 ) -> Result<String, String> {
     let who = target(ids);
     let literal = match member {
-        "size" | "font" if matches!(value, EditValue::Null(_)) => "None".to_string(),
-        "size" if matches!(value, EditValue::Text(t) if t.trim().is_empty()) => "None".to_string(),
+        // Text and code always have a whole style (feature 015, FR-004).
+        "size" | "font" | "theme" | "color" | "weight"
+            if matches!(value, EditValue::Null(_))
+                || matches!(value, EditValue::Text(t) if t.trim().is_empty()) =>
+        {
+            return Err(format!("{member}: a value is needed"));
+        }
+        "weight" => match value {
+            EditValue::Text(t) if t.trim() == "normal" || t.trim() == "bold" => quoted(t.trim()),
+            _ => {
+                let weight = value_number(member, value)?;
+                if weight.fract() != 0.0 || !(1.0..=1000.0).contains(&weight) {
+                    return Err("weight: from 1 to 1000, normal or bold".to_string());
+                }
+                number(weight)
+            }
+        },
         m if NUMBERS.contains(&m) => number(value_number(m, value)?),
         m if LENGTHS.contains(&m) => length_literal(m, value)?,
         "color" => match value {
-            EditValue::Text(text) if !text.trim().is_empty() => quoted(text.trim()),
-            EditValue::Null(_) | EditValue::Text(_) => "None".to_string(),
+            EditValue::Text(text) => quoted(text.trim()),
             _ => return Err(wrong(member, "a color")),
         },
         "fill" => match value {
@@ -332,12 +354,9 @@ fn set_command(
         }
         m if TEXTS.contains(&m) => match value {
             EditValue::Text(text) if !text.trim().is_empty() => quoted(text.trim()),
-            EditValue::Null(_) | EditValue::Text(_) if m == "theme" || m == "font" => {
-                "None".to_string()
-            }
             _ => return Err(wrong(m, "a name")),
         },
-        "closed" | "reserve" => match value {
+        "closed" | "reserve" | "italic" => match value {
             EditValue::Bool(true) => "True".to_string(),
             EditValue::Bool(false) => "False".to_string(),
             _ => return Err(wrong(member, "on or off")),
@@ -402,16 +421,11 @@ fn switch_command(
         "stroke" => stroke_command(context, ids, None, None),
         "fill" => Ok(format!(
             "{who}.fill = {}",
-            quoted(&color_text(context.defaults.fill))
+            quoted(&color_ref_text(&context.defaults.fill))
         )),
         "color" => Ok(format!(
             "{who}.color = {}",
-            quoted(&color_text(
-                context
-                    .defaults
-                    .text_color
-                    .unwrap_or(ff2_core::Color::from_rgba8(255, 255, 255, 255))
-            ))
+            quoted(&color_ref_text(&context.defaults.text_style().color))
         )),
         "w" | "h" => {
             let [id] = ids else {

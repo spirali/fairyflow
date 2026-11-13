@@ -94,9 +94,9 @@ fn a_shape_halfway_through_its_animation() {
         Placement::at(c(500), c(200)),
         ElementKind::Path(Path::new(
             triangle(0, 600),
-            Some(Color::from_rgba8(150, 138, 224, 255)),
+            Some(Color::from_rgba8(150, 138, 224, 255).into()),
             Some(Stroke {
-                color: Color::from_rgba8(231, 229, 254, 255),
+                color: Color::from_rgba8(231, 229, 254, 255).into(),
                 width: c(6),
             }),
         )),

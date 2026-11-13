@@ -166,6 +166,7 @@ fn insert_after(scene: &Scene, index: usize, new: &SegmentId, name: Option<Strin
 fn split_track(
     track: &[Key],
     scene: &Scene,
+    colors: &[(String, Color)],
     index: usize,
     t: u32,
     new: &SegmentId,
@@ -178,7 +179,7 @@ fn split_track(
     let earlier = track.iter().rfind(|k| &k.seg == current && k.at <= t);
     let later = track.iter().find(|k| &k.seg == current && k.at > t);
     let crossing = earlier.zip(later);
-    let value_at_cut = crossing.and_then(|_| sample(track, &order, index, f64::from(t)));
+    let value_at_cut = crossing.and_then(|_| sample(track, &order, index, f64::from(t), colors));
     let mut out: Track = Vec::with_capacity(track.len() + 2);
     let mut added = false;
     for key in track {
@@ -221,6 +222,7 @@ fn split_track(
 /// at a segment's end it adds a new empty segment after it.
 pub fn add_cue(
     scene: &Scene,
+    colors: &[(String, Color)],
     index: usize,
     ms: f64,
     name: Option<String>,
@@ -241,7 +243,7 @@ pub fn add_cue(
     let current = scene.segments()[index].id().clone();
     scene.walk(&mut |e| {
         for (property, track) in e.tracks() {
-            if let Some(track) = split_track(track, scene, index, at, &new) {
+            if let Some(track) = split_track(track, scene, colors, index, at, &new) {
                 ops.push(Op::SetTrack {
                     scene: scene.id().clone(),
                     id: e.id().clone(),
@@ -354,6 +356,8 @@ pub struct EditContext<'a> {
     pub playhead: (usize, f64),
     pub record: bool,
     pub defaults: &'a Defaults,
+    /// The project colors, for sampling color transitions between them.
+    pub colors: &'a [(String, Color)],
     /// For showing an edit while it is in progress: a change that will become a
     /// transition is shown at the playhead instead.
     pub preview: bool,
@@ -373,9 +377,9 @@ pub struct Edit {
 
 fn stroke_of(kind: &ElementKind) -> Option<Stroke> {
     match kind {
-        ElementKind::Rect(r) => r.stroke(),
-        ElementKind::Ellipse(e) => e.stroke(),
-        ElementKind::Path(p) => p.stroke(),
+        ElementKind::Rect(r) => r.stroke().cloned(),
+        ElementKind::Ellipse(e) => e.stroke().cloned(),
+        ElementKind::Path(p) => p.stroke().cloned(),
         _ => None,
     }
 }
@@ -393,7 +397,7 @@ pub fn static_value(element: &Element, property: Property) -> Value {
         Placement::Relative(relative) => (relative.dx, relative.dy),
         Placement::Auto { .. } => (Coord::ZERO, Coord::ZERO),
     };
-    let transparent = Value::Color(Color::from_rgba8(0, 0, 0, 0));
+    let transparent = Value::Color(Color::from_rgba8(0, 0, 0, 0).into());
     match property {
         Property::X => number(placement.0.to_f64()),
         Property::Y => number(placement.1.to_f64()),
@@ -402,9 +406,9 @@ pub fn static_value(element: &Element, property: Property) -> Value {
         Property::Rotation => number(transform.rotation().to_f64()),
         Property::Opacity => Value::Number(transform.opacity()),
         Property::Fill => match element.kind() {
-            ElementKind::Rect(r) => r.fill().map_or(transparent, Value::Color),
-            ElementKind::Ellipse(e) => e.fill().map_or(transparent, Value::Color),
-            ElementKind::Path(p) => p.fill().map_or(transparent, Value::Color),
+            ElementKind::Rect(r) => r.fill().map_or(transparent, |c| Value::Color(c.clone())),
+            ElementKind::Ellipse(e) => e.fill().map_or(transparent, |c| Value::Color(c.clone())),
+            ElementKind::Path(p) => p.fill().map_or(transparent, |c| Value::Color(c.clone())),
             _ => transparent,
         },
         Property::StrokeColor => {
@@ -453,10 +457,16 @@ pub fn static_value(element: &Element, property: Property) -> Value {
 }
 
 /// A property's value at a moment.
-pub fn value_at(scene: &Scene, element: &Element, property: Property, at: (usize, f64)) -> Value {
+pub fn value_at(
+    scene: &Scene,
+    element: &Element,
+    property: Property,
+    at: (usize, f64),
+    colors: &[(String, Color)],
+) -> Value {
     element
         .track(property)
-        .and_then(|track| sample(track, &scene.segment_order(), at.0, at.1))
+        .and_then(|track| sample(track, &scene.segment_order(), at.0, at.1, colors))
         .unwrap_or_else(|| static_value(element, property))
 }
 
@@ -472,7 +482,7 @@ fn static_op(
     value: Value,
 ) -> Result<Op, OpError> {
     let (scene_id, id) = (scene.id().clone(), element.id().clone());
-    let color = || value.as_color().ok_or(OpError::InvalidGeometry);
+    let color = || value.as_color().cloned().ok_or(OpError::InvalidGeometry);
     let set_kind = |kind| {
         Ok(Op::SetElementKind {
             scene: scene_id.clone(),
@@ -617,25 +627,25 @@ fn static_op(
         Property::Fill => match element.kind() {
             ElementKind::Rect(r) => set_kind(ElementKind::Rect(Rect::new(
                 (r.w(), r.h()),
-                color()?,
-                r.stroke(),
+                Some(color()?),
+                r.stroke().cloned(),
                 r.corner_radius(),
             ))),
             ElementKind::Ellipse(e) => set_kind(ElementKind::Ellipse(Ellipse::new(
                 (e.w(), e.h()),
                 Some(color()?),
-                e.stroke(),
+                e.stroke().cloned(),
             ))),
             ElementKind::Path(p) => set_kind(ElementKind::Path(Path::new(
                 p.shape().clone(),
                 Some(color()?),
-                p.stroke(),
+                p.stroke().cloned(),
             ))),
             other => not_on_kind(other),
         },
         Property::StrokeColor | Property::StrokeWidth => {
             let current = stroke_of(element.kind()).unwrap_or(Stroke {
-                color: Color::from_rgba8(255, 255, 255, 255),
+                color: Color::from_rgba8(255, 255, 255, 255).into(),
                 width: Coord::from_pixels(2),
             });
             let stroke = if property == Property::StrokeColor {
@@ -652,13 +662,13 @@ fn static_op(
             match element.kind() {
                 ElementKind::Rect(r) => set_kind(ElementKind::Rect(Rect::new(
                     (r.w(), r.h()),
-                    r.fill(),
+                    r.fill().cloned(),
                     Some(stroke),
                     r.corner_radius(),
                 ))),
                 ElementKind::Ellipse(e) => set_kind(ElementKind::Ellipse(Ellipse::new(
                     (e.w(), e.h()),
-                    e.fill(),
+                    e.fill().cloned(),
                     Some(stroke),
                 ))),
                 ElementKind::Path(p) => {
@@ -831,7 +841,7 @@ pub fn edit_properties(
 
     let mut draft = scene.clone();
     let mut ops = fixed;
-    let mut hint = None;
+    let mut shifts = ShiftHint::default();
     let current = scene.segments()[index].id().clone();
 
     for (id, property, value) in edits {
@@ -840,7 +850,7 @@ pub fn edit_properties(
             .element(id)
             .ok_or_else(|| OpError::UnknownElement(id.to_string()))?
             .clone();
-        let old = value_at(scene, &element, property, (index, ms));
+        let old = value_at(scene, &element, property, (index, ms), context.colors);
         let existing = element.track(property).map(<[Key]>::to_vec);
         let track = if transition {
             let mut track = existing.unwrap_or_default();
@@ -852,7 +862,13 @@ pub fn edit_properties(
                     Key {
                         seg: current.clone(),
                         at: start,
-                        v: value_at(scene, &element, property, (index, f64::from(start))),
+                        v: value_at(
+                            scene,
+                            &element,
+                            property,
+                            (index, f64::from(start)),
+                            context.colors,
+                        ),
                         ease: context.defaults.transition_ease,
                     },
                     true,
@@ -889,11 +905,7 @@ pub fn edit_properties(
                 key.v = value.clone();
                 Some(track)
             } else if let Some((moved, delta)) = shifted(&track, &old, &value) {
-                let sign = if delta >= 0.0 { "+" } else { "" };
-                hint = Some(format!(
-                    "shifts all {} keyframes {sign}{delta}",
-                    moved.len()
-                ));
+                shifts.shifts.push((property, moved.len(), delta));
                 Some(moved)
             } else {
                 // A color has no difference to shift by, so the nearest key changes.
@@ -924,9 +936,42 @@ pub fn edit_properties(
     let moved_ms = (transition && end > duration).then_some(end);
     Ok(Edit {
         ops,
-        hint,
+        hint: (!shifts.shifts.is_empty()).then(|| shifts.to_string()),
         moved_ms,
     })
+}
+
+/// Edits that moved whole animations instead of one key: which property, how many keys and by
+/// how much. Shown to the author in one sentence that says why and what to do instead
+/// (feature 015, R-20).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ShiftHint {
+    pub shifts: Vec<(Property, usize, f64)>,
+}
+
+impl std::fmt::Display for ShiftHint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let parts: Vec<String> = self
+            .shifts
+            .iter()
+            .map(|(property, count, delta)| {
+                let keys = if *count == 1 { "keyframe" } else { "keyframes" };
+                let rounded = (delta * 100.0).round() / 100.0;
+                let sign = if rounded >= 0.0 { "+" } else { "" };
+                format!("{} ({count} {keys}) by {sign}{rounded}", property.name())
+            })
+            .collect();
+        let list = match parts.as_slice() {
+            [] => String::new(),
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        };
+        write!(
+            f,
+            "Moving all keyframes of {list}, because the playhead is not on a keyframe. \
+             Turn on Record or move the playhead onto a keyframe to change one key."
+        )
+    }
 }
 
 /// The keys that fade an element in over `fade_ms` from the start of a segment.
@@ -1504,6 +1549,7 @@ pub fn move_pinned_nodes(
 /// value, so the motion pauses; at the segment's end the segment simply grows (research R-27).
 pub fn insert_time(
     scene: &Scene,
+    colors: &[(String, Color)],
     index: usize,
     at_ms: f64,
     amount_ms: f64,
@@ -1534,7 +1580,7 @@ pub fn insert_time(
                     let hold = Key {
                         seg: segment.id.clone(),
                         at,
-                        v: value_at(scene, element, *property, (index, f64::from(at))),
+                        v: value_at(scene, element, *property, (index, f64::from(at)), colors),
                         ease: later.ease,
                     };
                     put_key(scene, &mut new, hold, false);

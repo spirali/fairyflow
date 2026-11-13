@@ -114,3 +114,32 @@ test("a rename failing in a command is reported in the console, not at the item"
   await expect(log(page).locator('[data-kind="error"]').last()).toContainText("already used");
   await expect(page.getByTestId("rename-error")).toHaveCount(0);
 });
+
+test("the strip's buttons are stacked pairs no taller than a preview", async ({ page }) => {
+  // Feature 015, US10 (FR-037, SC-009).
+  await start(page);
+  await run(page, 'cue("one")');
+  const preview = (await thumb(page, 0).boundingBox())!;
+  const controls = page.getByTestId("strip-controls");
+  await expect(controls).toHaveCount(3);
+  let total = 0;
+  for (let i = 0; i < 3; i++) {
+    const box = (await controls.nth(i).boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(preview.height + 0.5);
+    total += box.width;
+  }
+  // Five buttons and the counter in a row took about 236 px; stacked, at most two thirds of that.
+  expect(total).toBeLessThanOrEqual(157);
+  await page.getByLabel("Previous segment").click();
+  await expect(thumb(page, 0)).toHaveAttribute("data-current", "true");
+  await page.getByLabel("Next segment").click();
+  await expect(thumb(page, 1)).toHaveAttribute("data-current", "true");
+});
+
+test("first and last share the top row, previous and next the bottom row", async ({ page }) => {
+  await start(page);
+  const top = async (label: string) => (await page.getByLabel(label).boundingBox())!.y;
+  expect(await top("First segment")).toBe(await top("Last segment"));
+  expect(await top("Previous segment")).toBe(await top("Next segment"));
+  expect(await top("First segment")).toBeLessThan(await top("Previous segment"));
+});

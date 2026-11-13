@@ -1,7 +1,6 @@
 //! The evaluator's geometry, measured with a fake `Measurer`.
 
 use ff2_core::eval::Measurer;
-use ff2_core::model::Defaults;
 use ff2_core::{
     Anchor, Bounds, Code, Color, Coord, Diagnostic, Document, Element, ElementId, ElementKind,
     Ellipse, Group, Image, Op, OpError, Part, Path, Placement, Ratio, Rect, Reference, Relative,
@@ -12,7 +11,7 @@ use std::sync::Arc;
 struct Fake;
 
 impl Measurer for Fake {
-    fn text(&self, _markup: &str, _defaults: &Defaults) -> Arc<TextMetrics> {
+    fn text(&self, _markup: &ff2_core::Text, _defaults: &ff2_core::Settings) -> Arc<TextMetrics> {
         Arc::new(TextMetrics {
             w: 200.0,
             h: 80.0,
@@ -26,10 +25,13 @@ impl Measurer for Fake {
                 baseline: 70.0,
             }],
             max_font_size: 32.0,
-            diagnostics: vec![Diagnostic::MissingFont("Nope".to_string())],
+            diagnostics: vec![Diagnostic::MissingFont {
+                element: None,
+                font: "Nope".to_string(),
+            }],
         })
     }
-    fn code(&self, _code: &Code, _defaults: &Defaults) -> Arc<TextMetrics> {
+    fn code(&self, _code: &Code, _defaults: &ff2_core::Settings) -> Arc<TextMetrics> {
         Arc::new(TextMetrics::default())
     }
     fn image_size(&self, path: &str) -> Result<(f64, f64), String> {
@@ -58,7 +60,7 @@ fn group_id(n: u64) -> ElementId {
 
 fn stroke(width: i32) -> Stroke {
     Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255),
+        color: Color::from_rgba8(255, 255, 255, 255).into(),
         width: px(width),
     }
 }
@@ -230,7 +232,7 @@ fn tags_and_lines_narrow_a_reference() {
     let text = Element::new(
         ElementId::new("text", 1),
         at(100, 100),
-        ElementKind::Text(Text::new("x")),
+        ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
     );
     let relation_to_part = |anchor, part| {
         Placement::Relative(Relative {
@@ -280,7 +282,7 @@ fn a_missing_tag_warns_and_uses_the_whole_element() {
     let text = Element::new(
         ElementId::new("text", 1),
         at(100, 100),
-        ElementKind::Text(Text::new("x")),
+        ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
     );
     let placement = Placement::Relative(Relative {
         own_anchor: Anchor::TopLeft,
@@ -307,13 +309,16 @@ fn diagnostics_are_reported_once() {
         Element::new(
             ElementId::new("text", n),
             at(0, 0),
-            ElementKind::Text(Text::new("x")),
+            ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
         )
     };
     let out = resolve(vec![text(1), text(2)]);
     assert_eq!(
         out.diagnostics,
-        vec![Diagnostic::MissingFont("Nope".to_string())]
+        vec![Diagnostic::MissingFont {
+            element: None,
+            font: "Nope".to_string()
+        }]
     );
 }
 
@@ -736,7 +741,7 @@ fn painted_bounds_include_the_text_margin_and_rotation() {
     let text = Element::new(
         ElementId::new("text", 1),
         at(100, 100),
-        ElementKind::Text(Text::new("x")),
+        ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
     );
     let out = resolve(vec![text]);
     assert_close(
@@ -1400,4 +1405,93 @@ fn a_column_stretches_relative_widths_to_its_widest_child() {
         out.bounds_of(&rect_id(2)).unwrap(),
         (0.0, 20.0, 300.0, 10.0),
     );
+}
+
+// Feature 015: project colors resolve in the evaluator.
+
+const NAMED_SCENE: &str = r##"{
+  "schema_version": 6,
+  "id": "named",
+  "background": "muted",
+  "elements": [
+    {"id": "rect1", "kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10, "fill": "accent",
+     "corner_radius": 0,
+     "tracks": {"stroke_color": [
+       {"seg": "s1", "at": 0, "v": "accent", "ease": "linear"},
+       {"seg": "s1", "at": 1000, "v": "#000000ff", "ease": "linear"}]},
+     "stroke": {"color": "muted", "width": 2}},
+    {"id": "rect2", "kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10, "fill": "nosuch",
+     "corner_radius": 0}
+  ]
+}"##;
+
+fn named_settings() -> Settings {
+    Settings {
+        colors: vec![
+            ("accent".to_string(), Color::from_rgba8(200, 100, 0, 255)),
+            ("muted".to_string(), Color::from_rgba8(10, 20, 30, 255)),
+        ],
+        ..Settings::default()
+    }
+}
+
+#[test]
+fn named_colors_resolve_and_animate_between_current_values() {
+    let scene = ff2_core::format::parse_scene("named", NAMED_SCENE).unwrap();
+    let resolved = evaluate(&scene, &named_settings(), 0, 500.0, &Fake);
+    assert_eq!(
+        resolved.background,
+        Some(Color::from_rgba8(10, 20, 30, 255))
+    );
+    let ff2_core::ResolvedKind::Rect { fill, stroke, .. } = &resolved.elements[0].kind else {
+        panic!("a rect")
+    };
+    assert_eq!(*fill, Some(Color::from_rgba8(200, 100, 0, 255)));
+    // Halfway from accent to black.
+    assert_eq!(
+        stroke.unwrap().color,
+        Color::from_rgba8(100, 50, 0, 255),
+        "the animation runs between the colors' current values"
+    );
+}
+
+#[test]
+fn an_undefined_color_name_is_drawn_magenta() {
+    let scene = ff2_core::format::parse_scene("named", NAMED_SCENE).unwrap();
+    let resolved = evaluate(&scene, &named_settings(), 0, 0.0, &Fake);
+    let ff2_core::ResolvedKind::Rect { fill, .. } = &resolved.elements[1].kind else {
+        panic!("a rect")
+    };
+    // Ops refuse undefined names, so this only happens with hand-edited files (R-08).
+    assert_eq!(*fill, Some(ff2_core::model::UNKNOWN_COLOR));
+}
+
+#[test]
+fn ops_refuse_an_undefined_color_name() {
+    let mut document = Document::new(named_settings(), vec![scene(vec![])]).unwrap();
+    let scene_id = document.scenes()[0].id().clone();
+    let insert = |fill: &str| Op::InsertElement {
+        scene: scene_id.clone(),
+        parent: None,
+        index: 0,
+        element: Element::new(
+            rect_id(1),
+            at(0, 0),
+            ElementKind::Rect(Rect::new(
+                (px(5), px(5)),
+                ff2_core::ColorRef::parse(fill).unwrap(),
+                None,
+                Coord::ZERO,
+            )),
+        ),
+    };
+    assert_eq!(
+        document.apply(insert("nosuch")),
+        Err(OpError::UnknownColor("nosuch".to_string()))
+    );
+    assert!(
+        document.scenes()[0].elements().is_empty(),
+        "nothing changed"
+    );
+    assert!(document.apply(insert("accent")).is_ok());
 }

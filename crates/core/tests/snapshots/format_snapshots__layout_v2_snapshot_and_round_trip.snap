@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "abc",
   "elements": [
     {
@@ -39,7 +39,12 @@ expression: text
             1,
             0
           ],
-          "markup": "corner"
+          "markup": "corner",
+          "font": "sans-serif",
+          "size": 48,
+          "weight": 400,
+          "italic": false,
+          "color": "#ffffffff"
         }
       ]
     },

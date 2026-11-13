@@ -30,4 +30,8 @@ optional: boolean,
 /**
  * For lengths: the units the menu offers.
  */
-units: Array<string>, };
+units: Array<string>, 
+/**
+ * A problem shown at the field, such as a font that was not found (feature 015).
+ */
+problem: string | null, };

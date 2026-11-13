@@ -42,7 +42,8 @@ impl Session {
         };
         self.commit_editor();
         // Checks every pick names an existing key before anything moves.
-        if let Err(error) = apply(self.current(), &picks, &KeyEdit::Shift { by_ms: 0 }) {
+        let colors = &self.document.settings().colors;
+        if let Err(error) = apply(self.current(), colors, &picks, &KeyEdit::Shift { by_ms: 0 }) {
             return self.refuse("key_gesture", error);
         }
         let about_ms = about_ms.unwrap_or_else(|| picks.iter().map(|p| p.at).min().unwrap_or(0));
@@ -69,7 +70,13 @@ impl Session {
             },
         };
         let picks = gesture.picks.clone();
-        let outcome = apply(self.current(), &picks, &edit).and_then(|result| {
+        let outcome = apply(
+            self.current(),
+            &self.document.settings().colors,
+            &picks,
+            &edit,
+        )
+        .and_then(|result| {
             self.document
                 .preview_scene(&self.current_scene, &result.ops)
         });

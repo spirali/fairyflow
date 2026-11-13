@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "abc",
   "elements": [
     {
@@ -12,7 +12,13 @@ expression: text
       "x": 0,
       "y": 0,
       "source": "«ret:x»\ny",
-      "language": "text"
+      "language": "text",
+      "theme": "base16-ocean.dark",
+      "font": "monospace",
+      "size": 32,
+      "weight": 400,
+      "italic": false,
+      "color": "#c0c5ceff"
     },
     {
       "id": "rect1",

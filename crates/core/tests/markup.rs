@@ -24,13 +24,13 @@ fn styling_applies_and_nests() {
     assert_eq!(parsed.runs.len(), 4);
     assert_eq!(
         parsed.runs[1].style.color,
-        Some(Color::parse("red").unwrap())
+        Some(Color::parse("red").unwrap().into())
     );
     assert_eq!(parsed.runs[2].style.weight, Some(700));
     assert_eq!(parsed.runs[2].style.italic, Some(true));
     assert_eq!(
         parsed.runs[2].style.color,
-        Some(Color::parse("red").unwrap())
+        Some(Color::parse("red").unwrap().into())
     );
     assert_eq!(parsed.runs[3].style.color, None);
 }
@@ -92,7 +92,7 @@ fn code_has_tags_and_two_escapes_only() {
 #[test]
 fn error_positions() {
     assert_eq!(error_at("a < b"), (2, 3));
-    assert_eq!(error_at("<text color='nope'>x</text>"), (13, 17));
+    assert_eq!(error_at("<text color='#zz'>x</text>"), (13, 16));
     assert_eq!(error_at("<text bad='1'>x</text>"), (6, 9));
     assert_eq!(error_at("x</text>"), (1, 8));
     assert_eq!(error_at("<text>abc"), (0, 9));

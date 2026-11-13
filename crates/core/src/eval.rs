@@ -8,9 +8,16 @@ use crate::color::Color;
 use crate::coord::Coord;
 use crate::ids::ElementId;
 use crate::model::{
-    Anchor, Code, Defaults, Direction, Element, ElementKind, Group, Length, Part, Placement,
-    Reference, Relative, Scene, Settings, Stroke, Text,
+    Anchor, Code, Direction, Element, ElementKind, Group, Length, Part, Placement, Reference,
+    Relative, Scene, Settings, Stroke, Text,
 };
+
+/// A stroke with its color resolved, as the renderer draws it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResolvedStroke {
+    pub color: Color,
+    pub width: Coord,
+}
 use crate::path_end::{ArrowGeometry, EndInput, Outline};
 use crate::track::{Property, SegmentOrder, sample};
 use std::collections::{HashMap, HashSet};
@@ -211,7 +218,17 @@ pub struct TagMetrics {
 /// A problem that does not stop the element from being drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Diagnostic {
-    MissingFont(String),
+    /// `element` is the element whose own font is missing; `None` for a font named by a markup
+    /// span, or when the element is not known.
+    MissingFont {
+        element: Option<ElementId>,
+        font: String,
+    },
+    /// A color name the project does not define (feature 015).
+    UnknownColor {
+        element: ElementId,
+        name: String,
+    },
     UnknownLanguage(String),
     UnknownTheme(String),
     MissingImage {
@@ -242,7 +259,12 @@ impl Diagnostic {
             Diagnostic::MissingTag { element, .. }
             | Diagnostic::MissingLines { element }
             | Diagnostic::DeadReference { element, .. }
-            | Diagnostic::EmptySize { element } => Some(element),
+            | Diagnostic::EmptySize { element }
+            | Diagnostic::UnknownColor { element, .. }
+            | Diagnostic::MissingFont {
+                element: Some(element),
+                ..
+            } => Some(element),
             _ => None,
         }
     }
@@ -251,7 +273,12 @@ impl Diagnostic {
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Diagnostic::MissingFont(name) => write!(f, "The font \"{name}\" was not found."),
+            Diagnostic::MissingFont { font, .. } => {
+                write!(f, "The font \"{font}\" was not found.")
+            }
+            Diagnostic::UnknownColor { name, .. } => {
+                write!(f, "The color \"{name}\" is not a project color.")
+            }
             Diagnostic::UnknownLanguage(name) => {
                 write!(
                     f,
@@ -295,8 +322,9 @@ pub struct TextMetrics {
 
 /// What evaluation needs to know about fonts and files.
 pub trait Measurer {
-    fn text(&self, markup: &str, defaults: &Defaults) -> Arc<TextMetrics>;
-    fn code(&self, code: &Code, defaults: &Defaults) -> Arc<TextMetrics>;
+    /// Lays out a text with its own style; `settings` resolves project colors.
+    fn text(&self, text: &Text, settings: &Settings) -> Arc<TextMetrics>;
+    fn code(&self, code: &Code, settings: &Settings) -> Arc<TextMetrics>;
     /// The native size of an image, or why it cannot be read.
     fn image_size(&self, path: &str) -> Result<(f64, f64), String>;
     /// Whether an image has a painted pixel at `(u, v)`, each from 0 to 1
@@ -310,10 +338,10 @@ pub trait Measurer {
 pub struct NullMeasurer;
 
 impl Measurer for NullMeasurer {
-    fn text(&self, _markup: &str, _defaults: &Defaults) -> Arc<TextMetrics> {
+    fn text(&self, _text: &Text, _settings: &Settings) -> Arc<TextMetrics> {
         Arc::new(TextMetrics::default())
     }
-    fn code(&self, _code: &Code, _defaults: &Defaults) -> Arc<TextMetrics> {
+    fn code(&self, _code: &Code, _settings: &Settings) -> Arc<TextMetrics> {
         Arc::new(TextMetrics::default())
     }
     fn image_size(&self, _path: &str) -> Result<(f64, f64), String> {
@@ -325,12 +353,12 @@ impl Measurer for NullMeasurer {
 pub enum ResolvedKind {
     Rect {
         fill: Option<Color>,
-        stroke: Option<Stroke>,
+        stroke: Option<ResolvedStroke>,
         corner_radius: f64,
     },
     Ellipse {
         fill: Option<Color>,
-        stroke: Option<Stroke>,
+        stroke: Option<ResolvedStroke>,
     },
     Text {
         text: Text,
@@ -349,7 +377,7 @@ pub enum ResolvedKind {
         segments: Vec<kurbo::CubicBez>,
         closed: bool,
         fill: Option<Color>,
-        stroke: Option<Stroke>,
+        stroke: Option<ResolvedStroke>,
         heads: Vec<crate::path_end::HeadShape>,
         /// The resolved ends of an open path; `None` when closed.
         ends: Option<PathEnds>,
@@ -830,18 +858,24 @@ struct Animated {
 }
 
 impl Animated {
-    fn at(element: &Element, order: &SegmentOrder<'_>, moment: Moment) -> Animated {
+    fn at(
+        element: &Element,
+        order: &SegmentOrder<'_>,
+        moment: Moment,
+        settings: &Settings,
+    ) -> Animated {
         let value = |property: Property| {
             element
                 .track(property)
-                .and_then(|track| sample(track, order, moment.segment, moment.t))
+                .and_then(|track| sample(track, order, moment.segment, moment.t, &settings.colors))
         };
         let number = |property, fallback: f64| {
             value(property)
                 .and_then(|v| v.as_number())
                 .unwrap_or(fallback)
         };
-        let color = |property| value(property).and_then(|v| v.as_color());
+        let color =
+            |property| value(property).and_then(|v| v.as_color().map(|c| settings.resolve(c)));
         let transform = element.transform();
         let pivot = transform.pivot().map(|(x, y)| (x.to_f64(), y.to_f64()));
         let turns = !transform.is_unscaled_and_unrotated()
@@ -872,14 +906,16 @@ impl Animated {
         }
     }
 
-    fn stroke(&self, stored: Option<Stroke>) -> Option<Stroke> {
+    fn stroke(&self, stored: Option<&Stroke>, settings: &Settings) -> Option<ResolvedStroke> {
         let width = self.stroke_width.and_then(|w| Coord::from_f64(w).ok());
         match stored {
-            Some(stroke) => Some(Stroke {
-                color: self.stroke_color.unwrap_or(stroke.color),
+            Some(stroke) => Some(ResolvedStroke {
+                color: self
+                    .stroke_color
+                    .unwrap_or_else(|| settings.resolve(&stroke.color)),
                 width: width.filter(|w| *w > Coord::ZERO).unwrap_or(stroke.width),
             }),
-            None => Some(Stroke {
+            None => Some(ResolvedStroke {
                 color: self.stroke_color?,
                 width: width.filter(|w| *w > Coord::ZERO)?,
             }),
@@ -980,14 +1016,16 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let order = scene.segment_order();
         let animated: Vec<Animated> = nodes
             .iter()
-            .map(|n| Animated::at(n.element, &order, moment))
+            .map(|n| Animated::at(n.element, &order, moment, settings))
             .collect();
         let shapes = nodes
             .iter()
             .map(|n| {
                 n.element
                     .track(Property::Shape)
-                    .and_then(|track| sample(track, &order, moment.segment, moment.t))
+                    .and_then(|track| {
+                        sample(track, &order, moment.segment, moment.t, &settings.colors)
+                    })
                     .and_then(|v| v.as_shape().cloned())
             })
             .collect();
@@ -1122,16 +1160,41 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         if let Some(found) = &self.metrics[node] {
             return Some(found.clone());
         }
-        let defaults = &self.settings.defaults;
-        let measured = match self.nodes[node].element.kind() {
-            ElementKind::Text(text) => self
-                .measurer
-                .text(text.markup(), &text.defaults_for(defaults)),
-            ElementKind::Code(code) => self.measurer.code(code, defaults),
+        let element = self.nodes[node].element;
+        let (measured, own_font, color) = match element.kind() {
+            ElementKind::Text(text) => (
+                self.measurer.text(text, self.settings),
+                text.font(),
+                text.color(),
+            ),
+            ElementKind::Code(code) => (
+                self.measurer.code(code, self.settings),
+                code.font(),
+                code.color(),
+            ),
             _ => return None,
         };
+        // The measurer does not know the element; a missing font that is the element's own
+        // font belongs to it, so the properties panel can show it at the field (feature 015).
         self.diagnostics
-            .extend(measured.diagnostics.iter().cloned());
+            .extend(measured.diagnostics.iter().map(|d| match d {
+                Diagnostic::MissingFont {
+                    element: None,
+                    font,
+                } if font == own_font => Diagnostic::MissingFont {
+                    element: Some(element.id().clone()),
+                    font: font.clone(),
+                },
+                other => other.clone(),
+            }));
+        if let Some(name) = color.name()
+            && !self.settings.defines(color)
+        {
+            self.diagnostics.push(Diagnostic::UnknownColor {
+                element: element.id().clone(),
+                name: name.to_string(),
+            });
+        }
         self.metrics[node] = Some(measured.clone());
         Some(measured)
     }
@@ -1757,7 +1820,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let last = point(&body.nodes()[body.nodes().len() - 1]);
         let Some(end) = arrow.end() else {
             // A free path with heads: its ends are its first and last nodes.
-            let stroke = animated.stroke(arrow.stroke());
+            let stroke = animated.stroke(arrow.stroke(), self.settings);
             let geometry = Arc::new(crate::path_end::geometry(
                 body,
                 &EndInput {
@@ -1802,7 +1865,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             }
         };
         let end_local = to_local.apply(end_parent.0, end_parent.1);
-        let stroke = animated.stroke(arrow.stroke());
+        let stroke = animated.stroke(arrow.stroke(), self.settings);
         let geometry = Arc::new(crate::path_end::geometry(
             body,
             &EndInput {
@@ -1900,13 +1963,17 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let animated = self.animated[node];
         match self.nodes[node].element.kind() {
             ElementKind::Rect(rect) => ResolvedKind::Rect {
-                fill: animated.fill.or(rect.fill()),
-                stroke: animated.stroke(rect.stroke()),
+                fill: animated
+                    .fill
+                    .or_else(|| rect.fill().map(|c| self.settings.resolve(c))),
+                stroke: animated.stroke(rect.stroke(), self.settings),
                 corner_radius: rect.corner_radius().to_f64(),
             },
             ElementKind::Ellipse(ellipse) => ResolvedKind::Ellipse {
-                fill: animated.fill.or(ellipse.fill()),
-                stroke: animated.stroke(ellipse.stroke()),
+                fill: animated
+                    .fill
+                    .or_else(|| ellipse.fill().map(|c| self.settings.resolve(c))),
+                stroke: animated.stroke(ellipse.stroke(), self.settings),
             },
             ElementKind::Text(text) => ResolvedKind::Text { text: text.clone() },
             ElementKind::Code(code) => ResolvedKind::Code { code: code.clone() },
@@ -1918,8 +1985,11 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             ElementKind::Path(path) => {
                 let shape = self.shapes[node].clone();
                 let shape = shape.as_deref().unwrap_or(path.shape());
-                let fill = animated.fill.or(path.fill()).filter(|_| shape.is_closed());
-                let stroke = animated.stroke(path.stroke());
+                let fill = animated
+                    .fill
+                    .or_else(|| path.fill().map(|c| self.settings.resolve(c)))
+                    .filter(|_| shape.is_closed());
+                let stroke = animated.stroke(path.stroke(), self.settings);
                 let pair = |p: kurbo::Point| (p.x, p.y);
                 if shape.is_closed() {
                     return ResolvedKind::Path {
@@ -1969,13 +2039,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
 
     fn painted_margin(&mut self, node: usize) -> f64 {
         let animated = self.animated[node];
-        let half = |stroke: Option<Stroke>| stroke.map_or(0.0, |s| s.width.to_f64() / 2.0);
+        let settings = self.settings;
+        let half = |stroke: Option<ResolvedStroke>| stroke.map_or(0.0, |s| s.width.to_f64() / 2.0);
         match self.nodes[node].element.kind() {
-            ElementKind::Rect(r) => half(animated.stroke(r.stroke())),
-            ElementKind::Ellipse(e) => half(animated.stroke(e.stroke())),
+            ElementKind::Rect(r) => half(animated.stroke(r.stroke(), settings)),
+            ElementKind::Ellipse(e) => half(animated.stroke(e.stroke(), settings)),
             // Strokes join with miters (limit 4), so a sharp corner or a chevron head's tip reaches
             // up to four half-widths past the curve; the redrawn area must cover it.
-            ElementKind::Path(p) => half(animated.stroke(p.stroke())) * MITER_LIMIT,
+            ElementKind::Path(p) => half(animated.stroke(p.stroke(), settings)) * MITER_LIMIT,
             ElementKind::Text(_) | ElementKind::Code(_) => self
                 .text_metrics(node)
                 .map_or(0.0, |metrics| metrics.max_font_size / 4.0),
@@ -2054,7 +2125,7 @@ pub fn evaluate<M: Measurer>(
     let mut resolver = Resolver::new(scene, settings, measurer, moment, 0);
     let mut out = ResolvedScene {
         at: (moment.segment, moment.t),
-        background: scene.background(),
+        background: scene.background().map(|c| settings.resolve(c)),
         ..ResolvedScene::default()
     };
     let roots: Vec<usize> = (0..resolver.nodes.len())

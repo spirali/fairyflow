@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: write_scene(&scene)
 ---
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "abc",
   "elements": []
 }

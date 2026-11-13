@@ -60,7 +60,7 @@ export function PropertiesPanel() {
       data-docs-region="properties"
       data-busy={panel?.busy || undefined}
       data-tab={tab ?? undefined}
-      className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto border-l border-neutral-800 bg-surface p-3"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto bg-surface p-3"
     >
       {pending ? (
         <MarkupEditor embedded />

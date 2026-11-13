@@ -100,7 +100,7 @@ def test_yes_and_a_theme_create_a_light_project(tmp_path):
     manifest = (tmp_path / "talk" / "project.toml").read_text()
     assert 'background = "#ffffffff"' in manifest
     assert 'fill = "#000000ff"' in manifest
-    assert 'text_color = "#000000ff"' in manifest
+    assert '[defaults.text]\ncolor = "#000000ff"' in manifest
     assert (tmp_path / "talk" / "scenes").is_dir()
 
 

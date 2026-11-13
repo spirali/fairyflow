@@ -9,6 +9,7 @@ import type { Problem } from "./generated/Problem";
 import type { ElementBounds } from "./generated/ElementBounds";
 import type { Overlay } from "./generated/Overlay";
 import type { PanelView } from "./generated/PanelView";
+import type { PaletteEntry } from "./generated/PaletteEntry";
 import type { NoticeAction } from "./generated/NoticeAction";
 import type { NoticeLevel } from "./generated/NoticeLevel";
 import type { SceneRow } from "./generated/SceneRow";
@@ -162,9 +163,15 @@ export interface EditorState {
   resolution: [number, number];
   canUndo: boolean;
   canRedo: boolean;
+  /** The project colors, in file order (feature 015). */
+  palette: PaletteEntry[];
   /** Geometry of the frame currently on screen. */
   geometry: FrameGeometry | null;
   sessionReplaced: boolean;
+  /** The connection to the editor's server (feature 015, US5). */
+  connection: "connecting" | "open" | "lost" | "refused" | "no-key";
+  /** Why the connection is lost, or why a reconnect failed. */
+  lostReason: "closed" | "silent" | "unreachable" | "restarted" | null;
   tool: Tool;
   /** The tool stays active after each element (FR-003a). */
   toolLocked: boolean;
@@ -299,8 +306,11 @@ export const useEditor = create<EditorState>((set, get) => ({
   resolution: [1920, 1080],
   canUndo: false,
   canRedo: false,
+  palette: [],
   geometry: null,
   sessionReplaced: false,
+  connection: "connecting",
+  lostReason: null,
   tool: "select",
   toolLocked: false,
   toolSession: 0,

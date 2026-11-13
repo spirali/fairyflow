@@ -56,7 +56,7 @@ fn pick(property: Property, segment: u64, at: u32) -> KeyPick {
 
 /// Applies an edit's ops and returns the resulting scene.
 fn edited(scene: Scene, picks: &[KeyPick], edit: KeyEdit) -> Scene {
-    let result = apply(&scene, picks, &edit).unwrap();
+    let result = apply(&scene, &[], picks, &edit).unwrap();
     let mut document = Document::new(Settings::default(), vec![scene]).unwrap();
     for op in result.ops {
         document.apply(op).unwrap();
@@ -133,6 +133,7 @@ fn a_key_landing_on_an_unpicked_key_replaces_it() {
     // Undo restores both keys.
     let ops = apply(
         &scene_before,
+        &[],
         &[pick(Property::X, 1, 1000)],
         &KeyEdit::Shift { by_ms: -500 },
     )
@@ -205,6 +206,7 @@ fn a_stretch_that_merges_two_keys_is_refused() {
     ];
     let error = apply(
         &s,
+        &[],
         &picks,
         &KeyEdit::Stretch {
             factor: 0.1,
@@ -217,6 +219,7 @@ fn a_stretch_that_merges_two_keys_is_refused() {
         assert!(
             apply(
                 &s,
+                &[],
                 &picks,
                 &KeyEdit::Stretch {
                     factor,
@@ -264,7 +267,7 @@ fn a_key_added_here_holds_the_value_at_that_moment() {
         at: 310,
         ease: Ease::EaseInOut,
     };
-    let result = apply(&s, &[], &edit).unwrap();
+    let result = apply(&s, &[], &[], &edit).unwrap();
     assert_eq!(result.picks, vec![pick(Property::X, 1, 300)]);
     let after = edited(s, &[], edit);
     let track = after
@@ -280,7 +283,7 @@ fn a_key_added_here_holds_the_value_at_that_moment() {
 #[test]
 fn an_unknown_pick_changes_nothing() {
     let s = scene(vec![key(1, 0, 0.0), key(1, 1000, 100.0)], vec![]);
-    let error = apply(&s, &[pick(Property::X, 1, 500)], &KeyEdit::Delete).unwrap_err();
+    let error = apply(&s, &[], &[pick(Property::X, 1, 500)], &KeyEdit::Delete).unwrap_err();
     assert_eq!(
         error,
         OpError::UnknownKey("no x keyframe at 0.5 s in segment 1".to_string())
@@ -292,6 +295,7 @@ fn an_edit_that_changes_nothing_gives_no_ops() {
     let s = scene(vec![key(1, 0, 0.0), key(1, 1000, 100.0)], vec![]);
     let result = apply(
         &s,
+        &[],
         &[pick(Property::X, 1, 1000)],
         &KeyEdit::Shift { by_ms: 0 },
     )
@@ -299,6 +303,7 @@ fn an_edit_that_changes_nothing_gives_no_ops() {
     assert!(result.ops.is_empty());
     let result = apply(
         &s,
+        &[],
         &[pick(Property::X, 1, 0)],
         &KeyEdit::Ease { ease: Ease::Linear },
     )
@@ -335,7 +340,7 @@ fn picks_on_several_tracks_move_together() {
         vec![key(1, 0, 1.0), key(1, 1000, 0.5)],
     );
     let picks = [pick(Property::X, 1, 1000), pick(Property::Opacity, 1, 1000)];
-    let result = apply(&s, &picks, &KeyEdit::Shift { by_ms: 200 }).unwrap();
+    let result = apply(&s, &[], &picks, &KeyEdit::Shift { by_ms: 200 }).unwrap();
     assert_eq!(result.ops.len(), 2);
     assert_eq!(
         result.picks,
@@ -403,7 +408,7 @@ fn a_hold_can_use_a_key_from_an_earlier_segment() {
 #[test]
 fn a_hold_without_an_earlier_key_is_refused() {
     let s = scene(vec![key(1, 500, 300.0)], vec![]);
-    let error = apply(&s, &[], &hold(200)).unwrap_err();
+    let error = apply(&s, &[], &[], &hold(200)).unwrap_err();
     assert_eq!(
         error,
         OpError::UnknownKey("no earlier x keyframe to hold before 0.2 s in segment 1".to_string())

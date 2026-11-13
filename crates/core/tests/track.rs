@@ -1,7 +1,6 @@
 //! How keys turn into values over a scene's segments.
 
 use ff2_core::eval::Measurer;
-use ff2_core::model::Defaults;
 use ff2_core::{
     Code, Color, Coord, Ease, Element, ElementId, ElementKind, Key, Placement, Property, Ratio,
     Rect, Scene, SceneId, Segment, SegmentId, Settings, TextMetrics, Value, evaluate,
@@ -11,10 +10,10 @@ use std::sync::Arc;
 struct NoText;
 
 impl Measurer for NoText {
-    fn text(&self, _: &str, _: &Defaults) -> Arc<TextMetrics> {
+    fn text(&self, _: &ff2_core::Text, _: &ff2_core::Settings) -> Arc<TextMetrics> {
         Arc::default()
     }
-    fn code(&self, _: &Code, _: &Defaults) -> Arc<TextMetrics> {
+    fn code(&self, _: &Code, _: &ff2_core::Settings) -> Arc<TextMetrics> {
         Arc::default()
     }
     fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
@@ -126,7 +125,7 @@ fn colors_blend_per_channel() {
     let color = |at, r| Key {
         seg: SegmentId::new(1),
         at,
-        v: Value::Color(Color::from_rgba8(r, 0, 0, 255)),
+        v: Value::Color(Color::from_rgba8(r, 0, 0, 255).into()),
         ease: Ease::Linear,
     };
     let scene = scene_with(Property::Fill, vec![color(0, 0), color(1000, 200)]);

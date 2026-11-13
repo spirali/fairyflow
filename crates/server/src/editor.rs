@@ -61,26 +61,19 @@ fn with_source(kind: &ElementKind, source: &str) -> Result<ElementKind, MarkupEr
     Ok(match kind {
         ElementKind::Code(code) => {
             markup::parse_code(source)?;
-            ElementKind::Code(Code::new(
-                source,
-                code.language(),
-                code.theme().map(str::to_string),
-                code.font().map(str::to_string),
-                code.size(),
-            ))
+            ElementKind::Code(code.with_source(source))
         }
         ElementKind::Text(text) => {
             markup::parse_text(source)?;
-            // The base style stays; only the markup changes.
-            ElementKind::Text(Text::new(source).styled(
-                text.color(),
-                text.font().map(str::to_string),
-                text.size(),
-            ))
+            // The style stays; only the markup changes.
+            ElementKind::Text(text.with_markup(source))
         }
         _ => {
             markup::parse_text(source)?;
-            ElementKind::Text(Text::new(source))
+            ElementKind::Text(Text::new(
+                source,
+                ff2_core::Defaults::default().text_style(),
+            ))
         }
     })
 }
@@ -329,9 +322,8 @@ impl Session {
         let kind = ElementKind::Code(Code::new(
             code.source(),
             language,
-            code.theme().map(str::to_string),
-            code.font().map(str::to_string),
-            code.size(),
+            code.theme(),
+            code.style(),
         ));
         self.preview_editor(kind);
     }

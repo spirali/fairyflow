@@ -42,7 +42,7 @@ fn path(keys: Vec<Key>) -> Element {
             line(0.0),
             None,
             Some(ff2_core::Stroke {
-                color: Color::from_rgba8(255, 255, 255, 255),
+                color: Color::from_rgba8(255, 255, 255, 255).into(),
                 width: c(2.0),
             }),
         )),
@@ -128,6 +128,7 @@ fn edit(element: Element, value: Shape, at: f64, record: bool) -> (Document, Opt
         playhead: (0, at),
         record,
         defaults: &defaults,
+        colors: &[],
         preview: false,
         resolved: None,
     };
@@ -159,7 +160,11 @@ fn between_keys_with_record_off_every_key_shifts_by_the_same_moves() {
     // At the middle the shape is line(50); the author moves it to line(72).
     let (doc, hint) = edit(element, line(72.0), 500.0, false);
     assert_eq!(key_ys(&doc), vec![22.0, 122.0]);
-    assert_eq!(hint.as_deref(), Some("shifts all 2 keyframes +22"));
+    assert!(
+        hint.as_deref()
+            .is_some_and(|h| h.starts_with("Moving all keyframes of shape (2 keyframes) by +22,")),
+        "{hint:?}"
+    );
 }
 
 #[test]

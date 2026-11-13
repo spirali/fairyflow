@@ -12,16 +12,16 @@ fn c(v: f64) -> Coord {
 
 fn stroke() -> Option<Stroke> {
     Some(Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255),
+        color: Color::from_rgba8(255, 255, 255, 255).into(),
         width: c(4.0),
     })
 }
 
-fn fill() -> Option<Color> {
-    Some(Color::from_rgba8(1, 2, 3, 255))
+fn fill() -> Option<ff2_core::ColorRef> {
+    Some(Color::from_rgba8(1, 2, 3, 255).into())
 }
 
-fn path(n: u64, x: f64, y: f64, shape: Shape, fill: Option<Color>) -> Element {
+fn path(n: u64, x: f64, y: f64, shape: Shape, fill: Option<ff2_core::ColorRef>) -> Element {
     Element::new(
         ElementId::new("path", n),
         Placement::at(c(x), c(y)),
@@ -75,7 +75,7 @@ fn only_closed_paths_are_filled() {
         _ => panic!(),
     };
     assert_eq!(fill_of(0), None);
-    assert_eq!(fill_of(1), fill());
+    assert_eq!(fill_of(1), fill().and_then(|c| c.literal()));
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn the_painted_box_covers_a_chevron_heads_mitered_tip() {
         PathEnd::at(c(500.0), c(400.0)),
         ff2_core::path_end::straight_body(),
         Stroke {
-            color: Color::from_rgba8(0, 0, 0, 255),
+            color: Color::from_rgba8(0, 0, 0, 255).into(),
             width: c(10.0),
         },
         Head::none(),

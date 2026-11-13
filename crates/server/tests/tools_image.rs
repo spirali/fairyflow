@@ -39,6 +39,7 @@ fn release(s: &mut Session, x: f64, y: f64) {
         y,
         snap: false,
         constrain: false,
+        alt: false,
     });
 }
 
@@ -93,6 +94,7 @@ fn a_drag_fits_the_box_keeping_the_aspect_ratio() {
             y,
             snap: false,
             constrain: false,
+            alt: false,
         });
     }
     s.take_outbound();

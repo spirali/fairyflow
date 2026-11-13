@@ -22,6 +22,9 @@ Ellipse(x=660, y=600, w=260, h=260, fill="#56b6c2", stroke="white", stroke_width
 its outline. Unset fills, strokes and corner radii come from the project
 defaults in `project.toml`.
 
+Any color can also be a [project color](project-files.md#colors) by name, such as
+`fill="accent"`. The shape then follows that color when its value changes in `project.toml`.
+
 ## Lines
 
 ```ff2

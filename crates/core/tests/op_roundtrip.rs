@@ -32,7 +32,7 @@ fn rect_element(number: u64, x: i32, y: i32) -> Element {
 
 fn stroke() -> Stroke {
     Stroke {
-        color: Color::from_rgba8(1, 1, 1, 255),
+        color: Color::from_rgba8(1, 1, 1, 255).into(),
         width: Coord::from_pixels(1),
     }
 }
@@ -58,7 +58,7 @@ fn path_kind(bend: i32, closed: bool) -> ElementKind {
     let shape = shape(bend);
     ElementKind::Path(Path::new(
         Shape::new(shape.nodes().to_vec(), closed),
-        Some(Color::from_rgba8(9, 9, 9, 255)),
+        Some(Color::from_rgba8(9, 9, 9, 255).into()),
         Some(stroke()),
     ))
 }
@@ -254,9 +254,44 @@ fn any_placement() -> impl Strategy<Value = Placement> {
     ]
 }
 
+/// The project colors of the base document; `nosuch` is never defined, so ops using it are refused.
+fn palette() -> Vec<(String, Color)> {
+    vec![
+        ("accent".to_string(), Color::from_rgba8(255, 165, 0, 255)),
+        ("muted".to_string(), Color::from_rgba8(168, 164, 200, 255)),
+    ]
+}
+
+fn any_color_ref() -> impl Strategy<Value = ff2_core::ColorRef> + Clone {
+    prop_oneof![
+        any::<u8>().prop_map(|v| ff2_core::ColorRef::from(Color::from_rgba8(v, 0, 0, 255))),
+        Just(ff2_core::ColorRef::Named("accent".to_string())),
+        Just(ff2_core::ColorRef::Named("muted".to_string())),
+        Just(ff2_core::ColorRef::Named("nosuch".to_string())),
+    ]
+}
+
+/// Complete text styles, valid or not (feature 015).
+fn any_text_style() -> impl Strategy<Value = ff2_core::TextStyle> {
+    (
+        prop_oneof![Just("sans-serif"), Just("DejaVu Sans"), Just(" ")],
+        prop_oneof![Just(-100i32), Just(50), Just(4800)],
+        prop_oneof![Just(0u16), Just(1), Just(400), Just(1000), Just(1001)],
+        any::<bool>(),
+        any_color_ref(),
+    )
+        .prop_map(|(font, size, weight, italic, color)| ff2_core::TextStyle {
+            font: font.to_string(),
+            size: Coord::from_hundredths(size),
+            weight,
+            italic,
+            color,
+        })
+}
+
 fn any_kind() -> impl Strategy<Value = ElementKind> {
     let stroke = Stroke {
-        color: Color::from_rgba8(1, 1, 1, 255),
+        color: Color::from_rgba8(1, 1, 1, 255).into(),
         width: Coord::from_pixels(1),
     };
     prop_oneof![
@@ -268,12 +303,31 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
         ))),
         any::<i16>().prop_map(move |dx| ElementKind::Path(Path::line(
             (Coord::from_hundredths(i32::from(dx)), Coord::ZERO),
-            stroke,
+            stroke.clone(),
         ))),
-        prop_oneof![Just("«t:ok»"), Just("a < b"), Just("")]
-            .prop_map(|m| ElementKind::Text(Text::new(m))),
-        prop_oneof![Just("fn «t:x»"), Just("«bad")]
-            .prop_map(|m| ElementKind::Code(Code::new(m, "rust", None, None, None))),
+        (
+            prop_oneof![
+                Just("«t:ok»"),
+                Just("a < b"),
+                Just(""),
+                Just("<text color='accent'>x</text>"),
+                Just("<text color='nosuch'>x</text>")
+            ],
+            any_text_style()
+        )
+            .prop_map(|(m, style)| ElementKind::Text(Text::new(m, style))),
+        (
+            prop_oneof![Just("fn «t:x»"), Just("«bad")],
+            prop_oneof![Just("base16-ocean.dark"), Just("")],
+            any_text_style()
+        )
+            .prop_map(|(m, theme, style)| ElementKind::Code(Code::new(m, "rust", theme, style))),
+        any_color_ref().prop_map(|fill| ElementKind::Rect(Rect::new(
+            (Coord::from_pixels(5), Coord::from_pixels(5)),
+            fill,
+            None,
+            Coord::ZERO,
+        ))),
         Just(ElementKind::Image(Image::new("a.png", None, None))),
         Just(group_kind()),
         Just(column_kind()),
@@ -294,7 +348,7 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
         any_path(),
         Just(ElementKind::Rect(Rect::new(
             (Coord::from_pixels(5), Coord::from_pixels(5)),
-            None::<Color>,
+            None::<ff2_core::ColorRef>,
             None,
             Coord::ZERO,
         ))),
@@ -399,6 +453,7 @@ fn any_property() -> impl Strategy<Value = Property> {
 fn any_track() -> impl Strategy<Value = Vec<Key>> {
     let value = prop_oneof![
         (0i32..10000).prop_map(|v| Value::Number(Ratio::from_ten_thousandths(v))),
+        any_color_ref().prop_map(Value::Color),
         prop_oneof![Just(0i32), Just(-3000), Just(1500)]
             .prop_map(|b| Value::Shape(Arc::new(shape(b)))),
         Just(Value::Shape(Arc::new(
@@ -430,7 +485,11 @@ fn base_document() -> Document {
             ])
         })
         .collect();
-    Document::new(Settings::default(), scenes).unwrap()
+    let settings = Settings {
+        colors: palette(),
+        ..Settings::default()
+    };
+    Document::new(settings, scenes).unwrap()
 }
 
 fn any_op() -> impl Strategy<Value = Op> {
@@ -548,7 +607,7 @@ fn any_op() -> impl Strategy<Value = Op> {
         (scene.clone(), proptest::option::of(any::<u8>())).prop_map(|(id, shade)| {
             Op::SetSceneBackground {
                 id,
-                background: shade.map(|v| Color::from_rgba8(v, v, v, 255)),
+                background: shade.map(|v| Color::from_rgba8(v, v, v, 255).into()),
             }
         }),
         (any::<u8>(), any::<i32>()).prop_map(|(n, x)| Op::ReplaceScene {
@@ -558,11 +617,16 @@ fn any_op() -> impl Strategy<Value = Op> {
                 vec![rect_element(9, x, 9)],
             ),
         }),
-        (1u32..5000, 0u8..3).prop_map(|(w, e)| Op::SetProjectSettings {
+        (1u32..5000, 0u8..3, 0usize..3).prop_map(|(w, e, kept)| Op::SetProjectSettings {
             settings: Settings {
                 resolution: (w, 1080),
                 defaults: Defaults::default(),
-                font_paths: vec![format!("/fonts/{w}")],
+                fonts: ff2_core::FontSettings {
+                    paths: vec![format!("/fonts/{w}")],
+                    aliases: [("monospace".to_string(), format!("Mono {w}"))].into(),
+                },
+                // Dropping a color still in use is refused, which the inverse must survive.
+                colors: palette().into_iter().take(kept).collect(),
                 editors: (0..e)
                     .map(|i| (format!("ext{i}"), vec![format!("program{w}")]))
                     .collect(),
@@ -698,7 +762,7 @@ proptest! {
                 Some(KeyPick { element: id.clone(), property: *property, segment: key.seg.clone(), at: key.at })
             })
             .collect();
-        let Ok(result) = ff2_core::key_edit::apply(&scene, &picks, &edit) else {
+        let Ok(result) = ff2_core::key_edit::apply(&scene, &[], &picks, &edit) else {
             return Ok(());
         };
         let mut inverses = Vec::new();

@@ -4,19 +4,18 @@
 use crate::{Color, Inheritable, Paint, RenderContext, TextAlign, TextChild, TextSpan, TextStyle};
 use ff2_core::eval::{Bounds, Diagnostic, Measurer, TagMetrics, TextMetrics};
 use ff2_core::markup::{self, Parsed, RunStyle};
-use ff2_core::{Code, Coord, Defaults};
+use ff2_core::{Code, ColorRef, Coord, Settings, Text};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use syntect::easy::HighlightLines;
+use syntect::highlighting::FontStyle;
 use syntect::util::LinesWithEndings;
 
-pub const DEFAULT_FONT: &str = "sans-serif";
-pub const DEFAULT_CODE_FONT: &str = "monospace";
-pub const DEFAULT_THEME: &str = "base16-ocean.dark";
-pub const DEFAULT_TEXT_SIZE: f64 = 48.0;
-pub const DEFAULT_CODE_SIZE: f64 = 32.0;
-const DEFAULT_WEIGHT: f64 = 400.0;
+/// What a missing font falls back to.
+pub const DEFAULT_FONT: &str = ff2_core::model::BUILTIN_TEXT_FONT;
+pub const DEFAULT_CODE_FONT: &str = ff2_core::model::BUILTIN_CODE_FONT;
+pub const DEFAULT_THEME: &str = ff2_core::model::BUILTIN_THEME;
 const MAX_PREPARED: usize = 4096;
 /// The languages that mean "no highlighting", so they are never reported as unknown.
 const PLAIN_LANGUAGES: &[&str] = &["text", "plain", "plaintext", "txt", ""];
@@ -34,29 +33,22 @@ pub struct PreparedText {
 
 #[derive(PartialEq, Eq, Hash)]
 enum Source {
-    Text(String),
+    Text(Text),
     Code(Code),
 }
 
+/// A text or code element with its own style, and the project colors its names resolve to.
 #[derive(PartialEq, Eq, Hash)]
 pub(crate) struct PreparedKey {
     source: Source,
-    font: Option<String>,
-    code_font: Option<String>,
-    syntax_theme: Option<String>,
-    text_size: Option<Coord>,
-    text_color: Option<ff2_core::Color>,
+    colors: Vec<(String, ff2_core::Color)>,
 }
 
 impl PreparedKey {
-    fn new(source: Source, defaults: &Defaults) -> PreparedKey {
+    fn new(source: Source, settings: &Settings) -> PreparedKey {
         PreparedKey {
             source,
-            font: defaults.font.clone(),
-            code_font: defaults.code_font.clone(),
-            syntax_theme: defaults.syntax_theme.clone(),
-            text_size: defaults.text_size,
-            text_color: defaults.text_color,
+            colors: settings.colors.clone(),
         }
     }
 }
@@ -186,7 +178,10 @@ impl RenderContext {
         if self.has_family(wanted) {
             return Arc::new(wanted.to_string());
         }
-        diagnostics.push(Diagnostic::MissingFont(wanted.to_string()));
+        diagnostics.push(Diagnostic::MissingFont {
+            element: None,
+            font: wanted.to_string(),
+        });
         Arc::new(fallback.to_string())
     }
 
@@ -281,18 +276,13 @@ impl RenderContext {
         }
     }
 
-    fn build_text(&self, source: &str, defaults: &Defaults) -> PreparedText {
-        let parsed = markup::parse_text(source).unwrap_or_default();
+    fn build_text(&self, text: &Text, settings: &Settings) -> PreparedText {
+        let parsed = markup::parse_text(text.markup()).unwrap_or_default();
         let mut diagnostics = Vec::new();
-        let family = self.family(
-            defaults.font.as_deref().unwrap_or(DEFAULT_FONT),
-            DEFAULT_FONT,
-            &mut diagnostics,
-        );
-        let size = defaults.text_size.map_or(DEFAULT_TEXT_SIZE, Coord::to_f64);
-        let color = defaults
-            .text_color
-            .map_or_else(|| Color::from_rgba8(255, 255, 255, 255), to_color);
+        let family = self.family(text.font(), DEFAULT_FONT, &mut diagnostics);
+        let size = text.size().to_f64();
+        let resolve_color = |c: &ColorRef| to_color(settings.resolve(c));
+        let color = resolve_color(text.color());
         let resolve =
             |range: Range<usize>, style: &RunStyle, diagnostics: &mut Vec<Diagnostic>| -> Piece {
                 Piece {
@@ -302,9 +292,9 @@ impl RenderContext {
                         None => family.clone(),
                     },
                     size: style.size.map_or(size, Coord::to_f64),
-                    weight: style.weight.map_or(DEFAULT_WEIGHT, f64::from),
-                    italic: style.italic.unwrap_or(false),
-                    color: style.color.map_or(color.clone(), to_color),
+                    weight: f64::from(style.weight.unwrap_or(text.weight())),
+                    italic: style.italic.unwrap_or(text.italic()),
+                    color: style.color.as_ref().map_or(color.clone(), resolve_color),
                 }
             };
         let pieces = parsed
@@ -316,25 +306,24 @@ impl RenderContext {
         self.lay_out(&parsed, pieces, empty_line, diagnostics)
     }
 
-    fn build_code(&self, code: &Code, defaults: &Defaults) -> PreparedText {
+    fn build_code(&self, code: &Code, settings: &Settings) -> PreparedText {
         let parsed = markup::parse_code(code.source()).unwrap_or_default();
         let mut diagnostics = Vec::new();
-        let wanted = code
-            .font()
-            .or(defaults.code_font.as_deref())
-            .unwrap_or(DEFAULT_CODE_FONT);
-        let family = self.family(wanted, DEFAULT_CODE_FONT, &mut diagnostics);
-        let size = code.size().map_or(DEFAULT_CODE_SIZE, Coord::to_f64);
+        let family = self.family(code.font(), DEFAULT_CODE_FONT, &mut diagnostics);
+        let size = code.size().to_f64();
+        let weight = f64::from(code.weight());
+        let italic = code.italic();
         let language = code.language();
-        let syntax = self.syntax_set.find_syntax_by_token(language);
-        if syntax.is_none() && !PLAIN_LANGUAGES.contains(&language.to_lowercase().as_str()) {
+        let found = self.syntax_set.find_syntax_by_token(language);
+        let plain_language = PLAIN_LANGUAGES.contains(&language.to_lowercase().as_str());
+        if found.is_none() && !plain_language {
             diagnostics.push(Diagnostic::UnknownLanguage(language.to_string()));
         }
-        let syntax = syntax.unwrap_or_else(|| self.syntax_set.find_syntax_plain_text());
-        let theme_name = code
-            .theme()
-            .or(defaults.syntax_theme.as_deref())
-            .unwrap_or(DEFAULT_THEME);
+        // Plain-text code has no highlighting colors, so it takes the element's own color
+        // (feature 015, R-06).
+        let plain = found.is_none() || plain_language;
+        let syntax = found.unwrap_or_else(|| self.syntax_set.find_syntax_plain_text());
+        let theme_name = code.theme();
         let theme = match self.theme_set.themes.get(theme_name) {
             Some(theme) => theme,
             None => {
@@ -342,40 +331,46 @@ impl RenderContext {
                 &self.theme_set.themes[DEFAULT_THEME]
             }
         };
+        let own_color = to_color(settings.resolve(code.color()));
         let base = |range, color| Piece {
             range,
             family: family.clone(),
             size,
-            weight: DEFAULT_WEIGHT,
-            italic: false,
+            weight,
+            italic,
             color,
         };
         // Tags are already removed, so they cannot affect the highlighting.
-        let mut highlighter = HighlightLines::new(syntax, theme);
         let mut pieces = Vec::new();
-        let mut offset = 0;
-        for line in LinesWithEndings::from(&parsed.text) {
-            match highlighter.highlight_line(line, &self.syntax_set) {
-                Ok(tokens) => {
-                    for (style, token) in tokens {
-                        let c = style.foreground;
-                        pieces.push(base(
-                            offset..offset + token.len(),
-                            Color::from_rgba8(c.r, c.g, c.b, c.a),
-                        ));
-                        offset += token.len();
+        if plain {
+            pieces.push(base(0..parsed.text.len(), own_color.clone()));
+        } else {
+            let mut highlighter = HighlightLines::new(syntax, theme);
+            let mut offset = 0;
+            for line in LinesWithEndings::from(&parsed.text) {
+                match highlighter.highlight_line(line, &self.syntax_set) {
+                    Ok(tokens) => {
+                        for (style, token) in tokens {
+                            let c = style.foreground;
+                            let mut piece = base(
+                                offset..offset + token.len(),
+                                Color::from_rgba8(c.r, c.g, c.b, c.a),
+                            );
+                            // The theme's own bold and italic apply on top (feature 015, R-06).
+                            if style.font_style.contains(FontStyle::BOLD) {
+                                piece.weight = piece.weight.max(700.0);
+                            }
+                            if style.font_style.contains(FontStyle::ITALIC) {
+                                piece.italic = true;
+                            }
+                            pieces.push(piece);
+                            offset += token.len();
+                        }
                     }
-                }
-                Err(_) => {
-                    let foreground = theme
-                        .settings
-                        .foreground
-                        .unwrap_or(syntect::highlighting::Color::WHITE);
-                    pieces.push(base(
-                        offset..offset + line.len(),
-                        Color::from_rgba8(foreground.r, foreground.g, foreground.b, foreground.a),
-                    ));
-                    offset += line.len();
+                    Err(_) => {
+                        pieces.push(base(offset..offset + line.len(), own_color.clone()));
+                        offset += line.len();
+                    }
                 }
             }
         }
@@ -383,17 +378,17 @@ impl RenderContext {
         self.lay_out(&parsed, pieces, empty_line, diagnostics)
     }
 
-    pub fn prepared_text(&self, source: &str, defaults: &Defaults) -> Arc<PreparedText> {
+    pub fn prepared_text(&self, text: &Text, settings: &Settings) -> Arc<PreparedText> {
         self.prepared(
-            PreparedKey::new(Source::Text(source.to_string()), defaults),
-            || self.build_text(source, defaults),
+            PreparedKey::new(Source::Text(text.clone()), settings),
+            || self.build_text(text, settings),
         )
     }
 
-    pub fn prepared_code(&self, code: &Code, defaults: &Defaults) -> Arc<PreparedText> {
+    pub fn prepared_code(&self, code: &Code, settings: &Settings) -> Arc<PreparedText> {
         self.prepared(
-            PreparedKey::new(Source::Code(code.clone()), defaults),
-            || self.build_code(code, defaults),
+            PreparedKey::new(Source::Code(code.clone()), settings),
+            || self.build_code(code, settings),
         )
     }
 
@@ -427,12 +422,12 @@ fn group(id: u64, children: Vec<TextChild>, style: &Piece) -> TextChild {
 }
 
 impl Measurer for RenderContext {
-    fn text(&self, markup: &str, defaults: &Defaults) -> Arc<TextMetrics> {
-        self.prepared_text(markup, defaults).metrics.clone()
+    fn text(&self, text: &Text, settings: &Settings) -> Arc<TextMetrics> {
+        self.prepared_text(text, settings).metrics.clone()
     }
 
-    fn code(&self, code: &Code, defaults: &Defaults) -> Arc<TextMetrics> {
-        self.prepared_code(code, defaults).metrics.clone()
+    fn code(&self, code: &Code, settings: &Settings) -> Arc<TextMetrics> {
+        self.prepared_code(code, settings).metrics.clone()
     }
 
     fn image_size(&self, path: &str) -> Result<(f64, f64), String> {

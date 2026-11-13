@@ -1,13 +1,13 @@
 //! Deterministic reading and writing of scene files (schema version 3).
 
-use crate::color::Color;
+use crate::color::ColorRef;
 use crate::ids::SceneId;
 use crate::model::{Element, Scene, Segment, default_segments};
 use crate::op::OpError;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 #[derive(Debug, Error)]
 pub enum FormatError {
@@ -26,7 +26,7 @@ struct SceneFileOut<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     segments: Option<&'a [Segment]>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    background: Option<Color>,
+    background: Option<&'a ColorRef>,
     elements: &'a [Element],
 }
 
@@ -36,7 +36,7 @@ struct SceneFileIn {
     #[serde(default)]
     segments: Option<Vec<Segment>>,
     #[serde(default)]
-    background: Option<Color>,
+    background: Option<ColorRef>,
     elements: Vec<Element>,
 }
 

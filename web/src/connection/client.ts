@@ -2,6 +2,7 @@ import { parseFrame } from "../canvas/frameDecoder";
 import type { ClientMessage } from "./generated/ClientMessage";
 import type { ServerMessage } from "./generated/ServerMessage";
 import { promptControl } from "../console/promptControl";
+import { heartbeat } from "./heartbeat";
 import { type FrameGeometry, useEditor } from "./store";
 
 const SECRET_KEY = "ff2-secret";
@@ -103,7 +104,51 @@ export function onFrame(listener: (frame: Frame) => void): void {
 }
 
 export function send(message: ClientMessage): void {
+  // Nothing is sent while the connection is lost: it would not be saved (FR-027).
+  if (useEditor.getState().connection !== "open") return;
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+let heartbeatTimers: number[] = [];
+let lastMessageAt = 0;
+let everOpened = false;
+
+function stopHeartbeat(): void {
+  for (const timer of heartbeatTimers) window.clearInterval(timer);
+  heartbeatTimers = [];
+}
+
+/** Marks the connection lost and lets go of the socket, so nothing more comes from it. */
+function lose(reason: "closed" | "silent" | "unreachable" | "restarted"): void {
+  stopHeartbeat();
+  const old = socket;
+  socket = null;
+  if (old) {
+    old.onopen = old.onmessage = old.onclose = null;
+    old.close();
+  }
+  if (!useEditor.getState().sessionReplaced) useEditor.setState({ connection: "lost", lostReason: reason });
+}
+
+function startHeartbeat(ws: WebSocket): void {
+  const { intervalMs, timeoutMs } = heartbeat();
+  lastMessageAt = Date.now();
+  heartbeatTimers.push(
+    window.setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" }));
+    }, intervalMs),
+    window.setInterval(
+      () => {
+        if (Date.now() - lastMessageAt > timeoutMs) lose("silent");
+      },
+      Math.max(50, Math.min(intervalMs, timeoutMs / 4)),
+    ),
+  );
+}
+
+/** Tries the connection again with the same key; no background retrying (clarification). */
+export function reconnect(): void {
+  if (currentSecret) connect(currentSecret);
 }
 
 function handleMessage(message: ServerMessage): void {
@@ -146,6 +191,7 @@ function handleMessage(message: ServerMessage): void {
         resolution: message.resolution,
         canUndo: message.can_undo,
         canRedo: message.can_redo,
+        palette: message.palette,
         nodeEdit: message.node_edit,
       });
       // A popover belongs to the element it was opened on (research R-10).
@@ -372,16 +418,44 @@ function handleMessage(message: ServerMessage): void {
       break;
     case "session_replaced":
       useEditor.setState({ sessionReplaced: true });
+      stopHeartbeat();
       socket?.close();
+      break;
+    case "pong":
       break;
   }
 }
 
 export function connect(secret: string): void {
   currentSecret = secret;
-  socket = new WebSocket(`ws://${location.host}/ws?secret=${secret}`);
-  socket.binaryType = "arraybuffer";
-  socket.onmessage = (event) => {
+  stopHeartbeat();
+  const ws = new WebSocket(`ws://${location.host}/ws?secret=${secret}`);
+  socket = ws;
+  ws.binaryType = "arraybuffer";
+  let opened = false;
+  ws.onopen = () => {
+    opened = true;
+    everOpened = true;
+    useEditor.setState({ connection: "open", lostReason: null });
+    startHeartbeat(ws);
+  };
+  ws.onclose = () => {
+    if (socket !== ws) return;
+    if (opened) return lose("closed");
+    if (!everOpened) {
+      // The page came from this server a moment ago, so it refused the key (R-14).
+      socket = null;
+      useEditor.setState({ connection: "refused" });
+      return;
+    }
+    // A reconnect that failed: a server answering pages but refusing the key was restarted.
+    void fetch("/", { cache: "no-store" }).then(
+      (response) => lose(response.ok ? "restarted" : "unreachable"),
+      () => lose("unreachable"),
+    );
+  };
+  ws.onmessage = (event) => {
+    lastMessageAt = Date.now();
     if (typeof event.data === "string") {
       handleMessage(JSON.parse(event.data) as ServerMessage);
       return;

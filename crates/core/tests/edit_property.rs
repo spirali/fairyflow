@@ -56,6 +56,7 @@ fn edit(
         playhead,
         record,
         defaults: &defaults,
+        colors: &[],
         preview: false,
         resolved: None,
     };
@@ -124,6 +125,7 @@ fn record_at_the_end_of_an_empty_segment_grows_it_to_a_transition() {
         playhead: (0, 0.0),
         record: true,
         defaults: &defaults,
+        colors: &[],
         preview: false,
         resolved: None,
     };
@@ -152,6 +154,7 @@ fn record_at_the_end_of_a_long_segment_finishes_there_and_keeps_its_length() {
         playhead: (0, 2000.0),
         record: true,
         defaults: &defaults,
+        colors: &[],
         preview: false,
         resolved: None,
     };
@@ -271,7 +274,65 @@ fn record_off_between_keys_shifts_the_whole_track_with_a_hint() {
         track(&doc, Property::X),
         vec![t("s1", 0, 22.0), t("s1", 1000, 122.0)]
     );
-    assert_eq!(hint.as_deref(), Some("shifts all 2 keyframes +22"));
+    assert_eq!(
+        hint.as_deref(),
+        Some(
+            "Moving all keyframes of x (2 keyframes) by +22, because the playhead is not on a \
+             keyframe. Turn on Record or move the playhead onto a keyframe to change one key."
+        )
+    );
+}
+
+#[test]
+fn shifts_of_several_properties_are_one_hint_with_plurals() {
+    let element = rect()
+        .with_track(
+            Property::X,
+            vec![key(1, 0, 0.0), key(1, 500, 5.0), key(1, 1000, 100.0)],
+        )
+        .with_track(Property::Y, vec![key(1, 0, 10.0)]);
+    let mut doc = document(element);
+    let defaults = Defaults::default();
+    let context = EditContext {
+        playhead: (0, 250.0),
+        record: false,
+        defaults: &defaults,
+        colors: &[],
+        preview: false,
+        resolved: None,
+    };
+    // x is 2.5 at the playhead, y is 10.
+    let edits = [
+        (id(), Property::X, number(24.5)),
+        (id(), Property::Y, number(2.0)),
+    ];
+    let done = edit_properties(&doc.scenes()[0], &edits, context).unwrap();
+    doc.apply_transaction(Transaction::new(done.ops)).unwrap();
+    assert_eq!(
+        done.hint.as_deref(),
+        Some(
+            "Moving all keyframes of x (3 keyframes) by +22 and y (1 keyframe) by -8, because the \
+             playhead is not on a keyframe. Turn on Record or move the playhead onto a keyframe to \
+             change one key."
+        )
+    );
+}
+
+#[test]
+fn no_shift_hint_on_a_key_with_record_on_or_without_keys() {
+    let keys = || keyed(vec![key(1, 0, 0.0), key(1, 1000, 100.0)]);
+    assert_eq!(
+        edit(keys(), Property::X, number(5.0), (0, 0.0), false).1,
+        None
+    );
+    assert_eq!(
+        edit(keys(), Property::X, number(5.0), (0, 500.0), true).1,
+        None
+    );
+    assert_eq!(
+        edit(rect(), Property::X, number(5.0), (0, 500.0), false).1,
+        None
+    );
 }
 
 #[test]
@@ -323,14 +384,14 @@ fn a_color_changes_the_nearest_key_instead_of_shifting() {
     let color = |at, r| Key {
         seg: SegmentId::new(1),
         at,
-        v: Value::Color(Color::from_rgba8(r, 0, 0, 255)),
+        v: Value::Color(Color::from_rgba8(r, 0, 0, 255).into()),
         ease: Ease::Linear,
     };
     let element = rect().with_track(Property::Fill, vec![color(0, 10), color(1000, 20)]);
     let (doc, hint) = edit(
         element,
         Property::Fill,
-        Value::Color(Color::from_rgba8(99, 0, 0, 255)),
+        Value::Color(Color::from_rgba8(99, 0, 0, 255).into()),
         (0, 500.0),
         false,
     );
@@ -339,8 +400,14 @@ fn a_color_changes_the_nearest_key_instead_of_shifting() {
         .track(Property::Fill)
         .unwrap()
         .to_vec();
-    assert_eq!(keys[0].v.as_color().unwrap().rgba8()[0], 99);
-    assert_eq!(keys[1].v.as_color().unwrap().rgba8()[0], 20);
+    assert_eq!(
+        keys[0].v.as_color().unwrap().literal().unwrap().rgba8()[0],
+        99
+    );
+    assert_eq!(
+        keys[1].v.as_color().unwrap().literal().unwrap().rgba8()[0],
+        20
+    );
 }
 
 #[test]
@@ -351,6 +418,7 @@ fn a_preview_shows_a_transition_at_the_playhead() {
         playhead: (0, 0.0),
         record: true,
         defaults: &defaults,
+        colors: &[],
         preview: true,
         resolved: None,
     };
@@ -391,6 +459,7 @@ fn moving_an_automatic_element_fixes_it_where_it_is_plus_the_move() {
         playhead: (0, 0.0),
         record: false,
         defaults: &defaults,
+        colors: &[],
         preview: false,
         resolved: Some(&resolved),
     };
@@ -420,6 +489,7 @@ fn recording_a_move_of_an_automatic_element_animates_from_where_it_was() {
         playhead: (1, 0.0),
         record: true,
         defaults: &defaults,
+        colors: &[],
         preview: false,
         resolved: Some(&resolved),
     };

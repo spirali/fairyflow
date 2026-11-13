@@ -17,7 +17,10 @@ Code("""fn main() {
 ```
 
 `language` picks the highlighting, such as `python`, `rust` or `javascript`, or `text` for none.
-`theme`, `font` and `size` override the project defaults for one element.
+Like text, code has `font`, `size`, `weight`, `italic` and `color`, plus `theme`, all copied from
+`[defaults.code]` when it is created. Highlighting colors win over `color`, which colors code
+without highlighting (`language="text"`). The theme's own bold and italic apply on top of
+`weight` and `italic`.
 
 ## Tags in code
 

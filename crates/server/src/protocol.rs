@@ -56,6 +56,9 @@ pub enum ClientMessage {
         /// column while moving.
         #[serde(default)]
         constrain: bool,
+        /// Alt is held: a selection box selects only what lies fully inside (feature 015).
+        #[serde(default)]
+        alt: bool,
     },
     PointerUp {
         x: f64,
@@ -64,6 +67,8 @@ pub enum ClientMessage {
         snap: bool,
         #[serde(default)]
         constrain: bool,
+        #[serde(default)]
+        alt: bool,
     },
     CancelGesture,
     Select {
@@ -285,6 +290,9 @@ pub enum ClientMessage {
         request: u32,
     },
     PanelGestureCancel,
+    /// The editor's heartbeat; answered with `Pong` by the session itself, so an answer means the
+    /// session is alive (feature 015, R-15).
+    Ping,
     /// Asks for the hint an edit would show, without making it.
     PropertyPreview {
         targets: Vec<String>,
@@ -734,6 +742,14 @@ pub struct BirthBadge {
     pub y: f64,
 }
 
+/// A project color, for the color fields' dropdown (feature 015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct PaletteEntry {
+    pub name: String,
+    pub color: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
@@ -789,6 +805,8 @@ pub enum ServerMessage {
         record: bool,
         /// The path or arrow in node editing, if any.
         node_edit: Option<String>,
+        /// The project colors in file order, as `#rrggbbaa` (feature 015).
+        palette: Vec<PaletteEntry>,
     },
     Tracks {
         rows: Vec<TrackRow>,
@@ -825,6 +843,8 @@ pub enum ServerMessage {
         reason: String,
     },
     SessionReplaced,
+    /// The answer to `Ping`.
+    Pong,
     ConsoleLine {
         kind: ConsoleLineKind,
         text: String,
@@ -998,6 +1018,8 @@ pub struct PropertyRow {
     pub optional: bool,
     /// For lengths: the units the menu offers.
     pub units: Vec<String>,
+    /// A problem shown at the field, such as a font that was not found (feature 015).
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

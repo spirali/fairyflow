@@ -16,7 +16,7 @@ fn c(v: f64) -> Coord {
 
 fn stroke() -> Stroke {
     Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255),
+        color: Color::from_rgba8(255, 255, 255, 255).into(),
         width: c(2.0),
     }
 }
@@ -159,7 +159,7 @@ fn an_end_at_a_center_stops_at_an_ellipse() {
         Placement::at(c(500.0), c(0.0)),
         ElementKind::Ellipse(Ellipse::new(
             (c(200.0), c(100.0)),
-            Some(Color::from_rgba8(0, 0, 0, 255)),
+            Some(Color::from_rgba8(0, 0, 0, 255).into()),
             None,
         )),
     );

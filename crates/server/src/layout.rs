@@ -56,23 +56,14 @@ impl Session {
             return false;
         };
         // Like the last child, empty; or default text in an empty group.
+        let defaults = &self.document.settings().defaults;
         let kind = match run.children().last().map(|c| c.kind()) {
-            None => ff2_core::ElementKind::Text(ff2_core::Text::new("")),
+            None => ff2_core::ElementKind::Text(ff2_core::Text::new("", defaults.text_style())),
             Some(ff2_core::ElementKind::Text(text)) => {
-                ff2_core::ElementKind::Text(ff2_core::Text::new("").styled(
-                    text.color(),
-                    text.font().map(str::to_string),
-                    text.size(),
-                ))
+                ff2_core::ElementKind::Text(text.with_markup(""))
             }
             Some(ff2_core::ElementKind::Code(code)) => {
-                ff2_core::ElementKind::Code(ff2_core::Code::new(
-                    "",
-                    code.language(),
-                    code.theme().map(str::to_string),
-                    code.font().map(str::to_string),
-                    code.size(),
-                ))
+                ff2_core::ElementKind::Code(code.with_source(""))
             }
             Some(_) => return false,
         };
@@ -80,17 +71,8 @@ impl Session {
         let at = crate::layout_overlay::layout_overlay(&scene, &resolved, &group_id)
             .map_or([0.0, 0.0], |o| o.add_item);
         let height = match &kind {
-            ff2_core::ElementKind::Code(code) => code.size().map_or(
-                ff2_raster::measure::DEFAULT_CODE_SIZE,
-                ff2_core::Coord::to_f64,
-            ),
-            ff2_core::ElementKind::Text(text) => text
-                .size()
-                .or(self.document.settings().defaults.text_size)
-                .map_or(
-                    ff2_raster::measure::DEFAULT_TEXT_SIZE,
-                    ff2_core::Coord::to_f64,
-                ),
+            ff2_core::ElementKind::Code(code) => code.size().to_f64(),
+            ff2_core::ElementKind::Text(text) => text.size().to_f64(),
             _ => 0.0,
         };
         let pending = crate::editor::PendingElement {

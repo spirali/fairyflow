@@ -36,7 +36,7 @@ fn path_of(project: &ff2_project::LoadedProject, id: &str) -> Path {
 fn the_migrated_scene_file_renames_only() {
     let text = fs::read_to_string(fixture().join("scenes/scene-1.json")).unwrap();
     let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
-    migrate_scene(&mut value, 4).unwrap();
+    migrate_scene(&mut value, 4, &ff2_core::Defaults::default()).unwrap();
     insta::assert_snapshot!(serde_json::to_string_pretty(&value).unwrap());
 }
 

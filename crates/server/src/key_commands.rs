@@ -50,7 +50,7 @@ impl Session {
     ) -> Option<Vec<KeyPick>> {
         self.commit_editor();
         let scene = self.current().clone();
-        let result = match apply(&scene, picks, edit) {
+        let result = match apply(&scene, &self.document.settings().colors, picks, edit) {
             Ok(result) => result,
             Err(error) => {
                 self.refuse(request, error);
@@ -143,7 +143,7 @@ impl Session {
         let index = self.timeline.index();
         let at = self.timeline.ms();
         let result = if insert {
-            ff2_core::timeline::insert_time(&scene, index, at, ms)
+            ff2_core::timeline::insert_time(&scene, &self.document.settings().colors, index, at, ms)
         } else {
             ff2_core::timeline::remove_time(&scene, index, at, ms)
         };

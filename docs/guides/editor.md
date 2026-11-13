@@ -73,6 +73,10 @@ selection: Group, Wrap in column, Wrap in row and Arrange in grid….
 ## Selecting and dragging
 
 - Click to select. Shift+click (or Ctrl+click) adds to the selection.
+- Drag from an empty part of the slide to select with a box: everything the box touches is
+  selected. Hold Alt to select only what lies completely inside it, and Shift to add to the
+  selection. Elements inside a group select the group, as a click does. Some Linux desktops use
+  Alt+drag to move windows; GNOME and KDE use the Super key for that by default.
 - To select by a rule, use the console: `scene.find(lambda e: e.y > 500).select()`.
 - Clicking a child of a group selects the outermost group. To reach a child, pick it in the
   element tree.

@@ -7,7 +7,7 @@ use crate::session::Session;
 use ff2_core::model::{Element, ElementKind, Group};
 use ff2_core::timeline::{EditContext, edit_properties, value_at};
 use ff2_core::track::{Property, Value};
-use ff2_core::{Color, Coord, ElementId, Length, Op, Ratio, ResolvedScene, Scene};
+use ff2_core::{Coord, ElementId, Length, Op, Ratio, ResolvedScene, Scene};
 
 /// A live preview of one property from the panel.
 pub struct PanelGesture {
@@ -58,7 +58,7 @@ fn track_edits(
             };
             let (local_dx, local_dy) = resolved.delta_to_parent(id, dx, dy);
             let stored = |p| {
-                value_at(scene, element, p, at)
+                value_at(scene, element, p, at, &[])
                     .as_number()
                     .unwrap_or_default()
             };
@@ -90,7 +90,7 @@ fn track_edits(
             let EditValue::Text(text) = value else {
                 return None;
             };
-            let color = Color::parse(text.trim()).ok()?;
+            let color = ff2_core::ColorRef::parse(text.trim()).ok()?;
             let property = if member == "fill" {
                 Property::Fill
             } else {
@@ -126,28 +126,32 @@ fn changed_kind(element: &Element, member: &str, value: &EditValue) -> Option<El
     Some(match (element.kind(), member) {
         (ElementKind::Rect(r), "w") => ElementKind::Rect(ff2_core::Rect::new(
             (px, r.h()),
-            r.fill(),
-            r.stroke(),
+            r.fill().cloned(),
+            r.stroke().cloned(),
             r.corner_radius(),
         )),
         (ElementKind::Rect(r), "h") => ElementKind::Rect(ff2_core::Rect::new(
             (r.w(), px),
-            r.fill(),
-            r.stroke(),
+            r.fill().cloned(),
+            r.stroke().cloned(),
             r.corner_radius(),
         )),
         (ElementKind::Rect(r), "corner_radius") => ElementKind::Rect(ff2_core::Rect::new(
             (r.w(), r.h()),
-            r.fill(),
-            r.stroke(),
+            r.fill().cloned(),
+            r.stroke().cloned(),
             coord.max(Coord::ZERO),
         )),
-        (ElementKind::Ellipse(e), "w") => {
-            ElementKind::Ellipse(ff2_core::Ellipse::new((px, e.h()), e.fill(), e.stroke()))
-        }
-        (ElementKind::Ellipse(e), "h") => {
-            ElementKind::Ellipse(ff2_core::Ellipse::new((e.w(), px), e.fill(), e.stroke()))
-        }
+        (ElementKind::Ellipse(e), "w") => ElementKind::Ellipse(ff2_core::Ellipse::new(
+            (px, e.h()),
+            e.fill().cloned(),
+            e.stroke().cloned(),
+        )),
+        (ElementKind::Ellipse(e), "h") => ElementKind::Ellipse(ff2_core::Ellipse::new(
+            (e.w(), px),
+            e.fill().cloned(),
+            e.stroke().cloned(),
+        )),
         (ElementKind::Group(g), "padding") => {
             ElementKind::Group(Group::clone(g).with_padding(coord.max(Coord::ZERO)))
         }
@@ -187,6 +191,16 @@ impl Session {
         let text = panel::command(&self.panel_context(&scene, &resolved), &targets, change);
         match text {
             Ok(text) => {
+                if let Change::Set {
+                    member,
+                    value: EditValue::Text(font),
+                } = change
+                    && member == "font"
+                {
+                    let font = font.trim().to_string();
+                    self.panel_font_edits
+                        .extend(targets.iter().map(|id| (id.clone(), font.clone())));
+                }
                 let busy = self.console_stuck();
                 self.console_run_panel(text, request);
                 // Shown at once with the same editing rules; the console's result replaces it
@@ -238,6 +252,7 @@ impl Session {
                 playhead: at,
                 record: self.timeline.record,
                 defaults: &self.document.settings().defaults,
+                colors: &self.document.settings().colors,
                 preview: true,
                 resolved: Some(resolved),
             };

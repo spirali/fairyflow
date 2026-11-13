@@ -1,8 +1,8 @@
 //! `project.toml`. Edits keep the user's comments, ordering and formatting.
 
 use ff2_core::format::SCHEMA_VERSION;
-use ff2_core::model::Defaults;
-use ff2_core::{Color, Coord, Document, SceneId, Settings};
+use ff2_core::model::{Defaults, FontSettings, GENERIC_FAMILIES, StyleDefaults};
+use ff2_core::{Color, ColorRef, Coord, Document, SceneId, Settings};
 use std::collections::{BTreeMap, HashMap};
 use toml_edit::{Array, DocumentMut, Item, Table, Value, value};
 
@@ -12,6 +12,8 @@ pub struct ManifestData {
     pub schema_version: u32,
     pub settings: Settings,
     pub scene_names: Vec<String>,
+    /// Values that could not be used; each fell back on its own (feature 015).
+    pub problems: Vec<String>,
 }
 
 /// The manifest as text structure, with each scene entry tied to its scene.
@@ -44,16 +46,171 @@ fn coord(table: &Table, key: &str, fallback: Coord) -> Result<Coord, String> {
     }
 }
 
-fn color(table: &Table, key: &str) -> Result<Option<Color>, String> {
+fn color(table: &Table, key: &str, colors: &[(String, Color)]) -> Result<Option<ColorRef>, String> {
     match table.get(key) {
         None => Ok(None),
         Some(item) => {
             let text = item
                 .as_str()
                 .ok_or_else(|| format!("{key} must be a color string"))?;
-            Color::parse(text).map(Some).map_err(|e| e.to_string())
+            let color = ColorRef::parse(text).map_err(|e| e.to_string())?;
+            if color.resolve(colors).is_none() {
+                return Err(format!("{key}: \"{text}\" is not a project color"));
+            }
+            Ok(Some(color))
         }
     }
+}
+
+/// A weight as markup accepts it: 1 to 1000, `normal` or `bold`.
+pub fn parse_weight(item: &Item) -> Option<u16> {
+    match item.as_str() {
+        Some("normal") => Some(400),
+        Some("bold") => Some(700),
+        Some(_) => None,
+        None => item
+            .as_integer()
+            .and_then(|n| u16::try_from(n).ok())
+            .filter(|w| (1..=1000).contains(w)),
+    }
+}
+
+/// `[defaults.text]` or `[defaults.code]`. A bad value is a problem, and that key falls back to the
+/// built-in value.
+fn read_style(
+    table: Option<&Table>,
+    name: &str,
+    colors: &[(String, Color)],
+    problems: &mut Vec<String>,
+) -> StyleDefaults {
+    let mut style = StyleDefaults::default();
+    let Some(table) = table else {
+        return style;
+    };
+    let mut report = |error: String| problems.push(format!("defaults.{name}: {error}"));
+    match text(table, "font") {
+        Ok(Some(font)) if font.trim().is_empty() => report("font must not be empty".into()),
+        Ok(font) => style.font = font,
+        Err(e) => report(e),
+    }
+    match positive_coord(table, "size") {
+        Ok(size) => style.size = size,
+        Err(e) => report(e),
+    }
+    if let Some(item) = table.get("weight") {
+        match parse_weight(item) {
+            Some(weight) => style.weight = Some(weight),
+            None => report(format!(
+                "weight {} is not 1 to 1000, \"normal\" or \"bold\"",
+                item.to_string().trim()
+            )),
+        }
+    }
+    if let Some(item) = table.get("italic") {
+        match item.as_bool() {
+            Some(italic) => style.italic = Some(italic),
+            None => report("italic must be true or false".into()),
+        }
+    }
+    match color(table, "color", colors) {
+        Ok(color) => style.color = color,
+        Err(e) => report(e),
+    }
+    if name == "code" {
+        match text(table, "theme") {
+            Ok(theme) => style.theme = theme,
+            Err(e) => report(e),
+        }
+    }
+    style
+}
+
+/// `[defaults.fonts]`: `paths`, and aliases from generic family names to fonts.
+fn read_fonts(table: Option<&Table>, problems: &mut Vec<String>) -> Result<FontSettings, String> {
+    let mut fonts = FontSettings::default();
+    let Some(table) = table else {
+        return Ok(fonts);
+    };
+    for (key, item) in table.iter() {
+        if key == "paths" {
+            fonts.paths = string_list(item, "defaults.fonts.paths")?;
+        } else if !GENERIC_FAMILIES.contains(&key) {
+            problems.push(format!(
+                "defaults.fonts: \"{key}\" is not a generic font family; use one of {}",
+                GENERIC_FAMILIES.join(", ")
+            ));
+        } else {
+            match item.as_str() {
+                Some(font) if !font.trim().is_empty() => {
+                    fonts.aliases.insert(key.to_string(), font.to_string());
+                }
+                _ => problems.push(format!("defaults.fonts.{key} must name a font")),
+            }
+        }
+    }
+    Ok(fonts)
+}
+
+/// `[colors]`, in file order. A bad entry is a problem: a name that existed in `previous` keeps
+/// its old value, so references survive a typo; a new one is skipped (feature 015, R-09).
+fn read_colors(
+    item: Option<&Item>,
+    previous: &[(String, Color)],
+    problems: &mut Vec<String>,
+) -> Result<Vec<(String, Color)>, String> {
+    let Some(item) = item else {
+        return Ok(Vec::new());
+    };
+    let table = item.as_table_like().ok_or("colors must be a table")?;
+    let mut colors: Vec<(String, Color)> = Vec::new();
+    for (name, value) in table.iter() {
+        let problem = if !ff2_core::color::is_color_name(name) {
+            Some(format!(
+                "colors: \"{name}\" is not a valid name (lowercase letters, digits, _ and -)"
+            ))
+        } else if Color::parse(name).is_ok() {
+            Some(format!(
+                "colors: \"{name}\" is a standard color name and cannot be redefined"
+            ))
+        } else if colors.iter().any(|(n, _)| n == name) {
+            Some(format!("colors: \"{name}\" is defined twice"))
+        } else {
+            match value.as_str().map(Color::parse) {
+                Some(Ok(color)) => {
+                    colors.push((name.to_string(), color));
+                    None
+                }
+                _ => {
+                    let kept = previous.iter().find(|(n, _)| n == name).cloned();
+                    let message = format!(
+                        "colors.{name}: {} is not a color{}",
+                        value.to_string().trim(),
+                        if kept.is_some() {
+                            "; it keeps its previous value"
+                        } else {
+                            ""
+                        }
+                    );
+                    colors.extend(kept);
+                    Some(message)
+                }
+            }
+        };
+        problems.extend(problem);
+    }
+    Ok(colors)
+}
+
+fn string_list(item: &Item, key: &str) -> Result<Vec<String>, String> {
+    item.as_array()
+        .ok_or_else(|| format!("{key} must be a list"))?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("{key} must be strings"))
+        })
+        .collect()
 }
 
 fn text(table: &Table, key: &str) -> Result<Option<String>, String> {
@@ -78,22 +235,24 @@ fn positive_coord(table: &Table, key: &str) -> Result<Option<Coord>, String> {
     }
 }
 
-fn read_defaults(table: Option<&Table>) -> Result<Defaults, String> {
+fn read_defaults(
+    table: Option<&Table>,
+    colors: &[(String, Color)],
+    problems: &mut Vec<String>,
+) -> Result<Defaults, String> {
     let fallback = Defaults::default();
     let Some(table) = table else {
         return Ok(fallback);
     };
+    let sub = |name: &str| table.get(name).and_then(Item::as_table);
     Ok(Defaults {
-        background: color(table, "background")?.unwrap_or(fallback.background),
-        fill: color(table, "fill")?.unwrap_or(fallback.fill),
-        stroke: color(table, "stroke")?,
+        background: color(table, "background", colors)?.unwrap_or(fallback.background),
+        fill: color(table, "fill", colors)?.unwrap_or(fallback.fill),
+        stroke: color(table, "stroke", colors)?,
         stroke_width: coord(table, "stroke_width", fallback.stroke_width)?,
         corner_radius: coord(table, "corner_radius", fallback.corner_radius)?,
-        font: text(table, "font")?,
-        code_font: text(table, "code_font")?,
-        syntax_theme: text(table, "syntax_theme")?,
-        text_size: positive_coord(table, "text_size")?,
-        text_color: color(table, "text_color")?,
+        text: read_style(sub("text"), "text", colors, problems),
+        code: read_style(sub("code"), "code", colors, problems),
         transition_ms: match table.get("transition_ms") {
             None => fallback.transition_ms,
             Some(item) => item
@@ -179,7 +338,7 @@ fn read_positive(value: Option<&Value>) -> Result<u32, String> {
         .ok_or_else(|| "resolution must be positive".to_string())
 }
 
-fn read_data(document: &DocumentMut) -> Result<ManifestData, String> {
+fn read_data(document: &DocumentMut, previous: &[(String, Color)]) -> Result<ManifestData, String> {
     let version = document
         .get("schema_version")
         .and_then(Item::as_integer)
@@ -212,38 +371,51 @@ fn read_data(document: &DocumentMut) -> Result<ManifestData, String> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    let font_paths = match document.get("font_paths") {
-        None => Vec::new(),
-        Some(item) => item
-            .as_array()
-            .ok_or("font_paths must be a list")?
-            .iter()
-            .map(|v| {
-                v.as_str()
-                    .map(str::to_string)
-                    .ok_or_else(|| "font_paths must be strings".to_string())
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-    };
-
-    let defaults = read_defaults(document.get("defaults").and_then(Item::as_table))?;
+    let mut problems = Vec::new();
+    let colors = read_colors(document.get("colors"), previous, &mut problems)?;
+    let defaults_table = document.get("defaults").and_then(Item::as_table);
+    let fonts = read_fonts(
+        defaults_table
+            .and_then(|t| t.get("fonts"))
+            .and_then(Item::as_table),
+        &mut problems,
+    )?;
+    let defaults = read_defaults(defaults_table, &colors, &mut problems)?;
     let editors = read_editors(document.get("editors"))?;
     Ok(ManifestData {
         schema_version,
         settings: Settings {
             resolution,
             defaults,
-            font_paths,
+            fonts,
+            colors,
             editors,
         },
         scene_names,
+        problems,
     })
 }
 
-/// Parses manifest text without tying it to scenes.
+/// Parses manifest text without tying it to scenes. An older manifest is migrated in memory, and
+/// written in the current layout when it is next saved.
 pub fn parse(text: &str) -> Result<(DocumentMut, ManifestData), String> {
-    let document: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-    let data = read_data(&document)?;
+    parse_with_previous(text, &[])
+}
+
+/// As [`parse`], where `previous` are the project colors before this version of the file, so a
+/// color whose new value is invalid keeps its old one.
+pub fn parse_with_previous(
+    text: &str,
+    previous: &[(String, Color)],
+) -> Result<(DocumentMut, ManifestData), String> {
+    let mut document: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let version = document
+        .get("schema_version")
+        .and_then(Item::as_integer)
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or("schema_version is missing")?;
+    crate::migrate::migrate_manifest(&mut document, version);
+    let data = read_data(&document, previous)?;
     Ok((document, data))
 }
 
@@ -329,12 +501,14 @@ impl Manifest {
             array.push(i64::from(height));
             self.document["resolution"] = value(array);
         }
-        if self.current.settings.font_paths != settings.font_paths {
-            let array: Array = settings.font_paths.iter().map(String::as_str).collect();
-            self.document["font_paths"] = value(array);
-        }
         if self.current.settings.defaults != settings.defaults {
             write_defaults(&mut self.document, &settings.defaults);
+        }
+        if self.current.settings.fonts != settings.fonts {
+            write_fonts(&mut self.document, &settings.fonts);
+        }
+        if self.current.settings.colors != settings.colors {
+            write_colors(&mut self.document, &settings.colors);
         }
         if self.current.settings.editors != settings.editors {
             write_editors(&mut self.document, &settings.editors);
@@ -364,35 +538,42 @@ fn number_item(coord: Coord) -> Item {
 
 fn write_defaults(document: &mut DocumentMut, defaults: &Defaults) {
     let table = document["defaults"].or_insert(toml_edit::table());
-    table["background"] = value(defaults.background.to_string());
-    table["fill"] = value(defaults.fill.to_string());
-    match defaults.stroke {
-        Some(stroke) => table["stroke"] = value(stroke.to_string()),
-        None => {
-            if let Some(table) = table.as_table_mut() {
-                table.remove("stroke");
-            }
-        }
-    }
-    table["stroke_width"] = number_item(defaults.stroke_width);
-    table["corner_radius"] = number_item(defaults.corner_radius);
     let Some(table) = table.as_table_mut() else {
         return;
     };
-    let mut set = |key: &str, item: Option<Item>| match item {
-        Some(item) => table[key] = item,
-        None => {
-            table.remove(key);
+    // A color still written as the same CSS color (such as "orange") stays as written.
+    let color_item = |table: &Table, key: &str, color: &ColorRef| {
+        let same = table
+            .get(key)
+            .and_then(Item::as_str)
+            .and_then(|text| ColorRef::parse(text).ok())
+            .is_some_and(|old| &old == color);
+        if same {
+            table.get(key).cloned()
+        } else {
+            Some(value(color.to_string()))
         }
     };
-    set("font", defaults.font.as_deref().map(value));
-    set("code_font", defaults.code_font.as_deref().map(value));
-    set("syntax_theme", defaults.syntax_theme.as_deref().map(value));
-    set("text_size", defaults.text_size.map(number_item));
-    set(
-        "text_color",
-        defaults.text_color.map(|c| value(c.to_string())),
+    let background = color_item(table, "background", &defaults.background);
+    set_kept(table, "background", background);
+    let fill = color_item(table, "fill", &defaults.fill);
+    set_kept(table, "fill", fill);
+    let stroke = defaults
+        .stroke
+        .as_ref()
+        .and_then(|stroke| color_item(table, "stroke", stroke));
+    set_kept(table, "stroke", stroke);
+    set_kept(
+        table,
+        "stroke_width",
+        Some(number_item(defaults.stroke_width)),
     );
+    set_kept(
+        table,
+        "corner_radius",
+        Some(number_item(defaults.corner_radius)),
+    );
+    let mut set = |key: &str, item: Option<Item>| set_kept(table, key, item);
     let fallback = Defaults::default();
     set(
         "transition_ms",
@@ -409,6 +590,123 @@ fn write_defaults(document: &mut DocumentMut, defaults: &Defaults) {
             value(name)
         }),
     );
+    write_style(table, "text", &defaults.text);
+    write_style(table, "code", &defaults.code);
+}
+
+/// Writes `[defaults.<name>]`, keeping keys that did not change as they are.
+fn write_style(defaults: &mut Table, name: &str, style: &StyleDefaults) {
+    if *style == StyleDefaults::default() {
+        defaults.remove(name);
+        return;
+    }
+    if !defaults.get(name).is_some_and(Item::is_table) {
+        defaults[name] = toml_edit::table();
+    }
+    let table = defaults[name].as_table_mut().expect("just made a table");
+    let entries: [(&str, Option<Item>); 6] = [
+        ("font", style.font.as_deref().map(value)),
+        ("size", style.size.map(number_item)),
+        ("weight", style.weight.map(|w| value(i64::from(w)))),
+        ("italic", style.italic.map(value)),
+        ("color", style.color.as_ref().map(|c| value(c.to_string()))),
+        ("theme", style.theme.as_deref().map(value)),
+    ];
+    for (key, item) in entries {
+        set_kept(table, key, item);
+    }
+}
+
+/// A value's text without its comments and spacing.
+fn bare(item: &Item) -> String {
+    match item.as_value() {
+        Some(value) => {
+            let mut value = value.clone();
+            value.decor_mut().clear();
+            value.to_string()
+        }
+        None => item.to_string().trim().to_string(),
+    }
+}
+
+/// Sets `key` to `item`, or removes it for `None`, leaving an equal value (and its comment)
+/// untouched.
+fn set_kept(table: &mut Table, key: &str, item: Option<Item>) {
+    match item {
+        Some(item) => {
+            let unchanged = table.get(key).is_some_and(|old| bare(old) == bare(&item));
+            if !unchanged {
+                // A changed value keeps the comment that followed it.
+                let decor = table
+                    .get(key)
+                    .and_then(Item::as_value)
+                    .map(|old| old.decor().clone());
+                table[key] = item;
+                if let (Some(decor), Some(new)) = (decor, table[key].as_value_mut()) {
+                    *new.decor_mut() = decor;
+                }
+            }
+        }
+        None => {
+            table.remove(key);
+        }
+    }
+}
+
+fn write_fonts(document: &mut DocumentMut, fonts: &FontSettings) {
+    let defaults = document["defaults"].or_insert(toml_edit::table());
+    let Some(defaults) = defaults.as_table_mut() else {
+        return;
+    };
+    if !defaults.get("fonts").is_some_and(Item::is_table) {
+        defaults["fonts"] = toml_edit::table();
+    }
+    let table = defaults["fonts"].as_table_mut().expect("just made a table");
+    let paths: Array = fonts.paths.iter().map(String::as_str).collect();
+    set_kept(table, "paths", Some(value(paths)));
+    let stale: Vec<String> = table
+        .iter()
+        .map(|(k, _)| k.to_string())
+        .filter(|k| k != "paths" && !fonts.aliases.contains_key(k))
+        .collect();
+    for key in stale {
+        table.remove(&key);
+    }
+    for (generic, font) in &fonts.aliases {
+        set_kept(table, generic, Some(value(font.as_str())));
+    }
+}
+
+fn write_colors(document: &mut DocumentMut, colors: &[(String, Color)]) {
+    if colors.is_empty() {
+        document.remove("colors");
+        return;
+    }
+    if !document.contains_table("colors") {
+        document["colors"] = Item::Table(Table::new());
+    }
+    let table = document["colors"]
+        .as_table_mut()
+        .expect("colors is a table");
+    let stale: Vec<String> = table
+        .iter()
+        .map(|(k, _)| k.to_string())
+        .filter(|k| !colors.iter().any(|(n, _)| n == k))
+        .collect();
+    for key in stale {
+        table.remove(&key);
+    }
+    for (name, color) in colors {
+        // A value written as a CSS name stays as written while it means the same color.
+        let same = table
+            .get(name)
+            .and_then(Item::as_str)
+            .and_then(|text| Color::parse(text).ok())
+            == Some(*color);
+        if !same {
+            table[name.as_str()] = value(color.to_string());
+        }
+    }
 }
 
 /// The text of a new project's manifest.
@@ -416,21 +714,22 @@ pub fn new_manifest_text(scene_name: &str, settings: &Settings) -> String {
     let (width, height) = settings.resolution;
     let defaults = &settings.defaults;
     let mut text = format!(
-        "schema_version = {SCHEMA_VERSION}\nresolution = [{width}, {height}]\nscenes = [\"{scene_name}\"]\nfont_paths = []\n\n[defaults]\nbackground = \"{}\"\nfill = \"{}\"\n",
+        "schema_version = {SCHEMA_VERSION}\nresolution = [{width}, {height}]\nscenes = [\"{scene_name}\"]\n\n[defaults]\nbackground = \"{}\"\nfill = \"{}\"\n",
         defaults.background, defaults.fill,
     );
-    if let Some(stroke) = defaults.stroke {
+    if let Some(stroke) = &defaults.stroke {
         text.push_str(&format!("stroke = \"{stroke}\"\n"));
     }
     text.push_str(&format!(
         "stroke_width = {}\ncorner_radius = {}\n",
         defaults.stroke_width, defaults.corner_radius
     ));
-    if let Some(color) = defaults.text_color {
-        text.push_str(&format!("text_color = \"{color}\"\n"));
+    if let Some(color) = &defaults.text.color {
+        text.push_str(&format!("\n[defaults.text]\ncolor = \"{color}\"\n"));
     }
-    if let Some(theme) = &defaults.syntax_theme {
-        text.push_str(&format!("syntax_theme = \"{theme}\"\n"));
+    if let Some(theme) = &defaults.code.theme {
+        text.push_str(&format!("\n[defaults.code]\ntheme = \"{theme}\"\n"));
     }
+    text.push_str("\n[defaults.fonts]\npaths = []\n");
     text
 }

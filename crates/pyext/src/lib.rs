@@ -52,7 +52,9 @@ fn init_project(folder: PathBuf, theme: &str) -> PyResult<()> {
 
 /// Whether the document accepts `text` as a color.
 #[pyfunction]
-fn is_color(text: &str) -> bool {
+/// Whether `text` is a CSS color. Project color names are checked against the project's colors
+/// by the console (feature 015).
+fn is_css_color(text: &str) -> bool {
     ff2_core::Color::parse(text).is_ok()
 }
 
@@ -60,7 +62,7 @@ fn is_color(text: &str) -> bool {
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<working::ConsoleDocument>()?;
     module.add_function(wrap_pyfunction!(render::render_moments, module)?)?;
-    module.add_function(wrap_pyfunction!(is_color, module)?)?;
+    module.add_function(wrap_pyfunction!(is_css_color, module)?)?;
     module.add_function(wrap_pyfunction!(init_project, module)?)?;
     module.add_function(wrap_pyfunction!(serve, module)?)
 }

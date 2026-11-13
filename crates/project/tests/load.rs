@@ -210,9 +210,9 @@ fn migrated_files_are_written_after_an_edit() {
         .sync(&project.document, &[id].into_iter().collect())
         .unwrap();
     let text = fs::read_to_string(dir.path().join("scenes/old.json")).unwrap();
-    assert!(text.contains("\"schema_version\": 5"));
+    assert!(text.contains("\"schema_version\": 6"));
     let manifest = fs::read_to_string(dir.path().join("project.toml")).unwrap();
-    assert!(manifest.contains("schema_version = 5"));
+    assert!(manifest.contains("schema_version = 6"));
     assert!(manifest.contains("# A project in the unreleased"));
     document(dir.path());
 }
@@ -304,5 +304,6 @@ fn a_light_project_manifest_is_readable() {
     assert!(
         text.contains("background = \"#ffffffff\"\nfill = \"#000000ff\"\nstroke = \"#000000ff\"\n")
     );
-    assert!(text.contains("text_color = \"#000000ff\"\nsyntax_theme = \"InspiredGitHub\"\n"));
+    assert!(text.contains("[defaults.text]\ncolor = \"#000000ff\"\n"));
+    assert!(text.contains("[defaults.code]\ntheme = \"InspiredGitHub\"\n"));
 }

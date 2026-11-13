@@ -31,7 +31,7 @@ function StripButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[4px] border border-divider text-neutral-300 hover:bg-neutral-800"
+      className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[4px] border border-divider text-neutral-300 hover:bg-neutral-800"
     >
       {children}
     </button>
@@ -154,7 +154,7 @@ function JumpBox({ close }: { close: () => void }) {
       placeholder="Number or cue"
       onKeyDown={onKeyDown}
       onBlur={close}
-      className="absolute right-0 bottom-[34px] z-30 w-[130px] rounded-lg border border-accent bg-bg px-2 py-1 text-[12px] text-neutral-100 outline-none"
+      className="absolute top-full right-0 z-30 mt-1 w-[130px] rounded-lg border border-accent bg-bg px-2 py-1 text-[12px] text-neutral-100 outline-none"
     />
   );
 }
@@ -182,33 +182,39 @@ export function SegmentStrip() {
       data-docs-region="strip"
       className="flex h-[66px] shrink-0 items-center gap-[6px] border-b border-neutral-800 bg-surface px-[10px] py-[8px]"
     >
-      <StripButton label="First segment" onClick={() => go(0)}>
-        <SkipBackIcon size={13} />
-      </StripButton>
-      <StripButton label="Previous segment" onClick={() => go(current - 1)}>
-        <CaretLeftIcon size={13} />
-      </StripButton>
+      {/* Buttons stack in pairs, no taller than a preview: First and Last on top, Previous and
+          Next below them (feature 015, FR-037). */}
+      <div data-testid="strip-controls" className="flex shrink-0 flex-col gap-[4px]">
+        <StripButton label="First segment" onClick={() => go(0)}>
+          <SkipBackIcon size={12} />
+        </StripButton>
+        <StripButton label="Previous segment" onClick={() => go(current - 1)}>
+          <CaretLeftIcon size={12} />
+        </StripButton>
+      </div>
       <div ref={area} className="flex min-w-0 flex-1 gap-[6px] overflow-hidden">
         {segments.slice(start, start + fits).map((segment, offset) => (
           <Thumbnail key={segment.id} segment={segment} index={start + offset} />
         ))}
       </div>
-      <StripButton label="Next segment" onClick={() => go(current + 1)}>
-        <CaretRightIcon size={13} />
-      </StripButton>
-      <StripButton label="Last segment" onClick={() => go(segments.length - 1)}>
-        <SkipForwardIcon size={13} />
-      </StripButton>
-      <StripButton label="Add cue at playhead" onClick={() => send({ type: "add_cue" })}>
-        <PlusIcon size={13} />
-      </StripButton>
-      <div className="relative shrink-0">
+      <div data-testid="strip-controls" className="flex shrink-0 flex-col gap-[4px]">
+        <StripButton label="Last segment" onClick={() => go(segments.length - 1)}>
+          <SkipForwardIcon size={12} />
+        </StripButton>
+        <StripButton label="Next segment" onClick={() => go(current + 1)}>
+          <CaretRightIcon size={12} />
+        </StripButton>
+      </div>
+      <div data-testid="strip-controls" className="relative flex shrink-0 flex-col items-start gap-[4px]">
+        <StripButton label="Add cue at playhead" onClick={() => send({ type: "add_cue" })}>
+          <PlusIcon size={12} />
+        </StripButton>
         {jumping && <JumpBox close={() => setJumping(false)} />}
         <button
           type="button"
           data-testid="segment-counter"
           onClick={() => setJumping((open) => !open)}
-          className="h-[26px] rounded-lg border border-divider px-2 font-mono text-[11px] whitespace-nowrap text-neutral-300"
+          className="h-[22px] rounded-lg border border-divider px-2 font-mono text-[11px] whitespace-nowrap text-neutral-300"
         >
           {current + 1} / {segments.length} ▾
         </button>

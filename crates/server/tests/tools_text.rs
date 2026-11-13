@@ -20,6 +20,7 @@ fn click_with(session: &mut Session, tool: Tool, x: f64, y: f64) {
         y,
         snap: false,
         constrain: false,
+        alt: false,
     });
 }
 

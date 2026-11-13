@@ -6,7 +6,7 @@ use ff2_core::timeline::{
 };
 use ff2_core::track::Value as TrackValue;
 use ff2_core::{
-    Color, Document, Ease, Element, ElementId, ElementKind, IdAllocator, Key, Length, Lifetime, Op,
+    Document, Ease, Element, ElementId, ElementKind, IdAllocator, Key, Length, Lifetime, Op,
     OpError, Part, Placement, Property, Ratio, ResolvedScene, Scene, SceneId, SegmentId, Track,
     Transform, WorkingDocument, bake_dependents, evaluate,
 };
@@ -100,7 +100,7 @@ fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
         let text = value
             .as_str()
             .ok_or_else(|| PyValueError::new_err(format!("{} needs a color", property.name())))?;
-        return Color::parse(text)
+        return ff2_core::ColorRef::parse(text)
             .map(TrackValue::Color)
             .map_err(value_error);
     }
@@ -245,6 +245,7 @@ impl ConsoleDocument {
             playhead: self.playhead,
             record: self.record,
             defaults: &self.working.document().settings().defaults,
+            colors: &self.working.document().settings().colors,
             preview: false,
             resolved,
         }
@@ -381,6 +382,7 @@ impl ConsoleDocument {
                     stored_element,
                     Property::Shape,
                     resolved.at,
+                    &[],
                 );
                 let shape = shape
                     .as_shape()
@@ -500,9 +502,15 @@ impl ConsoleDocument {
             .element(id)
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
         let slot = |p| {
-            value_at(target, element, p, at)
-                .as_number()
-                .unwrap_or_default()
+            value_at(
+                target,
+                element,
+                p,
+                at,
+                &self.working.document().settings().colors,
+            )
+            .as_number()
+            .unwrap_or_default()
         };
         let number = |value: f64| {
             Ratio::from_f64(value)
@@ -614,16 +622,35 @@ impl ConsoleDocument {
         self.apply(Op::SetProjectSettings { settings })
     }
 
-    /// The project's defaults, as `{name: value}` JSON.
+    /// The project's defaults, as `{name: value}` JSON: the shape defaults, the complete styles
+    /// new text and code get, and the project colors.
     fn defaults_json(&self) -> String {
-        let defaults = &self.working.document().settings().defaults;
+        let settings = self.working.document().settings();
+        let defaults = &settings.defaults;
+        let style_json = |style: &ff2_core::TextStyle| {
+            serde_json::json!({
+                "font": style.font,
+                "size": style.size.to_f64(),
+                "weight": style.weight,
+                "italic": style.italic,
+                "color": style.color.to_string(),
+            })
+        };
+        let (code_style, theme) = defaults.code_style();
+        let mut code = style_json(&code_style);
+        code["theme"] = theme.into();
+        let colors: serde_json::Map<String, Value> = settings
+            .colors
+            .iter()
+            .map(|(name, color)| (name.clone(), color.to_string().into()))
+            .collect();
         serde_json::json!({
             "background": defaults.background.to_string(),
-            "text_color": defaults.text_color.map(|c| c.to_string()),
-            "font": defaults.font,
-            "text_size": defaults.text_size.map(|s| s.to_f64()),
+            "text": style_json(&defaults.text_style()),
+            "code": code,
+            "colors": colors,
             "fill": defaults.fill.to_string(),
-            "stroke": defaults.stroke.map(|c| c.to_string()),
+            "stroke": defaults.stroke.as_ref().map(|c| c.to_string()),
             "stroke_width": defaults.stroke_width.to_f64(),
             "corner_radius": defaults.corner_radius.to_f64(),
         })
@@ -775,6 +802,9 @@ impl ConsoleDocument {
         check_new_name(name.as_deref())?;
         let scene = scene_id(scene)?;
         let mut object = parse_object(fields)?;
+        // A new text or code element copies every style member it is not given from the
+        // project defaults, once (feature 015, R-03).
+        fill_style(&mut object, &self.working.document().settings().defaults);
         let kind: ElementKind =
             serde_json::from_value(Value::Object(object.clone())).map_err(value_error)?;
         let id = self
@@ -882,7 +912,7 @@ impl ConsoleDocument {
         let (scene_value, id_value) = (scene_id(scene)?, element_id(id)?);
         let element = self.find(scene, id)?;
         let at = self.at_for(&scene_value);
-        let current = value_at(self.scene(&scene_value)?, element, Property::Shape, at);
+        let current = value_at(self.scene(&scene_value)?, element, Property::Shape, at, &[]);
         let shape = current
             .as_shape()
             .ok_or_else(|| PyValueError::new_err(format!("{id} has no nodes")))?;
@@ -1072,7 +1102,14 @@ impl ConsoleDocument {
         let current = self.current.clone();
         let scene = self.scene(&current)?;
         let (index, ms) = self.playhead;
-        let edit = add_cue(scene, index, ms, name).map_err(py_error)?;
+        let edit = add_cue(
+            scene,
+            &self.working.document().settings().colors,
+            index,
+            ms,
+            name,
+        )
+        .map_err(py_error)?;
         self.apply_all(edit.ops)?;
         if let Some(new) = edit.moved_to {
             let position = self.scene(&current)?.segment_index(&new).unwrap_or(index);
@@ -1102,7 +1139,13 @@ impl ConsoleDocument {
         }
         let at = ms.unwrap_or(playhead_ms);
         let ops = if insert {
-            ff2_core::timeline::insert_time(target, index, at, amount_ms)
+            ff2_core::timeline::insert_time(
+                target,
+                &self.working.document().settings().colors,
+                index,
+                at,
+                amount_ms,
+            )
         } else {
             ff2_core::timeline::remove_time(target, index, at, amount_ms)
         }
@@ -1118,7 +1161,14 @@ impl ConsoleDocument {
         let target = self.scene(&scene_value)?;
         let last = target.segments().len() - 1;
         let at = f64::from(target.durations()[last]);
-        let edit = add_cue(target, last, at, None).map_err(py_error)?;
+        let edit = add_cue(
+            target,
+            &self.working.document().settings().colors,
+            last,
+            at,
+            None,
+        )
+        .map_err(py_error)?;
         self.apply_all(edit.ops)
     }
 
@@ -1254,7 +1304,13 @@ impl ConsoleDocument {
             return Err(PyValueError::new_err("that segment does not exist"));
         }
         let ms = ms.unwrap_or(playhead_ms);
-        let value = value_at(target, self.find(scene, id)?, property(name)?, (index, ms));
+        let value = value_at(
+            target,
+            self.find(scene, id)?,
+            property(name)?,
+            (index, ms),
+            &self.working.document().settings().colors,
+        );
         serde_json::to_string(&value).map_err(value_error)
     }
 
@@ -1295,7 +1351,13 @@ impl ConsoleDocument {
             at: at.round() as u32,
             ease,
         };
-        let result = apply(target, &[], &edit).map_err(py_error)?;
+        let result = apply(
+            target,
+            &self.working.document().settings().colors,
+            &[],
+            &edit,
+        )
+        .map_err(py_error)?;
         for op in result.ops {
             self.apply(op)?;
         }
@@ -1426,7 +1488,13 @@ impl ConsoleDocument {
             other => return Err(PyValueError::new_err(format!("unknown key edit {other}"))),
         };
         let count = picks.len();
-        let result = apply(target, &picks, &edit).map_err(py_error)?;
+        let result = apply(
+            target,
+            &self.working.document().settings().colors,
+            &picks,
+            &edit,
+        )
+        .map_err(py_error)?;
         for op in result.ops {
             self.apply(op)?;
         }
@@ -1449,9 +1517,15 @@ impl ConsoleDocument {
         let target = self.scene(&scene_value)?;
         let element = self.find(scene, id)?;
         let slot = |p| {
-            value_at(target, element, p, self.at_for(&scene_value))
-                .as_number()
-                .unwrap_or_default()
+            value_at(
+                target,
+                element,
+                p,
+                self.at_for(&scene_value),
+                &self.working.document().settings().colors,
+            )
+            .as_number()
+            .unwrap_or_default()
         };
         Ok((
             slot(Property::X) + local_dx,
@@ -1623,9 +1697,15 @@ impl ConsoleDocument {
         let at = self.at_for(&scene_value);
         let target = self.scene(&scene_value)?;
         let value = |p| {
-            value_at(target, element, p, at)
-                .as_number()
-                .unwrap_or_default()
+            value_at(
+                target,
+                element,
+                p,
+                at,
+                &self.working.document().settings().colors,
+            )
+            .as_number()
+            .unwrap_or_default()
         };
         Ok(Some((value(properties[0]), value(properties[1]))))
     }
@@ -1958,9 +2038,9 @@ impl ConsoleDocument {
     fn set_scene_background(&mut self, id: &str, color: Option<&str>) -> PyResult<()> {
         let id = scene_id(id)?;
         let background = color
-            .map(|text| Color::parse(text).map_err(value_error))
+            .map(|text| ff2_core::ColorRef::parse(text).map_err(value_error))
             .transpose()?;
-        if self.scene(&id)?.background() == background {
+        if self.scene(&id)?.background() == background.as_ref() {
             return Ok(());
         }
         self.apply(Op::SetSceneBackground { id, background })
@@ -1968,7 +2048,7 @@ impl ConsoleDocument {
 
     /// Sets the project's default background from a CSS color.
     fn set_project_background(&mut self, color: &str) -> PyResult<()> {
-        let background = Color::parse(color).map_err(value_error)?;
+        let background = ff2_core::ColorRef::parse(color).map_err(value_error)?;
         let mut settings = self.working.document().settings().clone();
         if settings.defaults.background == background {
             return Ok(());
@@ -1986,5 +2066,30 @@ impl ConsoleDocument {
 
     fn delete_scene(&mut self, id: &str) -> PyResult<()> {
         self.apply(Op::RemoveScene { id: scene_id(id)? })
+    }
+}
+
+/// Adds the style members a new text or code body leaves out, from the project defaults.
+fn fill_style(object: &mut serde_json::Map<String, Value>, defaults: &ff2_core::Defaults) {
+    let (style, theme) = match object.get("kind").and_then(Value::as_str) {
+        Some("text") => (defaults.text_style(), None),
+        Some("code") => {
+            let (style, theme) = defaults.code_style();
+            (style, Some(theme))
+        }
+        _ => return,
+    };
+    let mut fill = |key: &str, value: Value| {
+        if object.get(key).is_none_or(Value::is_null) {
+            object.insert(key.to_string(), value);
+        }
+    };
+    fill("font", style.font.into());
+    fill("size", serde_json::json!(style.size.to_f64()));
+    fill("weight", style.weight.into());
+    fill("italic", style.italic.into());
+    fill("color", style.color.to_string().into());
+    if let Some(theme) = theme {
+        fill("theme", theme.into());
     }
 }

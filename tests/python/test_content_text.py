@@ -110,8 +110,10 @@ def test_a_base_style_is_stored_and_resizes_the_text(console, editor):
     stored = read_scene(editor.project, "scene-1")["elements"][0]
     assert (stored["color"], stored["size"], stored["font"]) == ("#ff0000ff", 120, "DejaVu Sans Mono")
     assert stored["markup"] == "Hello"
-    console.ok("t.size = None")
-    console.ok("t.font = None")
+    # Every text keeps a concrete style (feature 015): None is refused.
+    assert errors(console.run("t.size = None"))
+    console.ok("t.size = 48")
+    console.ok('t.font = "sans-serif"')
     assert float(console.value("t.h")) == small
     assert errors(console.run('t.color = "nope"'))
     assert errors(console.run("t.size = -1"))

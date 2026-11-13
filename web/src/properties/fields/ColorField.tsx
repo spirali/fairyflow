@@ -1,5 +1,7 @@
-import { Popover } from "radix-ui";
+import { CaretDownIcon } from "@phosphor-icons/react";
+import { DropdownMenu, Popover } from "radix-ui";
 import { useState } from "react";
+import { useEditor } from "../../connection/store";
 import { panelEdit, useField, useGesture } from "../usePanelEdit";
 import { FieldNote, INPUT, inputBorder, useTextCommit } from "./Field";
 
@@ -43,8 +45,13 @@ export function ColorField({
   );
   const gesture = useGesture(targets, member, (request) => dispatch({ type: "commit", request }));
   const [picked, setPicked] = useState<string | null>(null);
-  const shown = picked ?? (value || "#000000");
+  const palette = useEditor((s) => s.palette);
+  // A project color's name shows its current value in the swatch (feature 015, FR-022).
+  const named = palette.find((entry) => entry.name === (picked ?? value));
+  const shown = named?.color ?? picked ?? (value || "#000000");
   const { hex, alpha } = splitColor(shown);
+  const choose = (name: string) =>
+    dispatch({ type: "commit", request: panelEdit(targets, { type: "set", member, value: name }) });
   const pick = (next: string) => {
     setPicked(next);
     gesture.update(next);
@@ -111,9 +118,60 @@ export function ColorField({
           onBlur={commit}
           onKeyDown={onKeyDown}
         />
+        {palette.length > 0 && editable && (
+          <PaletteMenu member={member} palette={palette} current={value} onChoose={choose} />
+        )}
       </div>
       <FieldNote error={state.error} hint={null} />
     </div>
+  );
+}
+
+/** The project colors, to pick one by name in two clicks (feature 015, FR-019, SC-005). */
+function PaletteMenu({
+  member,
+  palette,
+  current,
+  onChoose,
+}: {
+  member: string;
+  palette: { name: string; color: string }[];
+  current: string | null;
+  onChoose: (name: string) => void;
+}) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        data-testid={`palette-${member}`}
+        aria-label={`${member} project colors`}
+        className="grid h-[20px] w-[16px] shrink-0 place-items-center rounded-sm text-neutral-400 hover:bg-neutral-800"
+      >
+        <CaretDownIcon size={11} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          className="z-50 max-h-[260px] overflow-y-auto rounded-lg bg-surface p-1 text-[12px]"
+          style={{ boxShadow: "var(--shadow-lg)" }}
+        >
+          {palette.map((entry) => (
+            <DropdownMenu.Item
+              key={entry.name}
+              data-testid={`palette-entry-${entry.name}`}
+              onSelect={() => onChoose(entry.name)}
+              className="flex cursor-default items-center gap-2 rounded-sm px-2 py-1 text-neutral-200 outline-none data-[highlighted]:bg-neutral-800"
+            >
+              <span
+                className="h-[12px] w-[12px] shrink-0 rounded-[3px] border border-divider"
+                style={{ background: entry.color }}
+              />
+              <span className="font-mono">{entry.name}</span>
+              {entry.name === current && <span className="ml-auto text-accent-300">•</span>}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 

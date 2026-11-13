@@ -203,7 +203,12 @@ export function TimelinePanel() {
           Rec
         </button>
         {hint && (
-          <span data-testid="edit-hint" className="min-w-0 truncate text-[11.5px]" style={{ color: HINT }}>
+          <span
+            data-testid="edit-hint"
+            title={hint}
+            className="line-clamp-2 min-w-0 text-[11.5px] leading-tight"
+            style={{ color: HINT }}
+          >
             {hint}
           </span>
         )}

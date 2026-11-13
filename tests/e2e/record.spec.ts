@@ -37,7 +37,7 @@ test("the hint appears while an edit shifts a whole track", async ({ page }) => 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 4 });
-  await expect(page.getByTestId("edit-hint")).toContainText("shifts all 2 keyframes");
+  await expect(page.getByTestId("edit-hint")).toContainText("(2 keyframes) by +");
   await page.mouse.up();
   await expect(page.getByTestId("edit-hint")).toHaveCount(0);
 });

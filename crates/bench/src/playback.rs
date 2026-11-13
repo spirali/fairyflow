@@ -51,12 +51,22 @@ pub(crate) fn scene(fixtures: &Path) -> Scene {
             Placement::at(px(80), px(20)),
             ElementKind::Text(Text::new(
                 "A title with <text color='red'>styled</text> words",
+                text_style(),
             )),
         ),
         Element::new(
             ElementId::new("code", 1),
             Placement::at(px(1000), px(120)),
-            ElementKind::Code(Code::new(code, "rust", None, None, Some(px(26)))),
+            ElementKind::Code(Code::new(
+                code,
+                "rust",
+                ff2_core::model::BUILTIN_THEME,
+                ff2_core::TextStyle {
+                    font: "DejaVu Sans Mono".to_string(),
+                    size: px(26),
+                    ..ff2_core::TextStyle::builtin_code()
+                },
+            )),
         ),
         Element::new(
             ElementId::new("img", 1),
@@ -118,8 +128,8 @@ fn regions(now: &ResolvedScene, before: &ResolvedScene, scale: f64) -> Vec<Regio
 pub fn run(fixtures: PathBuf) -> serde_json::Value {
     let context = RenderContext::new(&[fixtures.join("fonts")], false);
     let mut settings = Settings::default();
-    settings.defaults.font = Some("DejaVu Sans".to_string());
-    settings.defaults.code_font = Some("DejaVu Sans Mono".to_string());
+    settings.defaults.text.font = Some("DejaVu Sans".to_string());
+    settings.defaults.code.font = Some("DejaVu Sans Mono".to_string());
     let scene = scene(&fixtures);
     let scale = f64::from(WIDTH) / 1920.0;
     let mut previous = evaluate(&scene, &settings, 0, 0.0, &context);
@@ -161,4 +171,12 @@ pub fn run(fixtures: PathBuf) -> serde_json::Value {
         "mean_rectangles": rectangle_counts.iter().sum::<usize>() as f64 / rectangle_counts.len() as f64,
         "mean_fraction_of_slide": covered.iter().sum::<f64>() / covered.len() as f64,
     })
+}
+
+/// The benchmark texts' style: the fixture font, as the project defaults would give.
+fn text_style() -> ff2_core::TextStyle {
+    ff2_core::TextStyle {
+        font: "DejaVu Sans".to_string(),
+        ..ff2_core::TextStyle::builtin_text()
+    }
 }

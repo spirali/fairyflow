@@ -22,6 +22,7 @@ fn drag_with(s: &mut Session, tool: Tool, from: (f64, f64), to: (f64, f64), cons
             y,
             snap: false,
             constrain,
+            alt: false,
         });
     }
     s.handle(ClientMessage::PointerUp {
@@ -29,6 +30,7 @@ fn drag_with(s: &mut Session, tool: Tool, from: (f64, f64), to: (f64, f64), cons
         y: to.1,
         snap: false,
         constrain,
+        alt: false,
     });
 }
 
@@ -129,7 +131,7 @@ fn shapes_use_the_project_defaults() {
     let ElementKind::Ellipse(e) = first(&s).kind().clone() else {
         panic!("an ellipse");
     };
-    assert_eq!(e.fill(), Some(defaults.fill));
+    assert_eq!(e.fill(), Some(&defaults.fill));
 }
 
 #[test]
@@ -141,6 +143,7 @@ fn escape_during_a_drag_creates_nothing() {
         y: 300.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     s.handle(ClientMessage::CancelGesture);
     s.handle(ClientMessage::PointerUp {
@@ -148,6 +151,7 @@ fn escape_during_a_drag_creates_nothing() {
         y: 300.0,
         snap: false,
         constrain: false,
+        alt: false,
     });
     assert!(element_ids(&s).is_empty());
 }

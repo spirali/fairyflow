@@ -16,6 +16,7 @@ export function parseNumber(text: string): number | null {
 /** How far one Up/Down press moves a property; Shift makes it ten times as far. */
 export function stepFor(member: string): number {
   if (["opacity", "scale", "align", "fx", "fy", "fraction"].includes(member)) return 0.01;
+  if (member === "weight") return 100;
   return 1;
 }
 
@@ -27,10 +28,14 @@ export function stepped(value: number, member: string, count: number): number {
   return Math.round((value + step * count) * factor) / factor;
 }
 
-/** Colors the console accepts: `#RRGGBB`, `#RRGGBBAA`, `#RGB`, or a CSS name. */
+/** Colors the console accepts: `#RRGGBB`, `#RRGGBBAA`, `#RGB`, a CSS name or a project color name. */
 export function isColorText(text: string): boolean {
   const trimmed = text.trim();
-  return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(trimmed) || /^[a-zA-Z]+$/.test(trimmed);
+  return (
+    /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(trimmed) ||
+    /^[a-zA-Z]+$/.test(trimmed) ||
+    /^[a-z_][a-z0-9_-]*$/.test(trimmed)
+  );
 }
 
 /** A length typed into a field: which unit it is, so the unit menu follows the text. */

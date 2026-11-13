@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "abc",
   "elements": [
     {
@@ -43,7 +43,12 @@ expression: text
       "kind": "text",
       "x": 100,
       "y": 80,
-      "markup": "Hello <text color='red'>«who:world»</text>"
+      "markup": "Hello <text color='red'>«who:world»</text>",
+      "font": "sans-serif",
+      "size": 48,
+      "weight": 400,
+      "italic": false,
+      "color": "#ffffffff"
     },
     {
       "id": "code1",
@@ -52,7 +57,12 @@ expression: text
       "y": 200,
       "source": "fn «f:main»() {}",
       "language": "rust",
-      "size": 24
+      "theme": "base16-ocean.dark",
+      "font": "monospace",
+      "size": 24,
+      "weight": 400,
+      "italic": false,
+      "color": "#c0c5ceff"
     },
     {
       "id": "img1",

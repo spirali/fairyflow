@@ -48,14 +48,7 @@ pub fn render_moments(
         .or_else(|| document.scenes().iter().find(|s| s.name() == scene))
         .ok_or_else(|| RenderMomentsError::UnknownScene(scene.to_string()))?;
 
-    let fonts: Vec<PathBuf> = document
-        .settings()
-        .font_paths
-        .iter()
-        .map(|path| root.join(path))
-        .collect();
-    let context = RenderContext::new(&fonts, system_fonts);
-    context.set_project_root(root.to_path_buf());
+    let (context, _) = RenderContext::for_project(root, &document.settings().fonts, system_fonts);
 
     let durations = found.durations();
     let settings = document.settings();

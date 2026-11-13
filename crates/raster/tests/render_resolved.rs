@@ -15,7 +15,7 @@ fn resolved(scene: &Scene) -> ResolvedScene {
 fn rect(number: u64, x: i32, y: i32, w: i32, h: i32, stroke: bool, radius: i32) -> Element {
     let fill = Color::from_rgba8(150, 138, 224, 220);
     let stroke = stroke.then_some(Stroke {
-        color: Color::from_rgba8(231, 229, 254, 255),
+        color: Color::from_rgba8(231, 229, 254, 255).into(),
         width: Coord::from_pixels(6),
     });
     Element::new(
@@ -99,8 +99,8 @@ fn region_equals_the_same_area_of_a_full_render() {
 
 fn text_settings() -> Settings {
     let mut settings = Settings::default();
-    settings.defaults.font = Some("DejaVu Sans".to_string());
-    settings.defaults.code_font = Some("DejaVu Sans Mono".to_string());
+    settings.defaults.text.font = Some("DejaVu Sans".to_string());
+    settings.defaults.code.font = Some("DejaVu Sans Mono".to_string());
     settings
 }
 
@@ -128,7 +128,7 @@ fn text(number: u64, x: i32, y: i32, markup: &str) -> Element {
     Element::new(
         ElementId::new("text", number),
         at(x, y),
-        ElementKind::Text(Text::new(markup)),
+        ElementKind::Text(Text::new(markup, golden::text_style())),
     )
 }
 
@@ -136,7 +136,12 @@ fn code(number: u64, x: i32, y: i32, source: &str, language: &str) -> Element {
     Element::new(
         ElementId::new("code", number),
         at(x, y),
-        ElementKind::Code(Code::new(source, language, None, None, None)),
+        ElementKind::Code(Code::new(
+            source,
+            language,
+            ff2_core::model::BUILTIN_THEME,
+            golden::code_style(),
+        )),
     )
 }
 
@@ -195,7 +200,7 @@ fn unknown_languages_are_plain() {
 
 fn stroke(width: i32, color: &str) -> Stroke {
     Stroke {
-        color: Color::parse(color).unwrap(),
+        color: Color::parse(color).unwrap().into(),
         width: px(width),
     }
 }
@@ -208,7 +213,7 @@ fn ellipses_and_lines() {
             at(x, 100),
             ElementKind::Ellipse(Ellipse::new(
                 (px(300), px(200)),
-                fill.map(|f| Color::parse(f).unwrap()),
+                fill.map(|f| ff2_core::ColorRef::from(Color::parse(f).unwrap())),
                 line,
             )),
         )
@@ -538,7 +543,7 @@ mod paths_and_arrows {
                     false,
                 ),
                 // An open path is never filled, even with a fill set.
-                Some(Color::parse("#968ae0").unwrap()),
+                Some(Color::parse("#968ae0").unwrap().into()),
                 Some(stroke(8, "#ee9933")),
             )),
         );
@@ -558,7 +563,7 @@ mod paths_and_arrows {
             at(1000, 150),
             ElementKind::Path(Path::new(
                 Shape::new(star, true),
-                Some(Color::parse("#968ae0").unwrap()),
+                Some(Color::parse("#968ae0").unwrap().into()),
                 Some(stroke(6, "#e7e5fe")),
             )),
         );
@@ -584,14 +589,19 @@ fn render_one(kind: Text) -> (ff2_core::Bounds, Vec<u8>) {
 
 #[test]
 fn a_base_style_matches_the_same_span() {
-    let base = Text::new("Hello <text color='#88ccff'>there</text>").styled(
-        Some(Color::parse("#ee9933").unwrap()),
-        Some("DejaVu Sans Mono".to_string()),
-        Some(px(72)),
+    let base = Text::new(
+        "Hello <text color='#88ccff'>there</text>",
+        ff2_core::TextStyle {
+            color: Color::parse("#ee9933").unwrap().into(),
+            font: "DejaVu Sans Mono".to_string(),
+            size: px(72),
+            ..golden::text_style()
+        },
     );
     let span = Text::new(
         "<text color='#ee9933' font='DejaVu Sans Mono' size='72'>Hello \
          <text color='#88ccff'>there</text></text>",
+        golden::text_style(),
     );
     let (base_bounds, base_pixels) = render_one(base);
     let (span_bounds, span_pixels) = render_one(span);
@@ -600,7 +610,10 @@ fn a_base_style_matches_the_same_span() {
         base_pixels == span_pixels,
         "a base style renders like a wrapping span"
     );
-    let (plain_bounds, _) = render_one(Text::new("Hello <text color='#88ccff'>there</text>"));
+    let (plain_bounds, _) = render_one(Text::new(
+        "Hello <text color='#88ccff'>there</text>",
+        golden::text_style(),
+    ));
     assert!(
         plain_bounds.h < base_bounds.h,
         "the base size changes the measured box"
@@ -612,7 +625,7 @@ fn a_scene_background_overrides_the_project_one() {
     let context = test_context();
     let settings = Settings::default();
     let green = Color::parse("#00ff00").unwrap();
-    let scene = scene_of(vec![]).with_background(Some(green));
+    let scene = scene_of(vec![]).with_background(Some(green.into()));
     let resolved = evaluate(&scene, &settings, 0, 0.0, &context);
     let pixmap = render(&context, &resolved, &settings, 96, None);
     assert_eq!(&pixmap.data()[..4], &[0, 255, 0, 255]);
@@ -644,12 +657,18 @@ fn centered_column_and_row() {
         Element::new(
             ElementId::new("text", 1),
             auto(),
-            ElementKind::Text(Text::new("<text size='64'>Hello</text>")),
+            ElementKind::Text(Text::new(
+                "<text size='64'>Hello</text>",
+                golden::text_style(),
+            )),
         ),
         Element::new(
             ElementId::new("text", 2),
             auto(),
-            ElementKind::Text(Text::new("<text size='64'>World, centered</text>")),
+            ElementKind::Text(Text::new(
+                "<text size='64'>World, centered</text>",
+                golden::text_style(),
+            )),
         ),
     ]);
     let row = Element::new(
@@ -677,7 +696,7 @@ fn centered_column_and_row() {
                 ff2_core::Ratio::from_ten_thousandths(0),
             )),
         },
-        ElementKind::Text(Text::new("top right")),
+        ElementKind::Text(Text::new("top right", golden::text_style())),
     );
     assert_scene_golden("auto_centered", vec![column, row, corner]);
 }
@@ -719,7 +738,10 @@ fn sized_card_with_padding_and_aligned_children() {
             Placement::Auto {
                 align: Some((fraction(fx), fraction(fy))),
             },
-            ElementKind::Text(Text::new(format!("<text size='36'>{label}</text>"))),
+            ElementKind::Text(Text::new(
+                format!("<text size='36'>{label}</text>"),
+                golden::text_style(),
+            )),
         )
     };
     assert_scene_golden(
@@ -729,7 +751,10 @@ fn sized_card_with_padding_and_aligned_children() {
                 Element::new(
                     ElementId::new("text", 1),
                     auto(),
-                    ElementKind::Text(Text::new("<text size='64'>Centered</text>")),
+                    ElementKind::Text(Text::new(
+                        "<text size='64'>Centered</text>",
+                        golden::text_style(),
+                    )),
                 ),
                 corner(2, 0.0, 0.0, "top left"),
                 corner(3, 1.0, 1.0, "bottom right"),
@@ -823,7 +848,7 @@ fn fill_background_hugging_text() {
         Element::new(
             ElementId::new("text", n),
             auto(),
-            ElementKind::Text(Text::new(markup)),
+            ElementKind::Text(Text::new(markup, golden::text_style())),
         )
     };
     // Relative sizes measure the usable area without padding, so the padding goes on an inner group.
@@ -912,10 +937,128 @@ fn a_rectangle_without_fill_draws_only_its_outline() {
         at(300, 200),
         ElementKind::Rect(Rect::new(
             (px(600), px(300)),
-            None::<Color>,
+            None::<ff2_core::ColorRef>,
             Some(stroke(8, "#e7e5fe")),
             px(24),
         )),
     );
     assert_scene_golden("rect_without_fill", vec![outlined]);
+}
+
+/// The spans of prepared code as (text, css color, weight, italic).
+fn code_spans(code: &Code) -> Vec<(String, String, f64, bool)> {
+    use ff2_raster::{Inheritable, Paint, TextChild};
+    let context = test_context();
+    let prepared = context.prepared_code(code, &Settings::default());
+    let own = |v: &Inheritable<f64>| match v {
+        Inheritable::Own(v) | Inheritable::Inherited(v) => *v,
+    };
+    let mut out = Vec::new();
+    for line in &prepared.lines {
+        let TextChild::Group(group) = line else {
+            continue;
+        };
+        for child in &group.children {
+            let TextChild::Span(span) = child else {
+                continue;
+            };
+            let style = &span.text_style;
+            let color = match &style.fill_color {
+                Inheritable::Own(Paint::Solid(c)) | Inheritable::Inherited(Paint::Solid(c)) => {
+                    let (r, g, b, _) = c.to_rgba_f32();
+                    let byte = |v: f32| (v * 255.0).round() as u8;
+                    format!("#{:02x}{:02x}{:02x}", byte(r), byte(g), byte(b))
+                }
+                _ => String::new(),
+            };
+            let italic = match &style.italic {
+                Inheritable::Own(v) | Inheritable::Inherited(v) => *v,
+            };
+            out.push((
+                span.text.to_string(),
+                color,
+                own(&style.font_weight),
+                italic,
+            ));
+        }
+    }
+    out
+}
+
+fn code_with(source: &str, language: &str, theme: &str, color: &str) -> Code {
+    Code::new(
+        source,
+        language,
+        theme,
+        ff2_core::TextStyle {
+            color: Color::parse(color).unwrap().into(),
+            ..golden::code_style()
+        },
+    )
+}
+
+#[test]
+fn plain_text_code_takes_its_own_color_and_highlighted_code_keeps_the_theme() {
+    let plain = code_spans(&code_with(
+        "plain words",
+        "text",
+        "base16-ocean.dark",
+        "#ff0000",
+    ));
+    assert!(
+        plain
+            .iter()
+            .all(|(_, color, _, _)| color.contains("#ff0000")),
+        "{plain:?}"
+    );
+    let rust = code_spans(&code_with(
+        "fn main() {}",
+        "rust",
+        "base16-ocean.dark",
+        "#00ff00",
+    ));
+    assert!(!rust.is_empty());
+    assert!(
+        rust.iter()
+            .all(|(_, color, _, _)| !color.contains("#00ff00")),
+        "{rust:?}"
+    );
+}
+
+#[test]
+fn the_theme_bold_and_italic_apply_on_top_of_the_code_style() {
+    let spans = code_spans(&code_with(
+        "fn main() {}",
+        "rust",
+        "InspiredGitHub",
+        "#000000",
+    ));
+    let keyword = spans
+        .iter()
+        .find(|(text, ..)| text.trim() == "fn")
+        .expect("a fn span");
+    assert!(
+        keyword.2 >= 700.0,
+        "the theme makes keywords bold: {spans:?}"
+    );
+    let mut italic = code_with("x = 1 # note", "python", "InspiredGitHub", "#000000");
+    italic.clone_from(&Code::new(
+        italic.source(),
+        italic.language(),
+        italic.theme(),
+        ff2_core::TextStyle {
+            italic: true,
+            weight: 300,
+            ..italic.style()
+        },
+    ));
+    let spans = code_spans(&italic);
+    assert!(
+        spans.iter().all(|(_, _, _, italic)| *italic),
+        "the element is italic: {spans:?}"
+    );
+    assert!(
+        spans.iter().any(|(_, _, weight, _)| *weight == 300.0),
+        "{spans:?}"
+    );
 }

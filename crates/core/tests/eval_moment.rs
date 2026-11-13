@@ -1,7 +1,6 @@
 //! A scene at a moment: animated values, reached in any order.
 
 use ff2_core::eval::{Diagnostic, Measurer};
-use ff2_core::model::Defaults;
 use ff2_core::timeline::hold_lost_tags;
 use ff2_core::{
     Anchor, Bounds, Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse,
@@ -14,7 +13,8 @@ use std::sync::Arc;
 struct Fake;
 
 impl Measurer for Fake {
-    fn text(&self, markup: &str, _: &Defaults) -> Arc<TextMetrics> {
+    fn text(&self, text: &Text, _: &ff2_core::Settings) -> Arc<TextMetrics> {
+        let markup = text.markup();
         Arc::new(TextMetrics {
             w: 100.0,
             h: 40.0,
@@ -30,7 +30,7 @@ impl Measurer for Fake {
             ..TextMetrics::default()
         })
     }
-    fn code(&self, _: &Code, _: &Defaults) -> Arc<TextMetrics> {
+    fn code(&self, _: &Code, _: &ff2_core::Settings) -> Arc<TextMetrics> {
         Arc::default()
     }
     fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
@@ -132,7 +132,7 @@ fn opacity_is_animated_on_any_kind() {
     let text = Element::new(
         ElementId::new("text", 1),
         at(0, 0),
-        ElementKind::Text(Text::new("x")),
+        ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
     )
     .with_track(Property::Opacity, ramp(0.0, 1.0));
     let out = resolve(vec![text], 0, 250.0);
@@ -156,7 +156,7 @@ fn color_key(ms: u32, r: u8) -> Key {
     Key {
         seg: SegmentId::new(1),
         at: ms,
-        v: Value::Color(Color::from_rgba8(r, 0, 0, 255)),
+        v: Value::Color(Color::from_rgba8(r, 0, 0, 255).into()),
         ease: Ease::Linear,
     }
 }
@@ -164,7 +164,7 @@ fn color_key(ms: u32, r: u8) -> Key {
 #[test]
 fn fill_and_stroke_are_animated() {
     let stroke = Stroke {
-        color: Color::from_rgba8(0, 0, 0, 255),
+        color: Color::from_rgba8(0, 0, 0, 255).into(),
         width: px(2),
     };
     let ellipse = Element::new(
@@ -191,7 +191,7 @@ fn fill_and_stroke_are_animated() {
 #[test]
 fn a_line_animates_its_stroke_width() {
     let stroke = Stroke {
-        color: Color::from_rgba8(0, 0, 0, 255),
+        color: Color::from_rgba8(0, 0, 0, 255).into(),
         width: px(2),
     };
     let line = Element::new(
@@ -249,7 +249,7 @@ fn tagged_text() -> Element {
     Element::new(
         ElementId::new("text", 1),
         at(0, 0),
-        ElementKind::Text(Text::new("«t:word»")),
+        ElementKind::Text(Text::new("«t:word»", ff2_core::TextStyle::builtin_text())),
     )
 }
 
@@ -272,7 +272,7 @@ fn a_lost_tag_uses_the_held_position_with_no_earlier_evaluation() {
     let plain = Element::new(
         ElementId::new("text", 1),
         at(0, 0),
-        ElementKind::Text(Text::new("no tag")),
+        ElementKind::Text(Text::new("no tag", ff2_core::TextStyle::builtin_text())),
     );
     let out = resolve(
         vec![plain, rect(1, relation_to_tag(Some((px(77), px(5)))))],
@@ -309,7 +309,7 @@ fn removing_a_tag_in_use_stores_the_current_position() {
         &scene,
         &resolved,
         &text,
-        &ElementKind::Text(Text::new("gone")),
+        &ElementKind::Text(Text::new("gone", ff2_core::TextStyle::builtin_text())),
     );
     assert_eq!(ops.len(), 1);
     let Op::SetPlacement {
@@ -325,7 +325,7 @@ fn removing_a_tag_in_use_stores_the_current_position() {
             &scene,
             &resolved,
             &text,
-            &ElementKind::Text(Text::new("«t:kept»"))
+            &ElementKind::Text(Text::new("«t:kept»", ff2_core::TextStyle::builtin_text()))
         )
         .is_empty()
     );

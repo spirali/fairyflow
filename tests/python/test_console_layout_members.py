@@ -63,7 +63,8 @@ def test_add_item_in_an_empty_group_makes_default_text(console):
     console.ok("col = Column(Rect(w=50, h=50)); r = col.children[0]; col.remove(r); r.delete()")
     console.ok("item = col.add_item('First')")
     assert console.value("item.kind") == "'text'"
-    assert console.value("item.size") == "None"
+    # The default style is copied in when the text is created (feature 015).
+    assert console.value("item.size") == "48"
     assert console.value("item.born") == "None"
     lines = console.run("col.add_item()")
     assert any("text is empty" in e for e in errors(lines))

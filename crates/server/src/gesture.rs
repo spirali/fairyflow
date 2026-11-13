@@ -5,7 +5,7 @@ use crate::echo;
 use crate::node_edit::{self, HandleSide, PenNode};
 use crate::path_ends::{self, AnchorTarget, EndChoice, SNAP_PIXELS};
 use crate::protocol::NoticeAction;
-use crate::protocol::{ArrowSide, NoticeLevel, OverlayAnchor, ServerMessage, Tool};
+use crate::protocol::{ArrowSide, ElementBounds, NoticeLevel, OverlayAnchor, ServerMessage, Tool};
 use crate::session::Session;
 use ff2_core::eval::Affine;
 use ff2_core::evaluate;
@@ -142,6 +142,12 @@ enum Kind {
     },
     /// Selecting nodes inside a box.
     Marquee,
+    /// Selecting elements with a box dragged from empty canvas (feature 015, R-16). `base` is the
+    /// selection kept when extending, and restored on cancel.
+    SelectBox {
+        base: Vec<ElementId>,
+        before: Vec<ElementId>,
+    },
     /// Choosing where a new text or code element goes: a click, or a box whose top-left is used.
     Place {
         tool: Tool,
@@ -162,6 +168,8 @@ pub(crate) struct Gesture {
     pub(crate) marquee: Option<crate::protocol::ElementBounds>,
     /// Shift is held (R-03).
     constrain: bool,
+    /// Alt is held: a selection box takes only what it encloses.
+    enclose: bool,
     /// The outline of a row or column child being dragged.
     pub(crate) ghost: Option<crate::protocol::ElementBounds>,
 }
@@ -178,9 +186,16 @@ impl Gesture {
             anchors: Vec::new(),
             marquee: None,
             constrain: false,
+            enclose: false,
             ghost: None,
         }
     }
+}
+
+/// The box between two points, clipped to the slide.
+fn clipped_box(a: (f64, f64), b: (f64, f64), (w, h): (f64, f64)) -> ElementBounds {
+    let clamp = |(x, y): (f64, f64)| (x.clamp(0.0, w), y.clamp(0.0, h));
+    node_edit::marquee_box(clamp(a), clamp(b))
 }
 
 impl Session {
@@ -545,11 +560,18 @@ impl Session {
         let hit = resolved.hit_test(x, y, &*self.context).cloned();
         match hit {
             None => {
+                let before = self.selection.clone();
                 if !extend && !self.selection.is_empty() {
                     self.selection.clear();
                     self.publish_state();
                     self.request_frame();
                 }
+                // A drag from here selects with a box (feature 015, R-16).
+                let kind = Kind::SelectBox {
+                    base: self.selection.clone(),
+                    before,
+                };
+                self.gesture = Some(Gesture::new(kind, (x, y), false));
                 return;
             }
             Some(id) => {
@@ -615,10 +637,11 @@ impl Session {
         }
     }
 
-    pub(crate) fn pointer_move(&mut self, x: f64, y: f64, snap: bool, constrain: bool) {
+    pub(crate) fn pointer_move(&mut self, x: f64, y: f64, snap: bool, constrain: bool, alt: bool) {
         if let Some(gesture) = self.gesture.as_mut() {
             gesture.snap = snap;
             gesture.constrain = constrain;
+            gesture.enclose = alt;
         } else if let Some(pen) = self.shape_editing.pen.as_mut() {
             // Moving without a press previews the pen's next segment.
             pen.hover = Some((x, y));
@@ -633,10 +656,11 @@ impl Session {
         self.update_gesture(x, y);
     }
 
-    pub(crate) fn pointer_up(&mut self, x: f64, y: f64, snap: bool, constrain: bool) {
+    pub(crate) fn pointer_up(&mut self, x: f64, y: f64, snap: bool, constrain: bool, alt: bool) {
         if let Some(gesture) = self.gesture.as_mut() {
             gesture.snap = snap;
             gesture.constrain = constrain;
+            gesture.enclose = alt;
         }
         self.update_gesture(x, y);
         let Some(gesture) = self.gesture.take() else {
@@ -731,6 +755,10 @@ impl Session {
                     }
                     Err(error) => self.refuse("pointer_up", error),
                 }
+            }
+            Kind::SelectBox { .. } => {
+                // A click on empty canvas already cleared the selection when it was pressed.
+                self.request_frame();
             }
             Kind::Marquee => {
                 if !gesture.active {
@@ -993,18 +1021,18 @@ impl Session {
             return;
         };
         let defaults = &self.document.settings().defaults;
+        // The pending element shows the style the created element will get from the defaults.
         let (kind, height) = if tool == Tool::Code {
+            let (style, theme) = defaults.code_style();
+            let height = style.size.to_f64();
             (
-                ElementKind::Code(ff2_core::Code::new("", "text", None, None, None)),
-                ff2_raster::measure::DEFAULT_CODE_SIZE,
+                ElementKind::Code(ff2_core::Code::new("", "text", theme, style)),
+                height,
             )
         } else {
-            (
-                ElementKind::Text(ff2_core::Text::new("")),
-                defaults
-                    .text_size
-                    .map_or(ff2_raster::measure::DEFAULT_TEXT_SIZE, Coord::to_f64),
-            )
+            let style = defaults.text_style();
+            let height = style.size.to_f64();
+            (ElementKind::Text(ff2_core::Text::new("", style)), height)
         };
         let index = self
             .document
@@ -1137,10 +1165,43 @@ impl Session {
     }
 
     pub(crate) fn cancel_gesture(&mut self) {
-        if self.gesture.take().is_some() {
+        if let Some(gesture) = self.gesture.take() {
+            // A cancelled selection box gives back the selection from before the press.
+            if let Kind::SelectBox { before, .. } = gesture.kind {
+                self.selection = before;
+                self.publish_state();
+            }
             self.send(ServerMessage::EditHint { text: None });
             self.request_frame();
         }
+    }
+
+    /// The selection a box gives: its base plus every top-level element it touches, or with
+    /// `enclose` only those fully inside. A child counts for its top-level ancestor, as clicks do.
+    fn box_selection(
+        &self,
+        area: &ElementBounds,
+        base: &[ElementId],
+        enclose: bool,
+    ) -> Vec<ElementId> {
+        let resolved = self.resolved();
+        let scene = self.current();
+        let (left, top, right, bottom) = (area.x, area.y, area.x + area.w, area.y + area.h);
+        let mut selection = base.to_vec();
+        for element in scene.elements() {
+            let Some(b) = resolved.bounds_of(element.id()) else {
+                continue;
+            };
+            let hit = if enclose {
+                b.x >= left && b.y >= top && b.x + b.w <= right && b.y + b.h <= bottom
+            } else {
+                b.x <= right && b.x + b.w >= left && b.y <= bottom && b.y + b.h >= top
+            };
+            if hit && !selection.contains(element.id()) {
+                selection.push(element.id().clone());
+            }
+        }
+        selection
     }
 
     fn start_draw(&mut self, shape: DrawShape, x: f64, y: f64) {
@@ -1159,6 +1220,7 @@ impl Session {
         let defaults = &self.document.settings().defaults;
         let outline = defaults
             .stroke
+            .clone()
             .filter(|_| defaults.stroke_width > Coord::ZERO)
             .map(|color| Stroke {
                 color,
@@ -1196,12 +1258,16 @@ impl Session {
                 let kind = if *shape == DrawShape::Rect {
                     ElementKind::Rect(Rect::new(
                         size,
-                        defaults.fill,
+                        Some(defaults.fill.clone()),
                         outline,
                         defaults.corner_radius,
                     ))
                 } else {
-                    ElementKind::Ellipse(ff2_core::Ellipse::new(size, Some(defaults.fill), outline))
+                    ElementKind::Ellipse(ff2_core::Ellipse::new(
+                        size,
+                        Some(defaults.fill.clone()),
+                        outline,
+                    ))
                 };
                 let prefix = if *shape == DrawShape::Rect {
                     "rect"
@@ -1223,7 +1289,7 @@ impl Session {
                     (dx, dy) = (length * angle.cos(), length * angle.sin());
                 }
                 let stroke = Stroke {
-                    color: defaults.stroke.unwrap_or(defaults.fill),
+                    color: defaults.stroke.clone().unwrap_or(defaults.fill.clone()),
                     width: if defaults.stroke_width > Coord::ZERO {
                         defaults.stroke_width
                     } else {
@@ -1294,7 +1360,7 @@ impl Session {
                 }
                 let defaults = &self.document.settings().defaults;
                 let stroke = Stroke {
-                    color: defaults.stroke.unwrap_or(defaults.fill),
+                    color: defaults.stroke.clone().unwrap_or(defaults.fill.clone()),
                     width: if defaults.stroke_width > Coord::ZERO {
                         defaults.stroke_width
                     } else {
@@ -1318,7 +1384,9 @@ impl Session {
                 chosen = Some(end);
                 ops
             }
-            Kind::PenNode | Kind::Marquee | Kind::Place { .. } => Vec::new(),
+            Kind::PenNode | Kind::Marquee | Kind::SelectBox { .. } | Kind::Place { .. } => {
+                Vec::new()
+            }
             Kind::NodeDrag {
                 original,
                 base,
@@ -1494,6 +1562,8 @@ impl Session {
             }
         };
         let preview = self.document.preview_scene(&scene_id, &ops).ok();
+        let (slide_w, slide_h) = self.document.settings().resolution;
+        let slide = (f64::from(slide_w), f64::from(slide_h));
         if let Some(gesture) = self.gesture.as_mut() {
             gesture.ops = ops;
             gesture.preview = preview;
@@ -1501,12 +1571,32 @@ impl Session {
             if matches!(gesture.kind, Kind::Marquee) {
                 gesture.marquee = Some(node_edit::marquee_box(start, (x, y)));
             }
+            if matches!(gesture.kind, Kind::SelectBox { .. }) {
+                gesture.marquee = Some(clipped_box(start, (x, y), slide));
+            }
             if let Some(choice) = chosen {
                 match &mut gesture.kind {
                     Kind::DrawArrow { end, .. } => *end = choice,
                     Kind::DragEnd { choice: c, .. } => *c = choice,
                     _ => {}
                 }
+            }
+        }
+        // A selection box selects while it is dragged.
+        let boxed = match self.gesture.as_ref() {
+            Some(Gesture {
+                kind: Kind::SelectBox { base, .. },
+                marquee: Some(area),
+                enclose,
+                ..
+            }) => Some((area.clone(), base.clone(), *enclose)),
+            _ => None,
+        };
+        if let Some((area, base, enclose)) = boxed {
+            let selection = self.box_selection(&area, &base, enclose);
+            if selection != self.selection {
+                self.selection = selection;
+                self.publish_state();
             }
         }
         self.send(ServerMessage::EditHint { text: hint });
@@ -1549,7 +1639,7 @@ fn move_items(
             Placement::Absolute { .. } | Placement::Auto { .. } => None,
         };
         let slot_of = |property| {
-            value_at(scene, element, property, at)
+            value_at(scene, element, property, at, &[])
                 .as_number()
                 .unwrap_or_default()
         };
@@ -1648,6 +1738,7 @@ impl Session {
                 playhead: (self.timeline.index(), self.timeline.ms()),
                 record: self.timeline.record,
                 defaults: &self.document.settings().defaults,
+                colors: &self.document.settings().colors,
                 preview,
                 resolved: Some(&resolved),
             };
@@ -1743,7 +1834,7 @@ impl Session {
         let numbers = match (choice, offset_kept, relation) {
             (EndChoice::Point(_), true, Some(_)) => {
                 let slot = |p| {
-                    value_at(scene, original, p, at)
+                    value_at(scene, original, p, at, &[])
                         .as_number()
                         .unwrap_or_default()
                 };
@@ -1769,6 +1860,7 @@ impl Session {
                 playhead: at,
                 record: self.timeline.record,
                 defaults: &self.document.settings().defaults,
+                colors: &self.document.settings().colors,
                 preview: true,
                 resolved: None,
             };

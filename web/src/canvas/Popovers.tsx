@@ -198,6 +198,7 @@ export function Popovers() {
   useEffect(() => {
     if (!popover) return;
     const onKey = (event: KeyboardEvent) => {
+      if (useEditor.getState().connection !== "open") return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();

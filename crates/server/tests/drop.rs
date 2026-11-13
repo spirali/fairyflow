@@ -39,6 +39,7 @@ fn drag_to(
             y,
             snap: false,
             constrain,
+            alt: false,
         });
     }
     s.next_render();
@@ -54,6 +55,7 @@ fn drag_to(
         y: to.1,
         snap: false,
         constrain,
+        alt: false,
     });
     line
 }

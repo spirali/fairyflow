@@ -16,6 +16,9 @@ export interface Editor {
   url: string;
   project: string;
   stop(): Promise<void>;
+  /** Freezes the editor process, like a hung server (feature 015, US5). */
+  pause(): void;
+  resume(): void;
 }
 
 export function tempProject(): string {
@@ -57,6 +60,8 @@ export function launch(
             child.once("exit", () => done());
             child.kill("SIGTERM");
           }),
+        pause: () => child.kill("SIGSTOP"),
+        resume: () => child.kill("SIGCONT"),
       });
     });
   });

@@ -61,7 +61,8 @@ fn matches_the_editors_evaluator_and_renderer() {
     let scene = &document.scenes()[0];
     let fonts: Vec<PathBuf> = document
         .settings()
-        .font_paths
+        .fonts
+        .paths
         .iter()
         .map(|p| dir.path().join(p))
         .collect();

@@ -13,10 +13,10 @@ use std::sync::Arc;
 struct NoText;
 
 impl Measurer for NoText {
-    fn text(&self, _: &str, _: &Defaults) -> Arc<TextMetrics> {
+    fn text(&self, _: &ff2_core::Text, _: &ff2_core::Settings) -> Arc<TextMetrics> {
         Arc::default()
     }
-    fn code(&self, _: &Code, _: &Defaults) -> Arc<TextMetrics> {
+    fn code(&self, _: &Code, _: &ff2_core::Settings) -> Arc<TextMetrics> {
         Arc::default()
     }
     fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
@@ -100,7 +100,7 @@ fn close(actual: f64, expected: f64) {
 fn a_cue_inside_a_segment_splits_it_and_keeps_timing() {
     let ramp = vec![key(1, 0, 0.0), key(1, 400, 40.0), key(1, 1000, 100.0)];
     let mut doc = one_segment(vec![rect(1).with_track(Property::X, ramp)]);
-    let edit = add_cue(scene(&doc), 0, 400.0, Some("mid".to_string())).unwrap();
+    let edit = add_cue(scene(&doc), &[], 0, 400.0, Some("mid".to_string())).unwrap();
     assert_eq!(edit.moved_to, None);
     apply(&mut doc, edit.ops);
     assert_eq!(scene(&doc).segments().len(), 2);
@@ -116,7 +116,7 @@ fn a_transition_crossing_the_split_keeps_moving() {
     let mut doc = one_segment(vec![
         rect(1).with_track(Property::X, vec![key(1, 0, 0.0), key(1, 1000, 100.0)]),
     ]);
-    let edit = add_cue(scene(&doc), 0, 500.0, None).unwrap();
+    let edit = add_cue(scene(&doc), &[], 0, 500.0, None).unwrap();
     apply(&mut doc, edit.ops);
     close(x_at(&doc, 0, 250.0), 25.0);
     close(x_at(&doc, 0, 500.0), 50.0);
@@ -128,7 +128,7 @@ fn a_transition_crossing_the_split_keeps_moving() {
 #[test]
 fn at_a_segments_end_a_cue_adds_an_empty_segment_and_moves_there() {
     let mut doc = one_segment(vec![rect(1)]);
-    let edit = add_cue(scene(&doc), 0, 0.0, Some("a".to_string())).unwrap();
+    let edit = add_cue(scene(&doc), &[], 0, 0.0, Some("a".to_string())).unwrap();
     let new = edit.moved_to.clone().expect("the playhead moves");
     apply(&mut doc, edit.ops);
     assert_eq!(scene(&doc).segments()[1].id(), &new);
@@ -139,7 +139,7 @@ fn at_a_segments_end_a_cue_adds_an_empty_segment_and_moves_there() {
 #[test]
 fn a_segment_in_the_middle_can_be_added_after() {
     let mut doc = two_segments(vec![rect(1)]);
-    let edit = add_cue(scene(&doc), 0, 0.0, Some("second".to_string())).unwrap();
+    let edit = add_cue(scene(&doc), &[], 0, 0.0, Some("second".to_string())).unwrap();
     apply(&mut doc, edit.ops);
     let cues: Vec<_> = scene(&doc).segments().iter().map(Segment::cue).collect();
     assert_eq!(cues, vec![Some("second"), Some("first"), None]);
@@ -151,7 +151,7 @@ fn a_cue_at_the_start_of_an_animated_segment_is_refused() {
         rect(1).with_track(Property::X, vec![key(1, 0, 0.0), key(1, 1000, 1.0)]),
     ]);
     assert_eq!(
-        add_cue(scene(&doc), 0, 0.0, None),
+        add_cue(scene(&doc), &[], 0, 0.0, None),
         Err(OpError::CueAtSegmentStart)
     );
 }
@@ -159,7 +159,7 @@ fn a_cue_at_the_start_of_an_animated_segment_is_refused() {
 #[test]
 fn a_duplicate_cue_name_is_refused() {
     let mut doc = two_segments(vec![rect(1)]);
-    let edit = add_cue(scene(&doc), 1, 0.0, Some("first".to_string())).unwrap();
+    let edit = add_cue(scene(&doc), &[], 1, 0.0, Some("first".to_string())).unwrap();
     assert!(
         doc.apply_transaction(ff2_core::Transaction::new(edit.ops))
             .is_err()
@@ -177,7 +177,7 @@ fn a_lifetime_continues_across_a_split() {
             .with_track(Property::X, vec![key(1, 0, 0.0), key(1, 1000, 1.0)])
             .with_lifetime(life),
     ]);
-    let edit = add_cue(scene(&doc), 0, 500.0, None).unwrap();
+    let edit = add_cue(scene(&doc), &[], 0, 500.0, None).unwrap();
     apply(&mut doc, edit.ops);
     let lifetime = scene(&doc).elements()[0].lifetime();
     let (first, last) = scene(&doc).lifetime_range(lifetime);
@@ -321,6 +321,7 @@ fn keying_an_unsized_groups_width_fixes_it_first_and_a_relative_size_is_refused(
         playhead: (1, 0.0),
         record: true,
         defaults: &defaults,
+        colors: &[],
         preview: false,
         resolved: Some(&resolved),
     };
@@ -362,6 +363,7 @@ fn keying_an_unsized_groups_width_fixes_it_first_and_a_relative_size_is_refused(
         playhead: (1, 0.0),
         record: true,
         defaults: &defaults,
+        colors: &[],
         preview: false,
         resolved: None,
     };
@@ -379,7 +381,12 @@ fn keying_an_unsized_groups_width_fixes_it_first_and_a_relative_size_is_refused(
 fn padding_has_no_track_property() {
     assert!(Property::ALL.iter().all(|p| p.name() != "padding"));
     assert!(Property::W.applies_to(&ElementKind::Group(ff2_core::Group::default())));
-    assert!(!Property::W.applies_to(&ElementKind::Text(ff2_core::Text::new("x"))));
+    assert!(
+        !Property::W.applies_to(&ElementKind::Text(ff2_core::Text::new(
+            "x",
+            ff2_core::TextStyle::builtin_text()
+        )))
+    );
 }
 
 // ---- fades as opacity keys (feature 009, research R-07) ---------------------------------------
@@ -506,7 +513,7 @@ fn moving() -> Document {
 fn inserting_time_at_the_end_makes_the_segment_longer() {
     use ff2_core::timeline::insert_time;
     let mut doc = moving();
-    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 1000.0, 500.0).unwrap();
+    let ops = insert_time(doc.scene(&id()).unwrap(), &[], 0, 1000.0, 500.0).unwrap();
     apply(&mut doc, ops);
     assert_eq!(x_keys(&doc), vec![(0, 0.0), (1000, 100.0)]);
     assert_eq!(doc.scene(&id()).unwrap().durations(), vec![1500]);
@@ -516,7 +523,7 @@ fn inserting_time_at_the_end_makes_the_segment_longer() {
 fn inserting_time_in_a_motion_pauses_it() {
     use ff2_core::timeline::insert_time;
     let mut doc = moving();
-    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 500.0, 500.0).unwrap();
+    let ops = insert_time(doc.scene(&id()).unwrap(), &[], 0, 500.0, 500.0).unwrap();
     apply(&mut doc, ops);
     assert_eq!(x_keys(&doc), vec![(0, 0.0), (500, 50.0), (1500, 100.0)]);
     assert_eq!(doc.scene(&id()).unwrap().durations(), vec![1500]);
@@ -530,7 +537,7 @@ fn inserting_time_on_a_key_leaves_it_in_place() {
         Property::X,
         vec![key(1, 0, 0.0), key(1, 500, 50.0), key(1, 1000, 100.0)],
     )]);
-    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 500.0, 300.0).unwrap();
+    let ops = insert_time(doc.scene(&id()).unwrap(), &[], 0, 500.0, 300.0).unwrap();
     apply(&mut doc, ops);
     assert_eq!(x_keys(&doc), vec![(0, 0.0), (500, 50.0), (1300, 100.0)]);
 }
@@ -541,7 +548,7 @@ fn inserting_time_leaves_other_segments_alone() {
     let mut doc = two_segments(vec![
         rect(1).with_track(Property::X, vec![key(1, 0, 0.0), key(2, 800, 100.0)]),
     ]);
-    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 0.0, 400.0).unwrap();
+    let ops = insert_time(doc.scene(&id()).unwrap(), &[], 0, 0.0, 400.0).unwrap();
     apply(&mut doc, ops);
     assert_eq!(x_keys(&doc), vec![(0, 0.0), (800, 100.0)]);
     assert_eq!(doc.scene(&id()).unwrap().durations(), vec![400, 800]);
@@ -563,7 +570,7 @@ fn removing_time_deletes_keys_inside_and_moves_later_ones() {
 fn removing_time_stops_at_the_segment_end_and_undoes_a_wait() {
     use ff2_core::timeline::{insert_time, remove_time};
     let mut doc = moving();
-    let ops = insert_time(doc.scene(&id()).unwrap(), 0, 1000.0, 500.0).unwrap();
+    let ops = insert_time(doc.scene(&id()).unwrap(), &[], 0, 1000.0, 500.0).unwrap();
     apply(&mut doc, ops);
     let ops = remove_time(doc.scene(&id()).unwrap(), 0, 1000.0, 5000.0).unwrap();
     apply(&mut doc, ops);

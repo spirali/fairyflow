@@ -50,6 +50,8 @@ export function usePointerGestures() {
         ...position(event),
         snap: event.ctrlKey,
         constrain: event.shiftKey,
+        // Alt makes a selection box take only what it encloses (feature 015).
+        alt: event.altKey,
       });
   }, []);
 
@@ -63,6 +65,7 @@ export function usePointerGestures() {
       ...position(event),
       snap: event.ctrlKey,
       constrain: event.shiftKey,
+      alt: event.altKey,
     });
   }, []);
 

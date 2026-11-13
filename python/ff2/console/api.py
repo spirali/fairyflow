@@ -177,6 +177,8 @@ class Context:
 
     def begin(self, doc) -> None:
         self.doc = doc
+        # Color arguments are checked against the project colors, so errors name the argument.
+        checks.project_colors = set(json.loads(doc.defaults_json()).get("colors", {}))
         self.counts = Counter()
         self.touched = []
         self.created = set()
@@ -379,6 +381,42 @@ def _field(key: str, kinds: tuple[str, ...], doc: str | None = None, check=None)
         self._write(**{key: value})
 
     return property(getter, setter, doc=doc)
+
+
+_STYLE_NEEDS = {
+    "font": "a font",
+    "size": "a size",
+    "weight": "a weight",
+    "italic": "italic True or False",
+    "color": "a color",
+    "theme": "a theme",
+}
+
+
+def _style_field(key: str, kinds: tuple[str, ...], doc: str, check):
+    """A text or code style member (feature 015): always set, so `None` is refused. `check`
+    validates a new value and returns what is stored."""
+
+    def getter(self):
+        value = self._data_of(kinds, key).get(key)
+        return _number(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+
+    @_labelled(_element_label(key, False))
+    def setter(self, value):
+        data = self._data_of(kinds, key)
+        member = f"{self._id}.{key}"
+        if value is None:
+            raise ValueError(f"{member}: a {data['kind']} needs {_STYLE_NEEDS[key]}")
+        self._write(**{key: check(member, None, value)})
+
+    return property(getter, setter, doc=doc)
+
+
+def _font_name(member: str, argument: str | None, value) -> str:
+    checks.text(member, argument, value)
+    if not value.strip():
+        raise checks.wrong_value(member, argument, "a font name", value)
+    return value
 
 
 def _check_head(member: str, value) -> None:
@@ -1213,10 +1251,12 @@ class Element(_Anchored):
     markup = _field("markup", ("text",), doc="A text element's markup: words, `<text color=… size=… font=… weight=… italic=…>` spans and\n`«name:…»` tags. Write `\\<`, `\\«` and `\\»` for the characters themselves.", check=checks.text)
     source = _field("source", ("code",), doc="A code element's source code, with `«name:…»` tags marking parts to point at.", check=checks.text)
     language = _field("language", ("code",), doc="A code element's language for highlighting, such as `python` or `rust`, or `text` for none.", check=checks.text)
-    theme = _field("theme", ("code",), doc="A code element's highlighting theme, or `None` for the project default.", check=checks.optional_text)
-    font = _field("font", ("text", "code"), doc="The font family of a text or code element, or `None` for the project default (`font` or\n`code_font` in project.toml). Spans in a text's markup override it.", check=checks.optional_text)
-    size = _field("size", ("text", "code"), doc="The font size of a text or code element in slide pixels, or `None` for the project default.\nSpans in a text's markup override it.", check=checks.optional_positive)
-    color = _field("color", ("text",), doc='A text element\'s base color, as a CSS color such as `"red"` or `"#f5c542"`, or `None` for the\nproject\'s `text_color`. Spans in the markup override it.', check=checks.optional_color)
+    theme = _style_field("theme", ("code",), doc="A code element's highlighting theme, such as `base16-ocean.dark` or `InspiredGitHub`.", check=_font_name)
+    font = _style_field("font", ("text", "code"), doc="The font family of a text or code element, such as `\"DejaVu Sans\"`, or a generic family\n(`sans-serif`, `monospace`, …) that `[defaults.fonts]` can map to a font. Spans in a text's\nmarkup override it.", check=_font_name)
+    size = _style_field("size", ("text", "code"), doc="The font size of a text or code element in slide pixels. Spans in a text's markup override it.", check=checks.positive)
+    weight = _style_field("weight", ("text", "code"), doc='The font weight of a text or code element, from 1 to 1000: 400 is normal and 700 bold, and\n`"normal"` and `"bold"` may be given by name. Spans in a text\'s markup override it.', check=checks.weight)
+    italic = _style_field("italic", ("text", "code"), doc="Whether a text or code element is italic, `True` or `False`. Spans in a text's markup override it.", check=checks.boolean)
+    color = _style_field("color", ("text", "code"), doc='The color of a text or code element, as a CSS color such as `"red"` or `"#f5c542"`. Spans in a\ntext\'s markup override it. In code, highlighting colors win: the color applies where the theme\ngives none, such as plain-text code.', check=checks.color)
     path = _field("path", ("image",), doc="An image's file, relative to the project folder or absolute. PNG, SVG and Krita files work.", check=checks.text)
     @property
     def direction(self):
@@ -2601,6 +2641,25 @@ class Collection:
             raise ValueError("a group needs at least one element")
         first = self._elements[0]
         return _group(first._ctx, first._scene, self._elements, name)
+
+    def align_to(self, x=None, y=None, to=None) -> None:
+        """Aligns every element as `Element.align_to()` does, with the same arguments: inside `to`,
+        the slide or each element's sized group or row. An element that is `to` itself stays.
+        It is one undo step, and if one element cannot be aligned, nothing changes.
+        """
+        member = "Collection.align_to()"
+        if x is not None:
+            checks.number(member, "x", x)
+        if y is not None:
+            checks.number(member, "y", y)
+        if x is None and y is None:
+            raise checks.wrong_value(member, None, "at least one of x and y", None)
+        if to is not None and not isinstance(to, _Anchored):
+            raise checks.wrong_type(member, "to", "an element, tag, line or slide", to)
+        for element in self._elements:
+            if isinstance(to, Element) and to._id == element._id and to._scene == element._scene:
+                continue
+            element.align_to(x=x, y=y, to=to)
 
     def align(self, edge: str) -> None:
         """Lines the elements up by `edge`: `left`, `center` or `right` horizontally, or `top`,

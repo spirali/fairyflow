@@ -104,8 +104,8 @@ fn a_rotated_group_with_opacity() {
 
 fn text_settings() -> Settings {
     let mut settings = Settings::default();
-    settings.defaults.font = Some("DejaVu Sans".to_string());
-    settings.defaults.code_font = Some("DejaVu Sans Mono".to_string());
+    settings.defaults.text.font = Some("DejaVu Sans".to_string());
+    settings.defaults.code.font = Some("DejaVu Sans Mono".to_string());
     settings
 }
 
@@ -114,7 +114,7 @@ fn text_and_code() {
     let text = Element::new(
         ElementId::new("text", 1),
         Placement::at(px(100), px(100)),
-        ElementKind::Text(Text::new("Some text\nacross lines")),
+        ElementKind::Text(Text::new("Some text\nacross lines", golden::text_style())),
     );
     let code = Element::new(
         ElementId::new("code", 1),
@@ -122,9 +122,8 @@ fn text_and_code() {
         ElementKind::Code(Code::new(
             "fn main() {}\nlet x = 1;",
             "rust",
-            None,
-            None,
-            None,
+            ff2_core::model::BUILTIN_THEME,
+            golden::code_style(),
         )),
     );
     assert_region_matches(vec![text, code], &text_settings(), 0);
@@ -133,13 +132,13 @@ fn text_and_code() {
 #[test]
 fn ellipses_and_lines() {
     let stroke = Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255),
+        color: Color::from_rgba8(255, 255, 255, 255).into(),
         width: px(6),
     };
     let ellipse = Element::new(
         ElementId::new("ellipse", 1),
         Placement::at(px(100), px(100)),
-        ElementKind::Ellipse(Ellipse::new((px(500), px(300)), None, Some(stroke))),
+        ElementKind::Ellipse(Ellipse::new((px(500), px(300)), None, Some(stroke.clone()))),
     );
     let line = Element::new(
         ElementId::new("line", 1),

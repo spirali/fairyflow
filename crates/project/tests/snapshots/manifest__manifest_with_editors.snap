@@ -3,10 +3,9 @@ source: crates/project/tests/manifest.rs
 expression: written
 ---
 # Talk for the conference
-schema_version = 5
+schema_version = 6
 resolution = [1920, 1080] # full HD
 scenes = ["intro"]
-font_paths = []
 
 [editors]
 kra = "krita"

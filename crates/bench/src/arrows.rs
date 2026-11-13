@@ -64,7 +64,7 @@ fn arrows() -> Vec<Element> {
                     },
                     body,
                     Stroke {
-                        color: Color::from_rgba8(255, 255, 255, 255),
+                        color: Color::from_rgba8(255, 255, 255, 255).into(),
                         width: px(3.0),
                     },
                     Head::none(),

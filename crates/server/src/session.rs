@@ -68,8 +68,11 @@ pub struct Session {
     next_tick: Option<Instant>,
     pub(crate) diagnostics_dirty: bool,
     pub(crate) context: Arc<RenderContext>,
-    context_fonts: Vec<PathBuf>,
+    context_fonts: ff2_core::FontSettings,
     reported: HashSet<(SceneId, Diagnostic)>,
+    /// Fonts typed into the properties panel, per element: a missing one is shown at the
+    /// field, not as a notice next to the console (feature 015, R-13).
+    pub(crate) panel_font_edits: HashSet<(ElementId, String)>,
     pub(crate) watched: crate::files::WatchedFiles,
     /// The current scene's diagnostics at the last frame, for the problem list.
     scene_diagnostics: Vec<Diagnostic>,
@@ -101,26 +104,24 @@ pub struct Session {
     pub(crate) background: Vec<crate::assets::BackgroundJob>,
 }
 
-/// The directories to load fonts from, for the project's font paths.
-fn font_directories(root: &std::path::Path, document: &Document) -> Vec<PathBuf> {
-    document
-        .settings()
-        .font_paths
-        .iter()
-        .map(|path| root.join(path))
-        .collect()
-}
-
 /// Whether the canvas may use the system's fonts. `FF2_SYSTEM_FONTS=0` limits
 /// it to the project's fonts, so documentation screenshots match on any machine.
 fn system_fonts() -> bool {
     std::env::var("FF2_SYSTEM_FONTS").map_or(true, |value| value != "0")
 }
 
-fn new_context(root: &std::path::Path, fonts: &[PathBuf]) -> Arc<RenderContext> {
-    let context = RenderContext::new(fonts, system_fonts());
-    context.set_project_root(root.to_path_buf());
-    Arc::new(context)
+/// A render context for the project's font folders and aliases, and the aliases that could not
+/// be set.
+fn new_context(
+    root: &std::path::Path,
+    fonts: &ff2_core::FontSettings,
+) -> (Arc<RenderContext>, Vec<(String, String)>) {
+    let (context, unresolved) = RenderContext::for_project(root, fonts, system_fonts());
+    (Arc::new(context), unresolved)
+}
+
+fn alias_warning((generic, font): &(String, String)) -> String {
+    format!("project.toml: the font \"{font}\" for {generic} was not found.")
 }
 
 type Editors = std::collections::BTreeMap<String, Vec<String>>;
@@ -190,11 +191,27 @@ fn tree_row(
 
 impl Session {
     pub fn new(project: LoadedProject) -> Session {
+        let problems = project.problems.clone();
+        let (mut session, unresolved) = Session::opened(project);
+        for problem in problems {
+            session.notice(
+                NoticeLevel::Warning,
+                &format!("project.toml: {problem}"),
+                None,
+            );
+        }
+        for alias in &unresolved {
+            session.notice(NoticeLevel::Warning, &alias_warning(alias), None);
+        }
+        session
+    }
+
+    fn opened(project: LoadedProject) -> (Session, Vec<(String, String)>) {
         let current_scene = project.document.scenes()[0].id().clone();
-        let context_fonts = font_directories(project.files.root(), &project.document);
-        let context = new_context(project.files.root(), &context_fonts);
+        let context_fonts = project.document.settings().fonts.clone();
+        let (context, unresolved) = new_context(project.files.root(), &context_fonts);
         let timeline = Timeline::at_start(&project.document.scenes()[0]);
-        Session {
+        let session = Session {
             document: project.document,
             files: project.files,
             history: History::new(),
@@ -228,6 +245,7 @@ impl Session {
             watch_problem: None,
             next_confirmation: 0,
             reported: HashSet::new(),
+            panel_font_edits: HashSet::new(),
             sent_properties: None,
             pick_mode: false,
             panel_gesture: None,
@@ -238,19 +256,23 @@ impl Session {
             next_server_request: 0,
             tool_session: 0,
             background: Vec::new(),
-        }
+        };
+        (session, unresolved)
     }
 
     /// Fonts come with the context, so new font paths need a new one.
     fn refresh_context(&mut self) {
-        let fonts = font_directories(self.files.root(), &self.document);
+        let fonts = self.document.settings().fonts.clone();
         if fonts != self.context_fonts {
-            let context = new_context(self.files.root(), &fonts);
+            let (context, unresolved) = new_context(self.files.root(), &fonts);
             // The last good version of each image survives new fonts (FR-006).
             ff2_raster::image_cache::carry_images(&self.context, &context);
             self.context = context;
             self.context_fonts = fonts;
             self.reported.clear();
+            for alias in &unresolved {
+                self.notice(NoticeLevel::Warning, &alias_warning(alias), None);
+            }
         }
     }
 
@@ -269,7 +291,30 @@ impl Session {
             self.reported
                 .retain(|(s, d)| s != &scene || resolved.diagnostics.contains(d));
         }
+        // A font typed into the panel stays a panel matter until the element has another font
+        // (or is gone); while its command runs, the element still has the old one.
+        if !self.console_busy() {
+            let current = self.document.scene(&scene);
+            self.panel_font_edits.retain(|(id, font)| {
+                current
+                    .and_then(|s| s.element(id))
+                    .is_some_and(|e| match e.kind() {
+                        ff2_core::ElementKind::Text(t) => t.font() == font,
+                        ff2_core::ElementKind::Code(c) => c.font() == font,
+                        _ => false,
+                    })
+            });
+        }
         for diagnostic in &resolved.diagnostics {
+            if let Diagnostic::MissingFont {
+                element: Some(id),
+                font,
+            } = diagnostic
+                && self.panel_font_edits.contains(&(id.clone(), font.clone()))
+            {
+                self.reported.insert((scene.clone(), diagnostic.clone()));
+                continue;
+            }
             if self.reported.insert((scene.clone(), diagnostic.clone())) {
                 self.notice(NoticeLevel::Warning, &diagnostic.to_string(), None);
             }
@@ -343,7 +388,8 @@ impl Session {
                 y,
                 snap,
                 constrain,
-            } => self.pointer_move(x, y, snap, constrain),
+                alt,
+            } => self.pointer_move(x, y, snap, constrain, alt),
             ClientMessage::NodeEdit { id } => {
                 let id = id.and_then(|text| ElementId::parse(&text).ok());
                 self.set_node_edit(id);
@@ -356,7 +402,8 @@ impl Session {
                 y,
                 snap,
                 constrain,
-            } => self.pointer_up(x, y, snap, constrain),
+                alt,
+            } => self.pointer_up(x, y, snap, constrain, alt),
             ClientMessage::CancelGesture => self.cancel_gesture(),
             ClientMessage::Select { ids } => self.select(&ids),
             ClientMessage::DeleteSelection => self.delete_selection(),
@@ -394,6 +441,7 @@ impl Session {
                 targets,
                 change,
             } => self.panel_edit(request, &targets, &change),
+            ClientMessage::Ping => self.send(ServerMessage::Pong),
             ClientMessage::PanelGestureBegin { targets, member } => {
                 self.panel_gesture_begin(&targets, member)
             }
@@ -621,6 +669,16 @@ impl Session {
             segments,
             current_segment: segment as u32,
             record: self.timeline.record,
+            palette: self
+                .document
+                .settings()
+                .colors
+                .iter()
+                .map(|(name, color)| crate::protocol::PaletteEntry {
+                    name: name.clone(),
+                    color: color.to_string(),
+                })
+                .collect(),
         };
         self.send(message);
         self.send(ServerMessage::Tracks { rows });
@@ -680,6 +738,7 @@ impl Session {
             resolution: (f64::from(width), f64::from(height)),
             playing: self.timeline.is_playing(),
             busy: self.console_busy(),
+            colors: &self.document.settings().colors,
         });
         if self.sent_properties.as_ref() != Some(&view) {
             self.sent_properties = Some(view.clone());
@@ -1287,6 +1346,22 @@ impl Session {
             let text = format!("{name} was not loaded: {reason}");
             self.notice(NoticeLevel::Warning, &text, None);
         }
+        for problem in &reload.problems {
+            self.notice(
+                NoticeLevel::Warning,
+                &format!("project.toml: {problem}"),
+                None,
+            );
+        }
+        for (name, count, color) in &reload.replaced_colors {
+            let uses = if *count == 1 {
+                "use now uses"
+            } else {
+                "uses now use"
+            };
+            let text = format!("Removed color {name}: {count} {uses} its last value {color}.");
+            self.notice(NoticeLevel::Info, &text, None);
+        }
         if reload.transaction.is_empty() {
             return;
         }
@@ -1570,7 +1645,14 @@ impl Session {
     fn add_cue(&mut self) {
         self.commit_editor();
         let scene = self.current().clone();
-        match add_cue(&scene, self.timeline.index(), self.timeline.ms(), None) {
+        let colors = self.document.settings().colors.clone();
+        match add_cue(
+            &scene,
+            &colors,
+            self.timeline.index(),
+            self.timeline.ms(),
+            None,
+        ) {
             Ok(edit) => match self.commit(edit.ops) {
                 Ok(()) => {
                     self.echo("cue()".to_string());

@@ -46,7 +46,7 @@ export function ToolBar() {
   const sceneName = useEditor((s) => s.scenes.find((x) => x.id === s.currentScene)?.name ?? "");
 
   return (
-    <header className="col-span-3 flex h-[44px] items-center gap-3 border-b border-neutral-800 bg-surface px-3">
+    <header className="flex h-[44px] items-center gap-3 border-b border-neutral-800 bg-surface px-3">
       <div className="flex min-w-[256px] items-center gap-2">
         <span className="grid h-[22px] w-[22px] place-items-center rounded-[6px] border border-accent text-accent">
           <PlayIcon size={12} />

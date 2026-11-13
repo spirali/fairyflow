@@ -223,11 +223,14 @@ export function TextField({
   member,
   value,
   placeholder,
+  problem = null,
 }: {
   targets: string[];
   member: string;
   value: string;
   placeholder?: string;
+  /** A problem with the stored value, such as a font that was not found (feature 015). */
+  problem?: string | null;
 }) {
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
     targets,
@@ -241,12 +244,12 @@ export function TextField({
         aria-label={member}
         value={text}
         placeholder={placeholder}
-        className={`${INPUT} ${inputBorder(state.error)}`}
+        className={`${INPUT} ${inputBorder(state.error ?? problem)}`}
         onChange={(event) => dispatch({ type: "type", text: event.target.value })}
         onBlur={commit}
         onKeyDown={onKeyDown}
       />
-      <FieldNote error={state.error} hint={null} />
+      <FieldNote error={state.error ?? problem} hint={null} />
     </div>
   );
 }

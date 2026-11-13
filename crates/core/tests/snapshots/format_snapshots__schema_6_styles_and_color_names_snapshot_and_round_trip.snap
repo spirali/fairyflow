@@ -1,0 +1,67 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 6,
+  "id": "s6demo",
+  "background": "muted",
+  "elements": [
+    {
+      "id": "text1",
+      "kind": "text",
+      "x": 100,
+      "y": 100,
+      "markup": "Hello <text color='accent'>world</text>",
+      "font": "sans-serif",
+      "size": 48,
+      "weight": 300,
+      "italic": true,
+      "color": "accent"
+    },
+    {
+      "id": "code1",
+      "kind": "code",
+      "x": 100,
+      "y": 300,
+      "source": "fn main() {}",
+      "language": "rust",
+      "theme": "InspiredGitHub",
+      "font": "monospace",
+      "size": 32,
+      "weight": 700,
+      "italic": false,
+      "color": "#323232ff"
+    },
+    {
+      "id": "rect1",
+      "kind": "rect",
+      "x": 600,
+      "y": 100,
+      "w": 200,
+      "h": 100,
+      "fill": "accent",
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "corner_radius": 0,
+      "tracks": {
+        "fill": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": "accent",
+            "ease": "ease_in_out"
+          },
+          {
+            "seg": "s1",
+            "at": 1000,
+            "v": "#000000ff",
+            "ease": "ease_in_out"
+          }
+        ]
+      }
+    }
+  ]
+}

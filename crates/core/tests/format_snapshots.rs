@@ -5,7 +5,7 @@ use ff2_core::{
 };
 
 const CONTRACT_EXAMPLE: &str = r##"{
-  "schema_version": 5,
+  "schema_version": 6,
   "id": "k3v9q2xa",
   "elements": [
     {
@@ -49,7 +49,7 @@ fn built_scene_snapshot() {
         (Coord::from_pixels(10), Coord::from_pixels(20)),
         Color::parse("#ABCDEF").unwrap(),
         Some(Stroke {
-            color: Color::parse("red").unwrap(),
+            color: Color::parse("red").unwrap().into(),
             width: Coord::from_hundredths(150),
         }),
         Coord::ZERO,
@@ -106,7 +106,7 @@ fn px(value: i32) -> Coord {
 
 fn white_stroke() -> Stroke {
     Stroke {
-        color: Color::parse("white").unwrap(),
+        color: Color::parse("white").unwrap().into(),
         width: px(2),
     }
 }
@@ -123,7 +123,7 @@ fn every_kind() -> Vec<Element> {
             at(10, 20),
             ElementKind::Ellipse(Ellipse::new(
                 (px(100), px(50)),
-                Some(Color::parse("#968ae0").unwrap()),
+                Some(Color::parse("#968ae0").unwrap().into()),
                 None,
             )),
         ),
@@ -135,7 +135,10 @@ fn every_kind() -> Vec<Element> {
         Element::new(
             ElementId::new("text", 1),
             at(100, 80),
-            ElementKind::Text(Text::new("Hello <text color='red'>«who:world»</text>")),
+            ElementKind::Text(Text::new(
+                "Hello <text color='red'>«who:world»</text>",
+                ff2_core::TextStyle::builtin_text(),
+            )),
         ),
         Element::new(
             ElementId::new("code", 1),
@@ -143,9 +146,11 @@ fn every_kind() -> Vec<Element> {
             ElementKind::Code(Code::new(
                 "fn «f:main»() {}",
                 "rust",
-                None,
-                None,
-                Some(px(24)),
+                ff2_core::model::BUILTIN_THEME,
+                ff2_core::TextStyle {
+                    size: px(24),
+                    ..ff2_core::TextStyle::builtin_code()
+                },
             )),
         ),
         Element::new(
@@ -224,7 +229,12 @@ fn relative_placement_snapshot_and_round_trip() {
     let code = Element::new(
         ElementId::new("code", 1),
         Placement::at(px(0), px(0)),
-        ElementKind::Code(Code::new("«ret:x»\ny", "text", None, None, None)),
+        ElementKind::Code(Code::new(
+            "«ret:x»\ny",
+            "text",
+            ff2_core::model::BUILTIN_THEME,
+            ff2_core::TextStyle::builtin_code(),
+        )),
     );
     let elements = vec![
         code,
@@ -381,7 +391,7 @@ fn paths_and_arrows() -> Vec<Element> {
         Placement::at(px(400), px(300)),
         ElementKind::Path(Path::new(
             shape.clone(),
-            Some(Color::from_rgba8(0x96, 0x8a, 0xe0, 255)),
+            Some(Color::from_rgba8(0x96, 0x8a, 0xe0, 255).into()),
             Some(white_stroke()),
         )),
     )
@@ -493,7 +503,7 @@ fn layout_v2() -> Vec<Element> {
             Element::new(
                 ElementId::new("text", 1),
                 auto(Some((1.0, 0.0))),
-                ElementKind::Text(Text::new("corner")),
+                ElementKind::Text(Text::new("corner", ff2_core::TextStyle::builtin_text())),
             ),
         ]),
         Element::new(
@@ -535,4 +545,87 @@ fn a_segments_own_length_is_written_only_when_set() {
     let read = parse_scene("a", &text).unwrap();
     assert_eq!(read.segments()[0].min_ms(), Some(1500));
     assert_eq!(read.durations(), vec![1500, 0]);
+}
+
+/// Schema 6 (feature 015): text and code carry their whole style, and colors are literals or
+/// project color names, written as one string.
+const SCHEMA_6_SCENE: &str = r##"{
+  "schema_version": 6,
+  "id": "s6demo",
+  "background": "muted",
+  "elements": [
+    {
+      "id": "text1",
+      "kind": "text",
+      "x": 100,
+      "y": 100,
+      "markup": "Hello <text color='accent'>world</text>",
+      "font": "sans-serif",
+      "size": 48,
+      "weight": 300,
+      "italic": true,
+      "color": "accent"
+    },
+    {
+      "id": "code1",
+      "kind": "code",
+      "x": 100,
+      "y": 300,
+      "source": "fn main() {}",
+      "language": "rust",
+      "theme": "InspiredGitHub",
+      "font": "monospace",
+      "size": 32,
+      "weight": 700,
+      "italic": false,
+      "color": "#323232ff"
+    },
+    {
+      "id": "rect1",
+      "kind": "rect",
+      "x": 600,
+      "y": 100,
+      "w": 200,
+      "h": 100,
+      "fill": "accent",
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "corner_radius": 0,
+      "tracks": {
+        "fill": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": "accent",
+            "ease": "ease_in_out"
+          },
+          {
+            "seg": "s1",
+            "at": 1000,
+            "v": "#000000ff",
+            "ease": "ease_in_out"
+          }
+        ]
+      }
+    }
+  ]
+}
+"##;
+
+#[test]
+fn schema_6_styles_and_color_names_snapshot_and_round_trip() {
+    let scene = parse_scene("s6", SCHEMA_6_SCENE).unwrap();
+    let text = write_scene(&scene);
+    insta::assert_snapshot!(text);
+    assert_eq!(text, SCHEMA_6_SCENE, "written exactly as read");
+    assert_eq!(write_scene(&parse_scene("s6", &text).unwrap()), text);
+}
+
+#[test]
+fn a_text_without_its_style_is_invalid_in_schema_6() {
+    let missing = r#"{"schema_version": 6, "id": "a", "elements": [
+        {"id": "text1", "kind": "text", "x": 0, "y": 0, "markup": "x"}]}"#;
+    assert!(parse_scene("a", missing).is_err());
 }

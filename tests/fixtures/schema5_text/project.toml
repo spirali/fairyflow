@@ -1,0 +1,17 @@
+# A schema 5 project whose texts rely on the project's text defaults (feature 015 migration).
+schema_version = 5
+resolution = [1920, 1080]
+scenes = ["texts"]
+font_paths = ["../fonts"]
+
+# Text defaults that the migration bakes into every element.
+[defaults]
+background = "#14151fff"
+fill = "#968ae0ff"
+stroke_width = 0
+corner_radius = 0
+font = "DejaVu Sans"
+text_size = 40
+text_color = "#f5c542ff"
+code_font = "DejaVu Sans Mono"
+syntax_theme = "InspiredGitHub"

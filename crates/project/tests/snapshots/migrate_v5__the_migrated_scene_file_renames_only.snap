@@ -271,7 +271,7 @@ expression: "serde_json::to_string_pretty(&value).unwrap()"
     }
   ],
   "id": "qy7gzwhj",
-  "schema_version": 5,
+  "schema_version": 6,
   "segments": [
     {
       "cue": "second",

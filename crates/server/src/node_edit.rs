@@ -107,7 +107,7 @@ pub fn mapped(shape: &Shape, map: Affine) -> Option<Shape> {
 
 /// An element's shape at a moment, in its own frame.
 pub fn current_shape(scene: &Scene, element: &Element, at: (usize, f64)) -> Option<Shape> {
-    value_at(scene, element, Property::Shape, at)
+    value_at(scene, element, Property::Shape, at, &[])
         .as_shape()
         .map(|s| (**s).clone())
 }
@@ -288,7 +288,7 @@ pub fn pen_element(
     id: ElementId,
     nodes: &[PenNode],
     closed: bool,
-    fill: Option<ff2_core::Color>,
+    fill: Option<ff2_core::ColorRef>,
     stroke: Stroke,
 ) -> Option<Element> {
     let first = nodes.first()?.point;
@@ -359,6 +359,7 @@ impl Session {
                 playhead: (self.timeline.index(), self.timeline.ms()),
                 record: self.timeline.record,
                 defaults: &self.document.settings().defaults,
+                colors: &self.document.settings().colors,
                 preview: true,
                 resolved: None,
             };
@@ -584,7 +585,7 @@ impl Session {
     pub(crate) fn pen_stroke(&self) -> Option<Stroke> {
         let defaults = &self.document.settings().defaults;
         Some(Stroke {
-            color: defaults.stroke.unwrap_or(defaults.fill),
+            color: defaults.stroke.clone().unwrap_or(defaults.fill.clone()),
             width: if defaults.stroke_width > Coord::ZERO {
                 defaults.stroke_width
             } else {
@@ -604,7 +605,7 @@ impl Session {
         }
         let id = self.peek_element_id("path");
         let defaults = &self.document.settings().defaults;
-        let fill = Some(defaults.fill);
+        let fill = Some(defaults.fill.clone());
         let Some(element) = self
             .pen_stroke()
             .and_then(|stroke| pen_element(id.clone(), &pen.nodes, close, fill, stroke))

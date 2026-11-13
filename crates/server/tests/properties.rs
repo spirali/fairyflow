@@ -171,3 +171,124 @@ fn rows_are_read_only_during_playback() {
         assert!(view.single.unwrap().rows.iter().all(|r| !r.editable));
     }
 }
+
+/// Adds a text and a code element straight into the current scene (feature 015).
+fn add_text_and_code(session: &mut Session) {
+    use ff2_core::{Code, Element, ElementKind, Placement, Text, TextStyle};
+    let scene = session.current_scene().clone();
+    let at = |x| Placement::at(Coord::from_pixels(x), Coord::from_pixels(10));
+    let ops = vec![
+        Op::InsertElement {
+            scene: scene.clone(),
+            parent: None,
+            index: 0,
+            element: Element::new(
+                ElementId::new("text", 1),
+                at(10),
+                ElementKind::Text(Text::new("hi", TextStyle::builtin_text())),
+            ),
+        },
+        Op::InsertElement {
+            scene,
+            parent: None,
+            index: 1,
+            element: Element::new(
+                ElementId::new("code", 1),
+                at(400),
+                ElementKind::Code(Code::new(
+                    "x",
+                    "rust",
+                    "base16-ocean.dark",
+                    TextStyle::builtin_code(),
+                )),
+            ),
+        },
+    ];
+    session.commit_for_tests(ops).unwrap();
+}
+
+fn row<'a>(view: &'a PanelView, member: &str) -> &'a ff2_server::protocol::PropertyRow {
+    view.single
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .find(|r| r.member == member)
+        .unwrap_or_else(|| panic!("no {member} row"))
+}
+
+#[test]
+fn text_and_code_show_their_whole_style_with_concrete_values() {
+    let (_dir, mut s) = setup();
+    add_text_and_code(&mut s);
+    let view = select(&mut s, &["text1"]);
+    let all = members(&view);
+    for member in ["font", "size", "weight", "italic", "color"] {
+        assert!(all.contains(&member.to_string()), "{member} in {all:?}");
+        let row = row(&view, member);
+        assert!(row.hint.is_none(), "{member} has no default placeholder");
+        assert!(!matches!(row.value, RowValue::Off), "{member} is concrete");
+    }
+    assert!(matches!(row(&view, "weight").value, RowValue::Number { value } if value == 400.0));
+    assert!(matches!(
+        row(&view, "italic").value,
+        RowValue::Bool { value: false }
+    ));
+    assert!(!all.contains(&"theme".to_string()));
+
+    let view = select(&mut s, &["code1"]);
+    let all = members(&view);
+    for member in ["font", "size", "weight", "italic", "color", "theme"] {
+        assert!(all.contains(&member.to_string()), "{member} in {all:?}");
+    }
+}
+
+#[test]
+fn a_missing_font_is_a_problem_at_the_font_field_until_it_is_fixed() {
+    use ff2_core::{ElementKind, TextStyle};
+    let (_dir, mut s) = setup();
+    add_text_and_code(&mut s);
+    let set_font = |s: &mut Session, font: &str| {
+        let id = ElementId::parse("text1").unwrap();
+        let scene = s.document().scene(s.current_scene()).unwrap();
+        let ElementKind::Text(text) = scene.element(&id).unwrap().kind() else {
+            panic!()
+        };
+        let kind = ElementKind::Text(ff2_core::Text::new(
+            text.markup(),
+            TextStyle {
+                font: font.to_string(),
+                ..text.style()
+            },
+        ));
+        let scene = s.current_scene().clone();
+        s.commit_for_tests(vec![Op::SetElementKind { scene, id, kind }])
+            .unwrap();
+    };
+    set_font(&mut s, "Nonexistent Sans");
+    let view = select(&mut s, &["text1"]);
+    assert_eq!(
+        row(&view, "font").problem.as_deref(),
+        Some("The font \"Nonexistent Sans\" was not found.")
+    );
+    set_font(&mut s, "sans-serif");
+    let view = select(&mut s, &["text1"]);
+    assert_eq!(row(&view, "font").problem, None);
+}
+
+#[test]
+fn a_span_font_is_not_a_problem_of_the_field() {
+    use ff2_core::{ElementKind, TextStyle};
+    let (_dir, mut s) = setup();
+    add_text_and_code(&mut s);
+    let id = ElementId::parse("text1").unwrap();
+    let scene = s.current_scene().clone();
+    let kind = ElementKind::Text(ff2_core::Text::new(
+        "<text font='Nonexistent Sans'>x</text>",
+        TextStyle::builtin_text(),
+    ));
+    s.commit_for_tests(vec![Op::SetElementKind { scene, id, kind }])
+        .unwrap();
+    let view = select(&mut s, &["text1"]);
+    assert_eq!(row(&view, "font").problem, None);
+}

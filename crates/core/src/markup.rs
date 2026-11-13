@@ -1,7 +1,7 @@
 //! The small markup language of text and code elements. One parser, so the
 //! document can validate without shaping and the editor gets exact positions.
 
-use crate::color::Color;
+use crate::color::ColorRef;
 use crate::coord::Coord;
 use std::collections::HashSet;
 use std::ops::Range;
@@ -10,7 +10,7 @@ use thiserror::Error;
 /// Styling a run overrides. `None` inherits.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct RunStyle {
-    pub color: Option<Color>,
+    pub color: Option<ColorRef>,
     pub font: Option<String>,
     pub size: Option<Coord>,
     pub weight: Option<u16>,
@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
         let value_range = value_start..value_start + length;
         self.pos = value_range.end + 1;
         match name {
-            "color" => match Color::parse(value) {
+            "color" => match ColorRef::parse(value) {
                 Ok(color) => style.color = Some(color),
                 Err(_) => return self.error(value_range, format!("unknown color \"{value}\"")),
             },

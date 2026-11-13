@@ -24,8 +24,8 @@ fn percentile(sorted: &[f64], fraction: f64) -> f64 {
 pub fn run(fixtures: PathBuf) -> serde_json::Value {
     let context = Arc::new(RenderContext::new(&[fixtures.join("fonts")], false));
     let mut settings = Settings::default();
-    settings.defaults.font = Some("DejaVu Sans".to_string());
-    settings.defaults.code_font = Some("DejaVu Sans Mono".to_string());
+    settings.defaults.text.font = Some("DejaVu Sans".to_string());
+    settings.defaults.code.font = Some("DejaVu Sans Mono".to_string());
     let scene = crate::playback::scene(&fixtures);
     let id = scene.id().clone();
     let document = Document::new(settings, vec![scene]).expect("the slide is valid");

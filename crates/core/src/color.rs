@@ -46,6 +46,94 @@ impl<'de> Deserialize<'de> for Color {
     }
 }
 
+/// A color as stored in the document: a concrete color, or the name of a project color
+/// (feature 015). Both are written as one string: `#rrggbbaa` or the bare name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ColorRef {
+    Literal(Color),
+    Named(String),
+}
+
+/// Whether `text` can name a project color: `[a-z_][a-z0-9_-]*`.
+pub fn is_color_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+impl ColorRef {
+    /// CSS color syntax gives a literal (so `red` is always red); otherwise a valid name gives a
+    /// reference to a project color.
+    pub fn parse(text: &str) -> Result<ColorRef, ColorError> {
+        if let Ok(color) = Color::parse(text) {
+            return Ok(ColorRef::Literal(color));
+        }
+        if is_color_name(text) {
+            return Ok(ColorRef::Named(text.to_string()));
+        }
+        Err(ColorError(text.to_string()))
+    }
+
+    /// The concrete color, looking names up in `colors`. `None` for an undefined name.
+    pub fn resolve(&self, colors: &[(String, Color)]) -> Option<Color> {
+        match self {
+            ColorRef::Literal(color) => Some(*color),
+            ColorRef::Named(name) => colors.iter().find(|(n, _)| n == name).map(|(_, c)| *c),
+        }
+    }
+
+    /// The project color this refers to, if any.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            ColorRef::Literal(_) => None,
+            ColorRef::Named(name) => Some(name),
+        }
+    }
+
+    pub fn literal(&self) -> Option<Color> {
+        match self {
+            ColorRef::Literal(color) => Some(*color),
+            ColorRef::Named(_) => None,
+        }
+    }
+}
+
+impl From<Color> for ColorRef {
+    fn from(color: Color) -> ColorRef {
+        ColorRef::Literal(color)
+    }
+}
+
+impl From<Color> for Option<ColorRef> {
+    fn from(color: Color) -> Option<ColorRef> {
+        Some(ColorRef::Literal(color))
+    }
+}
+
+impl fmt::Display for ColorRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ColorRef::Literal(color) => color.fmt(f),
+            ColorRef::Named(name) => f.write_str(name),
+        }
+    }
+}
+
+impl Serialize for ColorRef {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for ColorRef {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<ColorRef, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        ColorRef::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,5 +148,42 @@ mod tests {
     #[test]
     fn rejects_nonsense() {
         assert!(Color::parse("not a color").is_err());
+    }
+
+    #[test]
+    fn color_refs_are_literals_or_names() {
+        for (text, written) in [
+            ("red", "#ff0000ff"),
+            ("#f00", "#ff0000ff"),
+            ("#968AE0FF", "#968ae0ff"),
+        ] {
+            let parsed = ColorRef::parse(text).unwrap();
+            assert!(matches!(parsed, ColorRef::Literal(_)), "{text}");
+            assert_eq!(parsed.to_string(), written);
+        }
+        for name in ["accent", "brand_2", "a-b", "_x"] {
+            let parsed = ColorRef::parse(name).unwrap();
+            assert_eq!(parsed, ColorRef::Named(name.to_string()));
+            assert_eq!(
+                serde_json::to_string(&parsed).unwrap(),
+                format!("\"{name}\"")
+            );
+        }
+        for bad in ["Accent", "2nd", "", "a b"] {
+            assert!(ColorRef::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn color_refs_resolve_through_the_palette() {
+        let orange = Color::from_rgba8(255, 165, 0, 255);
+        let palette = vec![("accent".to_string(), orange)];
+        assert_eq!(
+            ColorRef::parse("accent").unwrap().resolve(&palette),
+            Some(orange)
+        );
+        assert_eq!(ColorRef::parse("nosuch").unwrap().resolve(&palette), None);
+        let red = Color::from_rgba8(255, 0, 0, 255);
+        assert_eq!(ColorRef::from(red).resolve(&palette), Some(red));
     }
 }

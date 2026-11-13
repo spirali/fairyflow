@@ -1,0 +1,51 @@
+{
+  "schema_version": 5,
+  "id": "t5txtfix",
+  "segments": [
+    {
+      "id": "s1"
+    }
+  ],
+  "elements": [
+    {
+      "id": "text1",
+      "kind": "text",
+      "x": 100,
+      "y": 80,
+      "markup": "Plain text from the defaults"
+    },
+    {
+      "id": "text2",
+      "kind": "text",
+      "x": 100,
+      "y": 200,
+      "markup": "Own color and size",
+      "color": "#88ccffff",
+      "size": 64
+    },
+    {
+      "id": "text3",
+      "kind": "text",
+      "x": 100,
+      "y": 340,
+      "markup": "Spans: <text weight='bold'>bold</text> and <text italic='true'>italic</text>"
+    },
+    {
+      "id": "code1",
+      "kind": "code",
+      "x": 100,
+      "y": 480,
+      "source": "fn main() {\n    println!(\"hi\");\n}",
+      "language": "rust"
+    },
+    {
+      "id": "code2",
+      "kind": "code",
+      "x": 100,
+      "y": 760,
+      "source": "plain code text",
+      "language": "text",
+      "font": "DejaVu Sans"
+    }
+  ]
+}

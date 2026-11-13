@@ -1,7 +1,7 @@
 //! The persistent document. Fields are private to this crate, so the op layer
 //! is the only way to change a document.
 
-use crate::color::Color;
+use crate::color::{Color, ColorRef};
 use crate::coord::{Coord, Ratio};
 use crate::eval;
 use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
@@ -13,37 +13,78 @@ use crate::track::{self, Ease, Key, Property, Track};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+/// Starting values for new text or code elements (`[defaults.text]` and `[defaults.code]`).
+/// Every key is optional; a missing one uses the built-in value. They are read only when an
+/// element is created (feature 015).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StyleDefaults {
+    pub font: Option<String>,
+    pub size: Option<Coord>,
+    pub weight: Option<u16>,
+    pub italic: Option<bool>,
+    pub color: Option<ColorRef>,
+    /// Code only: the highlighting theme.
+    pub theme: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Defaults {
-    pub background: Color,
-    pub fill: Color,
-    pub stroke: Option<Color>,
+    pub background: ColorRef,
+    pub fill: ColorRef,
+    pub stroke: Option<ColorRef>,
     pub stroke_width: Coord,
     pub corner_radius: Coord,
-    /// The optional text settings. `None` uses the built-in default.
-    pub font: Option<String>,
-    pub code_font: Option<String>,
-    pub syntax_theme: Option<String>,
-    pub text_size: Option<Coord>,
-    pub text_color: Option<Color>,
+    pub text: StyleDefaults,
+    pub code: StyleDefaults,
     /// How long a recorded transition takes, in milliseconds.
     pub transition_ms: u32,
     pub transition_ease: Ease,
 }
 
+pub const BUILTIN_TEXT_FONT: &str = "sans-serif";
+pub const BUILTIN_CODE_FONT: &str = "monospace";
+pub const BUILTIN_THEME: &str = "base16-ocean.dark";
+pub const BUILTIN_TEXT_SIZE: f64 = 48.0;
+pub const BUILTIN_CODE_SIZE: f64 = 32.0;
+pub const BUILTIN_WEIGHT: u16 = 400;
+pub const BUILTIN_TEXT_COLOR: Color = Color::from_rgba8(0xff, 0xff, 0xff, 0xff);
+
+/// The foreground color of a built-in highlighting theme, which plain-text code is drawn in
+/// unless it has its own color. Unknown themes fall back to the built-in theme, as rendering does.
+/// The raster crate's tests check this table against syntect.
+pub fn theme_foreground(theme: &str) -> Color {
+    match theme {
+        "InspiredGitHub" => Color::from_rgba8(0x32, 0x32, 0x32, 0xff),
+        "Solarized (dark)" => Color::from_rgba8(0x83, 0x94, 0x96, 0xff),
+        "Solarized (light)" => Color::from_rgba8(0x65, 0x7b, 0x83, 0xff),
+        "base16-eighties.dark" => Color::from_rgba8(0xd3, 0xd0, 0xc8, 0xff),
+        "base16-mocha.dark" => Color::from_rgba8(0xd0, 0xc8, 0xc6, 0xff),
+        "base16-ocean.light" => Color::from_rgba8(0x4f, 0x5b, 0x66, 0xff),
+        _ => Color::from_rgba8(0xc0, 0xc5, 0xce, 0xff),
+    }
+}
+
+/// The built-in highlighting themes, by name.
+pub const THEMES: [&str; 7] = [
+    "InspiredGitHub",
+    "Solarized (dark)",
+    "Solarized (light)",
+    "base16-eighties.dark",
+    "base16-mocha.dark",
+    "base16-ocean.dark",
+    "base16-ocean.light",
+];
+
 impl Default for Defaults {
     fn default() -> Defaults {
         Defaults {
-            background: Color::from_rgba8(0x14, 0x15, 0x1f, 0xff),
-            fill: Color::from_rgba8(0x96, 0x8a, 0xe0, 0xff),
+            background: Color::from_rgba8(0x14, 0x15, 0x1f, 0xff).into(),
+            fill: Color::from_rgba8(0x96, 0x8a, 0xe0, 0xff).into(),
             stroke: None,
             stroke_width: Coord::ZERO,
             corner_radius: Coord::ZERO,
-            font: None,
-            code_font: None,
-            syntax_theme: None,
-            text_size: None,
-            text_color: None,
+            text: StyleDefaults::default(),
+            code: StyleDefaults::default(),
             transition_ms: 500,
             transition_ease: Ease::EaseInOut,
         }
@@ -53,26 +94,92 @@ impl Default for Defaults {
 impl Defaults {
     /// A new project's defaults for a dark slide: the built-in ones, with white text.
     pub fn dark() -> Defaults {
-        Defaults {
-            text_color: Some(Color::from_rgba8(0xff, 0xff, 0xff, 0xff)),
-            ..Defaults::default()
-        }
+        let mut defaults = Defaults::default();
+        defaults.text.color = Some(BUILTIN_TEXT_COLOR.into());
+        defaults
     }
 
     /// A new project's defaults for a light slide: white, with black shapes, outlines and text,
     /// and code highlighting meant for a light background.
     pub fn light() -> Defaults {
         let black = Color::from_rgba8(0, 0, 0, 0xff);
-        Defaults {
-            background: Color::from_rgba8(0xff, 0xff, 0xff, 0xff),
-            fill: black,
-            stroke: Some(black),
-            text_color: Some(black),
-            syntax_theme: Some("InspiredGitHub".to_string()),
+        let mut defaults = Defaults {
+            background: Color::from_rgba8(0xff, 0xff, 0xff, 0xff).into(),
+            fill: black.into(),
+            stroke: Some(black.into()),
             ..Defaults::default()
+        };
+        defaults.text.color = Some(black.into());
+        defaults.code.theme = Some("InspiredGitHub".to_string());
+        defaults
+    }
+
+    /// The complete style a new text gets: `[defaults.text]` over the built-in values.
+    pub fn text_style(&self) -> TextStyle {
+        let d = &self.text;
+        TextStyle {
+            font: d
+                .font
+                .clone()
+                .unwrap_or_else(|| BUILTIN_TEXT_FONT.to_string()),
+            size: d.size.unwrap_or_else(|| coord(BUILTIN_TEXT_SIZE)),
+            weight: d.weight.unwrap_or(BUILTIN_WEIGHT),
+            italic: d.italic.unwrap_or(false),
+            color: d.color.clone().unwrap_or(BUILTIN_TEXT_COLOR.into()),
         }
     }
+
+    /// The complete style and theme new code gets: `[defaults.code]` over the built-in values.
+    /// Without a configured color, plain-text code uses the theme's foreground.
+    pub fn code_style(&self) -> (TextStyle, String) {
+        let d = &self.code;
+        let theme = d.theme.clone().unwrap_or_else(|| BUILTIN_THEME.to_string());
+        let style = TextStyle {
+            font: d
+                .font
+                .clone()
+                .unwrap_or_else(|| BUILTIN_CODE_FONT.to_string()),
+            size: d.size.unwrap_or_else(|| coord(BUILTIN_CODE_SIZE)),
+            weight: d.weight.unwrap_or(BUILTIN_WEIGHT),
+            italic: d.italic.unwrap_or(false),
+            color: d
+                .color
+                .clone()
+                .unwrap_or_else(|| theme_foreground(&theme).into()),
+        };
+        (style, theme)
+    }
 }
+
+fn coord(value: f64) -> Coord {
+    Coord::from_f64(value).expect("built-in sizes are valid coordinates")
+}
+
+/// Font folders and generic-family aliases (`[defaults.fonts]`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FontSettings {
+    /// Folders to load fonts from, relative to the project or absolute.
+    pub paths: Vec<String>,
+    /// Generic family name (such as `monospace`) to a concrete family.
+    pub aliases: BTreeMap<String, String>,
+}
+
+/// The generic family names an alias may define.
+pub const GENERIC_FAMILIES: [&str; 13] = [
+    "serif",
+    "sans-serif",
+    "monospace",
+    "cursive",
+    "fantasy",
+    "system-ui",
+    "ui-serif",
+    "ui-sans-serif",
+    "ui-monospace",
+    "ui-rounded",
+    "emoji",
+    "math",
+    "fangsong",
+];
 
 /// A file extension as the editors setting keys it: lower case, without the
 /// dot. `None` for text that is not an extension.
@@ -90,7 +197,9 @@ pub fn normalize_extension(text: &str) -> Option<String> {
 pub struct Settings {
     pub resolution: (u32, u32),
     pub defaults: Defaults,
-    pub font_paths: Vec<String>,
+    pub fonts: FontSettings,
+    /// The project colors (`[colors]`), in file order.
+    pub colors: Vec<(String, Color)>,
     /// The program for each file extension, lower case without the dot, as a
     /// program and its arguments. Extensions not listed use the defaults.
     pub editors: std::collections::BTreeMap<String, Vec<String>>,
@@ -101,15 +210,31 @@ impl Default for Settings {
         Settings {
             resolution: (1920, 1080),
             defaults: Defaults::default(),
-            font_paths: Vec::new(),
+            fonts: FontSettings::default(),
+            colors: Vec::new(),
             editors: Default::default(),
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Drawn for a color name the project does not define, so the mistake is visible.
+pub const UNKNOWN_COLOR: Color = Color::from_rgba8(0xff, 0x00, 0xff, 0xff);
+
+impl Settings {
+    /// The concrete color of `color`; an undefined name gives [`UNKNOWN_COLOR`].
+    pub fn resolve(&self, color: &ColorRef) -> Color {
+        color.resolve(&self.colors).unwrap_or(UNKNOWN_COLOR)
+    }
+
+    /// Whether `color` is a literal or names a defined project color.
+    pub fn defines(&self, color: &ColorRef) -> bool {
+        color.resolve(&self.colors).is_some()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stroke {
-    pub color: Color,
+    pub color: ColorRef,
     pub width: Coord,
 }
 
@@ -122,7 +247,7 @@ macro_rules! getters {
     };
 }
 
-fn stroke_is_valid(stroke: Option<Stroke>) -> bool {
+fn stroke_is_valid(stroke: Option<&Stroke>) -> bool {
     stroke.is_none_or(|s| s.width > Coord::ZERO)
 }
 
@@ -248,18 +373,31 @@ pub struct Rect {
     pub(crate) h: Length,
     /// Absent means no fill, as for ellipses (feature 012, FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) fill: Option<Color>,
+    pub(crate) fill: Option<ColorRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stroke: Option<Stroke>,
     pub(crate) corner_radius: Coord,
 }
 
-getters!(Rect { w: Length, h: Length, fill: Option<Color>, stroke: Option<Stroke>, corner_radius: Coord });
+getters!(Rect {
+    w: Length,
+    h: Length,
+    corner_radius: Coord
+});
+
+impl Rect {
+    pub fn fill(&self) -> Option<&ColorRef> {
+        self.fill.as_ref()
+    }
+    pub fn stroke(&self) -> Option<&Stroke> {
+        self.stroke.as_ref()
+    }
+}
 
 impl Rect {
     pub fn new(
         (w, h): (impl Into<Length>, impl Into<Length>),
-        fill: impl Into<Option<Color>>,
+        fill: impl Into<Option<ColorRef>>,
         stroke: Option<Stroke>,
         corner_radius: Coord,
     ) -> Rect {
@@ -277,7 +415,7 @@ impl Rect {
             self.w.is_valid()
                 && self.h.is_valid()
                 && self.corner_radius >= Coord::ZERO
-                && stroke_is_valid(self.stroke),
+                && stroke_is_valid(self.stroke.as_ref()),
         )
     }
 }
@@ -287,102 +425,131 @@ pub struct Ellipse {
     pub(crate) w: Length,
     pub(crate) h: Length,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) fill: Option<Color>,
+    pub(crate) fill: Option<ColorRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stroke: Option<Stroke>,
 }
 
-getters!(Ellipse { w: Length, h: Length, fill: Option<Color>, stroke: Option<Stroke> });
+getters!(Ellipse {
+    w: Length,
+    h: Length
+});
 
 impl Ellipse {
     pub fn new(
         (w, h): (impl Into<Length>, impl Into<Length>),
-        fill: Option<Color>,
+        fill: impl Into<Option<ColorRef>>,
         stroke: Option<Stroke>,
     ) -> Ellipse {
         Ellipse {
             w: w.into(),
             h: h.into(),
-            fill,
+            fill: fill.into(),
             stroke,
         }
     }
 
+    pub fn fill(&self) -> Option<&ColorRef> {
+        self.fill.as_ref()
+    }
+    pub fn stroke(&self) -> Option<&Stroke> {
+        self.stroke.as_ref()
+    }
+
     fn validate(&self) -> Result<(), OpError> {
-        check(self.w.is_valid() && self.h.is_valid() && stroke_is_valid(self.stroke))
+        check(self.w.is_valid() && self.h.is_valid() && stroke_is_valid(self.stroke.as_ref()))
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The style of a whole text or code element, beneath any markup spans. Every field is concrete:
+/// a new element copies it from the project defaults once, when it is created (feature 015).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TextStyle {
+    pub font: String,
+    pub size: Coord,
+    /// 1 to 1000, as markup's `weight`.
+    pub weight: u16,
+    pub italic: bool,
+    pub color: ColorRef,
+}
+
+impl TextStyle {
+    /// The built-in style of new text, without any project defaults.
+    pub fn builtin_text() -> TextStyle {
+        Defaults::default().text_style()
+    }
+
+    /// The built-in style of new code, without any project defaults.
+    pub fn builtin_code() -> TextStyle {
+        Defaults::default().code_style().0
+    }
+
+    fn validate(&self) -> Result<(), OpError> {
+        check(
+            !self.font.trim().is_empty()
+                && self.size > Coord::ZERO
+                && (1..=1000).contains(&self.weight),
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Text {
     pub(crate) markup: String,
-    /// The base style beneath the markup's spans. `None` uses the project default.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) color: Option<Color>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) font: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) size: Option<Coord>,
+    pub(crate) font: String,
+    pub(crate) size: Coord,
+    pub(crate) weight: u16,
+    pub(crate) italic: bool,
+    pub(crate) color: ColorRef,
 }
 
 impl Text {
-    pub fn new(markup: impl Into<String>) -> Text {
+    pub fn new(markup: impl Into<String>, style: TextStyle) -> Text {
         Text {
             markup: markup.into(),
-            color: None,
-            font: None,
-            size: None,
+            font: style.font,
+            size: style.size,
+            weight: style.weight,
+            italic: style.italic,
+            color: style.color,
         }
-    }
-
-    /// The text with a base style, each `None` falling back to the project default.
-    pub fn styled(
-        mut self,
-        color: Option<Color>,
-        font: Option<String>,
-        size: Option<Coord>,
-    ) -> Text {
-        self.color = color;
-        self.font = font;
-        self.size = size;
-        self
     }
 
     pub fn markup(&self) -> &str {
         &self.markup
     }
-    pub fn color(&self) -> Option<Color> {
-        self.color
+    pub fn font(&self) -> &str {
+        &self.font
     }
-    pub fn font(&self) -> Option<&str> {
-        self.font.as_deref()
-    }
-    pub fn size(&self) -> Option<Coord> {
+    pub fn size(&self) -> Coord {
         self.size
     }
+    pub fn weight(&self) -> u16 {
+        self.weight
+    }
+    pub fn italic(&self) -> bool {
+        self.italic
+    }
+    pub fn color(&self) -> &ColorRef {
+        &self.color
+    }
+    pub fn style(&self) -> TextStyle {
+        TextStyle {
+            font: self.font.clone(),
+            size: self.size,
+            weight: self.weight,
+            italic: self.italic,
+            color: self.color.clone(),
+        }
+    }
 
-    /// The defaults this text is laid out with: the project's, under its own base style. Measuring
-    /// and drawing both use it, so they always agree.
-    pub fn defaults_for<'a>(&self, defaults: &'a Defaults) -> std::borrow::Cow<'a, Defaults> {
-        if self.color.is_none() && self.font.is_none() && self.size.is_none() {
-            return std::borrow::Cow::Borrowed(defaults);
-        }
-        let mut own = defaults.clone();
-        if let Some(color) = self.color {
-            own.text_color = Some(color);
-        }
-        if let Some(font) = &self.font {
-            own.font = Some(font.clone());
-        }
-        if let Some(size) = self.size {
-            own.text_size = Some(size);
-        }
-        std::borrow::Cow::Owned(own)
+    /// The same text with other markup and the same style.
+    pub fn with_markup(&self, markup: impl Into<String>) -> Text {
+        Text::new(markup, self.style())
     }
 
     fn validate(&self) -> Result<(), OpError> {
-        check(self.size.is_none_or(|s| s > Coord::ZERO))?;
-        check(self.font.as_ref().is_none_or(|f| !f.trim().is_empty()))?;
+        self.style().validate()?;
         markup::parse_text(&self.markup)
             .map(|_| ())
             .map_err(OpError::InvalidMarkup)
@@ -393,28 +560,30 @@ impl Text {
 pub struct Code {
     pub(crate) source: String,
     pub(crate) language: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) theme: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) font: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) size: Option<Coord>,
+    pub(crate) theme: String,
+    pub(crate) font: String,
+    pub(crate) size: Coord,
+    pub(crate) weight: u16,
+    pub(crate) italic: bool,
+    pub(crate) color: ColorRef,
 }
 
 impl Code {
     pub fn new(
         source: impl Into<String>,
         language: impl Into<String>,
-        theme: Option<String>,
-        font: Option<String>,
-        size: Option<Coord>,
+        theme: impl Into<String>,
+        style: TextStyle,
     ) -> Code {
         Code {
             source: source.into(),
             language: language.into(),
-            theme,
-            font,
-            size,
+            theme: theme.into(),
+            font: style.font,
+            size: style.size,
+            weight: style.weight,
+            italic: style.italic,
+            color: style.color,
         }
     }
 
@@ -424,18 +593,47 @@ impl Code {
     pub fn language(&self) -> &str {
         &self.language
     }
-    pub fn theme(&self) -> Option<&str> {
-        self.theme.as_deref()
+    pub fn theme(&self) -> &str {
+        &self.theme
     }
-    pub fn font(&self) -> Option<&str> {
-        self.font.as_deref()
+    pub fn font(&self) -> &str {
+        &self.font
     }
-    pub fn size(&self) -> Option<Coord> {
+    pub fn size(&self) -> Coord {
         self.size
+    }
+    pub fn weight(&self) -> u16 {
+        self.weight
+    }
+    pub fn italic(&self) -> bool {
+        self.italic
+    }
+    pub fn color(&self) -> &ColorRef {
+        &self.color
+    }
+    pub fn style(&self) -> TextStyle {
+        TextStyle {
+            font: self.font.clone(),
+            size: self.size,
+            weight: self.weight,
+            italic: self.italic,
+            color: self.color.clone(),
+        }
+    }
+
+    /// The same code element with other source and the same language, theme and style.
+    pub fn with_source(&self, source: impl Into<String>) -> Code {
+        Code::new(
+            source,
+            self.language.clone(),
+            self.theme.clone(),
+            self.style(),
+        )
     }
 
     fn validate(&self) -> Result<(), OpError> {
-        check(self.size.is_none_or(|s| s > Coord::ZERO))?;
+        self.style().validate()?;
+        check(!self.theme.trim().is_empty())?;
         markup::parse_code(&self.source)
             .map(|_| ())
             .map_err(OpError::InvalidMarkup)
@@ -748,7 +946,7 @@ impl Lifetime {
 pub struct Path {
     pub(crate) shape: Shape,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) fill: Option<Color>,
+    pub(crate) fill: Option<ColorRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stroke: Option<Stroke>,
     #[serde(default, skip_serializing_if = "Head::is_default")]
@@ -765,10 +963,10 @@ pub struct Path {
 }
 
 impl Path {
-    pub fn new(shape: Shape, fill: Option<Color>, stroke: Option<Stroke>) -> Path {
+    pub fn new(shape: Shape, fill: impl Into<Option<ColorRef>>, stroke: Option<Stroke>) -> Path {
         Path {
             shape,
-            fill,
+            fill: fill.into(),
             stroke,
             start_head: Head::none(),
             end_head: Head::none(),
@@ -786,7 +984,7 @@ impl Path {
             ],
             false,
         );
-        Path::new(shape, None, Some(stroke))
+        Path::new(shape, None::<ColorRef>, Some(stroke))
     }
 
     /// A pinned path with heads, as the arrow tool and `Arrow()` make: `body` in the chord
@@ -802,7 +1000,7 @@ impl Path {
             start_head,
             end_head,
             end: Some(end),
-            ..Path::new(body, None, Some(stroke))
+            ..Path::new(body, None::<ColorRef>, Some(stroke))
         }
     }
 
@@ -854,17 +1052,17 @@ impl Path {
     pub fn shape(&self) -> &Shape {
         &self.shape
     }
-    pub fn fill(&self) -> Option<Color> {
-        self.fill
+    pub fn fill(&self) -> Option<&ColorRef> {
+        self.fill.as_ref()
     }
-    pub fn stroke(&self) -> Option<Stroke> {
-        self.stroke
+    pub fn stroke(&self) -> Option<&Stroke> {
+        self.stroke.as_ref()
     }
 
     fn validate(&self) -> Result<(), OpError> {
         self.shape.validate()?;
         check(
-            stroke_is_valid(self.stroke)
+            stroke_is_valid(self.stroke.as_ref())
                 && self.start_head.size > Coord::ZERO
                 && self.end_head.size > Coord::ZERO
                 && self.start_gap >= Coord::ZERO,
@@ -1531,12 +1729,71 @@ pub struct Scene {
     pub(crate) elements: Vec<Element>,
     pub(crate) segments: Vec<Segment>,
     /// This scene's own background, or `None` for the project's.
-    pub(crate) background: Option<Color>,
+    pub(crate) background: Option<ColorRef>,
 }
 
 /// The one segment of a scene that has no cues.
 pub(crate) fn default_segments() -> Vec<Segment> {
     vec![Segment::new(SegmentId::new(1), None)]
+}
+
+impl Settings {
+    /// The first color name in the defaults that is not a project color.
+    pub fn unknown_color(&self) -> Option<String> {
+        let d = &self.defaults;
+        [
+            Some(&d.background),
+            Some(&d.fill),
+            d.stroke.as_ref(),
+            d.text.color.as_ref(),
+            d.code.color.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|c| !self.defines(c))
+        .and_then(|c| c.name().map(str::to_string))
+    }
+}
+
+/// The color names an element refers to: its fill, stroke, text or code color, keyframe values
+/// and markup span colors.
+pub fn color_names(element: &Element, mut visit: impl FnMut(&str)) {
+    let mut color = |c: Option<&ColorRef>| {
+        if let Some(name) = c.and_then(ColorRef::name) {
+            visit(name);
+        }
+    };
+    match element.kind() {
+        ElementKind::Rect(r) => {
+            color(r.fill());
+            color(r.stroke().map(|s| &s.color));
+        }
+        ElementKind::Ellipse(e) => {
+            color(e.fill());
+            color(e.stroke().map(|s| &s.color));
+        }
+        ElementKind::Path(p) => {
+            color(p.fill());
+            color(p.stroke().map(|s| &s.color));
+        }
+        ElementKind::Text(t) => {
+            color(Some(t.color()));
+            if t.markup().contains("color")
+                && let Ok(parsed) = markup::parse_text(t.markup())
+            {
+                for run in &parsed.runs {
+                    color(run.style.color.as_ref());
+                }
+            }
+        }
+        ElementKind::Code(c) => color(Some(c.color())),
+        _ => {}
+    }
+    for track in element.tracks().values() {
+        for key in track {
+            color(key.v.as_color());
+        }
+    }
 }
 
 impl Scene {
@@ -1555,14 +1812,14 @@ impl Scene {
         self
     }
 
-    pub fn with_background(mut self, background: Option<Color>) -> Scene {
+    pub fn with_background(mut self, background: Option<ColorRef>) -> Scene {
         self.background = background;
         self
     }
 
     /// This scene's own background, or `None` when it uses the project's.
-    pub fn background(&self) -> Option<Color> {
-        self.background
+    pub fn background(&self) -> Option<&ColorRef> {
+        self.background.as_ref()
     }
 
     pub fn segments(&self) -> &[Segment] {
@@ -1635,6 +1892,27 @@ impl Scene {
     }
 
     /// Every element in the scene, parents before children.
+    /// The first color name in this scene that is not among `colors`.
+    pub fn unknown_color(&self, colors: &[(String, Color)]) -> Option<String> {
+        let defined = |name: &str| colors.iter().any(|(n, _)| n == name);
+        let mut found = self
+            .background
+            .as_ref()
+            .and_then(ColorRef::name)
+            .filter(|n| !defined(n))
+            .map(str::to_string);
+        self.walk(&mut |element| {
+            if found.is_none() {
+                color_names(element, |name| {
+                    if found.is_none() && !defined(name) {
+                        found = Some(name.to_string());
+                    }
+                });
+            }
+        });
+        found
+    }
+
     pub fn walk(&self, visit: &mut impl FnMut(&Element)) {
         for element in &self.elements {
             element.walk(visit);

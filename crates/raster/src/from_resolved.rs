@@ -5,9 +5,10 @@ use crate::{
     Camera, Color, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand, Position,
     RasterRenderer, Region, RenderContext, Scene, Size, Style, TextAlign,
 };
+use ff2_core::eval::ResolvedStroke as Stroke;
 use ff2_core::eval::{Bounds, ResolvedElement};
 use ff2_core::path_end::HeadShape;
-use ff2_core::{ResolvedKind, ResolvedScene, Settings, Stroke};
+use ff2_core::{ResolvedKind, ResolvedScene, Settings};
 use tiny_skia::Pixmap;
 
 fn transparent() -> Color {
@@ -364,7 +365,6 @@ impl Builder<'_> {
         let element = &self.resolved.elements[index];
         let id = index as u64 * 100_000 + 1;
         let size = element.local_bounds;
-        let defaults = &self.settings.defaults;
         let nested = |builder: &Self| -> Vec<Node> {
             builder.children[index]
                 .iter()
@@ -438,15 +438,13 @@ impl Builder<'_> {
                 }
             }
             ResolvedKind::Text { text } => {
-                let prepared = self
-                    .context
-                    .prepared_text(text.markup(), &text.defaults_for(defaults));
+                let prepared = self.context.prepared_text(text, self.settings);
                 (!prepared.lines.is_empty()).then(|| {
                     self.text_node(id, element, (origin_x, origin_y), prepared.lines.clone())
                 })
             }
             ResolvedKind::Code { code } => {
-                let prepared = self.context.prepared_code(code, defaults);
+                let prepared = self.context.prepared_code(code, self.settings);
                 (!prepared.lines.is_empty()).then(|| {
                     self.text_node(id, element, (origin_x, origin_y), prepared.lines.clone())
                 })
@@ -497,7 +495,11 @@ fn display_scene(context: &RenderContext, resolved: &ResolvedScene, settings: &S
     build::scene(
         f64::from(width),
         f64::from(height),
-        color(resolved.background.unwrap_or(settings.defaults.background)),
+        color(
+            resolved
+                .background
+                .unwrap_or_else(|| settings.resolve(&settings.defaults.background)),
+        ),
         nodes,
     )
 }

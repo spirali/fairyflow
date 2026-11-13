@@ -92,6 +92,18 @@ def boolean(member: str, argument: str | None, value) -> bool:
     return value
 
 
+def weight(member: str, argument: str | None, value) -> int:
+    """A font weight as markup accepts it: 1 to 1000, "normal" (400) or "bold" (700)."""
+    names = {"normal": 400, "bold": 700}
+    if isinstance(value, str) and value in names:
+        return names[value]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise wrong_type(member, argument, 'a weight from 1 to 1000, "normal" or "bold"', value)
+    if not 1 <= value <= 1000:
+        raise wrong_value(member, argument, "from 1 to 1000", value)
+    return value
+
+
 def text(member: str, argument: str | None, value) -> str:
     if not isinstance(value, str):
         raise wrong_type(member, argument, "a string", value)
@@ -110,13 +122,19 @@ def choice(member: str, argument: str | None, value, options) -> str:
     return value
 
 
+_COLOR = 'a CSS color such as "red" or "#968ae0", or a project color name'
+
+#: The names under `[colors]` in project.toml, set when a command begins (feature 015).
+project_colors: set[str] = set()
+
+
 def color(member: str, argument: str | None, value) -> str:
     if not isinstance(value, str):
-        raise wrong_type(member, argument, 'a CSS color such as "red" or "#968ae0"', value)
-    from ff2._native import is_color
+        raise wrong_type(member, argument, _COLOR, value)
+    from ff2._native import is_css_color
 
-    if not is_color(value):
-        raise wrong_value(member, argument, 'a CSS color such as "red" or "#968ae0"', value)
+    if not is_css_color(value) and value not in project_colors:
+        raise wrong_value(member, argument, _COLOR, value)
     return value
 
 

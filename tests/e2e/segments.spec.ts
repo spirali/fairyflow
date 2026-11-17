@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { focusCanvas, log, prompt, run, start, thumb } from "./support/timeline";
 
 test("the strip shows each segment and moves between them", async ({ page }) => {

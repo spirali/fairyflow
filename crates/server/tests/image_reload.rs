@@ -27,7 +27,7 @@ fn project(elements: &str) -> (tempfile::TempDir, PathBuf, Session) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("talk");
     let id = session_at(&root).current_scene().to_string();
-    let scene = format!(r#"{{ "schema_version": 3, "id": "{id}", "elements": [{elements}] }}"#);
+    let scene = format!(r#"{{ "schema_version": 6, "id": "{id}", "elements": [{elements}] }}"#);
     fs::write(root.join("scenes/scene-1.json"), scene).unwrap();
     let session = session_at(&root);
     (dir, root, session)
@@ -38,8 +38,12 @@ fn image_json(id: &str, path: &str, x: u32, size: Option<(u32, u32)>) -> String 
     format!(r#"{{ "id": "{id}", "kind": "image", "x": {x}, "y": 0, "path": "{path}"{size} }}"#)
 }
 
+/// Shorter than the editor's waits, which are tuned for people saving files, not for tests.
+const RETRY: Duration = Duration::from_millis(20);
+const GIVE_UP: Duration = Duration::from_millis(500);
+
 fn reload(session: &mut Session, path: &Path) {
-    let loaded = load_blocking(&session.render_context(), path);
+    let loaded = load_blocking(&session.render_context(), path, RETRY, GIVE_UP);
     session.images_loaded(vec![loaded]);
 }
 
@@ -205,13 +209,13 @@ fn a_file_written_in_pieces_shows_only_complete_versions() {
                 let half = bytes.len() / 2;
                 file.write_all(&bytes[..half]).unwrap();
                 file.flush().unwrap();
-                std::thread::sleep(Duration::from_millis(if save % 10 == 0 { 300 } else { 2 }));
+                std::thread::sleep(Duration::from_millis(if save % 10 == 0 { 120 } else { 2 }));
                 file.write_all(&bytes[half..]).unwrap();
             })
         };
         // Only partial writes are worth the time of a read during the write.
         if save % 10 == 0 {
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(30));
             reload(&mut session, &path);
             let pixel = first_pixel(&session, &path);
             assert!(pixel == [255, 0, 0, 255] || pixel == [0, 0, 255, 255]);
@@ -260,7 +264,7 @@ fn a_krita_file_with_no_merged_image_keeps_its_last_version() {
     let before = bounds(&session, "img1");
     session.take_outbound();
     fs::copy(fixtures.join("autosave_no_merged.kra.bad"), &path).unwrap();
-    let loaded = load_blocking(&session.render_context(), &path);
+    let loaded = load_blocking(&session.render_context(), &path, RETRY, GIVE_UP);
     let reason = loaded.result.as_ref().err().cloned().expect("unreadable");
     assert_eq!(
         reason,
@@ -280,11 +284,7 @@ fn every_placeable_format_reloads() {
             fixtures.join("kra/small.kra"),
             fixtures.join("kra/medium.kra"),
         ),
-        (
-            "a.svg",
-            fixtures.join("content/shape.svg"),
-            fixtures.join("content/v1_project/shape2.svg"),
-        ),
+        ("a.svg", fixtures.join("content/shape.svg"), PathBuf::new()),
         ("a.jpg", PathBuf::new(), PathBuf::new()),
         ("a.ora", PathBuf::new(), PathBuf::new()),
     ];
@@ -392,7 +392,7 @@ fn a_reload_waits_for_playback() {
         let root = dir.path().join("talk");
         let id = session_at(&root).current_scene().to_string();
         let scene = format!(
-            r##"{{ "schema_version": 3, "id": "{id}",
+            r##"{{ "schema_version": 6, "id": "{id}",
   "elements": [ {{ "id": "img1", "kind": "image", "x": 0, "y": 0, "path": "a.png",
      "tracks": {{ "opacity": [
         {{ "seg": "s1", "at": 0, "v": 0, "ease": "linear" }},

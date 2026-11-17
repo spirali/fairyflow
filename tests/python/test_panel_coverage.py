@@ -5,6 +5,8 @@ raise) must be a row of the panel, or shown elsewhere in it (header, group secti
 parent, lifetime, relation popover, markup editor), or be listed as out of scope with the reason.
 """
 
+import json
+
 import ff2.console.api as api
 
 KINDS = {
@@ -53,7 +55,20 @@ def settable():
     return [n for n in dir(api.Element) if not n.startswith("_") and api._is_settable(n)]
 
 
+READS = """
+import json
+
+def _reads(element, name):
+    try:
+        getattr(element, name)
+    except Exception:
+        return False
+    return True
+"""
+
+
 def test_every_settable_member_of_every_kind_is_in_the_panel(console):
+    console.ok(READS)
     missing = []
     for kind, make in KINDS.items():
         console.ok(f"_e = {make}")
@@ -62,13 +77,13 @@ def test_every_settable_member_of_every_kind_is_in_the_panel(console):
         rows = {r["member"] for r in view["rows"]}
         if view["group"]:
             rows |= {"w", "h"}
-        for name in settable():
-            if name in ANCHORS or name in OUT_OF_SCOPE:
-                continue
-            applies = not any(
-                line["kind"] == "error" for line in console.run(f"print(repr(_e.{name}))")
-            )
-            if not applies:
+        # One cell per kind lists the members that apply (reading them does not raise).
+        candidates = [n for n in settable() if n not in ANCHORS and n not in OUT_OF_SCOPE]
+        lines = console.ok(f"print(json.dumps([n for n in {candidates!r} if _reads(_e, n)]))")
+        applying = set(json.loads([line["text"] for line in lines if line["kind"] == "output"][-1]))
+        assert {"x", "opacity"} <= applying, applying
+        for name in candidates:
+            if name not in applying:
                 continue
             if name in rows or name in ELSEWHERE:
                 continue

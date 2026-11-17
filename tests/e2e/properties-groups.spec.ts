@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./support/test";
 import { echoCount, expectEcho, field, panelRow, run, selectInTree, showTab, start, typeInRow, undo, value } from "./support/panel";
 
 // Quickstart §6 (User Story 6): a group's layout from the panel.

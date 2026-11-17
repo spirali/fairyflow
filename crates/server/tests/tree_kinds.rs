@@ -1,4 +1,4 @@
-//! Feature 011: the element tree calls groups rows, columns or groups, never stacks (FR-004a).
+//! Feature 011: the element tree calls groups rows, columns or groups (FR-004a).
 
 mod support;
 
@@ -8,12 +8,13 @@ use std::path::Path;
 use support::*;
 
 fn copy_fixture(target: &Path) {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/schema3-stacks");
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/content/sample_project");
     fs::create_dir_all(target.join("scenes")).unwrap();
     fs::copy(source.join("project.toml"), target.join("project.toml")).unwrap();
     fs::copy(
-        source.join("scenes/scene-1.json"),
-        target.join("scenes/scene-1.json"),
+        source.join("scenes/all.json"),
+        target.join("scenes/all.json"),
     )
     .unwrap();
 }
@@ -26,7 +27,7 @@ fn kinds(rows: &[TreeRow], out: &mut Vec<(String, String)>) {
 }
 
 #[test]
-fn migrated_stacks_show_as_rows_and_columns_and_keep_their_ids() {
+fn groups_show_as_rows_or_groups() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("talk");
     copy_fixture(&root);
@@ -43,8 +44,6 @@ fn migrated_stacks_show_as_rows_and_columns_and_keep_their_ids() {
     let mut found = Vec::new();
     kinds(&tree, &mut found);
     let kind_of = |id: &str| found.iter().find(|(i, _)| i == id).map(|(_, k)| k.as_str());
-    assert_eq!(kind_of("stack1"), Some("column"));
-    assert_eq!(kind_of("stack2"), Some("row"));
+    assert_eq!(kind_of("stack1"), Some("row"));
     assert_eq!(kind_of("group1"), Some("group"));
-    assert!(found.iter().all(|(_, kind)| kind != "stack"));
 }

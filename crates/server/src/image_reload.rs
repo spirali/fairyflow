@@ -48,19 +48,25 @@ fn attempt(context: &RenderContext, path: &Path) -> Result<CachedImage, String> 
     decoded.map_err(|reason| format!("{} cannot be read: {reason}", file_name(path)))
 }
 
-/// Tries a file until it is complete or `GIVE_UP` has passed, blocking. The
-/// worker does the same without blocking; tests use this directly.
-pub fn load_blocking(context: &RenderContext, path: &Path) -> Loaded {
+/// Tries a file every `retry` until it is complete or `give_up` has passed, blocking. The
+/// worker does the same without blocking, with `RETRY` and `GIVE_UP`; tests use this directly,
+/// with shorter waits.
+pub fn load_blocking(
+    context: &RenderContext,
+    path: &Path,
+    retry: Duration,
+    give_up: Duration,
+) -> Loaded {
     let start = Instant::now();
     loop {
         let result = attempt(context, path);
-        if result.is_ok() || start.elapsed() >= GIVE_UP {
+        if result.is_ok() || start.elapsed() >= give_up {
             return Loaded {
                 path: path.to_path_buf(),
                 result,
             };
         }
-        std::thread::sleep(RETRY);
+        std::thread::sleep(retry);
     }
 }
 

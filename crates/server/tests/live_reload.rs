@@ -11,7 +11,7 @@ use support::*;
 fn scene_text(id: &str, x: u32) -> String {
     format!(
         r##"{{
-  "schema_version": 3,
+  "schema_version": 6,
   "id": "{id}",
   "elements": [
     {{
@@ -246,7 +246,7 @@ fn cues_lifetimes_and_tracks_changed_on_disk_are_one_undo_step() {
     let id = current_id(&session);
     let text = format!(
         r##"{{
-  "schema_version": 3,
+  "schema_version": 6,
   "id": "{id}",
   "segments": [
     {{ "id": "s1", "cue": "reveal" }},

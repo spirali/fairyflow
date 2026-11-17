@@ -1,4 +1,5 @@
-import { type Page, expect, test } from "@playwright/test";
+import { type Page, expect } from "@playwright/test";
+import { test } from "./support/test";
 import { launch, open } from "./support/editor";
 
 test.use({ viewport: { width: 1440, height: 900 } });

@@ -267,7 +267,7 @@ fn relative_placement_snapshot_and_round_trip() {
 }
 
 fn scene_text(elements: &str) -> String {
-    format!(r#"{{"schema_version": 4, "id": "abc", "elements": [{elements}]}}"#)
+    format!(r#"{{"schema_version": 6, "id": "abc", "elements": [{elements}]}}"#)
 }
 
 const RECT_FIELDS: &str = r##""w": 1, "h": 1, "fill": "#ffffffff", "corner_radius": 0"##;

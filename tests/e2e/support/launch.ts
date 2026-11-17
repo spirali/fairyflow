@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 export const repoRoot = resolve(__dirname, "../../..");
@@ -11,6 +11,23 @@ const running = new Set<ChildProcess>();
 process.on("exit", () => {
   for (const child of running) child.kill("SIGKILL");
 });
+
+/** Stops every editor still running, waiting for each to exit. */
+export async function stopAll(): Promise<void> {
+  await Promise.all(
+    [...running].map(
+      (child) =>
+        new Promise<void>((done) => {
+          if (child.exitCode !== null || child.signalCode !== null) return done();
+          child.once("exit", () => done());
+          // A paused editor (see `pause`) must be resumed to handle SIGTERM.
+          child.kill("SIGCONT");
+          child.kill("SIGTERM");
+          setTimeout(() => child.kill("SIGKILL"), 5000).unref();
+        }),
+    ),
+  );
+}
 
 export interface Editor {
   url: string;
@@ -40,7 +57,11 @@ export function launch(
   const child: ChildProcess = spawn(
     join(repoRoot, ".venv/bin/ff2"),
     ["open", project, "--no-browser", "--yes"],
-    { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...environment } },
+    {
+      stdio: ["ignore", "pipe", "inherit"],
+      // Never the user's own data folder (prologue approvals live there).
+      env: { ...process.env, XDG_DATA_HOME: join(dirname(project), "data"), ...environment },
+    },
   );
   running.add(child);
   child.once("exit", () => running.delete(child));

@@ -171,8 +171,7 @@ impl ProjectFiles {
         if changed.contains_key(&manifest_path) {
             reload.problems = std::mem::take(&mut data.problems);
         }
-        // Scene files are migrated with, and checked against, the manifest being loaded.
-        let defaults = data.settings.defaults.clone();
+        // Scene files are checked against the manifest being loaded.
         let colors = data.settings.colors.clone();
 
         let by_name: HashMap<&str, &Scene> =
@@ -193,7 +192,7 @@ impl ProjectFiles {
             let scene = match bytes {
                 Some(bytes) => {
                     let text = String::from_utf8_lossy(&bytes).into_owned();
-                    match parse_scene_file(&path, name, &text, &defaults).and_then(|scene| {
+                    match parse_scene_file(&path, name, &text).and_then(|scene| {
                         match scene.unknown_color(&colors) {
                             Some(color) => Err(crate::load::ProjectError::Invalid {
                                 file: path.clone(),
@@ -249,7 +248,7 @@ impl ProjectFiles {
                         .find(|(path, _)| *path == scene_path(&root, scene.name()))
                         .and_then(|(path, bytes)| {
                             let text = String::from_utf8_lossy(bytes);
-                            parse_scene_file(path, scene.name(), &text, &defaults).ok()
+                            parse_scene_file(path, scene.name(), &text).ok()
                         })
                         .filter(|new| new.id() == scene.id())
                         .unwrap_or_else(|| scene.clone())

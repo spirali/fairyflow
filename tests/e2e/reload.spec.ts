@@ -1,7 +1,8 @@
 import { field, showing } from "./support/panel";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { elementRow, expectPixel, launch, open } from "./support/editor";
 import { BLUE, RED, projectWithPng, run, saveLikeAnEditor, solidPng } from "./support/files";
 

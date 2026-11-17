@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { click, elementRow, overlay } from "./support/editor";
 import { focusCanvas, log, run, start, thumb, value } from "./support/timeline";
 

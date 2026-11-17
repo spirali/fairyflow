@@ -44,8 +44,8 @@ def start_editor(
     project: Path, data_home: Path | None = None, extra_environment: dict | None = None
 ) -> Editor:
     environment = dict(os.environ)
-    if data_home is not None:
-        environment["XDG_DATA_HOME"] = str(data_home)
+    # Never the user's own data folder (prologue approvals live there).
+    environment["XDG_DATA_HOME"] = str(data_home or project.parent / "data")
     environment.update(extra_environment or {})
     process = subprocess.Popen(
         [sys.executable, "-m", "ff2", "open", str(project), "--no-browser", "--yes"],

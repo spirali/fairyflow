@@ -1,6 +1,7 @@
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { open, project200, screen, tempProject } from "./support/editor";
 import { launch, repoRoot } from "./support/launch";
 
@@ -11,7 +12,7 @@ interface Probe {
   latencies: number[];
 }
 
-test("dragging in the real editor meets SC-001", async ({ page }) => {
+test("dragging in the real editor meets SC-001", { tag: "@timing" }, async ({ page }) => {
   test.setTimeout(60_000);
   const editor = await launch(project200());
   await open(page, editor);
@@ -69,7 +70,7 @@ test("dragging in the real editor meets SC-001", async ({ page }) => {
   expect(under).toBeGreaterThanOrEqual(0.95);
 });
 
-test("dragging on a slide with text, code and an image meets SC-004", async ({ page }) => {
+test("dragging on a slide with text, code and an image meets SC-004", { tag: "@timing" }, async ({ page }) => {
   test.setTimeout(90_000);
   const root = tempProject();
   mkdirSync(join(root, "assets"), { recursive: true });
@@ -151,7 +152,7 @@ test("dragging on a slide with text, code and an image meets SC-004", async ({ p
   expect(under).toBeGreaterThanOrEqual(0.95);
 });
 
-test("dragging a node of a 500-node path stays within the budget (feature 008, SC-003)", async ({
+test("dragging a node of a 500-node path stays within the budget (feature 008, SC-003)", { tag: "@timing" }, async ({
   page,
 }) => {
   test.setTimeout(90_000);

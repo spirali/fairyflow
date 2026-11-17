@@ -245,7 +245,7 @@ mod through_the_session {
         let session = session_at(dir.path());
         let scene = session.current_scene().to_string();
         let text = format!(
-            r##"{{ "schema_version": 3, "id": "{scene}", "elements": [
+            r##"{{ "schema_version": 6, "id": "{scene}", "elements": [
   {{ "id": "rect1", "kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10,
      "fill": "#112233ff", "corner_radius": 0, "tracks": {{ "x": [
        {{ "seg": "s1", "at": 0, "v": 0, "ease": "linear" }},

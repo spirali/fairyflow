@@ -1,0 +1,20 @@
+# Template for documentation examples. ff2-docs copies this folder for every
+# example, with docs/fonts next to it, so pictures look the same on any machine.
+schema_version = 6
+resolution = [1920, 1080]
+scenes = ["intro"]
+
+[defaults]
+background = "#14151fff"
+fill = "#968ae0ff"
+stroke_width = 0
+corner_radius = 0
+
+[defaults.text]
+font = "DejaVu Sans"
+
+[defaults.code]
+font = "DejaVu Sans Mono"
+
+[defaults.fonts]
+paths = ["../fonts"]

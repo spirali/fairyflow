@@ -2,11 +2,9 @@
 
 use crate::atomic::write_atomic;
 use crate::manifest::{self, Manifest, ManifestData};
-use crate::migrate::migrate_scene;
 use crate::random::new_scene_id;
 use crate::scene_files::ProjectFiles;
 use ff2_core::format::{SCHEMA_VERSION, scene_from_value, write_scene};
-use ff2_core::model::Defaults;
 use ff2_core::{Color, Document, Scene, SceneId, Settings};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -24,8 +22,10 @@ pub enum ProjectError {
     NotAFolder(PathBuf),
     #[error("{file}: {reason}")]
     Invalid { file: PathBuf, reason: String },
-    #[error("{file}: schema version {found} is newer than this editor supports ({SCHEMA_VERSION})")]
-    TooNew { file: PathBuf, found: u64 },
+    #[error(
+        "{file}: schema version {found} is not supported; this editor reads version {SCHEMA_VERSION}"
+    )]
+    UnsupportedVersion { file: PathBuf, found: u64 },
     #[error("{file}: {source}")]
     Io { file: PathBuf, source: io::Error },
 }
@@ -55,26 +55,20 @@ pub fn scene_path(root: &Path, name: &str) -> PathBuf {
     root.join(SCENES_DIR).join(format!("{name}.json"))
 }
 
-/// Parses the text of a scene file at any supported version. `defaults` are the project's,
-/// which older text and code elements are migrated with.
-pub fn parse_scene_file(
-    path: &Path,
-    name: &str,
-    text: &str,
-    defaults: &Defaults,
-) -> Result<Scene, ProjectError> {
-    let mut value: serde_json::Value = serde_json::from_str(text).map_err(|e| invalid(path, e))?;
+/// Parses the text of a scene file. Only the current schema version is read: the tool is
+/// unreleased, so there are no older projects to migrate.
+pub fn parse_scene_file(path: &Path, name: &str, text: &str) -> Result<Scene, ProjectError> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| invalid(path, e))?;
     let found = value
         .get("schema_version")
         .and_then(serde_json::Value::as_u64)
         .ok_or_else(|| invalid(path, "schema_version is missing"))?;
-    if found > u64::from(SCHEMA_VERSION) {
-        return Err(ProjectError::TooNew {
+    if found != u64::from(SCHEMA_VERSION) {
+        return Err(ProjectError::UnsupportedVersion {
             file: path.to_path_buf(),
             found,
         });
     }
-    migrate_scene(&mut value, found as u32, defaults).map_err(|e| invalid(path, e))?;
     scene_from_value(name, value).map_err(|e| invalid(path, e))
 }
 
@@ -87,8 +81,8 @@ pub fn parse_manifest_file(
 ) -> Result<(DocumentMut, ManifestData), ProjectError> {
     let (document, data) =
         manifest::parse_with_previous(text, previous).map_err(|e| invalid(path, e))?;
-    if data.schema_version > SCHEMA_VERSION {
-        return Err(ProjectError::TooNew {
+    if data.schema_version != SCHEMA_VERSION {
+        return Err(ProjectError::UnsupportedVersion {
             file: path.to_path_buf(),
             found: u64::from(data.schema_version),
         });
@@ -157,7 +151,7 @@ pub fn open_or_create(root: &Path) -> Result<LoadedProject, ProjectError> {
             _ => io_error(&path, e),
         })?;
         let text = std::str::from_utf8(&bytes).map_err(|e| invalid(&path, e))?;
-        let scene = parse_scene_file(&path, name, text, &data.settings.defaults)?;
+        let scene = parse_scene_file(&path, name, text)?;
         if let Some(other) = id_owner.insert(scene.id().clone(), name.clone()) {
             return Err(invalid(
                 &path,

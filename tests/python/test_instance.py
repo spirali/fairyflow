@@ -66,14 +66,14 @@ def test_an_invalid_project_names_the_file_and_changes_nothing(tmp_path):
     assert manifest.read_text() == "not = [valid"
 
 
-def test_a_too_new_project_is_refused(tmp_path):
+def test_a_project_of_another_schema_version_is_refused(tmp_path):
     project = tmp_path / "talk"
     (project / "scenes").mkdir(parents=True)
     manifest = 'schema_version = 99\nresolution = [1, 1]\nscenes = ["a"]\n'
     (project / "project.toml").write_text(manifest)
     result = run_cli(project)
     assert result.returncode == 1
-    assert "newer" in result.stderr
+    assert "not supported" in result.stderr
     assert (project / "project.toml").read_text() == manifest
 
 

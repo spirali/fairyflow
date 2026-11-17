@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./support/test";
 import { echoCount, expectEcho, run, selectInTree, showTab, start, undo, value } from "./support/panel";
 
 // Quickstart §4 (User Story 4): when an element exists, from the Lifetime section.

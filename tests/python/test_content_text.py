@@ -62,10 +62,10 @@ def test_default_size_comes_from_the_project(tmp_path):
     project = tmp_path / "talk"
     (project / "scenes").mkdir(parents=True)
     (project / "project.toml").write_text(
-        'schema_version = 2\nresolution = [1920, 1080]\nscenes = ["a"]\n\n[defaults]\ntext_size = 100\n'
+        'schema_version = 6\nresolution = [1920, 1080]\nscenes = ["a"]\n\n[defaults.text]\nsize = 100\n'
     )
     (project / "scenes" / "a.json").write_text(
-        json.dumps({"schema_version": 2, "id": "aaaa", "elements": []})
+        json.dumps({"schema_version": 6, "id": "aaaa", "elements": []})
     )
     editor = start_editor(project)
     client = ConsoleClient(editor)

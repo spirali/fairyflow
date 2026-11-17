@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./support/test";
 import { click, drag, launch, open } from "./support/editor";
 import { echoCount, run, selectInTree, value } from "./support/panel";
 import { chooseTool } from "./support/tools";

@@ -28,7 +28,6 @@ pub struct Manifest {
 #[derive(PartialEq, Eq)]
 struct ManifestSettings {
     settings: Settings,
-    schema_version: u32,
 }
 
 fn number(item: &Item) -> Option<f64> {
@@ -396,8 +395,7 @@ fn read_data(document: &DocumentMut, previous: &[(String, Color)]) -> Result<Man
     })
 }
 
-/// Parses manifest text without tying it to scenes. An older manifest is migrated in memory, and
-/// written in the current layout when it is next saved.
+/// Parses manifest text without tying it to scenes.
 pub fn parse(text: &str) -> Result<(DocumentMut, ManifestData), String> {
     parse_with_previous(text, &[])
 }
@@ -408,13 +406,7 @@ pub fn parse_with_previous(
     text: &str,
     previous: &[(String, Color)],
 ) -> Result<(DocumentMut, ManifestData), String> {
-    let mut document: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-    let version = document
-        .get("schema_version")
-        .and_then(Item::as_integer)
-        .and_then(|v| u32::try_from(v).ok())
-        .ok_or("schema_version is missing")?;
-    crate::migrate::migrate_manifest(&mut document, version);
+    let document: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     let data = read_data(&document, previous)?;
     Ok((document, data))
 }
@@ -430,7 +422,6 @@ impl Manifest {
             removed: HashMap::new(),
             current: ManifestSettings {
                 settings: data.settings.clone(),
-                schema_version: data.schema_version,
             },
         }
     }
@@ -520,10 +511,6 @@ impl Manifest {
     pub fn update(&mut self, doc: &Document) -> String {
         self.update_scenes(doc);
         self.update_settings(doc.settings());
-        if self.current.schema_version != SCHEMA_VERSION {
-            self.document["schema_version"] = value(i64::from(SCHEMA_VERSION));
-            self.current.schema_version = SCHEMA_VERSION;
-        }
         self.text()
     }
 }

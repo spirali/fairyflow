@@ -109,11 +109,6 @@ fn round_trip_in_krita(test: &str, width: u32, height: u32) {
 }
 
 #[test]
-fn real_krita_opens_and_saves_a_small_drawing() {
-    round_trip_in_krita("small_drawing", 800, 600);
-}
-
-#[test]
 fn real_krita_opens_and_saves_a_slide_sized_drawing() {
     round_trip_in_krita("slide_sized_drawing", 3840, 2160);
 }

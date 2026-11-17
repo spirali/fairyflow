@@ -1,5 +1,5 @@
 //! Core keeps the built-in themes' foreground colors, which plain-text code is drawn in by
-//! default and which the schema 6 migration bakes in (feature 015). They must match syntect.
+//! default (feature 015). They must match syntect.
 
 use ff2_core::model::{THEMES, theme_foreground};
 

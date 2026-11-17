@@ -1,6 +1,7 @@
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { launch, open, repoRoot, tempProject } from "./support/editor";
 import { focusCanvas, run } from "./support/timeline";
 
@@ -9,7 +10,7 @@ test.use({ viewport: { width: 1888, height: 1200 } });
 const DURATION_MS = 3000;
 const FRAME_MS = 1000 / 30;
 
-test("playback keeps up at 30 frames per second on a rich slide (SC-004)", async ({ page }) => {
+test("playback keeps up at 30 frames per second on a rich slide (SC-004)", { tag: "@timing" }, async ({ page }) => {
   test.setTimeout(60_000);
   const root = tempProject();
   mkdirSync(join(root, "assets"), { recursive: true });

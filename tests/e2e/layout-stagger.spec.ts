@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { launch, open } from "./support/editor";
 import { run, selectInTree, showing, value } from "./support/panel";
 import { lastEcho, undoCount } from "./support/tools";

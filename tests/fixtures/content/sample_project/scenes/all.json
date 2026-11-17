@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 6,
   "id": "allkinds",
   "elements": [
     {
@@ -27,11 +27,22 @@
     },
     {
       "id": "line1",
-      "kind": "line",
+      "kind": "path",
       "x": 760,
       "y": 80,
-      "dx": 200,
-      "dy": 160,
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 200,
+            "y": 160
+          }
+        ]
+      },
       "stroke": {
         "color": "#ee9933ff",
         "width": 6
@@ -42,7 +53,12 @@
       "kind": "text",
       "x": 100,
       "y": 300,
-      "markup": "Plain and <text color='#ee9933' size='64'>«word:big»</text>"
+      "markup": "Plain and <text color='#ee9933' size='64'>«word:big»</text>",
+      "font": "DejaVu Sans",
+      "size": 48,
+      "weight": 400,
+      "italic": false,
+      "color": "#ffffffff"
     },
     {
       "id": "code1",
@@ -50,7 +66,13 @@
       "x": 100,
       "y": 430,
       "source": "fn «entry:main»() {\n    let v: Vec<u8> = vec![1];\n}",
-      "language": "rust"
+      "language": "rust",
+      "theme": "base16-ocean.dark",
+      "font": "DejaVu Sans Mono",
+      "size": 32,
+      "weight": 400,
+      "italic": false,
+      "color": "#c0c5ceff"
     },
     {
       "id": "img1",
@@ -103,19 +125,22 @@
           "kind": "text",
           "x": 20,
           "y": 130,
-          "markup": "in a group"
+          "markup": "in a group",
+          "font": "DejaVu Sans",
+          "size": 48,
+          "weight": 400,
+          "italic": false,
+          "color": "#ffffffff"
         }
       ]
     },
     {
       "id": "stack1",
-      "kind": "stack",
+      "kind": "group",
       "x": 100,
       "y": 720,
       "direction": "row",
-      "align": "center",
       "gap": 24,
-      "reserve": true,
       "children": [
         {
           "id": "rect4",
@@ -141,7 +166,12 @@
           "kind": "text",
           "x": 0,
           "y": 0,
-          "markup": "stacked"
+          "markup": "stacked",
+          "font": "DejaVu Sans",
+          "size": 48,
+          "weight": 400,
+          "italic": false,
+          "color": "#ffffffff"
         }
       ]
     }

@@ -1,6 +1,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { launch, open, repoRoot, tempProject } from "./support/editor";
 import { focusCanvas, log, run, thumb, value } from "./support/timeline";
 

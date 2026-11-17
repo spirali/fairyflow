@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./support/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launch, open, tempProject } from "./support/editor";

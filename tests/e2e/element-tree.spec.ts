@@ -1,4 +1,5 @@
-import { type Page, expect, test } from "@playwright/test";
+import { type Page, expect } from "@playwright/test";
+import { test } from "./support/test";
 import {
   click,
   drag,
@@ -64,7 +65,7 @@ test("each element appears in stored order with its type and ID", async ({ page 
   await editor.stop();
 });
 
-test("selection follows in both directions within 100 ms at 200 elements", async ({ page }) => {
+test("selection follows in both directions within 100 ms at 200 elements", { tag: "@timing" }, async ({ page }) => {
   const editor = await launch(project200());
   await open(page, editor);
 

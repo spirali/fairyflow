@@ -94,8 +94,7 @@ never part of undo.
 
 `[defaults.text]` and `[defaults.code]` are used only when an element is created: changing them
 never restyles existing slides. A value that cannot be used is reported, and only that key falls
-back to its built-in value. Projects saved by older versions are converted when opened, and look
-the same.
+back to its built-in value.
 
 ## Colors
 

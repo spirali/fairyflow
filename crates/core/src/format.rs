@@ -1,4 +1,4 @@
-//! Deterministic reading and writing of scene files (schema version 3).
+//! Deterministic reading and writing of scene files.
 
 use crate::color::ColorRef;
 use crate::ids::SceneId;
@@ -15,8 +15,6 @@ pub enum FormatError {
     Syntax(#[from] serde_json::Error),
     #[error("{0}")]
     Invalid(#[from] OpError),
-    #[error("schema version {found} is newer than this editor supports ({supported})")]
-    TooNew { found: u64, supported: u32 },
 }
 
 #[derive(Serialize)]

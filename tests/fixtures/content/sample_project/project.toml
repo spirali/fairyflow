@@ -1,13 +1,19 @@
-# A project saved by the second version.
-schema_version = 2
+# A project with every element kind.
+schema_version = 6
 resolution = [1920, 1080]
 scenes = ["all"]
-font_paths = []
 
 [defaults]
 background = "#14151fff"
 fill = "#968ae0ff"
 stroke_width = 0
 corner_radius = 0
+
+[defaults.text]
 font = "DejaVu Sans"
-code_font = "DejaVu Sans Mono"
+
+[defaults.code]
+font = "DejaVu Sans Mono"
+
+[defaults.fonts]
+paths = []

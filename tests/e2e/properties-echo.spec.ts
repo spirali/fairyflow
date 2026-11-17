@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./support/test";
 import { echoCount, field, panelRow, run, selectInTree, showing, start, undo, value } from "./support/panel";
 
 // SC-006: every panel control makes exactly one echo and one undo step, and undo restores the

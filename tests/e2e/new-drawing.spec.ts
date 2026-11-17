@@ -1,7 +1,8 @@
 import { field, showing } from "./support/panel";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { elementRow, launch, open, tempProject } from "./support/editor";
 import { Programs, log } from "./support/files";
 

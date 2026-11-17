@@ -41,6 +41,7 @@ def wait_state(console, state, timeout):
             return time.monotonic()
 
 
+@pytest.mark.timing
 def test_a_python_loop_stops_within_a_second(editor, console):
     console.ok("Rect(x=1, y=1, w=5, h=5)")
     wait_saved()
@@ -57,6 +58,7 @@ def test_a_python_loop_stops_within_a_second(editor, console):
     assert console.value("1 + 1") == "2"
 
 
+@pytest.mark.timing
 def test_editor_stays_responsive_during_a_loop(editor, console):
     console.ok("Rect(x=1, y=1, w=100, h=100)")
     console.send(type="console_run", text="while True: pass")
@@ -120,6 +122,7 @@ def test_a_native_call_is_abandoned_and_the_editor_can_stop(tmp_path):
     assert time.monotonic() - start < 5
 
 
+@pytest.mark.timing
 def test_moving_200_elements_is_on_screen_within_500_ms(tmp_path):
     project = tmp_path / "talk"
     (project / "scenes").mkdir(parents=True)
@@ -127,7 +130,7 @@ def test_moving_200_elements_is_on_screen_within_500_ms(tmp_path):
     fixture = os.path.join(repo, "tests/fixtures/scene_200.json")
     (project / "scenes/many.json").write_bytes(open(fixture, "rb").read())
     (project / "project.toml").write_text(
-        'schema_version = 3\nresolution = [1920, 1080]\nscenes = ["many"]\n'
+        'schema_version = 6\nresolution = [1920, 1080]\nscenes = ["many"]\n'
     )
     editor = start_editor(project, tmp_path / "data")
     console = ConsoleClient(editor)

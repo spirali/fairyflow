@@ -11,10 +11,10 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures")
 }
 
-/// A copy of the v2 fixture project that finds the fixture fonts.
+/// A copy of the sample fixture project that finds the fixture fonts.
 fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let source = fixtures().join("content/v2_project");
+    let source = fixtures().join("content/sample_project");
     fs::create_dir(dir.path().join("scenes")).unwrap();
     fs::copy(
         source.join("scenes/all.json"),
@@ -26,8 +26,8 @@ fn project() -> tempfile::TempDir {
     let manifest = fs::read_to_string(source.join("project.toml"))
         .unwrap()
         .replace(
-            "font_paths = []",
-            &format!("font_paths = [{:?}]", fonts.display().to_string()),
+            "paths = []",
+            &format!("paths = [{:?}]", fonts.display().to_string()),
         );
     fs::write(dir.path().join("project.toml"), manifest).unwrap();
     dir

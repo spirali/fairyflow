@@ -1,6 +1,7 @@
 import { showing } from "./support/panel";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { elementRow, expectPixel, launch, open, screen } from "./support/editor";
 import { Programs, RED, log, projectWithPng, run } from "./support/files";
 

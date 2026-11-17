@@ -5,6 +5,8 @@ import os
 import signal
 import time
 
+import pytest
+
 from conftest import start_editor, stop_editor
 from websockets.sync.client import connect
 
@@ -13,6 +15,7 @@ def send(socket, **message):
     socket.send(json.dumps(message))
 
 
+@pytest.mark.timing
 def test_force_quit_two_seconds_after_an_edit_loses_nothing(tmp_path):
     project = tmp_path / "talk"
     editor = start_editor(project)

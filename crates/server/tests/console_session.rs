@@ -208,7 +208,7 @@ fn an_empty_cell_does_nothing() {
 }
 
 fn scene_text(id: &str) -> String {
-    format!("{{\n  \"schema_version\": 1,\n  \"id\": \"{id}\",\n  \"elements\": []\n}}\n")
+    format!("{{\n  \"schema_version\": 6,\n  \"id\": \"{id}\",\n  \"elements\": []\n}}\n")
 }
 
 #[test]

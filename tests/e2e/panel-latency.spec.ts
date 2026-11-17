@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { open, project200, screen } from "./support/editor";
 import { launch, repoRoot } from "./support/launch";
 import { field, selectInTree } from "./support/panel";
@@ -18,7 +19,7 @@ interface Probe {
  * Typed: the Enter key event → the frame that shows it. Drag: the pointer move event → the frame
  * that shows it. Both are timed from when the browser receives the event.
  */
-test("a typed value is about as fast as a canvas drag", async ({ page }) => {
+test("a typed value is about as fast as a canvas drag", { tag: "@timing" }, async ({ page }) => {
   test.setTimeout(120_000);
   const editor = await launch(project200());
   await open(page, editor);

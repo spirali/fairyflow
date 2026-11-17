@@ -99,6 +99,7 @@ def test_input_outside_the_language_does_not_run(tmp_path, rects, text):
         "for a in range(100000):\n  for b in range(100000): a * b",
     ],
 )
+@pytest.mark.timing
 def test_expensive_input_returns_promptly(rects, text):
     start = time.monotonic()
     assert preview(rects, text, timeout=2) == []

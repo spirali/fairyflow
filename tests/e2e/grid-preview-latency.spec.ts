@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { open } from "./support/editor";
 import { launch } from "./support/launch";
 import { run, selectInTree } from "./support/panel";
@@ -15,7 +16,7 @@ interface Probe {
  * through a dry run of the real `grid()` command. Timed from the field's input event to the
  * frame that shows the new preview. Needs the Python console, so it is not a crates/bench case.
  */
-test("the grid preview follows a field change within 50 ms", async ({ page }) => {
+test("the grid preview follows a field change within 50 ms", { tag: "@timing" }, async ({ page }) => {
   test.setTimeout(120_000);
   const editor = await launch();
   await open(page, editor);

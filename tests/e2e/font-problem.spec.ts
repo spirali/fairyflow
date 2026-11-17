@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { log, panelRow, rowError, run, selectInTree, start, typeInRow } from "./support/panel";
 
 // Feature 015, US2: a font typed into the panel that cannot be found is shown at the field, not

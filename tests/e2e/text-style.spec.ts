@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/test";
 import { expectEcho, panelRow, run, selectInTree, showing, start, typeInRow, undo, value } from "./support/panel";
 
 // Feature 015, US1: a text's whole style is editable in the panel, one echoed undo step each.

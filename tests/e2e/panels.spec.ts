@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./support/test";
 import { start } from "./support/panel";
 
 // Feature 015, US9: panels resize by dragging their edges, sizes are kept per browser, and a

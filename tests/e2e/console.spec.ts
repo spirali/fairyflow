@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Page, expect, test } from "@playwright/test";
+import { type Page, expect } from "@playwright/test";
+import { test } from "./support/test";
 import {
   BACKGROUND,
   FILL,
@@ -304,7 +305,7 @@ test("running a command removes the glow", async ({ page }) => {
   await editor.stop();
 });
 
-test("the glow appears within 200 ms of typing stopping at 200 elements", async ({ page }) => {
+test("the glow appears within 200 ms of typing stopping at 200 elements", { tag: "@timing" }, async ({ page }) => {
   const editor = await launch(project200());
   await open(page, editor);
   await prompt(page).click();
@@ -381,11 +382,11 @@ test("prologue.py asks first, then helpers work", async ({ page }) => {
   mkdirSync(join(project, "scenes"), { recursive: true });
   writeFileSync(
     join(project, "project.toml"),
-    'schema_version = 3\nresolution = [1920, 1080]\nscenes = ["a"]\n',
+    'schema_version = 6\nresolution = [1920, 1080]\nscenes = ["a"]\n',
   );
   writeFileSync(
     join(project, "scenes/a.json"),
-    '{\n  "schema_version": 3,\n  "id": "aaaa",\n  "elements": []\n}\n',
+    '{\n  "schema_version": 6,\n  "id": "aaaa",\n  "elements": []\n}\n',
   );
   writeFileSync(join(project, "prologue.py"), "def helper():\n    return 42\n");
   const editor = await launch(project, { XDG_DATA_HOME: join(project, "..", "data") });
@@ -405,11 +406,11 @@ async function historyProject(entries: string[]) {
   mkdirSync(join(project, ".history"), { recursive: true });
   writeFileSync(
     join(project, "project.toml"),
-    'schema_version = 3\nresolution = [1920, 1080]\nscenes = ["a"]\n',
+    'schema_version = 6\nresolution = [1920, 1080]\nscenes = ["a"]\n',
   );
   writeFileSync(
     join(project, "scenes/a.json"),
-    '{\n  "schema_version": 3,\n  "id": "aaaa",\n  "elements": []\n}\n',
+    '{\n  "schema_version": 6,\n  "id": "aaaa",\n  "elements": []\n}\n',
   );
   writeFileSync(
     join(project, ".history/aaaa.jsonl"),
@@ -469,7 +470,7 @@ test("Up recalls a whole cell, and arrows move inside it", async ({ page }) => {
   await editor.stop();
 });
 
-test("the glow for a multi-statement cell appears within 200 ms", async ({ page }) => {
+test("the glow for a multi-statement cell appears within 200 ms", { tag: "@timing" }, async ({ page }) => {
   const editor = await launch(project200());
   await open(page, editor);
   await prompt(page).click();
@@ -512,7 +513,7 @@ test("the History button opens search and Escape closes it", async ({ page }) =>
   await editor.stop();
 });
 
-test("search updates within 100 ms of a keystroke at 10,000 entries", async ({ page }) => {
+test("search updates within 100 ms of a keystroke at 10,000 entries", { tag: "@timing" }, async ({ page }) => {
   const project = await historyProject(
     Array.from({ length: 10_000 }, (_, i) => `scene.find(lambda e: e.x > ${i}).move(${i}, 0)`),
   );

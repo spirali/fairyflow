@@ -13,7 +13,7 @@ scenes = ["intro"]
 "#;
 
 fn scene() -> String {
-    "{\n  \"schema_version\": 3,\n  \"id\": \"intro\",\n  \"elements\": []\n}\n".to_string()
+    "{\n  \"schema_version\": 6,\n  \"id\": \"intro\",\n  \"elements\": []\n}\n".to_string()
 }
 
 fn project_with(manifest: &str) -> (tempfile::TempDir, ff2_project::LoadedProject) {

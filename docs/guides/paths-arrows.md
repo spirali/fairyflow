@@ -105,7 +105,8 @@ p.closed = True
 
 A path keeps at least two nodes. Deleting an end node makes its neighbour the new end, and an
 attached end stays attached. On a pinned path, moving the first or last node with `nodes[i].move()`
-moves that end alone: the other nodes stay where they are.
+moves that end alone: the other nodes stay where they are, and an attached end stays attached
+with a new offset.
 
 ## On the canvas
 
@@ -115,13 +116,14 @@ moves that end alone: the other nodes stay where they are.
 - **Pen tool (P):** click to place sharp corners and click-drag to place smooth nodes. Click the
   first node to close the path, or press Enter or Escape to finish it open.
 - **Select tool (V):** a selected open path shows a handle at each end. Dragging an end follows the
-  usual rules for relations: a plain drag moves it (on a pinned path the curve stretches to it),
-  **Alt**-drag keeps the relation and changes its offset, and **Ctrl**-drag attaches it to an
-  anchor. Dragging anywhere else on the path moves it.
+  usual rules for relations: a drag moves it (on a pinned path the curve stretches to it), an
+  attached end stays attached and only its offset changes, and **Ctrl**-drag attaches it to an
+  anchor. To detach an end, bake it in its relation popover. Dragging anywhere else on the path moves it.
 - **Node tool (N):** click a path and its nodes and handles show at once. Drag a node or handle to
   move only it; drag a segment to bend it. Shift-click or drag a box to select several nodes, press
   **S** to switch them between smooth and corner, **Delete** to remove them, and double-click a
-  segment to add a node. Ctrl- and Alt-drags of an end work as with the select tool. Double-click a
+  segment to add a node. Dragging an attached end keeps it attached, and Ctrl-drags of an end work as with the select
+  tool. Double-click a
   path or press Enter with it selected to switch to the node tool; Escape goes back to select.
 - **Arrow to token:** in the code editor, select a token and press **Arrow to token**. The token
   is tagged if it is not already, and a new arrow points at it, as one undo step. From the console

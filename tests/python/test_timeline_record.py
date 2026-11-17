@@ -8,7 +8,7 @@ def echoes(client):
 
 
 def drag(client, start, end):
-    client.send(type="pointer_down", x=start[0], y=start[1], tool="select", extend=False, keep_relation=False)
+    client.send(type="pointer_down", x=start[0], y=start[1], tool="select", extend=False)
     client.send(type="pointer_move", x=end[0], y=end[1])
     client.send(type="pointer_up", x=end[0], y=end[1])
     client.wait_for("console_line")
@@ -95,7 +95,7 @@ def test_with_record_off_a_drag_between_keys_shifts_the_track(box):
     box.ok('r.key(x=0, at=0, ease="linear")\nr.key(x=100, at=1, ease="linear")')
     box.ok("playhead.time = 0.5")
     box.messages.clear()
-    box.send(type="pointer_down", x=80, y=150, tool="select", extend=False, keep_relation=False)
+    box.send(type="pointer_down", x=80, y=150, tool="select", extend=False)
     box.send(type="pointer_move", x=102, y=150)
     hint = box.wait_for("edit_hint")
     assert "(2 keyframes) by +22" in hint["text"]

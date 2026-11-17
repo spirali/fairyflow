@@ -26,7 +26,6 @@ fn press_image(s: &mut Session, x: f64, y: f64) {
         y,
         tool: Tool::Image,
         extend: false,
-        keep_relation: false,
         snap: false,
         image: Some("assets/g.png".into()),
         tool_session: 0,

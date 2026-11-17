@@ -13,7 +13,8 @@ const DIRECTIONS = [
   { value: "column", label: "column", Icon: RowsIcon },
 ];
 
-const DOTS: Record<string, [number, number]> = {
+/** The fractions of each dot of the 3×3 grid. */
+export const DOTS: Record<string, [number, number]> = {
   top_left: [0, 0],
   top: [0.5, 0],
   top_right: [1, 0],

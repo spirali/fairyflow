@@ -423,3 +423,114 @@ fn a_ping_is_answered_by_the_session_even_while_a_command_runs() {
         "the heartbeat does not wait for the console (R-15)"
     );
 }
+
+#[test]
+fn aligning_runs_align_to_in_the_parent_or_a_picked_target() {
+    let (_dir, mut s) = setup();
+    let align = |x: f64, y: f64, to: Option<&str>| Change::ChildAlign {
+        choice: None,
+        x: Some(x),
+        y: Some(y),
+        to: to.map(str::to_string),
+    };
+    assert_eq!(
+        command(&mut s, &["rect1"], align(0.2, 0.3, None)).unwrap(),
+        "rect1.align_to(x=0.2, y=0.3)"
+    );
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    assert_eq!(
+        command(&mut s, &["rect1"], align(1.0, 0.5, Some("rect2"))).unwrap(),
+        "rect1.align_to(x=1, y=0.5, to=rect2)"
+    );
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    assert_eq!(
+        command(&mut s, &["rect1"], align(0.5, 0.5, Some("rect1"))).unwrap_err(),
+        "an element cannot be aligned inside itself"
+    );
+}
+
+#[test]
+fn picking_another_reference_keeps_the_element_in_place() {
+    use ff2_core::{Anchor, Coord, ElementId, Placement, Reference, Relative};
+    let (_dir, mut s) = setup();
+    // rect1's left on rect2's right: rect1 spans 600..700 by 100..200.
+    let related = Op::SetPlacement {
+        scene: s.current_scene().clone(),
+        id: ElementId::new("rect", 1),
+        placement: Placement::Relative(Relative {
+            own_anchor: Anchor::Left,
+            reference: Reference::Element {
+                id: ElementId::new("rect", 2),
+                part: None,
+            },
+            anchor: Anchor::Right,
+            dx: Coord::ZERO,
+            dy: Coord::ZERO,
+            held: None,
+        }),
+    };
+    s.commit_for_tests(vec![related]).unwrap();
+    let relation = |reference: Option<&str>, anchor: Option<&str>| Change::Relation {
+        own: "left".into(),
+        anchor: anchor.map(str::to_string),
+        reference: reference.map(str::to_string),
+        offset: None,
+    };
+    // A new reference: the offset is recomputed from where rect1 is.
+    assert_eq!(
+        command(&mut s, &["rect1"], relation(Some("slide"), None)).unwrap(),
+        "rect1.left = slide.right + (-1320, -390)"
+    );
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    // The same reference again, or a new anchor on it: the offset stays.
+    assert_eq!(
+        command(&mut s, &["rect1"], relation(Some("rect2"), Some("bottom"))).unwrap(),
+        "rect1.left = rect2.bottom"
+    );
+}
+
+#[test]
+fn an_aligned_element_can_be_made_relative_to_something_else() {
+    use ff2_core::{Anchor, Coord, ElementId, Placement, Ratio, Reference, Relative};
+    let (_dir, mut s) = setup();
+    let fraction = |fx: f64, fy: f64| {
+        Anchor::Fraction(Ratio::from_f64(fx).unwrap(), Ratio::from_f64(fy).unwrap())
+    };
+    // As `rect1.align_to(x=0.5, y=0.5)` writes it: centered on the slide.
+    let scene = s.current_scene().clone();
+    let aligned = |f: Anchor| Op::SetPlacement {
+        scene: scene.clone(),
+        id: ElementId::new("rect", 1),
+        placement: Placement::Relative(Relative {
+            own_anchor: f,
+            reference: Reference::Slide,
+            anchor: f,
+            dx: Coord::ZERO,
+            dy: Coord::ZERO,
+            held: None,
+        }),
+    };
+    s.commit_for_tests(vec![aligned(fraction(0.5, 0.5))])
+        .unwrap();
+    let pick = |own: &str| Change::Relation {
+        own: own.into(),
+        anchor: None,
+        reference: Some("rect2".into()),
+        offset: None,
+    };
+    // The panel shows that own point as `center` (rect1 is centered at 960, 540; rect2 at 550, 150).
+    assert_eq!(
+        command(&mut s, &["rect1"], pick("center")).unwrap(),
+        "rect1.center = rect2.center + (410, 390)"
+    );
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+
+    // Any other fraction: the top left is placed instead, where it is now.
+    s.commit_for_tests(vec![aligned(fraction(0.2, 0.3))])
+        .unwrap();
+    let text = command(&mut s, &["rect1"], pick("at(0.2, 0.3)")).unwrap();
+    assert!(
+        text.starts_with("rect1.top_left = rect2.at(0.2, 0.3) + ("),
+        "{text}"
+    );
+}

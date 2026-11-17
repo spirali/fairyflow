@@ -20,4 +20,9 @@ align_self: [number, number] | null,
 /**
  * The parent has a fixed size, so the child can be aligned in it.
  */
-parent_sized: boolean, };
+parent_sized: boolean, 
+/**
+ * What an `align_to` relation aligns the element inside, as a console expression
+ * (`slide`, `rect1`); `align_self` then holds its fractions.
+ */
+aligned_to: string | null, };

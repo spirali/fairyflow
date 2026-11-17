@@ -53,7 +53,7 @@ def compare(console, messages: list[dict]) -> str:
 
 
 def press(x, y, tool, **extra):
-    return {"type": "pointer_down", "x": x, "y": y, "tool": tool, "extend": False, "keep_relation": False, **extra}
+    return {"type": "pointer_down", "x": x, "y": y, "tool": tool, "extend": False, **extra}
 
 
 def up(x, y, constrain=False):

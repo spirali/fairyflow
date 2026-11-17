@@ -589,8 +589,13 @@ fn relation_command(
         return Err("relations are changed one element at a time".to_string());
     };
     let element = find(context, id)?;
-    let member = relation_member(element, own)?;
     let current = current_relation(element, own);
+    // An own point at fractions of the box other than a named anchor, as `align_to` writes it,
+    // has no member the console can assign; a new target or anchor then places the top left
+    // instead, keeping the element where it is.
+    let fraction = own.starts_with("at(") && valid_anchor(own);
+    let own = if fraction { "top_left" } else { own };
+    let member = relation_member(element, own)?;
     if anchor.is_none() && reference.is_none() {
         let Some([dx, dy]) = offset else {
             return Err("nothing to change".to_string());
@@ -624,13 +629,21 @@ fn relation_command(
             }
             text.to_string()
         }
-        None => current.map_or_else(|| "center".to_string(), |r| anchor_name(r.anchor)),
+        None => current.map_or_else(
+            || "center".to_string(),
+            |r| anchor_name(crate::path_ends::named_anchor(r.anchor)),
+        ),
     };
+    // A relation to something else keeps the element where it is, as a new one does: the
+    // offset is the distance between the two anchors now. A new anchor on the same reference
+    // keeps the offset.
+    let new_reference =
+        current.is_some_and(|r| crate::path_ends::reference_expression(&r.reference) != reference);
     let (dx, dy) = match (offset, current) {
         (Some([dx, dy]), _) => (dx, dy),
-        (None, Some(r)) => (r.dx.to_f64(), r.dy.to_f64()),
-        // A new relation keeps the element where it is: the offset is the distance between
-        // the two anchors now.
+        (None, Some(r)) if !new_reference && !fraction => (r.dx.to_f64(), r.dy.to_f64()),
+        (None, Some(r)) => keep_in_place(context, id, own, &reference, &anchor)
+            .unwrap_or((r.dx.to_f64(), r.dy.to_f64())),
         (None, None) => keep_in_place(context, id, own, &reference, &anchor).unwrap_or((0.0, 0.0)),
     };
     let offset_text = if dx == 0.0 && dy == 0.0 {
@@ -661,7 +674,25 @@ fn keep_in_place(
 ) -> Option<(f64, f64)> {
     let own_anchor = parse_anchor(own)?;
     let target_anchor = parse_anchor(anchor)?;
-    let own_point = context.resolved.bounds_of(id)?.anchor(own_anchor);
+    let own_point = match own_anchor {
+        // An open path's start and end are its own points, not points of its box.
+        Anchor::Start | Anchor::End => {
+            let current = context.resolved.get(id)?;
+            let ff2_core::ResolvedKind::Path {
+                ends: Some(ends), ..
+            } = &current.kind
+            else {
+                return None;
+            };
+            let point = if own_anchor == Anchor::Start {
+                ends.start
+            } else {
+                ends.end
+            };
+            current.transform.apply(point.0, point.1)
+        }
+        _ => context.resolved.bounds_of(id)?.anchor(own_anchor),
+    };
     let target_bounds = if reference == "slide" {
         ff2_core::eval::Bounds::new(0.0, 0.0, context.resolution.0, context.resolution.1)
     } else {
@@ -734,6 +765,7 @@ fn child_align_command(
     choice: Option<&str>,
     x: Option<f64>,
     y: Option<f64>,
+    to: Option<&str>,
 ) -> Result<String, String> {
     let [id] = ids else {
         return Err("align one child at a time".to_string());
@@ -769,6 +801,15 @@ fn child_align_command(
     }
     if parts.is_empty() {
         return Err("nothing to align".to_string());
+    }
+    if let Some(to) = to {
+        if !valid_reference(to) {
+            return Err(format!("{to} is not something to align inside"));
+        }
+        if to == id.as_str() || to.starts_with(&format!("{id}.")) {
+            return Err("an element cannot be aligned inside itself".to_string());
+        }
+        parts.push(format!("to={to}"));
     }
     Ok(format!("{id}.align_to({})", parts.join(", ")))
 }
@@ -858,6 +899,11 @@ pub fn command(
             let [id] = targets else {
                 return Err("relations are changed one element at a time".to_string());
             };
+            if own.starts_with("at(") {
+                return Err(format!(
+                    "{id} is placed by its point {own}, which only align_to can set; pick a new target or anchor first"
+                ));
+            }
             let member = relation_member(find(context, id)?, own)?;
             let text = text.trim();
             if text.is_empty() || text.contains('\n') {
@@ -866,8 +912,8 @@ pub fn command(
             Ok(format!("{id}.{member} = {text}"))
         }
         Change::Bake { own } => bake_command(context, targets, own),
-        Change::ChildAlign { choice, x, y } => {
-            child_align_command(context, targets, choice.as_deref(), *x, *y)
+        Change::ChildAlign { choice, x, y, to } => {
+            child_align_command(context, targets, choice.as_deref(), *x, *y, to.as_deref())
         }
         Change::MoveChild { child, index } => {
             let [group] = targets else {

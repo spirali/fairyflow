@@ -303,3 +303,11 @@ textarea.input { min-height: 90px; resize: vertical; }
 .dialog-body { font-size: 14px; opacity: 0.85; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 
+
+/* — relation links on the canvas — */
+/* While a drag stretches a relation its dashes flow toward the point it refers to. */
+@keyframes relation-ants { to { stroke-dashoffset: 14; } }
+.relation-ants { animation: relation-ants 0.6s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .relation-ants { animation: none; stroke-dasharray: none; }
+}

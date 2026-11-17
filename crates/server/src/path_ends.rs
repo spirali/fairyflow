@@ -123,6 +123,29 @@ pub fn anchor_member(anchor: Anchor) -> std::borrow::Cow<'static, str> {
     anchor_name(anchor)
 }
 
+/// The named anchor at the same point as a fraction, such as `center` for `at(0.5, 0.5)`, so the
+/// panel can show it on the dot grid and set it through the console; any other anchor as is.
+pub fn named_anchor(anchor: Anchor) -> Anchor {
+    let Anchor::Fraction(fx, fy) = anchor else {
+        return anchor;
+    };
+    let names = [
+        (Anchor::TopLeft, 0.0, 0.0),
+        (Anchor::Top, 0.5, 0.0),
+        (Anchor::TopRight, 1.0, 0.0),
+        (Anchor::Left, 0.0, 0.5),
+        (Anchor::Center, 0.5, 0.5),
+        (Anchor::Right, 1.0, 0.5),
+        (Anchor::BottomLeft, 0.0, 1.0),
+        (Anchor::Bottom, 0.5, 1.0),
+        (Anchor::BottomRight, 1.0, 1.0),
+    ];
+    names
+        .into_iter()
+        .find(|(_, x, y)| fx.to_f64() == *x && fy.to_f64() == *y)
+        .map_or(anchor, |(name, _, _)| name)
+}
+
 fn anchor_name(anchor: Anchor) -> std::borrow::Cow<'static, str> {
     if let Anchor::Fraction(fx, fy) = anchor {
         return format!("at({}, {})", ratio(fx), ratio(fy)).into();
@@ -187,20 +210,24 @@ pub fn reference_expression(reference: &Reference) -> String {
 
 /// How a relation reads in the overlay label: `code1«ret».right + (10, 0)`.
 pub fn label_text(relative: &Relative) -> String {
+    format!("→ {}", readable_expression(relative))
+}
+
+/// A relation's expression as the canvas shows it, with a tag as `code1«ret»`.
+pub fn readable_expression(relative: &Relative) -> String {
     let expression = anchor_expression(
         &relative.reference,
         relative.anchor,
         relative.dx,
         relative.dy,
     );
-    let readable = match &relative.reference {
+    match &relative.reference {
         Reference::Element {
             id,
             part: Some(Part::Tag(tag)),
         } => expression.replacen(&format!("{id}.tag(\"{tag}\")"), &format!("{id}«{tag}»"), 1),
         _ => expression,
-    };
-    format!("→ {readable}")
+    }
 }
 
 /// A point in console notation.
@@ -327,7 +354,10 @@ pub fn end_relation(element: &Element, side: ArrowSide) -> Option<&Relative> {
     }
 }
 
-fn target_bounds(resolved: &ResolvedScene, reference: &Reference) -> Option<ElementBounds> {
+pub(crate) fn target_bounds(
+    resolved: &ResolvedScene,
+    reference: &Reference,
+) -> Option<ElementBounds> {
     let Reference::Element { id, part } = reference else {
         return None;
     };

@@ -88,6 +88,8 @@ pub struct Session {
     sent_properties: Option<crate::protocol::PanelView>,
     /// While on, canvas clicks pick a relation's reference instead of selecting.
     pub(crate) pick_mode: bool,
+    /// The first drag of a related element said that it keeps its relation.
+    pub(crate) told_relation_drag: bool,
     /// A live preview from the properties panel (research R-02).
     pub(crate) panel_gesture: Option<crate::panel_gesture::PanelGesture>,
     pub(crate) key_gesture: Option<crate::key_gesture::KeyGesture>,
@@ -248,6 +250,7 @@ impl Session {
             panel_font_edits: HashSet::new(),
             sent_properties: None,
             pick_mode: false,
+            told_relation_drag: false,
             panel_gesture: None,
             key_gesture: None,
             present: crate::present::PresentSession::default(),
@@ -375,13 +378,12 @@ impl Session {
                 y,
                 tool,
                 extend,
-                keep_relation,
                 snap,
                 image,
                 tool_session,
             } => {
                 self.tool_session = tool_session;
-                self.pointer_down(x, y, tool, extend, keep_relation, snap, image)
+                self.pointer_down(x, y, tool, extend, snap, image)
             }
             ClientMessage::PointerMove {
                 x,
@@ -913,7 +915,16 @@ impl Session {
         let ghost = self.gesture.as_ref().and_then(|g| g.ghost.clone());
         let grid = self.dry_run_grid();
         let hover = self.node_hover_overlay(resolved);
+        let (w, h) = self.document.settings().resolution;
+        let relations = crate::relation_overlay::relations(
+            self.displayed_scene(),
+            resolved,
+            &self.selection,
+            (f64::from(w), f64::from(h)),
+        );
+        let moving = self.gesture.as_ref().is_some_and(|g| g.moves());
         (arrow.is_some()
+            || !relations.is_empty()
             || hover.is_some()
             || !anchors.is_empty()
             || !nodes.is_empty()
@@ -933,6 +944,8 @@ impl Session {
             ghost,
             grid,
             hover,
+            relations,
+            moving,
         })
     }
 

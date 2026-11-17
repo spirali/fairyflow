@@ -320,11 +320,10 @@ function handleMessage(message: ServerMessage): void {
       break;
     case "hit_result":
       if (editor.pick) {
-        if (message.id) {
-          editor.pick.onPick(message.part ?? message.id);
-          useEditor.setState({ pick: null });
-          send({ type: "pick_mode", on: false });
-        }
+        // A click on an empty part of the slide picks the slide itself.
+        editor.pick.onPick(message.id ? (message.part ?? message.id) : "slide");
+        useEditor.setState({ pick: null });
+        send({ type: "pick_mode", on: false });
         break;
       }
       if (message.id) promptControl.insert(message.id);

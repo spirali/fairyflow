@@ -41,9 +41,16 @@ test("Pick takes the reference from the canvas, a tagged range or the tree", asy
   const editor = await start(page);
   await run(page, 'code = Code("x = 1\\nreturn «ret:x»", "python", x=100, y=700)');
   await related(page);
+  // Reading a value in the console closes the popover, so it opens again after.
+  const x = await (await value(page, "label.x")).textContent();
+  await page.getByTestId("relation-position").click();
   await popover(page).getByTestId("relation-pick").click();
   await clickSlide(page, 650, 450);
-  await expectEcho(page, "text1.left = rect2.right + (10, 0)");
+  // A new reference keeps the label where it is: only the offset is recomputed.
+  await expect.poll(async () => (await echoes(page)).at(-1) ?? "").toMatch(/^text1\.left = rect2\.right \+ \(/);
+  await popover(page).getByRole("button", { name: "Close" }).click();
+  await expect(await value(page, "label.x")).toHaveText(x ?? "");
+  await page.getByTestId("relation-position").click();
 
   await popover(page).getByTestId("relation-pick").click();
   await page.locator('[data-element-row="rect1"]').click();
@@ -146,5 +153,19 @@ test("Escape while picking stops picking and keeps the popover; picking itself i
   await expect(popover(page).getByTestId("pick-error")).toHaveText("An element cannot be relative to itself.");
   expect(await echoCount(page)).toBe(before);
   await expect(popover(page)).toBeVisible();
+  await editor.stop();
+});
+
+test("while picking the popover says so, and an empty part of the slide picks the slide", async ({ page }) => {
+  const editor = await start(page);
+  await run(page, "box = Rect(x=100, y=100)\nr = Rect(x=600, y=400)");
+  await selectInTree(page, "rect2");
+  await page.getByTestId("make-relative").click();
+  await expect(popover(page).getByTestId("pick-hint")).toBeVisible();
+  await expect(popover(page).getByTestId("relation-pick")).toHaveText("Cancel");
+  await clickSlide(page, 1500, 900);
+  await expect.poll(async () => (await echoes(page)).at(-1) ?? "").toMatch(/^rect2\.top_left = slide\.center/);
+  await expect(popover(page).getByTestId("pick-hint")).toHaveCount(0);
+  await expect(popover(page).getByTestId("relation-pick")).toContainText("Pick");
   await editor.stop();
 });

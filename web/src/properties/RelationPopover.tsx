@@ -191,9 +191,11 @@ export function RelationPopover({
             <div className="flex min-w-0 items-center gap-2">
               <span
                 data-testid="relation-reference"
-                className={`${INPUT} flex items-center border-divider font-mono text-[11px]`}
+                className={`${INPUT} flex items-center font-mono text-[11px] ${
+                  picking ? "border-accent text-accent" : "border-divider"
+                }`}
               >
-                {picking ? "click an element…" : relation.reference || "—"}
+                {picking ? "click a target…" : relation.reference || "—"}
               </span>
               <button
                 type="button"
@@ -203,9 +205,21 @@ export function RelationPopover({
                 onClick={() => (picking ? stopPicking() : pick())}
                 className={`btn btn-secondary h-[24px] shrink-0 px-2 text-[11.5px] ${picking ? "border-accent text-accent" : ""}`}
               >
-                <CrosshairIcon size={12} /> Pick
+                {picking ? (
+                  "Cancel"
+                ) : (
+                  <>
+                    <CrosshairIcon size={12} /> Pick
+                  </>
+                )}
               </button>
             </div>
+            {picking && (
+              <span data-testid="pick-hint" className="col-span-2 text-[11px] text-neutral-400">
+                Click an element, tag or code line on the canvas or in the tree, or an empty part of
+                the slide for the slide itself. Esc stops picking.
+              </span>
+            )}
             {pickError && (
               <span data-testid="pick-error" className="col-span-2 text-[11px] text-danger">
                 {pickError}

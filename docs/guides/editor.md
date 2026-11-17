@@ -80,8 +80,9 @@ selection: Group, Wrap in column, Wrap in row and Arrange in grid….
 - To select by a rule, use the console: `scene.find(lambda e: e.y > 500).select()`.
 - Clicking a child of a group selects the outermost group. To reach a child, pick it in the
   element tree.
-- Dragging an element that is placed by a relation fixes it in place. Hold Alt while dragging to
-  keep the relation and change only its offset.
+- Dragging an element that is placed by a relation keeps the relation and changes only its
+  offset, so it still follows its target. To fix it in place, use **Bake to absolute** in its
+  relation popover.
 - Esc cancels a drag.
 - Clicks pass through the transparent parts of images.
 
@@ -113,11 +114,22 @@ box.select()
   much). With record on, an edit makes a key. Click ◆ for the next keyframe; right-click it to hold the
   previous keyframe's value at the playhead, or to clear the track.
 - **Relations:** a position placed by a relation shows `ƒ box.right + (40, 0)`. Click it to change
-  the anchor, the offset, or what it refers to (Pick, then click an element, a tag or a code line),
-  to type the expression, or to bake it into a fixed position. A fixed position's
-  "→ make relative" starts a relation that keeps the element where it is: Pick a target on the
-  canvas or in the tree, and the popover stays open for the anchor and offset. Escape while picking
-  stops picking.
+  the anchor, the offset, or what it refers to (Pick, then click an element, a tag or a code line;
+  the element stays where it is and the offset is recomputed), to type the expression, or to bake
+  it into a fixed position. A fixed position's
+  "→ make relative" starts a relation that keeps the element where it is: the popover opens already
+  picking, so click a target on the canvas or in the tree (an empty part of the slide picks the
+  slide), and the popover stays open for the anchor and offset. While picking, the Pick button
+  reads Cancel; Escape also stops picking.
+- **Relations on the canvas:** a selected element's relation is drawn as a dashed line from the
+  point it refers to, to its own anchor, with a dashed outline on what it refers to and the
+  expression beside it. Elements that follow the selection show their lines fainter. While a drag
+  stretches a relation, its line turns accent and its dashes flow toward the point it refers to.
+- **Aligning:** the **In slide** section (**In group1** inside a group) aligns the element by
+  fractions with `align_to`: click a dot or type `fx` and `fy`. **to** is the parent unless you
+  Pick another target; × goes back to the parent. Inside a group without a fixed size, give the
+  group a size or pick another target. In a row or column it sets the alignment across the
+  direction.
 - **Lifetime:** when the element is born and dies, and its fades, with Born here + fade, Born here,
   Dies here and Always.
 - **Several elements:** align and distribute buttons, center on slide, and the properties they

@@ -4,7 +4,6 @@
 use crate::echo;
 use crate::node_edit::{self, HandleSide, PenNode};
 use crate::path_ends::{self, AnchorTarget, EndChoice, SNAP_PIXELS};
-use crate::protocol::NoticeAction;
 use crate::protocol::{ArrowSide, ElementBounds, NoticeLevel, OverlayAnchor, ServerMessage, Tool};
 use crate::session::Session;
 use ff2_core::eval::Affine;
@@ -24,8 +23,6 @@ struct MoveItem {
     id: ElementId,
     /// Its position in its parent.
     local: (f64, f64),
-    /// The position `x` and `y` report on the slide.
-    slide: (f64, f64),
     /// Its relation, if it has one.
     relation: Option<Relative>,
     /// Converts a distance on the slide to the parent's coordinates.
@@ -76,7 +73,6 @@ pub(crate) struct DropTarget {
 enum Kind {
     Move {
         items: Vec<MoveItem>,
-        keep_relation: bool,
         /// The row or column the pointer is over, unless Shift is held.
         drop: Option<DropTarget>,
     },
@@ -104,10 +100,10 @@ enum Kind {
         side: ArrowSide,
         /// The arrow as it was when the drag began.
         original: Box<Element>,
-        keep_relation: bool,
         to_parent: Affine,
         choice: EndChoice,
-        /// Whether the end keeps its relation with a new offset (Alt).
+        /// Whether an attached end keeps its relation with a new offset: a drag that does not
+        /// attach it elsewhere.
         offset_kept: bool,
     },
     /// Bending one segment of a path with the node tool (feature 012, research R-06).
@@ -175,6 +171,15 @@ pub(crate) struct Gesture {
 }
 
 impl Gesture {
+    /// Whether the drag is moving elements or path nodes, which may stretch relations.
+    pub(crate) fn moves(&self) -> bool {
+        self.active
+            && matches!(
+                self.kind,
+                Kind::Move { .. } | Kind::DragEnd { .. } | Kind::NodeDrag { .. }
+            )
+    }
+
     fn new(kind: Kind, start: (f64, f64), snap: bool) -> Gesture {
         Gesture {
             kind,
@@ -205,15 +210,12 @@ impl Session {
         CLICK_THRESHOLD * width / css_width
     }
 
-    // The press's own fields, one per modifier and tool option; a struct would only rename them.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn pointer_down(
         &mut self,
         x: f64,
         y: f64,
         tool: Tool,
         extend: bool,
-        keep_relation: bool,
         snap: bool,
         image: Option<String>,
     ) {
@@ -222,7 +224,7 @@ impl Session {
         if self.console_busy() {
             // While a command runs, a press can only select.
             if tool == Tool::Select {
-                self.select_at(x, y, extend, keep_relation);
+                self.select_at(x, y, extend);
                 self.gesture = None;
             }
             return;
@@ -257,9 +259,9 @@ impl Session {
                 }
                 self.gesture = Some(Gesture::new(Kind::PenNode, (x, y), false));
             }
-            Tool::Node => self.press_node_tool(x, y, extend, keep_relation, snap),
+            Tool::Node => self.press_node_tool(x, y, extend, snap),
             Tool::Select if self.shape_editing.node_edit.is_some() => {
-                if self.press_node_edit(x, y, extend, keep_relation, snap) {
+                if self.press_node_edit(x, y, extend, snap) {
                     return;
                 }
                 // A press away from the shape leaves node editing, or starts a
@@ -296,20 +298,18 @@ impl Session {
             }
             Tool::Select => {
                 // Ctrl also extends a selection, but on a handle it snaps the end.
-                if (snap || !extend) && self.press_arrow_end(x, y, keep_relation, snap) {
+                if (snap || !extend) && self.press_arrow_end(x, y, snap) {
                     return;
                 }
-                self.select_at(x, y, extend, keep_relation);
+                self.select_at(x, y, extend);
             }
         }
     }
 
     /// A press with the node tool (feature 012, FR-006): on the shown path's handles, nodes or
     /// segments, or else on another element, which it selects: a path shows its nodes at once.
-    fn press_node_tool(&mut self, x: f64, y: f64, extend: bool, keep_relation: bool, snap: bool) {
-        if self.shape_editing.node_edit.is_some()
-            && self.press_node_edit(x, y, extend, keep_relation, snap)
-        {
+    fn press_node_tool(&mut self, x: f64, y: f64, extend: bool, snap: bool) {
+        if self.shape_editing.node_edit.is_some() && self.press_node_edit(x, y, extend, snap) {
             return;
         }
         let hit = self.resolved().hit_test(x, y, &*self.context).cloned();
@@ -323,30 +323,23 @@ impl Session {
             Some(id) if is_path => {
                 self.set_node_edit(Some(id));
                 // The same press may already grab a node or bend a segment.
-                self.press_node_edit(x, y, extend, keep_relation, snap);
+                self.press_node_edit(x, y, extend, snap);
             }
             Some(_) => {
                 self.set_node_edit(None);
-                self.select_at(x, y, extend, keep_relation);
+                self.select_at(x, y, extend);
             }
             None if self.shape_editing.node_edit.is_some() => {
                 // Away from the path: a marquee selects nodes, a click lets the path go.
                 self.gesture = Some(Gesture::new(Kind::Marquee, (x, y), false));
             }
-            None => self.select_at(x, y, extend, keep_relation),
+            None => self.select_at(x, y, extend),
         }
     }
 
     /// Handles a press in node editing: on a selected node's handle, on a
-    /// node, on a path's end with Ctrl or Alt, or on a segment, which it bends.
-    fn press_node_edit(
-        &mut self,
-        x: f64,
-        y: f64,
-        extend: bool,
-        keep_relation: bool,
-        snap: bool,
-    ) -> bool {
+    /// node, on a path's end with Ctrl, or on a segment, which it bends.
+    fn press_node_edit(&mut self, x: f64, y: f64, extend: bool, snap: bool) -> bool {
         let Some((element, slide, frame)) = self.editing_shape() else {
             self.shape_editing.node_edit = None;
             return false;
@@ -359,14 +352,14 @@ impl Session {
             .map(|n| n.selected.clone())
             .unwrap_or_default();
         let near = |p: (f64, f64)| (p.0 - x).hypot(p.1 - y) <= reach;
-        // Ctrl attaches an end and Alt changes an attached end's offset, as with the select tool.
-        if (snap || keep_relation) && !slide.is_closed() {
+        // Ctrl attaches an end, as with the select tool.
+        if snap && !slide.is_closed() {
             let count = slide.nodes().len();
             let on_end = [0, count - 1].iter().any(|&i| {
                 let n = &slide.nodes()[i];
                 near((n.x().to_f64(), n.y().to_f64()))
             });
-            if on_end && self.press_arrow_end(x, y, keep_relation, snap) {
+            if on_end && self.press_arrow_end(x, y, snap) {
                 return true;
             }
         }
@@ -503,7 +496,7 @@ impl Session {
 
     /// Starts dragging an end of the one selected arrow if the press is on
     /// one of its handles.
-    fn press_arrow_end(&mut self, x: f64, y: f64, keep_relation: bool, snap: bool) -> bool {
+    fn press_arrow_end(&mut self, x: f64, y: f64, snap: bool) -> bool {
         let [id] = self.selection.as_slice() else {
             return false;
         };
@@ -546,7 +539,6 @@ impl Session {
             id: id.clone(),
             side,
             original: Box::new(element.clone()),
-            keep_relation,
             to_parent,
             choice: EndChoice::Point((x, y)),
             offset_kept: false,
@@ -555,7 +547,7 @@ impl Session {
         true
     }
 
-    fn select_at(&mut self, x: f64, y: f64, extend: bool, keep_relation: bool) {
+    fn select_at(&mut self, x: f64, y: f64, extend: bool) {
         let resolved = self.resolved();
         let hit = resolved.hit_test(x, y, &*self.context).cloned();
         match hit {
@@ -628,11 +620,7 @@ impl Session {
             return self.refuse("pointer_down", ff2_core::OpError::PlacementInStack);
         }
         if !items.is_empty() {
-            let kind = Kind::Move {
-                items,
-                keep_relation,
-                drop: None,
-            };
+            let kind = Kind::Move { items, drop: None };
             self.gesture = Some(Gesture::new(kind, (x, y), false));
         }
     }
@@ -815,7 +803,6 @@ impl Session {
                 id,
                 side,
                 original,
-                keep_relation,
                 choice,
                 offset_kept,
                 ..
@@ -831,7 +818,7 @@ impl Session {
                 let had_relation = path_ends::end_relation(&original, side).is_some();
                 let value = match (&choice, offset_kept) {
                     (EndChoice::Point(p), true) => {
-                        // Alt kept the relation; echo it with its new offset.
+                        // The end kept its relation; echo it with its new offset.
                         gesture
                             .preview
                             .as_ref()
@@ -846,8 +833,6 @@ impl Session {
                     }
                     _ => choice.expression(),
                 };
-                let detached =
-                    had_relation && !keep_relation && matches!(choice, EndChoice::Point(_));
                 // A free path's end is its first or last node, which moves alone (feature 012).
                 let free_node = free_end_node(&original, side)
                     .filter(|_| !had_relation && matches!(choice, EndChoice::Point(_)));
@@ -862,13 +847,6 @@ impl Session {
                 match self.commit(gesture.ops) {
                     Ok(()) => {
                         self.echo(text);
-                        if detached {
-                            self.notice(
-                                NoticeLevel::Info,
-                                "Dragging replaced a relation with a fixed position. Hold Alt to keep it.",
-                                Some(NoticeAction::Undo),
-                            );
-                        }
                         self.request_frame();
                     }
                     Err(error) => self.refuse("pointer_up", error),
@@ -942,11 +920,7 @@ impl Session {
                 );
                 self.request_frame();
             }
-            Kind::Move {
-                items,
-                keep_relation,
-                ..
-            } => {
+            Kind::Move { items, .. } => {
                 if gesture.active && !gesture.ops.is_empty() {
                     self.send(ServerMessage::EditHint { text: None });
                     let (dx, dy) = (x - gesture.start.0, y - gesture.start.1);
@@ -954,26 +928,26 @@ impl Session {
                     let mut moved_ms = None;
                     // While dragging, a transition is shown in place. Now it is made.
                     if items.iter().any(|item| item.animated) {
-                        let Some(edit) = self.move_ops(&items, keep_relation, dx, dy, false) else {
+                        let Some(edit) = self.move_ops(&items, dx, dy, false) else {
                             return;
                         };
                         ops = edit.ops;
                         moved_ms = edit.moved_ms;
                     }
-                    let detached =
-                        !keep_relation && items.iter().any(|i| i.relation.is_some() && !i.animated);
-                    let text = move_echo(&items, keep_relation, gesture.start, (x, y));
+                    let text = move_echo(&items, gesture.start, (x, y));
+                    let related = items.iter().any(|i| i.relation.is_some());
                     match self.commit(ops) {
                         Ok(()) => {
                             self.echo(text);
                             if let Some(ms) = moved_ms {
                                 self.move_playhead_within_segment(ms);
                             }
-                            if detached {
+                            if related && !self.told_relation_drag {
+                                self.told_relation_drag = true;
                                 self.notice(
                                     NoticeLevel::Info,
-                                    "Dragging replaced a relation with a fixed position. Hold Alt to keep it.",
-                                    Some(NoticeAction::Undo),
+                                    "Dragging keeps a relation and changes only its offset. To fix the element in place, use Bake to absolute in its relation popover.",
+                                    None,
                                 );
                             }
                         }
@@ -1467,7 +1441,6 @@ impl Session {
                 id,
                 side,
                 original,
-                keep_relation,
                 to_parent,
                 ..
             } => {
@@ -1476,8 +1449,8 @@ impl Session {
                     anchors = self.anchor_dots((x, y), Some(id), &choice);
                 }
                 let relation = path_ends::end_relation(original, *side);
-                let offset_kept =
-                    *keep_relation && relation.is_some() && matches!(choice, EndChoice::Point(_));
+                // A drag that does not attach the end elsewhere keeps its relation.
+                let offset_kept = relation.is_some() && matches!(choice, EndChoice::Point(_));
                 let ops = self
                     .end_ops(
                         original,
@@ -1517,18 +1490,13 @@ impl Session {
                     *drop = target;
                 }
                 let gesture = self.gesture.as_ref().expect("checked above");
-                let Kind::Move {
-                    items,
-                    keep_relation,
-                    ..
-                } = &gesture.kind
-                else {
+                let Kind::Move { items, .. } = &gesture.kind else {
                     return;
                 };
                 if dx == 0.0 && dy == 0.0 {
                     Vec::new()
                 } else {
-                    let Some(edit) = self.move_ops(items, *keep_relation, dx, dy, true) else {
+                    let Some(edit) = self.move_ops(items, dx, dy, true) else {
                         return;
                     };
                     hint = edit.hint;
@@ -1667,7 +1635,6 @@ fn move_items(
             animated: record || has_track,
             id: id.clone(),
             local: (current.local.x, current.local.y),
-            slide: current.slide_position(),
             relation,
             to_parent,
         });
@@ -1678,14 +1645,7 @@ fn move_items(
 impl Session {
     /// The ops for moving items by a distance on the slide. Animated positions
     /// follow the editing rules, and the rest change their placement.
-    fn move_ops(
-        &self,
-        items: &[MoveItem],
-        keep_relation: bool,
-        dx: f64,
-        dy: f64,
-        preview: bool,
-    ) -> Option<Edit> {
+    fn move_ops(&self, items: &[MoveItem], dx: f64, dy: f64, preview: bool) -> Option<Edit> {
         let mut edit = Edit::default();
         let mut edits = Vec::new();
         for item in items {
@@ -1708,7 +1668,7 @@ impl Session {
                 edit.ops.push(Op::SetPlacement {
                     scene: self.current_scene.clone(),
                     id: item.id.clone(),
-                    placement: moved_placement(item, keep_relation, dx, dy)?,
+                    placement: moved_placement(item, dx, dy)?,
                 });
                 if let Some(arrow) = &item.arrow
                     && let Some(end) = arrow.end()
@@ -1885,10 +1845,11 @@ fn local_delta(item: &MoveItem, dx: f64, dy: f64) -> (f64, f64) {
     (matrix.a * dx + matrix.c * dy, matrix.b * dx + matrix.d * dy)
 }
 
-fn moved_placement(item: &MoveItem, keep_relation: bool, dx: f64, dy: f64) -> Option<Placement> {
-    let matrix = item.to_parent;
-    let (local_dx, local_dy) = (matrix.a * dx + matrix.c * dy, matrix.b * dx + matrix.d * dy);
-    if let (Some(relation), true) = (&item.relation, keep_relation) {
+/// Where a dragged element goes: a related element keeps its relation and changes only its
+/// offset; the rest move to a new fixed position.
+fn moved_placement(item: &MoveItem, dx: f64, dy: f64) -> Option<Placement> {
+    let (local_dx, local_dy) = local_delta(item, dx, dy);
+    if let Some(relation) = &item.relation {
         return Some(Placement::Relative(Relative {
             dx: Coord::from_f64(relation.dx.to_f64() + local_dx).ok()?,
             dy: Coord::from_f64(relation.dy.to_f64() + local_dy).ok()?,
@@ -1901,28 +1862,12 @@ fn moved_placement(item: &MoveItem, keep_relation: bool, dx: f64, dy: f64) -> Op
     ))
 }
 
-/// The echo of a committed move. Elements that lost a relation are fixed in
-/// place; everything else moved by the same distance on the slide.
-fn move_echo(
-    items: &[MoveItem],
-    keep_relation: bool,
-    start: (f64, f64),
-    end: (f64, f64),
-) -> String {
-    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+/// The echo of a committed move: every element moved by the same distance on the slide, and a
+/// related one keeps its relation, as `move` does.
+fn move_echo(items: &[MoveItem], start: (f64, f64), end: (f64, f64)) -> String {
     let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
-    let (detached, moved): (Vec<&MoveItem>, Vec<&MoveItem>) = items
-        .iter()
-        .partition(|item| item.relation.is_some() && !keep_relation && !item.animated);
-    let mut lines: Vec<String> = detached
-        .iter()
-        .map(|item| echo::place(&item.id, coord(item.slide.0 + dx), coord(item.slide.1 + dy)))
-        .collect();
-    if !moved.is_empty() {
-        let ids: Vec<ElementId> = moved.iter().map(|item| item.id.clone()).collect();
-        lines.push(echo::move_elements(&ids, coord(dx), coord(dy)));
-    }
-    lines.join("\n")
+    let ids: Vec<ElementId> = items.iter().map(|item| item.id.clone()).collect();
+    echo::move_elements(&ids, coord(end.0 - start.0), coord(end.1 - start.1))
 }
 
 /// The node a free open path's `side` is: its first or last. `None` for a pinned path, whose

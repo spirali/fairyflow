@@ -4,6 +4,7 @@ import { useEditor } from "../connection/store";
 import { GroupMenu } from "../app/GroupMenu";
 import { LayoutLabels, LayoutShapes } from "./LayoutOverlay";
 import { BirthBadges, GridPreview } from "./PopoverOverlay";
+import { RelationLabels, RelationShapes } from "./RelationOverlay";
 
 /** Slide units per CSS pixel of the overlay, so handles keep their screen size. */
 function useUnitsPerPixel(width: number) {
@@ -319,6 +320,7 @@ export function SelectionOverlay() {
             vectorEffect="non-scaling-stroke"
           />
         )}
+        {overlay && overlay.relations.length > 0 && <RelationShapes overlay={overlay} px={scale} />}
         {overlay && <ArrowOverlay overlay={overlay} px={scale} />}
         {overlay && (overlay.nodes.length > 0 || overlay.marquee) && (
           <NodeOverlay overlay={overlay} px={scale} />
@@ -353,6 +355,7 @@ export function SelectionOverlay() {
         ))}
       </svg>
       {overlay?.layout && <LayoutLabels layout={overlay.layout} width={width} height={height} />}
+      {overlay && overlay.relations.length > 0 && <RelationLabels overlay={overlay} width={width} height={height} />}
       <GroupMenu width={width} height={height} />
       <BirthBadges width={width} height={height} />
       {overlay?.arrow?.labels.map((label) => (

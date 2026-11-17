@@ -35,8 +35,6 @@ pub enum ClientMessage {
         y: f64,
         tool: Tool,
         extend: bool,
-        #[serde(default)]
-        keep_relation: bool,
         /// Ctrl is held: show anchor dots and attach to the one released on.
         #[serde(default)]
         snap: bool,
@@ -417,12 +415,15 @@ pub enum Change {
     Expression { own: String, text: String },
     /// Replaces a relation by the absolute position it has now.
     Bake { own: String },
-    /// A child's own alignment in its group: `start`, `center`, `end`, `group`, or
-    /// fractions with `x`/`y`.
+    /// An element's alignment in its parent (the slide at the top level): `start`, `center`,
+    /// `end`, `group`, or fractions with `x`/`y`, inside `to` when it is given.
     ChildAlign {
         choice: Option<String>,
         x: Option<f64>,
         y: Option<f64>,
+        /// What to align inside, as a console expression; `None` for the parent.
+        #[serde(default)]
+        to: Option<String>,
     },
     /// Moves a child of the selected group to a place in its list.
     MoveChild { child: String, index: u32 },
@@ -614,6 +615,26 @@ pub struct OverlayArrow {
     pub targets: Vec<ElementBounds>,
 }
 
+/// A relation drawn on the canvas: a dashed line from the point it refers to, to the element's
+/// own anchor, so the line is the offset.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct OverlayRelation {
+    /// The element placed by the relation.
+    pub id: String,
+    /// An arrow's end, when the relation places one; `None` for the element's own position.
+    pub end: Option<ArrowSide>,
+    /// The point referred to, and the element's own anchor, on the slide.
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    /// The box referred to; `None` for the slide.
+    pub target: Option<ElementBounds>,
+    /// The expression, such as `box.right + (40, 0)`.
+    pub label: String,
+    /// It follows something selected, rather than being selected itself.
+    pub follower: bool,
+}
+
 /// An anchor dot shown while Ctrl-dragging an arrow end.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
@@ -717,6 +738,10 @@ pub struct Overlay {
     pub grid: Option<OverlayGrid>,
     /// The node tool's hover.
     pub hover: Option<OverlayHover>,
+    /// The relations of the selection and of what directly follows it.
+    pub relations: Vec<OverlayRelation>,
+    /// A drag is moving something, so the relations are drawn as live links.
+    pub moving: bool,
 }
 
 /// An image file in the project's `assets` folder.
@@ -1182,6 +1207,9 @@ pub struct ChildPlacement {
     pub align_self: Option<[f64; 2]>,
     /// The parent has a fixed size, so the child can be aligned in it.
     pub parent_sized: bool,
+    /// What an `align_to` relation aligns the element inside, as a console expression
+    /// (`slide`, `rect1`); `align_self` then holds its fractions.
+    pub aligned_to: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

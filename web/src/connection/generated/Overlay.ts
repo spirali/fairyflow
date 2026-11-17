@@ -7,6 +7,7 @@ import type { OverlayHover } from "./OverlayHover";
 import type { OverlayLayout } from "./OverlayLayout";
 import type { OverlayMode } from "./OverlayMode";
 import type { OverlayNode } from "./OverlayNode";
+import type { OverlayRelation } from "./OverlayRelation";
 
 /**
  * Handles and guides drawn over the slide, from the frame's own geometry.
@@ -31,4 +32,12 @@ ghost: ElementBounds | null, grid: OverlayGrid | null,
 /**
  * The node tool's hover.
  */
-hover: OverlayHover | null, };
+hover: OverlayHover | null, 
+/**
+ * The relations of the selection and of what directly follows it.
+ */
+relations: Array<OverlayRelation>, 
+/**
+ * A drag is moving something, so the relations are drawn as live links.
+ */
+moving: boolean, };

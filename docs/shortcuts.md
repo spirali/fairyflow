@@ -29,7 +29,6 @@ icon: lucide/keyboard
 | Enter | With the pen, finish the path open. With a path selected, switch to the node tool; with a text or code element selected, edit it in the Text tab |
 | Double-click | On a path, switch to the node tool; on a text or code element, edit it in the Text tab |
 | S | In the node tool, switch the selected nodes between smooth and corner |
-| Alt while dragging | Keep the element's relation and change only its offset |
 | Ctrl while dragging a path's end | Show anchor dots and attach the end to the one released on |
 | Ctrl+S | Save, in the project settings or prologue editor |
 | Ctrl+T or Alt+T | Wrap the selected words in a tag, in the text editor |

@@ -192,27 +192,19 @@ def _echoes(client):
     return [m["text"] for m in client.messages if m["type"] == "console_line" and m["kind"] == "echo"]
 
 
-def _drag_related(client, keep):
+def _drag_related(client):
     client.send(type="select", ids=["rect2"])
     client.wait_for("state")
     client.messages.clear()
-    client.send(type="pointer_down", x=320, y=150, tool="select", extend=False, keep_relation=keep)
+    client.send(type="pointer_down", x=320, y=150, tool="select", extend=False)
     client.send(type="pointer_move", x=420, y=250)
     client.send(type="pointer_up", x=420, y=250)
     client.wait_for("console_line")
 
 
-def test_a_plain_drag_of_a_relation_echoes_place_and_offers_undo(console):
+def test_a_drag_keeps_the_relation_and_echoes_move(console):
     _related_project(console)
-    _drag_related(console, keep=False)
-    assert _echoes(console) == ["rect2.place(410, 225)"]
-    console.ok("box.move(100, 0)")
-    assert console.value("label.x") == "410"
-
-
-def test_an_alt_drag_keeps_the_relation_and_echoes_move(console):
-    _related_project(console)
-    _drag_related(console, keep=True)
+    _drag_related(console)
     assert _echoes(console) == ["rect2.move(100, 100)"]
     console.ok("box.move(100, 0)")
     assert console.value("label.x") == "510"
@@ -227,7 +219,7 @@ def test_a_drag_inside_a_scaled_group_echoes_a_distance_that_reproduces_it(conso
     console.wait_for("state")
     console.messages.clear()
     # The child now spans -50 to 150 on the slide.
-    console.send(type="pointer_down", x=50, y=50, tool="select", extend=False, keep_relation=False)
+    console.send(type="pointer_down", x=50, y=50, tool="select", extend=False)
     console.send(type="pointer_move", x=90, y=50)
     console.send(type="pointer_up", x=90, y=50)
     console.wait_for("console_line")

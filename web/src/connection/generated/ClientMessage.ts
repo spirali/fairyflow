@@ -7,7 +7,7 @@ import type { PresentStart } from "./PresentStart";
 import type { ProjectFile } from "./ProjectFile";
 import type { Tool } from "./Tool";
 
-export type ClientMessage = { "type": "viewport", width: number, height: number, dpr: number, } | { "type": "pointer_down", x: number, y: number, tool: Tool, extend: boolean, keep_relation: boolean, 
+export type ClientMessage = { "type": "viewport", width: number, height: number, dpr: number, } | { "type": "pointer_down", x: number, y: number, tool: Tool, extend: boolean, 
 /**
  * Ctrl is held: show anchor dots and attach to the one released on.
  */

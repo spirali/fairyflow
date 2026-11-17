@@ -26,21 +26,10 @@ async function value(page: Page, expression: string) {
   return log(page).locator('[data-kind="output"]').last();
 }
 
-test("a plain drag of a related element offers Undo", async ({ page }) => {
+test("a drag keeps the relation and changes only its offset", async ({ page }) => {
   await start(page);
-  await drag(page, [320, 150], [420, 250]);
-  await expect(page.getByText("replaced a relation")).toBeVisible();
-  await page.getByRole("button", { name: "Undo" }).click();
-  await run(page, "box.move(10, 0)");
-  await expect(await value(page, "label.x")).toHaveText("320");
-});
-
-test("an Alt-drag keeps the relation", async ({ page }) => {
-  await start(page);
-  await page.keyboard.down("Alt");
   await drag(page, [320, 150], [420, 150]);
-  await page.keyboard.up("Alt");
-  await expect(page.getByText("replaced a relation")).toHaveCount(0);
+  await expect(log(page)).toContainText("rect2.move(100, 0)");
   await run(page, "box.move(100, 0)");
   await expect(await value(page, "label.x")).toHaveText("510");
 });

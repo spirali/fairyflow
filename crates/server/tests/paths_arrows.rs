@@ -12,19 +12,12 @@ fn project() -> (tempfile::TempDir, ff2_server::session::Session) {
     (dir, session)
 }
 
-fn press(
-    session: &mut ff2_server::session::Session,
-    at: (f64, f64),
-    tool: Tool,
-    alt: bool,
-    snap: bool,
-) {
+fn press(session: &mut ff2_server::session::Session, at: (f64, f64), tool: Tool, snap: bool) {
     session.handle(ClientMessage::PointerDown {
         x: at.0,
         y: at.1,
         tool,
         extend: false,
-        keep_relation: alt,
         snap,
         image: None,
         tool_session: 0,
@@ -36,10 +29,9 @@ fn drag_with(
     from: (f64, f64),
     to: (f64, f64),
     tool: Tool,
-    alt: bool,
     snap: bool,
 ) {
-    press(session, from, tool, alt, snap);
+    press(session, from, tool, snap);
     session.handle(ClientMessage::PointerMove {
         x: to.0,
         y: to.1,
@@ -99,7 +91,6 @@ fn dragging_with_the_arrow_tool_draws_a_selected_arrow() {
         (600.0, 400.0),
         Tool::Arrow,
         false,
-        false,
     );
     assert_eq!(element_ids(&session), ["path1"]);
     assert_eq!(session.selection()[0].as_str(), "path1");
@@ -130,7 +121,6 @@ fn a_click_with_the_arrow_tool_draws_nothing() {
         (102.0, 100.0),
         Tool::Arrow,
         false,
-        false,
     );
     assert!(element_ids(&session).is_empty());
 }
@@ -147,7 +137,6 @@ fn with_ctrl_both_ends_attach_to_anchors() {
         (203.0, 151.0),
         (598.0, 149.0),
         Tool::Arrow,
-        false,
         true,
     );
     let (start, arrow) = arrow(&session, "path1");
@@ -172,7 +161,6 @@ fn without_ctrl_ends_near_anchors_stay_points() {
         (500.0, 151.0),
         Tool::Arrow,
         false,
-        false,
     );
     let (start, _) = arrow(&session, "path1");
     assert!(attached_to(&start).is_none());
@@ -181,42 +169,12 @@ fn without_ctrl_ends_near_anchors_stay_points() {
 /// An arrow from (100, 400) to rect1's left, selected.
 fn attached_arrow(session: &mut ff2_server::session::Session) {
     draw(session, 600.0, 350.0); // rect1: 600..700, 350..450
-    drag_with(
-        session,
-        (100.0, 400.0),
-        (598.0, 400.0),
-        Tool::Arrow,
-        false,
-        true,
-    );
+    drag_with(session, (100.0, 400.0), (598.0, 400.0), Tool::Arrow, true);
     session.take_outbound();
 }
 
 #[test]
-fn a_plain_drag_detaches_an_end() {
-    let (_dir, mut session) = project();
-    attached_arrow(&mut session);
-    drag_with(
-        &mut session,
-        (600.0, 400.0),
-        (650.0, 500.0),
-        Tool::Select,
-        false,
-        false,
-    );
-    let (_, arrow) = arrow(&session, "path1");
-    assert_eq!(
-        arrow.end().unwrap().placement,
-        Placement::at(
-            ff2_core::Coord::from_pixels(650),
-            ff2_core::Coord::from_pixels(500)
-        )
-    );
-    assert_eq!(echoes(&mut session), ["path1.end = (650, 500)"]);
-}
-
-#[test]
-fn an_alt_drag_keeps_the_relation_and_changes_its_offset() {
+fn a_drag_keeps_the_relation_and_changes_its_offset() {
     let (_dir, mut session) = project();
     attached_arrow(&mut session);
     drag_with(
@@ -224,7 +182,6 @@ fn an_alt_drag_keeps_the_relation_and_changes_its_offset() {
         (600.0, 400.0),
         (590.0, 410.0),
         Tool::Select,
-        true,
         false,
     );
     let (_, arrow) = arrow(&session, "path1");
@@ -236,6 +193,25 @@ fn an_alt_drag_keeps_the_relation_and_changes_its_offset() {
 }
 
 #[test]
+fn an_end_dragged_far_away_stays_attached() {
+    let (_dir, mut session) = project();
+    attached_arrow(&mut session);
+    drag_with(
+        &mut session,
+        (600.0, 400.0),
+        (650.0, 500.0),
+        Tool::Select,
+        false,
+    );
+    let (_, arrow) = arrow(&session, "path1");
+    assert_eq!(
+        attached_to(&arrow.end().unwrap().placement),
+        Some(("rect1".to_string(), Anchor::Left))
+    );
+    assert_eq!(echoes(&mut session), ["path1.end = rect1.left + (50, 100)"]);
+}
+
+#[test]
 fn a_ctrl_drag_reattaches_an_end() {
     let (_dir, mut session) = project();
     attached_arrow(&mut session);
@@ -244,7 +220,6 @@ fn a_ctrl_drag_reattaches_an_end() {
         (600.0, 400.0),
         (649.0, 452.0),
         Tool::Select,
-        false,
         true,
     );
     let (_, arrow) = arrow(&session, "path1");
@@ -265,7 +240,6 @@ fn an_end_drag_is_one_undo_step() {
         (650.0, 500.0),
         Tool::Select,
         false,
-        false,
     );
     session.handle(ClientMessage::Undo);
     let (_, arrow) = arrow(&session, "path1");
@@ -276,7 +250,7 @@ fn an_end_drag_is_one_undo_step() {
 }
 
 #[test]
-fn with_record_on_an_alt_drag_keys_the_end_offset() {
+fn with_record_on_an_end_drag_keys_the_end_offset() {
     let (_dir, mut session) = project();
     attached_arrow(&mut session);
     session.handle(ClientMessage::SetRecord { on: true });
@@ -285,7 +259,6 @@ fn with_record_on_an_alt_drag_keys_the_end_offset() {
         (600.0, 400.0),
         (590.0, 410.0),
         Tool::Select,
-        true,
         false,
     );
     let scene = session.document().scene(session.current_scene()).unwrap();
@@ -382,7 +355,6 @@ fn the_node_tool_bends_a_segment_dragged_by_its_middle() {
         (900.0, 400.0),
         Tool::Arrow,
         false,
-        false,
     );
     session.take_outbound();
     drag_with(
@@ -390,7 +362,6 @@ fn the_node_tool_bends_a_segment_dragged_by_its_middle() {
         (500.0, 400.0),
         (500.0, 300.0),
         Tool::Node,
-        false,
         false,
     );
     let (start, _) = arrow(&session, "path1");
@@ -422,14 +393,12 @@ fn the_select_tool_moves_an_arrow_dragged_by_its_middle() {
         (900.0, 400.0),
         Tool::Arrow,
         false,
-        false,
     );
     drag_with(
         &mut session,
         (500.0, 400.0),
         (500.0, 300.0),
         Tool::Select,
-        false,
         false,
     );
     let segment = slide_segments(&session, "path1")[0];
@@ -454,7 +423,6 @@ fn a_click_with_the_node_tool_shows_a_paths_nodes_at_once() {
         (900.0, 400.0),
         Tool::Line,
         false,
-        false,
     );
     session.handle(ClientMessage::Select { ids: vec![] });
     session.take_outbound();
@@ -476,14 +444,12 @@ fn the_node_tool_moves_a_pinned_end_alone() {
         (900.0, 400.0),
         Tool::Arrow,
         false,
-        false,
     );
     drag_with(
         &mut session,
         (500.0, 400.0),
         (500.0, 300.0),
         Tool::Node,
-        false,
         false,
     );
     let before = slide_segments(&session, "path1")[0];
@@ -493,7 +459,6 @@ fn the_node_tool_moves_a_pinned_end_alone() {
         (900.0, 400.0),
         (900.0, 600.0),
         Tool::Node,
-        false,
         false,
     );
     let after = slide_segments(&session, "path1")[0];
@@ -518,6 +483,30 @@ fn the_node_tool_moves_a_pinned_end_alone() {
 }
 
 #[test]
+fn the_node_tool_keeps_an_attached_ends_relation() {
+    let (_dir, mut session) = project();
+    attached_arrow(&mut session);
+    click(&mut session, (300.0, 400.0), Tool::Node);
+    session.take_outbound();
+    drag_with(
+        &mut session,
+        (600.0, 400.0),
+        (620.0, 430.0),
+        Tool::Node,
+        false,
+    );
+    let (_, arrow) = arrow(&session, "path1");
+    let Placement::Relative(r) = &arrow.end().unwrap().placement else {
+        panic!("detached");
+    };
+    assert_eq!(
+        r.reference.element_id().map(ToString::to_string).as_deref(),
+        Some("rect1")
+    );
+    assert_eq!((r.dx.to_f64(), r.dy.to_f64()), (20.0, 30.0));
+}
+
+#[test]
 fn the_select_tool_stretches_a_pinned_path_dragged_by_its_end() {
     let (_dir, mut session) = project();
     drag_with(
@@ -526,14 +515,12 @@ fn the_select_tool_stretches_a_pinned_path_dragged_by_its_end() {
         (900.0, 400.0),
         Tool::Arrow,
         false,
-        false,
     );
     drag_with(
         &mut session,
         (500.0, 400.0),
         (500.0, 300.0),
         Tool::Node,
-        false,
         false,
     );
     session.handle(ClientMessage::NodeEdit { id: None });
@@ -546,7 +533,6 @@ fn the_select_tool_stretches_a_pinned_path_dragged_by_its_end() {
         (900.0, 400.0),
         (900.0, 1200.0),
         Tool::Select,
-        false,
         false,
     );
     let after = slide_segments(&session, "path1")[0];
@@ -563,7 +549,6 @@ fn the_select_tool_moves_a_free_paths_end_node_alone() {
         (500.0, 400.0),
         Tool::Line,
         false,
-        false,
     );
     session.handle(ClientMessage::Select {
         ids: vec!["path1".to_string()],
@@ -574,7 +559,6 @@ fn the_select_tool_moves_a_free_paths_end_node_alone() {
         (500.0, 400.0),
         (600.0, 500.0),
         Tool::Select,
-        false,
         false,
     );
     let segment = slide_segments(&session, "path1")[0];
@@ -598,14 +582,12 @@ fn ctrl_attaching_a_free_paths_start_fixes_its_end() {
         (1200.0, 500.0),
         Tool::Rect,
         false,
-        false,
     );
     drag_with(
         &mut session,
         (100.0, 400.0),
         (500.0, 400.0),
         Tool::Line,
-        false,
         false,
     );
     session.take_outbound();
@@ -614,7 +596,6 @@ fn ctrl_attaching_a_free_paths_start_fixes_its_end() {
         (100.0, 400.0),
         (1000.0, 400.0),
         Tool::Select,
-        false,
         true,
     );
     let (start, line) = arrow(&session, "path1");
@@ -640,14 +621,12 @@ fn dragging_elsewhere_on_the_body_moves_the_arrow() {
         (900.0, 400.0),
         Tool::Arrow,
         false,
-        false,
     );
     drag_with(
         &mut session,
         (300.0, 400.0),
         (300.0, 450.0),
         Tool::Select,
-        false,
         false,
     );
     let (start, arrow) = arrow(&session, "path1");
@@ -681,7 +660,7 @@ fn path_shape(session: &ff2_server::session::Session, id: &str) -> (Placement, f
 }
 
 fn click(session: &mut ff2_server::session::Session, at: (f64, f64), tool: Tool) {
-    drag_with(session, at, at, tool, false, false);
+    drag_with(session, at, at, tool, false);
 }
 
 fn px(v: i32) -> ff2_core::Coord {
@@ -726,7 +705,6 @@ fn a_pen_drag_places_a_smooth_node() {
         (360.0, 100.0),
         Tool::Pen,
         false,
-        false,
     );
     session.handle(ClientMessage::PenFinish { close: false });
     let (_, shape) = path_shape(&session, "path1");
@@ -763,7 +741,6 @@ fn dragging_a_node_moves_it_and_echoes_the_move() {
         (320.0, 80.0),
         Tool::Select,
         false,
-        false,
     );
     let (_, shape) = path_shape(&session, "path1");
     assert_eq!(
@@ -786,7 +763,6 @@ fn a_smooth_nodes_other_handle_stays_opposite() {
         (360.0, 100.0),
         Tool::Pen,
         false,
-        false,
     );
     click(&mut session, (500.0, 100.0), Tool::Pen);
     session.handle(ClientMessage::PenFinish { close: false });
@@ -798,7 +774,6 @@ fn a_smooth_nodes_other_handle_stays_opposite() {
         (360.0, 100.0),
         (360.0, 40.0),
         Tool::Select,
-        false,
         false,
     );
     let (_, shape) = path_shape(&session, "path1");
@@ -847,7 +822,6 @@ fn a_marquee_selects_nodes_and_a_click_away_leaves_node_editing() {
         (350.0, 150.0),
         Tool::Select,
         false,
-        false,
     );
     session.handle(ClientMessage::NodeCommand {
         command: "delete".to_string(),
@@ -895,7 +869,6 @@ fn with_record_on_a_node_drag_keys_the_whole_shape() {
         (320.0, 80.0),
         Tool::Select,
         false,
-        false,
     );
     let scene = session.document().scene(session.current_scene()).unwrap();
     let element = scene.element(&ElementId::parse("path1").unwrap()).unwrap();
@@ -914,14 +887,12 @@ fn the_node_tool_selects_a_rectangle_without_handles() {
         (300.0, 200.0),
         Tool::Rect,
         false,
-        false,
     );
     drag_with(
         &mut session,
         (500.0, 400.0),
         (900.0, 400.0),
         Tool::Line,
-        false,
         false,
     );
     click(&mut session, (500.0, 400.0), Tool::Node);

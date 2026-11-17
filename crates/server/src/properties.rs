@@ -360,13 +360,17 @@ fn relation_view(
     let (offset_state, _) = ctx.state(element, &offset_properties);
     RelationView {
         own_anchor: own.map_or_else(
-            || crate::path_ends::anchor_member(relative.own_anchor).into_owned(),
+            || {
+                let own = crate::path_ends::named_anchor(relative.own_anchor);
+                crate::path_ends::anchor_member(own).into_owned()
+            },
             str::to_string,
         ),
         reference: reference_text(&relative.reference),
         reference_expression: crate::path_ends::reference_expression(&relative.reference),
         reference_id: relative.reference.element_id().map(ToString::to_string),
-        anchor: crate::path_ends::anchor_member(relative.anchor).into_owned(),
+        anchor: crate::path_ends::anchor_member(crate::path_ends::named_anchor(relative.anchor))
+            .into_owned(),
         allowed_anchors: allowed,
         offset: [round2(dx), round2(dy)],
         offset_state,
@@ -487,8 +491,60 @@ fn group_view(
     }
 }
 
+/// The fractions of a box an anchor is at, for the anchors every box has.
+fn anchor_fractions(anchor: ff2_core::model::Anchor) -> Option<(f64, f64)> {
+    use ff2_core::model::Anchor;
+    Some(match anchor {
+        Anchor::TopLeft => (0.0, 0.0),
+        Anchor::Top => (0.5, 0.0),
+        Anchor::TopRight => (1.0, 0.0),
+        Anchor::Left => (0.0, 0.5),
+        Anchor::Center => (0.5, 0.5),
+        Anchor::Right => (1.0, 0.5),
+        Anchor::BottomLeft => (0.0, 1.0),
+        Anchor::Bottom => (0.5, 1.0),
+        Anchor::BottomRight => (1.0, 1.0),
+        Anchor::Fraction(fx, fy) => (fx.to_f64(), fy.to_f64()),
+        Anchor::Baseline | Anchor::Start | Anchor::End => return None,
+    })
+}
+
+/// The alignment a relation amounts to, as `align_to` writes it: the same point of both boxes
+/// with no offset. Its fractions, and what it aligns inside.
+fn relation_alignment(element: &Element) -> Option<([f64; 2], String)> {
+    let Placement::Relative(relative) = element.placement() else {
+        return None;
+    };
+    let own = anchor_fractions(relative.own_anchor)?;
+    let target = anchor_fractions(relative.anchor)?;
+    let same = close(own.0, target.0) && close(own.1, target.1);
+    let no_offset = relative.dx.to_f64() == 0.0 && relative.dy.to_f64() == 0.0;
+    (same && no_offset).then(|| {
+        (
+            [round4(own.0), round4(own.1)],
+            crate::path_ends::reference_expression(&relative.reference),
+        )
+    })
+}
+
 fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
-    let parent = parent_of(scene, element.id())?;
+    let aligned = relation_alignment(element);
+    let Some(parent) = parent_of(scene, element.id()) else {
+        // At the top level the parent is the slide, which always has a size. Arrows are placed
+        // by their ends instead.
+        if matches!(element.kind(), ElementKind::Path(p) if p.is_pinned()) {
+            return None;
+        }
+        return Some(ChildPlacement {
+            parent: "slide".into(),
+            mode: "explicit".into(),
+            cross_axis: None,
+            cross: None,
+            align_self: aligned.as_ref().map(|(fractions, _)| *fractions),
+            parent_sized: true,
+            aligned_to: aligned.map(|(_, to)| to),
+        });
+    };
     let ElementKind::Group(group) = parent.kind() else {
         return None;
     };
@@ -522,6 +578,7 @@ fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
             ),
             align_self: None,
             parent_sized: sized,
+            aligned_to: None,
         });
     }
     let automatic = matches!(element.placement(), Placement::Auto { .. });
@@ -530,8 +587,11 @@ fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
         mode: if automatic { "automatic" } else { "explicit" }.into(),
         cross_axis: None,
         cross: None,
-        align_self: own.map(|(fx, fy)| [round4(fx.to_f64()), round4(fy.to_f64())]),
+        align_self: own
+            .map(|(fx, fy)| [round4(fx.to_f64()), round4(fy.to_f64())])
+            .or_else(|| aligned.as_ref().map(|(fractions, _)| *fractions)),
         parent_sized: sized,
+        aligned_to: aligned.map(|(_, to)| to),
     })
 }
 

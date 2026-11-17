@@ -55,6 +55,10 @@ it sets only the alignment across the direction (see [Groups, rows and columns](
 element cannot be aligned inside its own group when the group has no fixed size, because that box is
 made from its children: give the group a size, or align to a sibling instead.
 
+In the editor, the Position tab's **In slide** (or **In group1**) section does the same: click a
+dot of the grid or type `fx` and `fy` to align in the parent, or **Pick** another target on the
+canvas or in the tree first.
+
 ## What can be referred to
 
 - Another element of the same scene: `label.left = box.right`
@@ -77,8 +81,9 @@ corner.bottom_right = slide.bottom_right + (-40, -30)
 
 - `move(dx, dy)` changes the relation's offset; the element still follows its target.
 - Setting `x`, `y` or calling `place(x, y)` replaces the relation with a fixed position.
-- Dragging on the canvas fixes the element in place. Hold Alt while dragging to keep the relation and
-  change only its offset.
+- Dragging on the canvas keeps the relation and changes only its offset, as `move` does.
+- **Bake to absolute** in the relation popover, like setting `x` and `y`, replaces the relation
+  with a fixed position where the element is now.
 
 ## Cycles and missing targets
 

@@ -18,11 +18,6 @@ pub fn move_elements(ids: &[ElementId], dx: Coord, dy: Coord) -> String {
     format!("{}.move({dx}, {dy})", target(ids))
 }
 
-/// Fixing a related element in place, in slide coordinates.
-pub fn place(id: &ElementId, x: Coord, y: Coord) -> String {
-    format!("{id}.place({x}, {y})")
-}
-
 /// Putting elements into a new group, row or column.
 #[allow(dead_code)] // For the GUI's grouping actions (feature 010), which echo through it.
 pub fn group(direction: Option<Direction>, ids: &[ElementId]) -> String {

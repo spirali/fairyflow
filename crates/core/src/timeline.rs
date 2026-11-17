@@ -1487,18 +1487,40 @@ pub fn move_pinned_nodes(
         // The origin moves with the start, in the parent's coordinates.
         let (ox, oy) = to_parent.apply(old_start.x, old_start.y);
         let (nx, ny) = to_parent.apply(new_start.x, new_start.y);
-        let x = current.local.x + nx - ox;
-        let y = current.local.y + ny - oy;
+        // An attached start keeps its relation and changes only its offset.
+        let placement = match element.placement() {
+            Placement::Relative(relative) => Placement::Relative(crate::model::Relative {
+                dx: coord(relative.dx.to_f64() + nx - ox)?,
+                dy: coord(relative.dy.to_f64() + ny - oy)?,
+                ..relative.clone()
+            }),
+            _ => Placement::at(
+                coord(current.local.x + nx - ox)?,
+                coord(current.local.y + ny - oy)?,
+            ),
+        };
         ops.push(Op::SetPlacement {
             scene: scene.id().clone(),
             id: element.id().clone(),
-            placement: Placement::at(coord(x)?, coord(y)?),
+            placement,
         });
     }
     if moved(new_end, old_end) {
         let (x, y) = to_parent.apply(new_end.x, new_end.y);
+        // An attached end, likewise.
+        let placement = match &path_end.placement {
+            Placement::Relative(relative) => {
+                let (ox, oy) = to_parent.apply(old_end.x, old_end.y);
+                Placement::Relative(crate::model::Relative {
+                    dx: coord(relative.dx.to_f64() + x - ox)?,
+                    dy: coord(relative.dy.to_f64() + y - oy)?,
+                    ..relative.clone()
+                })
+            }
+            _ => Placement::at(coord(x)?, coord(y)?),
+        };
         changed.set_end(Some(crate::path_end::PathEnd {
-            placement: Placement::at(coord(x)?, coord(y)?),
+            placement,
             gap: path_end.gap,
         }));
     }

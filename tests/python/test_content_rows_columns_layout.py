@@ -88,7 +88,7 @@ def test_dragging_a_child_out_takes_it_out_where_it_is_dropped(column):
     ordinary element at the drop point. It used to be refused."""
     column.send(type="select", ids=["rect1"])
     column.wait_for("state")
-    column.send(type="pointer_down", x=150, y=110, tool="select", extend=False, keep_relation=False)
+    column.send(type="pointer_down", x=150, y=110, tool="select", extend=False)
     column.send(type="pointer_move", x=300, y=250)
     column.send(type="pointer_move", x=500, y=400)
     column.send(type="pointer_up", x=500, y=400)

@@ -33,7 +33,6 @@ export function usePointerGestures() {
       ...position(event),
       tool: useEditor.getState().tool,
       extend: event.shiftKey || event.ctrlKey || event.metaKey,
-      keep_relation: event.altKey,
       snap: event.ctrlKey,
       image: useEditor.getState().chosenImage,
       tool_session: useEditor.getState().toolSession,

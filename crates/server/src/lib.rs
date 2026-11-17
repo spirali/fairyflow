@@ -29,6 +29,7 @@ pub mod present_protocol;
 pub mod project_files;
 pub mod properties;
 pub mod protocol;
+mod relation_overlay;
 pub mod render_worker;
 mod scene_commands;
 pub mod session;

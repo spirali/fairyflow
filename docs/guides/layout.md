@@ -82,9 +82,11 @@ segment after it (adding a cue if needed); for text and code it opens the editor
 - **Reorder and take out:** select a child (from the element tree), then drag it within the row or
   column to reorder it (`move_child`), or out of it to take it out where you drop it
   (`column1.remove(rect2)`).
-- **Wrap:** select two or more elements in the same parent and choose **Wrap in column** or
-  **Wrap in row** from the Ctrl+G menu: `Column(text2, text1, text3, gap=24)`, ordered by position
-  and keeping their spacing.
+- **Wrap:** select two or more elements and choose **Wrap in column** or **Wrap in row** from
+  the Ctrl+G menu: `Column(text2, text1, text3, gap=24)`, ordered by position and keeping their
+  spacing. The new column is made in the elements' parent (inside a row or column it takes the
+  first one's slot); elements from different parents are taken out into a new column on the
+  slide.
 
 Joining a row or column, or being placed by a grid, removes a relation on the element's position;
 a notice offers Undo.

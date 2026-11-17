@@ -124,10 +124,36 @@ def test_wrapping_placed_elements_in_a_free_group_stays_in_that_group(console):
     assert bounds(console, "a")[:2] == (100.0, 100.0)
 
 
-def test_wrapping_elements_with_different_parents_is_refused(console):
-    console.ok("a = Rect(x=100, y=100); g = Group(Rect(x=400, y=400))")
-    lines = console.run("Column(a, g.children[0])")
-    assert any("different parents cannot be wrapped" in e for e in errors(lines))
+def test_wrapping_elements_with_different_parents_takes_them_to_the_top_level(console):
+    console.ok("a = Rect(x=100, y=100, w=50, h=50); g = Group(Rect(x=400, y=400, w=50, h=50), Rect(x=600, y=400, w=20, h=20))")
+    console.ok("b = g.children[0]; col = Column(a, b, gap=10)")
+    assert console.value("col.parent") == "None"
+    assert console.value("a.parent") == "<group column1>"
+    assert console.value("b.parent") == "<group column1>"
+    assert console.value("len(g.children)") == "1"
+    assert bounds(console, "col")[:2] == (100.0, 100.0)
+    console.ok("undo()")
+    assert console.value("b.parent") == "<group group1>"
+
+
+def test_wrapping_children_of_a_column_takes_the_first_slot(console):
+    console.ok("a, b, c, d = Rect(w=50, h=50), Rect(w=50, h=50), Rect(w=50, h=50), Rect(w=50, h=50)")
+    console.ok("outer = Column(a, b, c, d)")
+    console.ok("inner = Row(b, c, gap=5)")
+    assert console.value("inner.parent") == "<group column1>"
+    assert console.value("[e.id for e in outer.children]") == "['rect1', 'row1', 'rect4']"
+    assert console.value("[e.id for e in inner.children]") == "['rect2', 'rect3']"
+    console.ok("undo()")
+    assert console.value("len(outer.children)") == "4"
+
+
+def test_wrapping_then_adding_children_of_a_column_keeps_the_new_column_inside(console):
+    console.ok("a, b, c = Rect(w=50, h=50), Rect(w=50, h=50), Rect(w=50, h=50)")
+    console.ok("outer = Column(a, b, c)")
+    console.ok("outer.add(Column(b, c))")
+    assert console.value("[e.id for e in outer.children]") == "['rect1', 'column2']"
+    console.ok("outer.add(a)")
+    assert console.value("[e.id for e in outer.children]") == "['rect1', 'column2']"
 
 
 def test_new_elements_and_positions_behave_as_before(console):

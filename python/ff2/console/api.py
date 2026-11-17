@@ -2013,10 +2013,15 @@ class Element(_Anchored):
     @_labelled(_element_label("add", True))
     def add(self, element: "Element", index=None) -> None:
         """Adds `element` to this group, at the end or at position `index` from 0. In a row or
-        column it takes that slot; in a free group it keeps its place on the slide.
+        column it takes that slot; in a free group it keeps its place on the slide. A child of
+        this group stays where it is, or moves to `index` as `move_child()` does.
         """
         member = f"{self._id}.add()"
         checks.element_of(member, "element", element, Element)
+        if element._scene == self._scene and element.parent == self:
+            if index is not None:
+                self.move_child(element, index)
+            return
         if index is not None:
             checks.index(member, "index", index, len(self._ctx.doc.children(self._scene, self._id)), allow_end=True)
         data = self._data_of(GROUPS, "add")
@@ -3200,7 +3205,8 @@ class SceneRef:
             if fields:
                 group._write(**fields)
             return group
-        if direction is not None and elements and position is None and not automatic:
+        nested = any(e.parent is not None for e in elements)
+        if direction is not None and elements and position is None and (nested or not automatic):
             return self._wrap(member, elements, fields, name)
         if position is None and not automatic:
             # A row or column of placed elements starts where they do.
@@ -3220,29 +3226,36 @@ class SceneRef:
         return group
 
     def _wrap(self, member, elements, fields, name) -> Element:
-        """A row or column of elements that already have places, made in their parent where the
-        topmost one was, starting where they do (feature 010, R-08)."""
+        """A row or column of elements that already have places or parents. In a common parent it
+        is made there: in a row or column at the first element's slot, elsewhere above the topmost
+        one, starting where the elements do. Elements with different parents are taken out of
+        them into a row or column at the scene's top level, starting where they were.
+        """
         doc, scene = self._ctx.doc, self._id
         places = [doc.locate(scene, e._id) for e in elements]
         parents = {parent for parent, _ in places}
-        if len(parents) != 1:
-            raise ValueError(f"{member}: elements with different parents cannot be wrapped")
-        parent = parents.pop()
-        if parent is not None and _shown_kind(json.loads(doc.element_json(scene, parent))) in RUNS:
-            raise ValueError(f"{member}: the children of a row or column cannot be wrapped")
+        parent, index, in_run = None, None, False
+        if len(parents) == 1:
+            parent = parents.pop()
+            in_run = (
+                parent is not None
+                and _shown_kind(json.loads(doc.element_json(scene, parent))) in RUNS
+            )
+            # A row or column keeps the slot order; a free parent keeps the painting order.
+            index = min(i for _, i in places) if in_run else max(i for _, i in places) + 1
         boxes = [e._box() for e in elements]
         left, top = min(b[0] for b in boxes), min(b[1] for b in boxes)
-        index = max(i for _, i in places) + 1
         body = json.dumps({"kind": "group", "x": 0, "y": 0, **fields})
         group = Element(self._ctx, scene, doc.insert(scene, body, name, parent, index))
         self._ctx.created.add((scene, group._id))
         self._ctx.counts["created"] += 1
         for element in elements:
             group.add(element)
-        # Starts where the elements did, whatever the parent's own place on the slide.
-        x, y, _, _ = group._box()
-        if (x, y) != (left, top):
-            group.move(left - x, top - y)
+        if not in_run:
+            # Starts where the elements did, whatever the parent's own place on the slide.
+            x, y, _, _ = group._box()
+            if (x, y) != (left, top):
+                group.move(left - x, top - y)
         return group
 
     @_labelled('Group()')

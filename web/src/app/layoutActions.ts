@@ -21,15 +21,17 @@ export function isRun(row: TreeRow | null | undefined): boolean {
   return row?.kind === "row" || row?.kind === "column";
 }
 
-/** Why the selection can't be grouped or wrapped, or `true` (contracts/ui.md "Ctrl+G menu"). */
+/** Why the selection can't be grouped or wrapped, or `true` (contracts/ui.md "Ctrl+G menu").
+ * Wrapping takes any two or more elements: children of a row or column are wrapped in their slot,
+ * elements of different parents at the top level. */
 export function canGroup(state: EditorState, wrapping: boolean): true | string {
   const { selection, tree } = state;
-  if (selection.length < 2) return "Select two or more elements in the same group.";
+  if (selection.length < 2) {
+    return wrapping ? "Select two or more elements." : "Select two or more elements in the same group.";
+  }
+  if (wrapping) return true;
   const parents = new Set(selection.map((id) => parentOf(tree, id)?.id ?? null));
   if (parents.size > 1) return "Select two or more elements in the same parent.";
-  if (wrapping && isRun(parentOf(tree, selection[0]))) {
-    return "Children of a row or column can't be wrapped.";
-  }
   return true;
 }
 

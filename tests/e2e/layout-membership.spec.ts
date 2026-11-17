@@ -72,15 +72,19 @@ test("a child dragged out leaves; dragged inside reorders; a relation shows its 
   await editor.stop();
 });
 
-test("Wrap in column is disabled across parents, with its reason", async ({ page }) => {
+test("Wrap in column works across parents, Group is disabled with its reason", async ({ page }) => {
   const editor = await launch();
   await open(page, editor);
   await run(page, "Rect(x=100, y=100); Group(Rect(x=500, y=500), Rect(x=700, y=500))");
   await selectInTree(page, "rect1", "rect2");
   await page.getByTestId("slide").focus();
   await page.keyboard.press("Control+g");
-  const item = page.getByTestId("group-menu").locator('[data-action="wrap.column"]');
-  await expect(item).toHaveAttribute("data-disabled", "");
-  await expect(item).toHaveAttribute("title", "Select two or more elements in the same parent.");
+  const menu = page.getByTestId("group-menu");
+  const group = menu.locator('[data-action="group"]');
+  await expect(group).toHaveAttribute("data-disabled", "");
+  await expect(group).toHaveAttribute("title", "Select two or more elements in the same parent.");
+  await menu.locator('[data-action="wrap.column"]').click();
+  await expect.poll(() => lastEcho(page)).toMatch(/^Column\(rect1, rect2/);
+  await expect(await value(page, "rect2.parent")).toHaveText("<group column1>");
   await editor.stop();
 });

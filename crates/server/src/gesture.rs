@@ -19,6 +19,7 @@ const CLICK_THRESHOLD: f64 = 4.0;
 const CLICK_RECT: (Coord, Coord) = (Coord::from_pixels(200), Coord::from_pixels(100));
 
 /// One element being dragged, as it was when the gesture began.
+#[derive(Clone)]
 struct MoveItem {
     id: ElementId,
     /// Its position in its parent.
@@ -168,6 +169,9 @@ pub(crate) struct Gesture {
     enclose: bool,
     /// The outline of a row or column child being dragged.
     pub(crate) ghost: Option<crate::protocol::ElementBounds>,
+    /// A Ctrl or Shift press on a selected element: it leaves the selection on release if the
+    /// pointer never moved, so a drag can still take the whole selection (feature 016, R-12).
+    deselect_on_click: Option<ElementId>,
 }
 
 impl Gesture {
@@ -193,6 +197,7 @@ impl Gesture {
             constrain: false,
             enclose: false,
             ghost: None,
+            deselect_on_click: None,
         }
     }
 }
@@ -548,6 +553,7 @@ impl Session {
     }
 
     fn select_at(&mut self, x: f64, y: f64, extend: bool) {
+        let mut deselect: Option<ElementId> = None;
         let resolved = self.resolved();
         let hit = resolved.hit_test(x, y, &*self.context).cloned();
         match hit {
@@ -583,7 +589,8 @@ impl Session {
                 };
                 let selected = inside_selection || self.selection.contains(&id);
                 if extend && selected {
-                    self.selection.retain(|s| s != &id);
+                    // Removed on release, if the pointer did not move (feature 016, R-12).
+                    deselect = Some(id);
                 } else if extend {
                     self.selection.push(id);
                 } else if !selected {
@@ -614,14 +621,18 @@ impl Session {
                     slide: current.slide_position(),
                     drop: None,
                 };
-                self.gesture = Some(Gesture::new(kind, (x, y), false));
+                let mut gesture = Gesture::new(kind, (x, y), false);
+                gesture.deselect_on_click = deselect;
+                self.gesture = Some(gesture);
                 return;
             }
             return self.refuse("pointer_down", ff2_core::OpError::PlacementInStack);
         }
         if !items.is_empty() {
             let kind = Kind::Move { items, drop: None };
-            self.gesture = Some(Gesture::new(kind, (x, y), false));
+            let mut gesture = Gesture::new(kind, (x, y), false);
+            gesture.deselect_on_click = deselect;
+            self.gesture = Some(gesture);
         }
     }
 
@@ -654,6 +665,13 @@ impl Session {
         let Some(gesture) = self.gesture.take() else {
             return;
         };
+        if !gesture.active
+            && let Some(id) = &gesture.deselect_on_click
+        {
+            self.selection.retain(|s| s != id);
+            self.publish_state();
+            return self.request_frame();
+        }
         match gesture.kind {
             Kind::DrawArrow { start, end } => {
                 if !gesture.active || gesture.ops.is_empty() {
@@ -863,30 +881,57 @@ impl Session {
                 if !gesture.active {
                     return self.request_frame();
                 }
+                // Ctrl: the copy is reordered or taken out, and the original stays (R-12).
+                let copying = gesture.snap;
+                let current = self
+                    .document
+                    .scene(&self.current_scene)
+                    .and_then(|s| s.locate(&id))
+                    .map(|(_, index)| index);
+                let moved = if copying { "_c" } else { id.as_str() };
                 let text = match drop {
                     Some(target) => {
-                        let current = self
-                            .document
-                            .scene(&self.current_scene)
-                            .and_then(|s| s.locate(&id))
-                            .map(|(_, index)| index);
-                        if current == Some(target.index) {
+                        if !copying && current == Some(target.index) {
                             return self.request_frame();
                         }
-                        format!("{group}.move_child({id}, {})", target.index)
+                        // The index counts the group without the dragged element, but with the
+                        // original still in it the copy's slot is one further past it.
+                        let index = match current {
+                            Some(at) if copying && target.index > at => target.index + 1,
+                            _ => target.index,
+                        };
+                        format!("{group}.move_child({moved}, {index})")
                     }
                     None => {
                         let (dx, dy) = (x - gesture.start.0, y - gesture.start.1);
                         let c = |v: f64| Coord::from_f64(v).unwrap_or(Coord::ZERO);
                         format!(
-                            "{group}.remove({id})\n{id}.place({}, {})",
+                            "{group}.remove({moved})\n{moved}.place({}, {})",
                             c(slide.0 + dx),
                             c(slide.1 + dy)
                         )
                     }
                 };
-                let request = self.server_request();
-                self.run_gui_command(text, request, Default::default());
+                if copying {
+                    let ids = [id.clone()];
+                    let with =
+                        |drawings| format!("_c = {}\n{text}", echo::duplicate(&ids, drawings));
+                    let count = crate::clipboard::drawing_count(self.current(), &ids);
+                    if count > 0 {
+                        self.ask_about_drawings(
+                            count,
+                            crate::clipboard::PendingCopy {
+                                copy: with(None),
+                                share: with(Some("share")),
+                            },
+                        );
+                    } else {
+                        self.run_copy_command(with(None));
+                    }
+                } else {
+                    let request = self.server_request();
+                    self.run_gui_command(text, request, Default::default());
+                }
                 self.request_frame();
             }
             Kind::Move {
@@ -897,6 +942,38 @@ impl Session {
                 // Joins the row or column: the console's `add` carries its rules (R-11).
                 self.send(ServerMessage::EditHint { text: None });
                 let ids: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();
+                if gesture.snap {
+                    // Ctrl: copies join the row or column (R-12).
+                    let lines = |drawings| {
+                        let mut text = format!("_c = {}", echo::duplicate(&ids, drawings));
+                        for k in 0..ids.len() {
+                            let copy = if ids.len() == 1 {
+                                "_c".to_string()
+                            } else {
+                                format!("_c[{k}]")
+                            };
+                            text.push_str(&format!(
+                                "\n{}.add({copy}, {})",
+                                target.group,
+                                target.index + k
+                            ));
+                        }
+                        text
+                    };
+                    let count = crate::clipboard::drawing_count(self.current(), &ids);
+                    if count > 0 {
+                        self.ask_about_drawings(
+                            count,
+                            crate::clipboard::PendingCopy {
+                                copy: lines(None),
+                                share: lines(Some("share")),
+                            },
+                        );
+                    } else {
+                        self.run_copy_command(lines(None));
+                    }
+                    return self.request_frame();
+                }
                 let text = ids
                     .iter()
                     .enumerate()
@@ -918,6 +995,26 @@ impl Session {
                         ..Default::default()
                     },
                 );
+                self.request_frame();
+            }
+            Kind::Move { items, .. } if gesture.active && gesture.snap => {
+                // Ctrl: the copies are made where the pointer was released (R-12).
+                self.send(ServerMessage::EditHint { text: None });
+                let ids: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();
+                let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
+                let (dx, dy) = (coord(x - gesture.start.0), coord(y - gesture.start.1));
+                let count = crate::clipboard::drawing_count(self.current(), &ids);
+                if count > 0 {
+                    self.ask_about_drawings(
+                        count,
+                        crate::clipboard::PendingCopy {
+                            copy: echo::duplicate_and_move(&ids, None, dx, dy),
+                            share: echo::duplicate_and_move(&ids, Some("share"), dx, dy),
+                        },
+                    );
+                } else {
+                    self.run_copy_command(echo::duplicate_and_move(&ids, None, dx, dy));
+                }
                 self.request_frame();
             }
             Kind::Move { items, .. } => {
@@ -1495,6 +1592,13 @@ impl Session {
                 };
                 if dx == 0.0 && dy == 0.0 {
                     Vec::new()
+                } else if snap {
+                    // Ctrl is held: copies follow the pointer and the originals stay (R-12).
+                    let Some(edit) = self.copy_drag_ops(items, dx, dy) else {
+                        return;
+                    };
+                    hint = edit.hint;
+                    edit.ops
                 } else {
                     let Some(edit) = self.move_ops(items, dx, dy, true) else {
                         return;
@@ -1642,7 +1746,77 @@ fn move_items(
     (items, stacked)
 }
 
+/// The op with its element ID replaced, for the ops a move makes.
+fn with_id_of(op: Op, ids: &std::collections::HashMap<ElementId, ElementId>) -> Op {
+    let map = |id: ElementId| ids.get(&id).cloned().unwrap_or(id);
+    match op {
+        Op::SetPlacement {
+            scene,
+            id,
+            placement,
+        } => Op::SetPlacement {
+            scene,
+            id: map(id),
+            placement,
+        },
+        Op::SetElementKind { scene, id, kind } => Op::SetElementKind {
+            scene,
+            id: map(id),
+            kind,
+        },
+        Op::SetTrack {
+            scene,
+            id,
+            property,
+            track,
+        } => Op::SetTrack {
+            scene,
+            id: map(id),
+            property,
+            track,
+        },
+        other => other,
+    }
+}
+
 impl Session {
+    /// The preview ops of a Ctrl+drag: copies of the items, each right after its original, moved
+    /// by the drag. The originals get no ops (feature 016, R-12).
+    fn copy_drag_ops(&self, items: &[MoveItem], dx: f64, dy: f64) -> Option<Edit> {
+        let scene = self.document.scene(&self.current_scene)?;
+        let ids: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();
+        let resolved = self.resolved_document();
+        let clip = ff2_core::copy::snapshot(scene, &ids, &resolved).ok()?;
+        let mut allocator = self.id_allocator.clone();
+        let mut next = |prefix: &str| {
+            let id = allocator.peek(scene, prefix);
+            allocator.remember(scene.id(), &id);
+            Ok(id)
+        };
+        let mut options = ff2_core::copy::CopyOptions::new(self.current_scene.clone());
+        options.keep_names = false;
+        options.drawings = ff2_core::copy::DrawingsChoice::Share;
+        options.in_place = true;
+        let made = ff2_core::copy::instantiate(&clip, scene, &mut next, &options).ok()?;
+        let mut edit = Edit::default();
+        // Later copies first, so the indices of earlier ones stay valid.
+        for (root, source) in made.roots.iter().zip(&clip.roots).rev() {
+            let (parent, index) = scene.locate(source.element.id())?;
+            edit.ops.push(Op::InsertElement {
+                scene: self.current_scene.clone(),
+                parent: parent.map(|p| p.id().clone()),
+                index: index + 1,
+                element: root.clone(),
+            });
+        }
+        let moved = self.move_ops(items, dx, dy, true)?;
+        edit.hint = moved.hint;
+        edit.moved_ms = moved.moved_ms;
+        edit.ops
+            .extend(moved.ops.into_iter().map(|op| with_id_of(op, &made.id_map)));
+        Some(edit)
+    }
+
     /// The ops for moving items by a distance on the slide. Animated positions
     /// follow the editing rules, and the rest change their placement.
     fn move_ops(&self, items: &[MoveItem], dx: f64, dy: f64, preview: bool) -> Option<Edit> {

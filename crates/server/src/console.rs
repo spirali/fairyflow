@@ -25,6 +25,8 @@ pub struct ConsoleInput {
     /// The playhead's segment position and milliseconds.
     pub playhead: (usize, f64),
     pub record: bool,
+    /// The editor clipboard as a serialized `ff2_core::copy::Clip`, when something was copied.
+    pub clipboard: Option<String>,
 }
 
 pub enum ConsoleJob {
@@ -97,6 +99,9 @@ pub struct CommandResult {
     pub open_files: Vec<(SceneId, ElementId)>,
     /// Files the command created, deleted again if it fails.
     pub created_files: Vec<PathBuf>,
+    /// A new clipboard (a serialized `Clip`) when the command copied or cut, stored only if the
+    /// command succeeds.
+    pub clipboard: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,6 +186,10 @@ pub(crate) struct GuiAfter {
     pub error_at: Option<ElementId>,
     /// Sends `tool_finished` for the element the command selected.
     pub tool: Option<crate::protocol::Tool>,
+    /// Shows what the command printed (a copy's report) as a notice.
+    pub notice_output: bool,
+    /// Echoes nothing when the command changed nothing, such as a reorder at the edge.
+    pub quiet_if_unchanged: bool,
 }
 
 #[derive(Default)]
@@ -239,6 +248,10 @@ impl Session {
             selection: self.selection.clone(),
             playhead: (self.timeline.index(), self.timeline.ms()),
             record: self.timeline.record,
+            clipboard: self
+                .clipboard
+                .as_ref()
+                .and_then(|clip| serde_json::to_string(clip).ok()),
         })
     }
 
@@ -588,6 +601,7 @@ impl Session {
         let ok = match result.status {
             CommandStatus::Ok => {
                 let summary = result.summary.clone();
+                let output = result.output.clone();
                 let ops = result.ops.clone();
                 let mut plain = result;
                 plain.summary = None;
@@ -601,8 +615,13 @@ impl Session {
                     self.skip_frame();
                 }
                 if ok {
-                    self.echo(text);
+                    if !(after.quiet_if_unchanged && ops.is_empty()) {
+                        self.echo(text);
+                    }
                     self.send(ServerMessage::PropertyApplied { request });
+                    if after.notice_output && !output.trim().is_empty() {
+                        self.notice(crate::protocol::NoticeLevel::Info, output.trim(), None);
+                    }
                     if let Some(notice) = &after.notice {
                         self.notice(
                             crate::protocol::NoticeLevel::Info,
@@ -719,6 +738,11 @@ impl Session {
             self.timeline.seek(&scene, index, ms);
             self.publish_state();
             self.request_frame();
+        }
+        if let Some(text) = &result.clipboard
+            && let Ok(clip) = serde_json::from_str(text)
+        {
+            self.clipboard = Some(clip);
         }
         if let Some(ids) = &result.selection {
             self.select(ids);

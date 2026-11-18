@@ -363,6 +363,11 @@ function handleMessage(message: ServerMessage): void {
     case "drawing_created":
       useEditor.setState({ newDrawing: null });
       break;
+    case "copy_drawings_question":
+      useEditor.setState({
+        copyDrawingsQuestion: { request: message.request, count: message.count },
+      });
+      break;
     case "confirm_program":
       useEditor.setState({
         programQuestion: {

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 86ec2b259676f5aca5a6cf0c351012b339921997195a360ed3759c3b9bab88b0 # shrinks to spec = [(2, None, 0, 0), (0, None, 0, 0), (0, None, 0, 0), (0, Some(0), 0, 0), (0, Some(3), 0, 0)], picked = [Index(15811494920322472814)], other_scene = false, target_segments = 1, into = 1, at = Index(0)

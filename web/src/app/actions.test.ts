@@ -44,3 +44,52 @@ describe("the action registry (R-14)", () => {
     expect(ran).toContain("grid");
   });
 });
+
+describe("the copy and reorder actions (feature 016)", async () => {
+  const sent: unknown[] = [];
+  vi.resetModules();
+  vi.doMock("../connection/client", () => ({ send: (message: unknown) => sent.push(message) }));
+  const { registerCopyActions } = await import("./copyActions");
+  const { useEditor } = await import("../connection/store");
+  const registry = await import("./actions");
+  registerCopyActions(useEditor.getState);
+
+  it("registers every action under its console name", () => {
+    const names = registry.actions().map((a) => a.consoleName);
+    for (const name of [
+      "duplicate()",
+      "copy()",
+      "cut()",
+      "paste()",
+      "send_forward()",
+      "send_backward()",
+      "send_to_front()",
+      "send_to_back()",
+    ]) {
+      expect(names).toContain(name);
+    }
+  });
+
+  it("needs a selection, except paste", () => {
+    useEditor.setState({ selection: [] });
+    expect(registry.runAction("duplicate")).toBe("Select one or more elements.");
+    expect(registry.runAction("send_to_front")).toBe("Select one or more elements.");
+    expect(registry.runAction("paste")).toBe(true);
+    expect(sent).toEqual([{ type: "paste" }]);
+  });
+
+  it("sends the matching message", () => {
+    sent.length = 0;
+    useEditor.setState({ selection: ["rect1"] });
+    registry.runAction("duplicate");
+    registry.runAction("cut");
+    registry.runAction("send_backward");
+    registry.runAction("send_to_front");
+    expect(sent).toEqual([
+      { type: "duplicate_selection" },
+      { type: "cut_selection" },
+      { type: "reorder_selection", step: "backward" },
+      { type: "reorder_selection", step: "front" },
+    ]);
+  });
+});

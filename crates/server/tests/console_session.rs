@@ -24,6 +24,7 @@ fn result(status: CommandStatus, ops: Vec<Op>) -> CommandResult {
         playhead: None,
         open_files: Vec::new(),
         created_files: Vec::new(),
+        clipboard: None,
     }
 }
 

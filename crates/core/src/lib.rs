@@ -3,6 +3,7 @@
 
 pub mod color;
 pub mod coord;
+pub mod copy;
 pub mod eval;
 pub mod format;
 pub mod history;

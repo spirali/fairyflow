@@ -215,6 +215,7 @@ fn finish_ok(s: &mut Session) {
             playhead: None,
             open_files: Vec::new(),
             created_files: Vec::new(),
+            clipboard: None,
         },
     )));
 }

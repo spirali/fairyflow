@@ -1561,6 +1561,11 @@ impl Element {
         }
     }
 
+    pub fn with_placement(mut self, placement: Placement) -> Element {
+        self.placement = placement;
+        self
+    }
+
     pub fn with_transform(mut self, transform: Transform) -> Element {
         self.transform = transform;
         self

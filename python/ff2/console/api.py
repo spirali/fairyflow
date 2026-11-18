@@ -1880,6 +1880,83 @@ class Element(_Anchored):
         self._ctx.touch(self._scene, self._id, "deleted")
         self._ctx.doc.remove_element(self._scene, self._id)
 
+    @_labelled(_element_label("duplicate", True))
+    def duplicate(self, drawings="copy") -> "Element":
+        """Copies the element, and everything inside it, right after itself in its parent, exactly
+        on top of it, and returns the copy. The copy is selected. Relations to elements outside the
+        copy are kept; relations among the copied elements follow the copy. A name is not copied.
+
+        For a drawing, `drawings` says what happens to its `.kra` file: `"copy"` gives the copy its
+        own file in `assets/`, `"share"` makes both use the same file.
+        """
+        member = f"{self._id}.duplicate()"
+        checks.drawings(member, "drawings", drawings)
+        return _duplicate(self._ctx, [self], drawings)[0]
+
+    @_labelled(_element_label("copy", True))
+    def copy(self) -> None:
+        """Puts the element on the editor clipboard, to `paste()` later, also in another scene. It
+        changes nothing in the document."""
+        _copy_to_clipboard(self._ctx, [self])
+
+    @_labelled(_element_label("cut", True))
+    def cut(self) -> None:
+        """Puts the element on the editor clipboard and deletes it, as `delete()` does."""
+        _cut(self._ctx, [self])
+
+    @_labelled(_element_label("copy_to", True))
+    def copy_to(self, scene, parent=None, drawings="copy") -> "Element":
+        """Copies the element into `scene`, for example `project.scenes["intro"]`, at the end of
+        `parent` (a group of that scene) or of its top level, and returns the copy. The clipboard is
+        not used. See `duplicate()` for `drawings`.
+
+        The copy keeps its place on the slide and its name where the name is free. In another scene,
+        relations to elements that were not copied become fixed positions, and keyframes in
+        segments the scene does not have are dropped; one line says what changed.
+        """
+        member = f"{self._id}.copy_to()"
+        return _copy_to(self._ctx, [self], scene, parent, drawings, member)[0]
+
+    @_labelled(_element_label("send_forward", True))
+    def send_forward(self) -> None:
+        """Moves the element one place later among its siblings, so it paints over the next one. In a
+        row or column it changes the slot. At the end it does nothing."""
+        _reorder(self._ctx, [self], "forward")
+
+    @_labelled(_element_label("send_backward", True))
+    def send_backward(self) -> None:
+        """Moves the element one place earlier among its siblings. At the start it does nothing."""
+        _reorder(self._ctx, [self], "backward")
+
+    @_labelled(_element_label("send_to_front", True))
+    def send_to_front(self) -> None:
+        """Makes the element the last child of its parent, so it paints over its siblings."""
+        _reorder(self._ctx, [self], "front")
+
+    @_labelled(_element_label("send_to_back", True))
+    def send_to_back(self) -> None:
+        """Makes the element the first child of its parent, so its siblings paint over it."""
+        _reorder(self._ctx, [self], "back")
+
+    @property
+    def index(self) -> int:
+        """The element's position among its siblings, from 0. Later elements paint on top, and in a
+        row or column it is the slot. Setting it moves the element, as `move_child()` does."""
+        return self._ctx.doc.locate(self._scene, self._id)[1]
+
+    @index.setter
+    @_labelled(_element_label("index", False))
+    def index(self, value) -> None:
+        member = f"{self._id}.index"
+        checks.integer(member, None, value)
+        parent, current = self._ctx.doc.locate(self._scene, self._id)
+        count = len(_siblings(self._ctx, self._scene, parent))
+        if not 0 <= value < count:
+            raise ValueError(f"{member}: must be 0\u2013{count - 1}, not {value}")
+        if value != current:
+            self._ctx.doc.reparent(self._scene, self._id, parent, value)
+            self._ctx.touch(self._scene, self._id, "moved")
+
     @_labelled(_element_label("center_on_slide", True))
     def center_on_slide(self, keep=False) -> None:
         """Moves the element to the middle of the slide.
@@ -2532,6 +2609,49 @@ class Collection:
         for element in self._elements:
             element.delete()
 
+    def duplicate(self, drawings="copy") -> "Collection":
+        """Copies every element right after itself, as `Element.duplicate()` does, and returns the
+        copies. Relations among the elements follow their copies, and the copies are selected."""
+        checks.drawings("Collection.duplicate()", "drawings", drawings)
+        return Collection(_duplicate(self._ctx, self._elements, drawings), self._ctx)
+
+    @_labelled("Collection.copy()")
+    def copy(self) -> None:
+        """Puts the elements on the editor clipboard, as `Element.copy()` does."""
+        _copy_to_clipboard(self._ctx, self._elements)
+
+    @_labelled("Collection.cut()")
+    def cut(self) -> None:
+        """Puts the elements on the editor clipboard and deletes them."""
+        _cut(self._ctx, self._elements)
+
+    @_labelled("Collection.copy_to()")
+    def copy_to(self, scene, parent=None, drawings="copy") -> "Collection":
+        """Copies the elements into `scene`, as `Element.copy_to()` does, and returns the copies."""
+        copies = _copy_to(self._ctx, self._elements, scene, parent, drawings, "Collection.copy_to()")
+        return Collection(copies, self._ctx)
+
+    @_labelled("Collection.send_forward()")
+    def send_forward(self) -> None:
+        """Moves each element one place later among its siblings. Elements already last stay put
+        without blocking the others, and the elements keep their order."""
+        _reorder(self._ctx, self._elements, "forward")
+
+    @_labelled("Collection.send_backward()")
+    def send_backward(self) -> None:
+        """Moves each element one place earlier among its siblings."""
+        _reorder(self._ctx, self._elements, "backward")
+
+    @_labelled("Collection.send_to_front()")
+    def send_to_front(self) -> None:
+        """Moves each element to the end of its parent, keeping their order."""
+        _reorder(self._ctx, self._elements, "front")
+
+    @_labelled("Collection.send_to_back()")
+    def send_to_back(self) -> None:
+        """Moves each element to the start of its parent, keeping their order."""
+        _reorder(self._ctx, self._elements, "back")
+
     @_labelled("Collection.key()")
     def key(self, *names, **options) -> None:
         """Sets the same keyframes on every element. Takes the arguments of `Element.key()`, so
@@ -2785,6 +2905,138 @@ class Collection:
         return f"<{count} element{'' if count == 1 else 's'}: {shown}{more}>"
 
 
+def _siblings(ctx: Context, scene: str, parent: str | None) -> list[str]:
+    """The IDs of the children of `parent`, or of the scene's top level, in order."""
+    return ctx.doc.element_ids(scene) if parent is None else ctx.doc.children(scene, parent)
+
+
+def _one_scene(member: str, elements: list) -> str:
+    scenes = {e._scene for e in elements}
+    if len(scenes) != 1:
+        raise ValueError(f"{member}: the elements must all be in one scene")
+    return scenes.pop()
+
+
+def _made(ctx: Context, scene: str, ids: list[str], report: str) -> list[Element]:
+    """Records, selects and reports the copies just inserted into `scene`."""
+    copies = [Element(ctx, scene, copy_id) for copy_id in ids]
+    for copy in copies:
+        ctx.created.add((scene, copy._id))
+        ctx.counts["created"] += 1
+    if scene == ctx.doc.current_scene():
+        ctx.selection = [(scene, copy._id) for copy in copies]
+    if report:
+        print(report)
+    return copies
+
+
+def _duplicate(ctx: Context, elements: list[Element], drawings: str) -> list[Element]:
+    """Copies elements in place. One snapshot of the whole set, so relations among the elements
+    follow their copies."""
+    if not elements:
+        return []
+    scene = _one_scene("duplicate()", elements)
+    clip = ctx.doc.copy_snapshot(scene, [e._id for e in elements])
+    ids, report = ctx.doc.instantiate_into(scene, clip, None, None, drawings, False, True)
+    return _made(ctx, scene, ids, report)
+
+
+def _copy_to_clipboard(ctx: Context, elements: list[Element]) -> None:
+    scene = _one_scene("copy()", elements) if elements else ctx.doc.current_scene()
+    ctx.doc.set_clipboard(ctx.doc.copy_snapshot(scene, [e._id for e in elements]))
+
+
+def _cut(ctx: Context, elements: list[Element]) -> None:
+    scene = _one_scene("cut()", elements) if elements else ctx.doc.current_scene()
+    clip = ctx.doc.copy_snapshot(scene, [e._id for e in elements])
+    for root in json.loads(clip)["roots"]:
+        Element(ctx, scene, root["element"]["id"]).delete()
+    ctx.doc.set_clipboard(clip)
+
+
+def _copy_to(ctx: Context, elements: list[Element], scene, parent, drawings, member: str):
+    if not isinstance(scene, SceneRef):
+        raise checks.wrong_type(member, "scene", "a scene, such as project.scenes[\"intro\"]", scene)
+    checks.drawings(member, "drawings", drawings)
+    if parent is not None:
+        checks.element_of(member, "parent", parent, Element)
+        if parent._scene != scene._id or parent.kind != "group":
+            raise ValueError(f'{member}: parent must be a group in scene "{scene.name}"')
+    if not elements:
+        return []
+    source = _one_scene(member, elements)
+    clip = ctx.doc.copy_snapshot(source, [e._id for e in elements])
+    parent_id = None if parent is None else parent._id
+    ids, report = ctx.doc.instantiate_into(scene._id, clip, parent_id, None, drawings, True)
+    return _made(ctx, scene._id, ids, report)
+
+
+def _reordered(order: list[str], chosen: set[str], step: str) -> list[str]:
+    """`order` after moving `chosen` as a block: one place, or to an end. Those already at the
+    edge stay, without blocking the rest."""
+    result = list(order)
+    if step == "forward":
+        for i in range(len(result) - 2, -1, -1):
+            if result[i] in chosen and result[i + 1] not in chosen:
+                result[i], result[i + 1] = result[i + 1], result[i]
+    elif step == "backward":
+        for i in range(1, len(result)):
+            if result[i] in chosen and result[i - 1] not in chosen:
+                result[i], result[i - 1] = result[i - 1], result[i]
+    elif step == "front":
+        result = [x for x in order if x not in chosen] + [x for x in order if x in chosen]
+    else:
+        result = [x for x in order if x in chosen] + [x for x in order if x not in chosen]
+    return result
+
+
+def _reorder(ctx: Context, elements: list[Element], step: str) -> None:
+    """Moves elements within their own parents; nothing moves if nothing would change."""
+    groups: dict[tuple[str, str | None], set[str]] = {}
+    for element in elements:
+        parent, _ = ctx.doc.locate(element._scene, element._id)
+        groups.setdefault((element._scene, parent), set()).add(element._id)
+    for (scene, parent), chosen in groups.items():
+        current = _siblings(ctx, scene, parent)
+        wanted = _reordered(current, chosen, step)
+        for position, wanted_id in enumerate(wanted):
+            if current[position] == wanted_id:
+                continue
+            ctx.doc.reparent(scene, wanted_id, parent, position)
+            current.remove(wanted_id)
+            current.insert(position, wanted_id)
+            if wanted_id in chosen:
+                ctx.touch(scene, wanted_id, "moved")
+
+
+def _paste_function(ctx: Context):
+    def paste(drawings="copy") -> Collection:
+        """Pastes the editor clipboard (from `copy()`, `cut()` or Ctrl+C) into the current scene
+        and returns the copies, which are selected. They go at the end of the selected group, or
+        after the last selected element, or at the end of the scene when nothing is selected, at the
+        same positions as the originals. See `Element.duplicate()` for `drawings`.
+        """
+        checks.drawings("paste()", "drawings", drawings)
+        clip = ctx.doc.clipboard()
+        if clip is None:
+            raise ValueError("paste(): the clipboard is empty")
+        scene = ctx.doc.current_scene()
+        chosen = ctx.selection if ctx.selection is not None else [(scene, i) for i in ctx.doc.selection()]
+        selected = [element for owner, element in chosen if owner == scene]
+        parent = index = None
+        if len(selected) == 1 and Element(ctx, scene, selected[0]).kind == "group":
+            parent = selected[0]
+        elif selected:
+            order = ctx.doc.all_element_ids(scene)
+            last = max(selected, key=order.index)
+            parent, at = ctx.doc.locate(scene, last)
+            index = at + 1
+        ids, report = ctx.doc.instantiate_into(scene, clip, parent, index, drawings, True)
+        return Collection(_made(ctx, scene, ids, report), ctx)
+
+    return paste
+
+
 class SceneRef:
     """A scene: `scene` is the current one, and `project.scenes` lists them all.
 
@@ -2868,6 +3120,30 @@ class SceneRef:
         """Every element at the top of the scene, in painting order."""
         ids = self._ctx.doc.element_ids(self._id)
         return Collection((Element(self._ctx, self._id, e) for e in ids), self._ctx)
+
+    @_labelled("scene.add()")
+    def add(self, element, index=None) -> None:
+        """Moves `element` of this scene to the top level, at the end or at position `index` from 0.
+        It keeps its place on the slide and its current pixel size, as when it leaves a group with
+        `remove()`. An element already at the top level just moves to `index`.
+        """
+        member = "scene.add()"
+        checks.element_of(member, "element", element, Element)
+        if element._scene != self._id:
+            raise ValueError(f"{member}: element must be in this scene")
+        doc = self._ctx.doc
+        parent, _ = doc.locate(self._id, element._id)
+        if index is not None:
+            checks.index(member, "index", index, len(doc.element_ids(self._id)), allow_end=parent is not None)
+        if parent is None:
+            if index is not None:
+                element.index = index
+            return
+        position = doc.position(self._id, element._id)
+        _freeze_size(element)
+        doc.reparent(self._id, element._id, None, index)
+        element.place(*position)
+        self._ctx.touch(self._id, element._id, "moved")
 
     @property
     def all_elements(self) -> Collection:
@@ -3555,6 +3831,7 @@ def bindings(ctx: Context) -> dict:
         "slide": Slide(ctx),
         "playhead": Playhead(ctx),
         "cue": _cue_function(ctx),
+        "paste": _paste_function(ctx),
         "grid": scene.grid,
         "Node": Node,
         "Collection": Collection,

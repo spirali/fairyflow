@@ -2,6 +2,7 @@
 
 pub mod assets;
 mod autosave;
+mod clipboard;
 pub mod console;
 pub mod drawing;
 mod echo;

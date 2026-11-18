@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { send } from "../connection/client";
+import type { ReorderStep } from "../connection/generated/ReorderStep";
 import type { Tool } from "../connection/generated/Tool";
 import { useEditor } from "../connection/store";
 import { addScene, duplicateScene } from "../scenes/commands";
@@ -14,6 +15,20 @@ function isTyping(target: EventTarget | null): boolean {
       target.tagName === "SELECT" ||
       target.isContentEditable)
   );
+}
+
+/** Whether the canvas or the element tree has the focus, where copy and reorder keys apply. */
+function onElements(): boolean {
+  const { focusArea } = useEditor.getState();
+  return focusArea === "canvas" || focusArea === "tree";
+}
+
+/** Ctrl+D: duplicates the selected elements, or the scene when the scene list has the focus or
+ * nothing is selected (feature 016, FR-010). */
+function duplicateFocused(): void {
+  const { selection, currentScene } = useEditor.getState();
+  if (onElements() && selection.length > 0) send({ type: "duplicate_selection" });
+  else duplicateScene(currentScene);
 }
 
 function deleteFocused(): void {
@@ -72,6 +87,19 @@ function escapeKey(): boolean {
   return false;
 }
 
+/** Whether Ctrl+C or Ctrl+X should copy the text the author selected on the page instead. */
+function hasTextSelection(): boolean {
+  return (window.getSelection()?.toString() ?? "") !== "";
+}
+
+/** Ctrl+[ and Ctrl+] move the selection in painting order. The physical key is matched, so they
+ * work on layouts where the brackets need AltGr, and Shift does not turn them into braces. */
+function reorderStep(event: KeyboardEvent): ReorderStep | null {
+  if (event.code === "BracketRight") return event.shiftKey ? "front" : "forward";
+  if (event.code === "BracketLeft") return event.shiftKey ? "back" : "backward";
+  return null;
+}
+
 const TOOL_KEYS: Record<string, Tool> = {
   v: "select",
   n: "node",
@@ -115,7 +143,20 @@ export function useShortcuts(): void {
       if (control && key === "z") send({ type: event.shiftKey ? "redo" : "undo" });
       else if (control && key === "n") addScene();
       else if (control && event.shiftKey && key === "d") duplicateScene(editor.currentScene, true);
-      else if (control && key === "d") duplicateScene(editor.currentScene);
+      else if (control && key === "d") duplicateFocused();
+      else if (control && !event.altKey && reorderStep(event) && onElements()) {
+        send({ type: "reorder_selection", step: reorderStep(event) as ReorderStep });
+      } else if (
+        control &&
+        !event.altKey &&
+        (key === "c" || key === "x" || key === "v") &&
+        onElements() &&
+        !(key !== "v" && hasTextSelection())
+      ) {
+        if (key === "c") send({ type: "copy_selection" });
+        else if (key === "x") send({ type: "cut_selection" });
+        else send({ type: "paste" });
+      }
       else if (event.altKey && key === "arrowup" && editor.focusArea === "scenes")
         moveCurrentScene(-1);
       else if (event.altKey && key === "arrowdown" && editor.focusArea === "scenes")

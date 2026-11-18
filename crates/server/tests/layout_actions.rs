@@ -47,6 +47,7 @@ pub fn finish(session: &mut Session, status: CommandStatus, ops: Vec<Op>, error:
         playhead: None,
         open_files: Vec::new(),
         created_files: Vec::new(),
+        clipboard: None,
     })));
 }
 

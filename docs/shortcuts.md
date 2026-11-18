@@ -22,7 +22,12 @@ icon: lucide/keyboard
 | Ctrl+K | Commands: the tools and layout actions by their console names |
 | Delete | Delete the selection, or the scene when the scene list is focused. In the node tool, delete the selected nodes |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
-| Ctrl+D | Duplicate the scene |
+| Ctrl+D | Duplicate the selected elements; with the scene list focused or nothing selected, duplicate the scene |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste the selected elements, within or between scenes |
+| Ctrl while dragging selected elements | Drag copies and leave the originals in place |
+| Ctrl+], Ctrl+[ | Send the selection forward or backward in painting order (the physical bracket keys) |
+| Ctrl+Shift+], Ctrl+Shift+[ | Send the selection to the front, or to the back |
+| Drag a row in the element tree | Reorder it: between rows, onto a group, or out of a group |
 | F2 | Rename the selected scene or element |
 | Alt+Up, Alt+Down | Move the scene |
 | Esc | Cancel a drag, or go back to the select tool. With the pen, finish the path open. In the node tool, go back to the select tool. While picking a relation's target, stop picking. In a new text or code element, keep what was typed |

@@ -185,6 +185,8 @@ pub enum OpError {
     NotPreviewable,
     #[error("the document cannot be changed while prologue.py loads")]
     ReadOnly,
+    #[error("there is nothing to copy")]
+    NothingToCopy,
 }
 
 impl Op {

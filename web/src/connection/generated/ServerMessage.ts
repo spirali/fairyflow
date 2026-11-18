@@ -38,7 +38,7 @@ part: string | null, } | { "type": "properties", view: PanelView, } | { "type": 
 /**
  * A new element that is not in the document until the editor closes.
  */
-pending: boolean, } | { "type": "editor_error", problem: EditorProblem | null, } | { "type": "editor_closed" } | { "type": "file_status", files: Array<FileStatusRow>, } | { "type": "problems", items: Array<Problem>, } | { "type": "confirm_program", request: number, id: string | null, extension: string, program: Array<string>, origin: ConfirmOrigin, 
+pending: boolean, } | { "type": "editor_error", problem: EditorProblem | null, } | { "type": "editor_closed" } | { "type": "file_status", files: Array<FileStatusRow>, } | { "type": "problems", items: Array<Problem>, } | { "type": "copy_drawings_question", request: number, count: number, } | { "type": "confirm_program", request: number, id: string | null, extension: string, program: Array<string>, origin: ConfirmOrigin, 
 /**
  * Where the element is on the slide, when asked from the canvas.
  */

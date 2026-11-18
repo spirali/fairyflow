@@ -44,13 +44,23 @@ METHODS = {
     "distribute_v",
     "center_on_slide",
     "arrange_grid",
+    "duplicate",
+    "copy",
+    "cut",
+    "copy_to",
+    "send_forward",
+    "send_backward",
+    "send_to_front",
+    "send_to_back",
 }
 # `Image` is left out: decoding a file is one long native call that cannot be stopped.
 # `Drawing` and `edit` are left out because they act outside the editor.
 CONSTRUCTORS = {
     "Rect", "Ellipse", "Line", "Text", "Code", "Group", "Row", "Column", "Col", "grid", "cue",
+    "paste",
 }
 SETTABLE = {
+    "index",
     "x",
     "y",
     "w",

@@ -34,6 +34,9 @@ pub struct ConsoleDocument {
     playhead: (usize, f64),
     start_playhead: (usize, f64),
     record: bool,
+    /// The editor clipboard as the command starts, and the one it sets, as `Clip` JSON.
+    clipboard_in: Option<String>,
+    clipboard_out: Option<String>,
 }
 
 fn py_error(error: OpError) -> PyErr {
@@ -151,55 +154,6 @@ fn part(tag: Option<String>, lines: Option<(u32, u32)>) -> PyResult<Part> {
     }
 }
 
-/// Gives every element of a copied tree a fresh ID, keeping relations inside it.
-fn assign_fresh_ids(
-    value: &mut Value,
-    ids: &mut impl FnMut(&str) -> PyResult<String>,
-) -> PyResult<()> {
-    let mapping = &mut HashMap::new();
-    fn visit(
-        value: &mut Value,
-        ids: &mut impl FnMut(&str) -> PyResult<String>,
-        mapping: &mut HashMap<String, String>,
-    ) -> PyResult<()> {
-        let object = value.as_object_mut().expect("elements are objects");
-        object.remove("name");
-        let old = object["id"].as_str().expect("IDs are text").to_string();
-        let prefix = ElementId::parse(&old)
-            .map_err(value_error)?
-            .prefix()
-            .to_string();
-        let fresh = ids(&prefix)?;
-        mapping.insert(old, fresh.clone());
-        object.insert("id".to_string(), Value::String(fresh));
-        if let Some(Value::Array(children)) = object.get_mut("children") {
-            for child in children {
-                visit(child, ids, mapping)?;
-            }
-        }
-        Ok(())
-    }
-    fn remap(value: &mut Value, mapping: &HashMap<String, String>) {
-        let object = value.as_object_mut().expect("elements are objects");
-        if let Some(Value::Object(at)) = object.get_mut("at")
-            && let Some(fresh) = at
-                .get("ref")
-                .and_then(Value::as_str)
-                .and_then(|r| mapping.get(r))
-        {
-            at.insert("ref".to_string(), Value::String(fresh.clone()));
-        }
-        if let Some(Value::Array(children)) = object.get_mut("children") {
-            for child in children {
-                remap(child, mapping);
-            }
-        }
-    }
-    visit(value, ids, mapping)?;
-    remap(value, mapping);
-    Ok(())
-}
-
 impl ConsoleDocument {
     pub fn new(
         document: Document,
@@ -222,12 +176,25 @@ impl ConsoleDocument {
             playhead,
             start_playhead: playhead,
             record,
+            clipboard_in: None,
+            clipboard_out: None,
         }
     }
 
     /// The files the command created.
     pub fn take_created(&mut self) -> Vec<std::path::PathBuf> {
         std::mem::take(&mut self.created)
+    }
+
+    /// Gives the command the editor clipboard as it is when the command starts.
+    pub fn with_clipboard(mut self, clipboard: Option<String>) -> ConsoleDocument {
+        self.clipboard_in = clipboard;
+        self
+    }
+
+    /// The clipboard the command set, if it set one.
+    pub fn take_clipboard_out(&mut self) -> Option<String> {
+        self.clipboard_out.take()
     }
 
     /// The image elements the command asked to open.
@@ -559,6 +526,18 @@ impl ConsoleDocument {
 
 #[pymethods]
 impl ConsoleDocument {
+    /// The editor clipboard as `Clip` JSON: what this command copied, else what was there.
+    fn clipboard(&self) -> Option<String> {
+        self.clipboard_out
+            .clone()
+            .or_else(|| self.clipboard_in.clone())
+    }
+
+    /// Replaces the editor clipboard when the command succeeds.
+    fn set_clipboard(&mut self, clip: String) {
+        self.clipboard_out = Some(clip);
+    }
+
     fn current_scene(&self) -> String {
         self.current.to_string()
     }
@@ -826,24 +805,148 @@ impl ConsoleDocument {
         Ok(id.to_string())
     }
 
-    /// Copies an element next to the original and returns the copy's ID.
+    /// Copies an element next to the original, sharing its drawing files, and returns the copy's
+    /// ID.
     fn duplicate_element(&mut self, scene: &str, id: &str) -> PyResult<String> {
-        let source = self.find(scene, id)?;
-        let mut value = serde_json::to_value(source).map_err(value_error)?;
-        let (parent, index) = self.locate(scene, id)?;
-        let scene = scene_id(scene)?;
-        let mut ids = |prefix: &str| -> PyResult<String> {
-            self.working
-                .next_element_id(&scene, prefix)
-                .map(|id| id.to_string())
-                .map_err(py_error)
-        };
-        assign_fresh_ids(&mut value, &mut ids)?;
-        let element: Element = serde_json::from_value(value).map_err(value_error)?;
-        let fresh = element.id().to_string();
+        let clip = self.copy_snapshot(scene, vec![id.to_string()])?;
+        let (ids, _) = self.instantiate_into(scene, &clip, None, None, "share", false, true)?;
+        Ok(ids.into_iter().next().expect("one root gives one copy"))
+    }
+
+    /// A snapshot of the elements `ids` as a clip, in JSON. Roots inside other roots are dropped.
+    fn copy_snapshot(&self, scene: &str, ids: Vec<String>) -> PyResult<String> {
+        let scene_value = scene_id(scene)?;
+        let ids = ids
+            .iter()
+            .map(|id| element_id(id))
+            .collect::<PyResult<Vec<_>>>()?;
+        let resolved = self.resolved(&scene_value)?;
+        let clip = ff2_core::copy::snapshot(self.scene(&scene_value)?, &ids, &*resolved)
+            .map_err(py_error)?;
+        serde_json::to_string(&clip).map_err(value_error)
+    }
+
+    /// Inserts the copies of a clip into `scene` and returns their IDs and the report text.
+    /// They go at `index` and after it in `parent` (the end of `parent`, or of the top level,
+    /// without `index`). With `after_source` each goes right after its own source instead, in
+    /// the source's parent, and `parent` and `index` are ignored. `drawings` is "copy" or
+    /// "share".
+    #[pyo3(signature = (scene, clip, parent=None, index=None, drawings="copy", keep_names=true, after_source=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn instantiate_into(
+        &mut self,
+        scene: &str,
+        clip: &str,
+        parent: Option<String>,
+        index: Option<usize>,
+        drawings: &str,
+        keep_names: bool,
+        after_source: bool,
+    ) -> PyResult<(Vec<String>, String)> {
+        use ff2_core::copy::{CopyOptions, DrawingsChoice};
+        let clip: ff2_core::copy::Clip = serde_json::from_str(clip).map_err(value_error)?;
+        let scene_value = scene_id(scene)?;
         let parent = parent.as_deref().map(element_id).transpose()?;
-        self.insert_at(&scene, parent, Some(index + 1), element)?;
-        Ok(fresh)
+        let drawings = match drawings {
+            "copy" => DrawingsChoice::Copy,
+            "share" => DrawingsChoice::Share,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "drawings must be \"copy\" or \"share\", not {other:?}"
+                )));
+            }
+        };
+        let target = self.scene(&scene_value)?.clone();
+        let mut options = CopyOptions::new(scene_value.clone());
+        options.drawings = drawings;
+        options.keep_names = keep_names;
+        options.in_place = after_source;
+        if !after_source && let Some(parent) = &parent {
+            let element = target
+                .element(parent)
+                .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {parent}")))?;
+            if !element.kind().can_have_children() {
+                return Err(py_error(OpError::CannotHaveChildren(
+                    element.kind().name().to_string(),
+                )));
+            }
+            let resolved = self.resolved(&scene_value)?;
+            options.parent_origin = resolved
+                .get(parent)
+                .map_or((0.0, 0.0), |e| e.transform.apply(0.0, 0.0));
+            options.parent = Some(parent.clone());
+        }
+        let working = &mut self.working;
+        let mut next = |prefix: &str| working.next_element_id(&scene_value, prefix);
+        let mut made =
+            ff2_core::copy::instantiate(&clip, &target, &mut next, &options).map_err(py_error)?;
+        if !made.drawing_paths.is_empty() {
+            let mut copies = Vec::new();
+            for path in &made.drawing_paths {
+                copies.push(self.copy_drawing_file(path)?);
+            }
+            ff2_core::copy::rewrite_drawing_paths(&mut made.roots, &copies);
+        }
+        let ids: Vec<String> = made.roots.iter().map(|r| r.id().to_string()).collect();
+        for (offset, element) in made.roots.into_iter().enumerate() {
+            if after_source {
+                let source = clip.roots[offset].element.id().clone();
+                let (source_parent, source_index) = self
+                    .scene(&scene_value)?
+                    .locate(&source)
+                    .map(|(p, i)| (p.map(|p| p.id().clone()), i))
+                    .ok_or_else(|| {
+                        PyLookupError::new_err(format!("no element with ID {source}"))
+                    })?;
+                self.insert_at(&scene_value, source_parent, Some(source_index + 1), element)?;
+            } else {
+                let at = index.map(|i| i + offset);
+                self.insert_at(&scene_value, parent.clone(), at, element)?;
+            }
+        }
+        Ok((ids, made.report.to_string()))
+    }
+
+    /// Copies a drawing's `.kra` file to the first free `name2.kra`, `name3.kra`, ... beside it,
+    /// and returns the new project path. A command that fails removes the copy.
+    fn copy_drawing_file(&mut self, path: &str) -> PyResult<String> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let source = ff2_raster::image_cache::image_file(&self.context, path);
+        if !source.is_file() {
+            return Err(PyValueError::new_err(format!("{path} does not exist")));
+        }
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((name, "kra"));
+        let base = match stem.trim_end_matches(|c: char| c.is_ascii_digit()) {
+            "" => stem,
+            trimmed => trimmed,
+        };
+        let temporary = source.with_file_name(format!(
+            ".copy-{}-{}.{extension}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::copy(&source, &temporary).map_err(|e| {
+            pyo3::exceptions::PyOSError::new_err(format!("could not copy {path}: {e}"))
+        })?;
+        let claimed = ff2_server::assets::claim_first_free(
+            &self.context,
+            |n| {
+                let file = format!("{base}{}.{extension}", n + 1);
+                if folder.is_empty() {
+                    file
+                } else {
+                    format!("{folder}/{file}")
+                }
+            },
+            &temporary,
+        );
+        let _ = std::fs::remove_file(&temporary);
+        let created = claimed.map_err(pyo3::exceptions::PyOSError::new_err)?;
+        self.created
+            .push(ff2_raster::image_cache::image_file(&self.context, &created));
+        Ok(created)
     }
 
     #[pyo3(signature = (scene, id, parent=None, index=None))]

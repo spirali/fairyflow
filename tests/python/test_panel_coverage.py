@@ -48,6 +48,9 @@ ANCHORS = {"left", "right", "top", "bottom", "center", "top_left", "top_right", 
 OUT_OF_SCOPE = {
     # Nodes and an arrow's bend are edited on the canvas (feature 008; clarification 1).
     "shape",
+    # The order among siblings is changed by dragging in the element tree and by Ctrl+] / Ctrl+[
+    # (feature 016), not by a number in the panel.
+    "index",
 }
 
 

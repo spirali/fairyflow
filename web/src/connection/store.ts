@@ -90,6 +90,12 @@ export interface ProgramQuestion {
   bounds: ElementBounds | null;
 }
 
+/** A question whether the copies of drawings get their own `.kra` files (feature 016). */
+export interface CopyDrawingsQuestionState {
+  request: number;
+  count: number;
+}
+
 /** A relation popover waiting for a canvas or tree click to pick its reference. */
 export interface PickRequest {
   /** Receives the picked reference as a console expression, such as `box1` or `code1.line(3)`. */
@@ -222,6 +228,7 @@ export interface EditorState {
   problems: Problem[];
   elementMessage: ElementMessage | null;
   programQuestion: ProgramQuestion | null;
+  copyDrawingsQuestion: CopyDrawingsQuestionState | null;
   /** The New drawing dialog: closed, open, or waiting for the server, with its refusal. */
   newDrawing: { pending: boolean; error: string | null } | null;
   /** What the properties panel shows, from the server. */
@@ -349,6 +356,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   problems: [],
   elementMessage: null,
   programQuestion: null,
+  copyDrawingsQuestion: null,
   newDrawing: null,
   panel: null,
   panelTab: null,

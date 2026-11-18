@@ -78,7 +78,8 @@ impl PythonBackend {
                 input.context,
                 input.playhead,
                 input.record,
-            ),
+            )
+            .with_clipboard(input.clipboard),
         )
     }
 
@@ -121,6 +122,7 @@ impl PythonBackend {
                 decoded.playhead = document.borrow().moved_playhead();
                 decoded.open_files = document.borrow_mut().take_edits();
                 decoded.created_files = created_files;
+                decoded.clipboard = document.borrow_mut().take_clipboard_out();
                 decoded
             }
             Err(error) => {
@@ -243,6 +245,7 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         playhead: None,
         open_files: Vec::new(),
         created_files: Vec::new(),
+        clipboard: None,
     }
 }
 
@@ -285,6 +288,7 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
         playhead: None,
         open_files: Vec::new(),
         created_files: Vec::new(),
+        clipboard: None,
     })
 }
 

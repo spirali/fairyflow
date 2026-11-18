@@ -104,6 +104,10 @@ pub struct Session {
     pub(crate) tool_session: u32,
     /// Work waiting to run off the session's thread (previews, image checks, imports).
     pub(crate) background: Vec<crate::assets::BackgroundJob>,
+    /// The last copy or cut: lives as long as the editor and is never saved (feature 016).
+    pub(crate) clipboard: Option<ff2_core::copy::Clip>,
+    /// A duplicate, paste or Ctrl+drag waiting for the answer about drawing files.
+    pub(crate) pending_copy: Option<(u32, crate::clipboard::PendingCopy)>,
 }
 
 /// Whether the canvas may use the system's fonts. `FF2_SYSTEM_FONTS=0` limits
@@ -259,6 +263,8 @@ impl Session {
             next_server_request: 0,
             tool_session: 0,
             background: Vec::new(),
+            clipboard: None,
+            pending_copy: None,
         };
         (session, unresolved)
     }
@@ -408,6 +414,17 @@ impl Session {
             } => self.pointer_up(x, y, snap, constrain, alt),
             ClientMessage::CancelGesture => self.cancel_gesture(),
             ClientMessage::Select { ids } => self.select(&ids),
+            ClientMessage::CopySelection => self.copy_selection(),
+            ClientMessage::CutSelection => self.cut_selection(),
+            ClientMessage::Paste => self.paste(),
+            ClientMessage::DuplicateSelection => self.duplicate_selection(),
+            ClientMessage::ReorderSelection { step } => self.reorder_selection(step),
+            ClientMessage::MoveElements { ids, parent, index } => {
+                self.move_elements(ids, parent, index as usize)
+            }
+            ClientMessage::CopyDrawingsAnswer { request, choice } => {
+                self.copy_drawings_answer(request, choice)
+            }
             ClientMessage::DeleteSelection => self.delete_selection(),
             ClientMessage::RenameElement { id, name } => self.rename_element(&id, name),
             ClientMessage::OpenScene { id } => self.open_scene(&id),
@@ -1277,6 +1294,11 @@ fn stops_playback(message: &ClientMessage) -> bool {
 fn editing_request(message: &ClientMessage) -> Option<&'static str> {
     Some(match message {
         ClientMessage::DeleteSelection => "delete_selection",
+        ClientMessage::CutSelection => "cut_selection",
+        ClientMessage::Paste => "paste",
+        ClientMessage::DuplicateSelection => "duplicate_selection",
+        ClientMessage::ReorderSelection { .. } => "reorder_selection",
+        ClientMessage::MoveElements { .. } => "move_elements",
         ClientMessage::PlaceImages { .. } => "place_images",
         ClientMessage::RenameElement { .. } => "rename_element",
         ClientMessage::AddScene => "add_scene",

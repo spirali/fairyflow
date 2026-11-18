@@ -5,6 +5,7 @@ import { openProjectFile } from "./ProjectFileEditor";
 import { FileCodeIcon, GearSixIcon } from "@phosphor-icons/react";
 import { TOOLS } from "./ToolBar";
 import { registerKeyActions } from "../timeline/keyActions";
+import { registerCopyActions } from "./copyActions";
 
 /** The actions feature 010 adds to the palette. Stories add more here. */
 export function registerActions(): void {
@@ -38,4 +39,5 @@ export function registerActions(): void {
   });
   registerLayoutActions(useEditor.getState);
   registerKeyActions();
+  registerCopyActions(useEditor.getState);
 }

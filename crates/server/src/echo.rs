@@ -14,6 +14,38 @@ pub fn target(ids: &[ElementId]) -> String {
     }
 }
 
+/// `rect1.duplicate()`, or the selection's, with the answer about drawing files when one was
+/// given ("share"; "copy" is the default and is not written).
+pub fn duplicate(ids: &[ElementId], drawings: Option<&str>) -> String {
+    match drawings {
+        Some(choice) => format!("{}.duplicate(drawings=\"{choice}\")", target(ids)),
+        None => format!("{}.duplicate()", target(ids)),
+    }
+}
+
+/// What Ctrl+drag of the selection echoes: the copies, moved by the drag.
+pub fn duplicate_and_move(
+    ids: &[ElementId],
+    drawings: Option<&str>,
+    dx: Coord,
+    dy: Coord,
+) -> String {
+    format!("{}.move({dx}, {dy})", duplicate(ids, drawings))
+}
+
+/// `paste()`, with the answer about drawing files when one was given.
+pub fn paste(drawings: Option<&str>) -> String {
+    match drawings {
+        Some(choice) => format!("paste(drawings=\"{choice}\")"),
+        None => "paste()".to_string(),
+    }
+}
+
+/// `rect1.send_forward()` and its three siblings, on one element or the selection.
+pub fn reorder(ids: &[ElementId], member: &str) -> String {
+    format!("{}.{member}()", target(ids))
+}
+
 pub fn move_elements(ids: &[ElementId], dx: Coord, dy: Coord) -> String {
     format!("{}.move({dx}, {dy})", target(ids))
 }
@@ -541,5 +573,37 @@ mod group_tests {
         assert_eq!(group(None, &ids), "Group(rect1, text2)");
         assert_eq!(group(Some(Direction::Row), &ids), "Row(rect1, text2)");
         assert_eq!(group(Some(Direction::Column), &ids), "Column(rect1, text2)");
+    }
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+
+    fn coord(v: f64) -> Coord {
+        Coord::from_f64(v).unwrap()
+    }
+
+    #[test]
+    fn a_ctrl_drag_echoes_the_duplicate_and_the_move() {
+        let one = [ElementId::new("rect", 1)];
+        assert_eq!(
+            duplicate_and_move(&one, None, coord(200.0), coord(0.0)),
+            "rect1.duplicate().move(200, 0)"
+        );
+        let two = [ElementId::new("rect", 1), ElementId::new("text", 2)];
+        assert_eq!(
+            duplicate_and_move(&two, Some("share"), coord(-10.0), coord(35.5)),
+            "scene.pick(\"rect1\", \"text2\").duplicate(drawings=\"share\").move(-10, 35.5)"
+        );
+    }
+
+    #[test]
+    fn duplicate_paste_and_reorder_echo_their_console_forms() {
+        let one = [ElementId::new("rect", 1)];
+        assert_eq!(duplicate(&one, None), "rect1.duplicate()");
+        assert_eq!(paste(None), "paste()");
+        assert_eq!(paste(Some("share")), "paste(drawings=\"share\")");
+        assert_eq!(reorder(&one, "send_to_front"), "rect1.send_to_front()");
     }
 }

@@ -52,6 +52,7 @@ HEAD = ['"arrowish"', "42", '("dot", "big")', '("dot", -1)']
 HANDLE = ['"ab"', "(1,)", "42"]
 NAME = ["42", '"has space"']
 INDEX_NODES = ['"a"', "None", "99", "1.5"]
+DRAWINGS = ["2", "None", '"Copy"', '"x"']
 
 CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     # ---- constructors ----
@@ -209,6 +210,24 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("pile.move_child({bad}, 0)", "element", ELEMENT),
         ("pile.move_child(pile.children[0], {bad})", "index", INTEGER + ["99"]),
     ],
+    "Element.duplicate()": [("box.duplicate(drawings={bad})", "drawings", DRAWINGS)],
+    "Collection.duplicate()": [("scene.pick('box').duplicate(drawings={bad})", "drawings", DRAWINGS)],
+    "Element.copy_to()": [
+        ("box.copy_to({bad})", "scene", ["None", '"intro"', "42", "box"]),
+        ("box.copy_to(scene, parent={bad})", "parent", ["42", "box", "pile.children[0]"]),
+        ("box.copy_to(scene, drawings={bad})", "drawings", DRAWINGS),
+    ],
+    "Collection.copy_to()": [
+        ("scene.pick('box').copy_to({bad})", "scene", ["None", '"intro"', "42", "box"]),
+        ("scene.pick('box').copy_to(scene, parent={bad})", "parent", ["42", "box", "pile.children[0]"]),
+        ("scene.pick('box').copy_to(scene, drawings={bad})", "drawings", DRAWINGS),
+    ],
+    "Element.index=": [("box.index = {bad}", None, ['"a"', "None", "-1", "99", "1.5", "True"])],
+    "SceneRef.add()": [
+        ("scene.add({bad})", "element", ELEMENT),
+        ("scene.add(box, index={bad})", "index", ['"abc"', "True", "1.5", "99"]),
+    ],
+    "paste()": [("paste(drawings={bad})", "drawings", DRAWINGS)],
     "Element.arrow_to()": [('snippet.arrow_to({bad})', "tag", ["42", "None"])],
     "Element.born=": [("box.born = {bad}", None, SEGMENT)],
     "Element.dies=": [("box.dies = {bad}", None, SEGMENT)],
@@ -488,4 +507,8 @@ NO_ARGUMENTS = {
     "Project.resolution", "Project.scenes",
     "NodeList.__iter__()", "NodeList.__len__()",
     "undo()", "redo()", "reload_prologue()",
+    "Element.copy()", "Element.cut()", "Element.send_forward()", "Element.send_backward()",
+    "Element.send_to_front()", "Element.send_to_back()",
+    "Collection.copy()", "Collection.cut()", "Collection.send_forward()",
+    "Collection.send_backward()", "Collection.send_to_front()", "Collection.send_to_back()",
 }

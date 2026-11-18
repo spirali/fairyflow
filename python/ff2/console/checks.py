@@ -86,6 +86,15 @@ def index(member: str, argument: str | None, value, length: int, allow_end: bool
     return resolved
 
 
+def drawings(member: str, argument: str | None, value) -> str:
+    """The answer to what a copied drawing's `.kra` file does: `"copy"` or `"share"`."""
+    if not isinstance(value, str):
+        raise wrong_type(member, argument, '"copy" or "share"', value)
+    if value not in ("copy", "share"):
+        raise ValueError(f'{member}: {argument} must be "copy" or "share", not {value!r}')
+    return value
+
+
 def boolean(member: str, argument: str | None, value) -> bool:
     if not isinstance(value, bool):
         raise wrong_type(member, argument, "True or False", value)

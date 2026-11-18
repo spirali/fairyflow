@@ -14,6 +14,7 @@ import { ConnectionLost, EditorKeyRefused } from "./ConnectionPages";
 import { ImageDialog } from "./ImageDialog";
 import { ProjectFileEditor } from "./ProjectFileEditor";
 import { NewDrawingDialog } from "./NewDrawingDialog";
+import { CopyDrawingsQuestion } from "./CopyDrawingsQuestion";
 import { ProgramQuestionPopover } from "./ProgramQuestion";
 import { registerActions } from "./registerActions";
 import { Toasts } from "./Toasts";
@@ -50,6 +51,7 @@ export function EditorShell() {
       <Toasts />
       <ElementNotice />
       <ProgramQuestionPopover />
+      <CopyDrawingsQuestion />
       <NewDrawingDialog />
       <CommandPalette />
       <ImageDialog />

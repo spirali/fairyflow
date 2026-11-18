@@ -199,6 +199,7 @@ const NEWLY_RESERVED_NAMES: &[&str] = &[
     "Col",
     "rel",
     "Collection",
+    "paste",
 ];
 
 /// Whether `name` can be given to an element now, on top of the rules a saved

@@ -141,6 +141,7 @@ def console_pages() -> list[Page]:
         "slide": ("read-only property", None, "The slide's own box, for relations such as `title.center = slide.center`. See [Slide](slide.md)."),
         "playhead": ("read-only property", None, "Where the current scene is shown. See [Playhead](playhead.md)."),
         "cue": ("function", api._cue_function(None), None),
+        "paste": ("function", api._paste_function(None), None),
         "grid": ("function", api.SceneRef.grid, None),
         "Node": ("constructor", api.Node, None),
         "rel": ("constructor", api.rel, None),

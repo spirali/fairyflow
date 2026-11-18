@@ -83,8 +83,61 @@ selection: Group, Wrap in column, Wrap in row and Arrange in grid….
 - Dragging an element that is placed by a relation keeps the relation and changes only its
   offset, so it still follows its target. To fix it in place, use **Bake to absolute** in its
   relation popover.
+- Hold Ctrl while dragging to drag copies and leave the originals in place. Releasing Ctrl before the
+  mouse makes it an ordinary move again.
 - Esc cancels a drag.
 - Clicks pass through the transparent parts of images.
+
+## Copying elements
+
+Ctrl+D duplicates the selected elements: each copy lands exactly on its original, right after it in
+the same parent, and is selected, so you can drag it away at once. With the scene list focused, or
+nothing selected, Ctrl+D duplicates the scene as before.
+
+Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste the selection, in the same scene or another one of the
+open project. Paste puts the copies at the same places, after the selected element, or at the end
+of the selected group, row or column, or at the end of the scene when nothing is selected. The
+clipboard lives in the editor and is not shared with other programs or other projects. Copy
+changes nothing, so it is not echoed or undone; the rest are echoed as `duplicate()`, `cut()` and
+`paste()` and are one undo step each.
+
+A copy has new IDs for every element, including a group's children. Relations among the copied
+elements follow their copies, and a relation to an element that was not copied is kept in the same
+scene. In another scene the target does not exist, so the relation becomes a fixed position and one
+line says how many were fixed. A name is kept only where it is free. Keyframes belong to a
+segment: in a scene with fewer segments, lifetimes are clamped to its last segment and keyframes in
+segments it lacks are dropped, and the line says how many.
+
+Copying a Krita drawing asks whether the copy gets its own `.kra` file or shares the original's;
+sharing means editing one in Krita changes both. The console takes the same answer as
+`drawings="copy"` or `drawings="share"`.
+
+From the console, `duplicate()`, `copy()`, `cut()` and `copy_to(scene)` work on one element or a
+collection, and `paste()` pastes the clipboard:
+
+```ff2
+a = Rect(x=300, y=360, w=240, h=240, name="box")
+a.duplicate().move(300, 0)
+other = project.add_scene("elsewhere")
+a.copy_to(other)
+```
+
+## Element order
+
+Later elements in the element tree paint on top, and in a row or column they are the slots.
+Drag rows in the tree to reorder: between two rows, onto a group (it becomes the last child), or out
+of a group (the element keeps its place on the slide). Dragging a selected row moves the whole
+selection, keeping its order. Esc cancels the drag.
+
+With the canvas or the tree focused, Ctrl+] sends the selection forward one place, Ctrl+[ sends it
+backward, and with Shift they go to the front or the back. The keys are matched by their physical
+position, so they work on layouts where the brackets need AltGr; the actions are also in the command
+palette. Each element moves only within its own parent, and one already at the end stays put without
+blocking the others.
+
+The console equivalents are `send_forward()`, `send_backward()`, `send_to_front()` and
+`send_to_back()` on an element or a collection, the `index` property, and `scene.add(element, index)`
+to move an element to the top level.
 
 ## The Properties panel
 

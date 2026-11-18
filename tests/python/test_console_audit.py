@@ -25,7 +25,7 @@ CLASSES = {
     "NodeList": api.NodeList,
 }
 DUNDERS = {"__getitem__", "__add__", "__len__", "__iter__"}
-TOP_LEVEL = {"Node()", "cue()", "undo()", "redo()", "reload_prologue()", "rel()"}
+TOP_LEVEL = {"Node()", "cue()", "paste()", "undo()", "redo()", "reload_prologue()", "rel()"}
 
 
 def public_members() -> set[str]:

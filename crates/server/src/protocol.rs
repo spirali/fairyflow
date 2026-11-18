@@ -21,6 +21,27 @@ pub enum Tool {
     Image,
 }
 
+/// How far a reorder moves an element among its siblings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum ReorderStep {
+    Forward,
+    Backward,
+    Front,
+    Back,
+}
+
+/// The answer to the question whether copied drawings get their own files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum CopyDrawingsChoice {
+    Copy,
+    Share,
+    Cancel,
+}
+
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
@@ -251,6 +272,30 @@ pub enum ClientMessage {
     ConfirmProgramAnswer {
         request: u32,
         allow: bool,
+    },
+    /// Ctrl+C: puts the selection on the editor clipboard. Changes nothing in the document.
+    CopySelection,
+    /// Ctrl+X: copies the selection and deletes it.
+    CutSelection,
+    /// Ctrl+V: pastes the editor clipboard into the current scene.
+    Paste,
+    /// Ctrl+D with elements selected: copies each selected element in place.
+    DuplicateSelection,
+    /// Moves the selected elements in painting order, each within its own parent.
+    ReorderSelection {
+        step: ReorderStep,
+    },
+    /// A drop in the element tree: moves `ids` into `parent` (the top level for `None`) at
+    /// `index`, counted as the tree shows it with the moved rows still in place.
+    MoveElements {
+        ids: Vec<String>,
+        parent: Option<String>,
+        index: u32,
+    },
+    /// Answers `CopyDrawingsQuestion`.
+    CopyDrawingsAnswer {
+        request: u32,
+        choice: CopyDrawingsChoice,
     },
     /// Enters node editing for a path or arrow, or leaves it with `None`.
     NodeEdit {
@@ -931,6 +976,11 @@ pub enum ServerMessage {
     },
     Problems {
         items: Vec<Problem>,
+    },
+    /// Asks whether the copies of `count` drawings get their own files or share the originals'.
+    CopyDrawingsQuestion {
+        request: u32,
+        count: u32,
     },
     /// Asks the author to allow a program the project names (FR-024a).
     ConfirmProgram {

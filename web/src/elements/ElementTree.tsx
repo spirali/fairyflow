@@ -21,7 +21,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { type NodeRendererProps, Tree, type TreeApi } from "react-arborist";
+import {
+  type CursorProps,
+  type NodeApi,
+  type NodeRendererProps,
+  Tree,
+  type TreeApi,
+} from "react-arborist";
 import { InlineRename } from "../app/InlineRename";
 import { renameRegistry } from "../app/renameRegistry";
 import { useElementSize } from "../app/useElementSize";
@@ -178,7 +184,55 @@ function LifetimeBar({ row, selected }: { row: TreeRow; selected: boolean }) {
   );
 }
 
-function Row({ node, style }: NodeRendererProps<TreeRow>) {
+const GROUP_KINDS = new Set(["group", "row", "column"]);
+
+/** The row ids in tree order, parents before their children. */
+function treeOrder(rows: TreeRow[], into: string[] = []): string[] {
+  for (const row of rows) {
+    into.push(row.id);
+    treeOrder(row.children, into);
+  }
+  return into;
+}
+
+/** How many children the row `id` has. */
+function childCount(rows: TreeRow[], id: string): number {
+  for (const row of rows) {
+    if (row.id === id) return row.children.length;
+    const found = childCount(row.children, id);
+    if (found >= 0) return found;
+  }
+  return -1;
+}
+
+/** Dragging a selected row takes the whole selection, in tree order; any other row, itself. */
+function draggedIds(dragIds: string[]): string[] {
+  const { selection, tree } = useEditor.getState();
+  if (!dragIds.some((id) => selection.includes(id))) return dragIds;
+  const order = treeOrder(tree);
+  return [...selection].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+}
+
+/** Whether `target` is one of `ids` or lies inside one of them. */
+function isInside(target: NodeApi<TreeRow> | null, ids: string[]): boolean {
+  for (let node = target; node && !node.isRoot; node = node.parent) {
+    if (ids.includes(node.id)) return true;
+  }
+  return false;
+}
+
+/** The line that shows where a dragged element will land. */
+function DropCursor({ top, left }: CursorProps) {
+  return (
+    <div
+      data-testid="tree-drop-cursor"
+      className="pointer-events-none absolute right-0 h-[2px] bg-accent"
+      style={{ top, left }}
+    />
+  );
+}
+
+function Row({ node, style, dragHandle }: NodeRendererProps<TreeRow>) {
   const row = node.data;
   const selected = useEditor((s) => s.selection.includes(row.id));
   const KindIcon = KIND_ICONS[row.kind] ?? RectangleIcon;
@@ -192,12 +246,15 @@ function Row({ node, style }: NodeRendererProps<TreeRow>) {
       data-kind={row.kind}
       data-alive={row.alive}
       data-selected={selected || undefined}
+      data-drop-target={node.willReceiveDrop || undefined}
       onMouseDown={(event) => {
         if (promptControl.active()) event.preventDefault();
       }}
       onClick={(event) => clickRow(event, row.id)}
       onDoubleClick={() => node.edit()}
       className={`flex h-[24px] cursor-default items-center gap-2 rounded-sm px-1 select-none ${
+        node.willReceiveDrop ? "ring-1 ring-accent " : ""
+      }${
         selected
           ? "bg-accent-800 text-accent-100"
           : row.alive
@@ -219,6 +276,8 @@ function Row({ node, style }: NodeRendererProps<TreeRow>) {
           {node.isOpen ? <CaretDownIcon size={10} /> : <CaretRightIcon size={10} />}
         </button>
       )}
+      {/* Only this part starts a drag; the lifetime bar's handles drag by pointer events. */}
+      <div ref={dragHandle} className="flex min-w-0 flex-1 items-center gap-2">
       <KindIcon size={14} className="shrink-0" />
       {node.isEditing ? (
         <InlineRename
@@ -240,6 +299,7 @@ function Row({ node, style }: NodeRendererProps<TreeRow>) {
           <span className="flex-1" />
         </>
       )}
+      </div>
       <LifetimeBar row={row} selected={selected} />
     </div>
   );
@@ -314,14 +374,33 @@ export function ElementTree() {
         <Tree<TreeRow>
           ref={api}
           data={tree}
-          childrenAccessor={(row) => (row.children.length > 0 ? row.children : null)}
+          // A group takes drops even when it is empty.
+          childrenAccessor={(row) =>
+            row.children.length > 0 || GROUP_KINDS.has(row.kind) ? row.children : null
+          }
           width={size.width}
           height={size.height}
           rowHeight={24}
           indent={18}
-          disableDrag
-          disableDrop
           disableMultiSelection
+          renderCursor={DropCursor}
+          // Nothing lands inside what is being dragged (feature 016, FR-033).
+          disableDrop={({ parentNode, dragNodes }) =>
+            isInside(
+              parentNode,
+              draggedIds(dragNodes.map((n) => n.id)),
+            )
+          }
+          onMove={({ dragIds, parentId, index }) => {
+            // Dropped on the group's own row: it becomes the group's last child (FR-031).
+            const overGroup = parentId !== null && api.current?.cursorOverFolder === true;
+            send({
+              type: "move_elements",
+              ids: draggedIds(dragIds),
+              parent: parentId,
+              index: overGroup ? childCount(useEditor.getState().tree, parentId) : index,
+            });
+          }}
           openByDefault
           initialOpenState={Object.fromEntries([...collapsed].map((id) => [id, false]))}
           onToggle={(id) => {

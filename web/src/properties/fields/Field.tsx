@@ -27,8 +27,11 @@ export function FieldNote({ error, hint }: { error: string | null; hint: string 
 export const INPUT =
   "h-[24px] w-full min-w-0 rounded-sm border bg-bg px-[6px] text-[12px] text-neutral-100 outline-none focus:border-accent";
 
+/** The border of a field: red for a problem, tinted for an expression, accent for keys. */
 export function inputBorder(error: string | null, state?: string): string {
   if (error) return "border-danger";
+  if (state === "bound") return "border-bound-700";
+  if (state === "bound_error") return "border-danger";
   if (state === "on_key") return "border-accent-600";
   if (state === "interpolated") return "border-dashed border-accent-700";
   return "border-divider";
@@ -70,9 +73,9 @@ export function useTextCommit(
 }
 
 /**
- * A number field: typed values, Up/Down steps (Shift ×10) and dragging on its label preview
- * live and commit once (FR-005, research R-02). Typing in an animated property asks for the
- * edit's hint, such as "shifts all 3 keyframes +22".
+ * A number field: typed values and Up/Down steps (Shift ×10) preview live and commit once
+ * (FR-005, research R-02). Typing in an animated property asks for the edit's hint, such as
+ * "shifts all 3 keyframes +22"; typing `= expression` shows what it would give.
  */
 export function NumberField({
   targets,
@@ -94,6 +97,7 @@ export function NumberField({
   value: number | null;
   state?: string;
   editable?: boolean;
+  /** A caption beside the field, such as `fx`. */
   label?: ReactNode;
   placeholder?: string;
   /** The value sent for a typed number (for example a pair with one part changed). */
@@ -118,8 +122,9 @@ export function NumberField({
   const preview = useRef<ReturnType<typeof setTimeout> | null>(null);
   const current = () => parseNumber(text) ?? value ?? 0;
   const typing = isExpressionText(text) ? expressionOf(text) : null;
-  const checked = useExpressionCheck(targets.length === 1 ? targets[0] : null, target, typing);
-  const problem = state.error ?? (checked ? describeError(checked) : null);
+  const checked = useExpressionCheck(targets[0] ?? null, target, typing, targets.slice(1));
+  const problem = state.error ?? (checked.error ? describeError(checked.error) : null);
+  const result = typing !== null && !problem && checked.value !== null ? `→ ${checked.value}` : null;
 
   const step = (count: number) => {
     const next = stepped(current(), member, count);
@@ -140,7 +145,7 @@ export function NumberField({
   return (
     <div className="flex min-w-0 flex-col gap-[2px]">
       <div className="flex min-w-0 items-center gap-1">
-        {label && <DragLabel gesture={gesture} start={current} member={member} toValue={toValue} label={label} />}
+        {label && <span className="select-none text-neutral-400">{label}</span>}
         <input
           data-testid={testId ?? `field-${member}`}
           inputMode="decimal"
@@ -176,49 +181,8 @@ export function NumberField({
           }}
         />
       </div>
-      <FieldNote error={problem} hint={focused.current && editHint ? editHint : (hint ?? null)} />
+      <FieldNote error={problem} hint={result ?? (focused.current && editHint ? editHint : (hint ?? null))} />
     </div>
-  );
-}
-
-/** A label that changes its number when dragged sideways, live, as one undo step. */
-export function DragLabel({
-  gesture,
-  start,
-  member,
-  toValue,
-  label,
-}: {
-  gesture: ReturnType<typeof useGesture>;
-  start: () => number;
-  member: string;
-  toValue: (v: number) => EditValue;
-  label: ReactNode;
-}) {
-  const origin = useRef<{ x: number; value: number } | null>(null);
-  return (
-    <span
-      data-testid={`label-${member}`}
-      className="cursor-ew-resize select-none text-neutral-400"
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        origin.current = { x: event.clientX, value: start() };
-        gesture.begin();
-      }}
-      onPointerMove={(event) => {
-        if (!origin.current) return;
-        const count = Math.round(event.clientX - origin.current.x);
-        gesture.update(toValue(stepped(origin.current.value, member, count * (event.shiftKey ? 10 : 1))));
-      }}
-      onPointerUp={() => {
-        if (!origin.current) return;
-        origin.current = null;
-        gesture.end();
-      }}
-    >
-      {label}
-    </span>
   );
 }
 
@@ -332,4 +296,20 @@ export function ChoiceField({
       <FieldNote error={state.error} hint={null} />
     </div>
   );
+}
+
+/**
+ * Moves the keyboard into the field of a row, such as after choosing "Set expression…" in its
+ * menu. With `initial`, the text is replaced, the way typing would.
+ */
+export function focusField(member: string, initial?: string): void {
+  const input =
+    document.querySelector<HTMLInputElement>(`[data-testid="field-${member}"]`) ??
+    document.querySelector<HTMLInputElement>(`[data-testid="field-${member}-0"]`);
+  if (!input) return;
+  input.focus();
+  if (initial === undefined) return;
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  set?.call(input, initial);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 }

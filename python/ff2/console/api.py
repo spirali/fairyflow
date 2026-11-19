@@ -2646,6 +2646,13 @@ class Collection:
         checks.choice(member, "ease", ease, _EASES)
         self._edit_keys(member, lambda e: e._edit_keys(member, "ease", names, at, segment, ease=ease, strict=False))
 
+    @_labelled("Collection.clear_key()")
+    def clear_key(self, name: str, at=None, segment=None) -> None:
+        """Removes keyframes of one property of every element. Takes the arguments of
+        `Element.clear_key()`."""
+        for element in self._elements:
+            element.clear_key(name, at=at, segment=segment)
+
     @_labelled("Collection.clear_keys()")
     def clear_keys(self, *names, at=None, segment=None) -> None:
         """Removes keyframes of every element. Takes the arguments of `Element.clear_keys()`;

@@ -171,6 +171,7 @@ impl Session {
             resolved,
             defaults: &self.document.settings().defaults,
             resolution: (f64::from(width), f64::from(height)),
+            playhead: (self.timeline.index(), self.timeline.ms()),
         }
     }
 
@@ -376,22 +377,12 @@ impl Session {
         )
     }
 
-    pub(crate) fn go_property_key(&mut self, id: &str, member: &str) {
+    pub(crate) fn go_property_key(&mut self, id: &str, member: &str, forward: bool) {
         let Ok(id) = ElementId::parse(id) else {
             return;
         };
-        let properties: &[Property] = match member {
-            "x" | "y" | "offset" => &[Property::X, Property::Y],
-            "scale" => &[Property::ScaleX, Property::ScaleY],
-            "rotation" => &[Property::Rotation],
-            "opacity" => &[Property::Opacity],
-            "fill" => &[Property::Fill],
-            "stroke" => &[Property::StrokeColor, Property::StrokeWidth],
-            "w" => &[Property::W],
-            "h" => &[Property::H],
-            "align" => &[Property::AlignX, Property::AlignY],
-            "end" | "end_offset" => &[Property::EndX, Property::EndY],
-            _ => return,
+        let Some(properties) = panel::key_properties(member) else {
+            return;
         };
         let scene = self.current().clone();
         let Some(element) = scene.element(&id) else {
@@ -412,12 +403,19 @@ impl Session {
         times.sort_unstable();
         times.dedup();
         let now = (self.timeline.index(), self.timeline.ms());
-        let next = times
-            .iter()
-            .find(|(i, at)| {
-                (*i, f64::from(*at)) > now && !(*i == now.0 && (f64::from(*at) - now.1).abs() < 0.5)
-            })
-            .or_else(|| times.first());
+        let here = |i: usize, at: u32| i == now.0 && (f64::from(at) - now.1).abs() < 0.5;
+        let next = if forward {
+            times
+                .iter()
+                .find(|(i, at)| (*i, f64::from(*at)) > now && !here(*i, *at))
+                .or_else(|| times.first())
+        } else {
+            times
+                .iter()
+                .rev()
+                .find(|(i, at)| (*i, f64::from(*at)) < now && !here(*i, *at))
+                .or_else(|| times.last())
+        };
         if let Some(&(index, at)) = next {
             self.timeline.seek(&scene, index, f64::from(at));
             self.publish_state();

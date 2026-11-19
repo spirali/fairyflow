@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { joinColor, splitColor } from "./ColorField";
-import { formatNumber, isColorText, lengthUnit, parseNumber, stepFor, stepped } from "./format";
+import { boundCommit } from "./BoundField";
+import { displayValue, formatNumber, isColorText, lengthUnit, parseNumber, stepFor, stepped } from "./format";
 
 describe("number fields", () => {
   it("parse typed numbers and reject anything else", () => {
@@ -71,5 +72,28 @@ describe("expression text in a field (feature 017)", () => {
     expect(describeError({ start: 0, end: 6, message: "unknown name `nosuch`", unknown_name: true })).toBe(
       "unknown name `nosuch`",
     );
+  });
+});
+
+describe("bound fields", () => {
+  it("show the value as the panel formats it", () => {
+    expect(displayValue({ type: "number", value: 100 })).toBe("100");
+    expect(displayValue({ type: "length", px: 12.345, rel: null, fill: false })).toBe("12.35");
+    expect(displayValue({ type: "color", value: "#ff8800" })).toBe("#ff8800");
+    expect(displayValue({ type: "pair", value: [1, 2.5] })).toBe("(1, 2.5)");
+    expect(displayValue({ type: "mixed" })).toBe("");
+  });
+
+  it("send an expression for text starting with =, and a plain value otherwise", () => {
+    const row = { member: "w", binding: { key: "w", text: "a.w / 2", error: null, source: null } };
+    expect(boundCommit("= a.w / 4", row)).toEqual({ type: "expression", own: "w", text: "a.w / 4" });
+    expect(boundCommit("80", row)).toEqual({ type: "set", member: "w", value: 80 });
+    expect(boundCommit("  ", row)).toBeNull();
+    // Several targets bound differently have no shared binding: the row's member is the key.
+    expect(boundCommit("=a.w", { member: "w", binding: null })).toEqual({
+      type: "expression",
+      own: "w",
+      text: "a.w",
+    });
   });
 });

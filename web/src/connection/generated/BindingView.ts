@@ -11,4 +11,8 @@ key: string, text: string,
 /**
  * What is wrong with it at the playhead; the field then shows the fallback value.
  */
-error: string | null, };
+error: string | null, 
+/**
+ * The one element the expression reads, if it reads exactly one (feature 019).
+ */
+source: string | null, };

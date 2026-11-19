@@ -63,10 +63,77 @@ pub fn bindings(
 }
 
 impl Session {
-    /// Answers whether `text` fits the property, for the field that is being typed in.
-    pub(crate) fn check_expression(&mut self, request: u32, id: &str, key: &str, text: &str) {
-        let error = self.expression_error(id, key, text);
-        self.send(ServerMessage::ExpressionChecked { request, error });
+    /// Answers whether `text` fits the property, for the field that is being typed in, and what
+    /// it would give at the playhead (feature 019). `others` are the further targets of a
+    /// multi-selection: the first error among all targets is reported, and the value is `mixed`
+    /// when they would differ.
+    pub(crate) fn check_expression(
+        &mut self,
+        request: u32,
+        id: &str,
+        key: &str,
+        text: &str,
+        others: &[String],
+    ) {
+        let targets: Vec<&str> = std::iter::once(id)
+            .chain(others.iter().map(String::as_str))
+            .collect();
+        let error = targets
+            .iter()
+            .find_map(|target| self.expression_error(target, key, text));
+        let value = if error.is_some() {
+            None
+        } else {
+            let values: Vec<Option<String>> = targets
+                .iter()
+                .map(|target| self.expression_value(target, key, text))
+                .collect();
+            match values.split_first() {
+                Some((first, rest)) if rest.iter().all(|v| v == first) => first.clone(),
+                Some(_) => Some("mixed".to_string()),
+                None => None,
+            }
+        };
+        self.send(ServerMessage::ExpressionChecked {
+            request,
+            error,
+            value,
+        });
+    }
+
+    /// What `text` would give for `key` of `id` at the playhead, worked out by the evaluator on a
+    /// copy of the document that is then dropped, so the real document is not touched.
+    fn expression_value(&self, id: &str, key: &str, text: &str) -> Option<String> {
+        use ff2_core::track::Value;
+        let element = ElementId::parse(id).ok()?;
+        let key = PropKey::ALL.into_iter().find(|k| k.name() == key)?;
+        let scene_id = self.current_scene.clone();
+        let scene = self.document.scene(&scene_id)?;
+        let expr = check(scene, self.document.settings(), &element, key, text).ok()?;
+        let ops = ff2_core::expr::edit::set_expression_ops(scene, &element, key, expr).ok()?;
+        let mut copy = self.document.clone();
+        for op in ops {
+            copy.apply(op).ok()?;
+        }
+        let value = ff2_core::eval::evaluate_binding(
+            copy.scene(&scene_id)?,
+            copy.settings(),
+            self.timeline.index(),
+            self.timeline.ms(),
+            &*self.context,
+            &element,
+            key,
+        )?;
+        Some(match value {
+            Value::Number(n) => crate::panel::number(n.to_f64()),
+            Value::Color(color) => crate::panel::color_ref_text(&color),
+            Value::Point(x, y) => format!(
+                "({}, {})",
+                crate::panel::number(x.to_f64()),
+                crate::panel::number(y.to_f64())
+            ),
+            _ => return None,
+        })
     }
 
     fn expression_error(&self, id: &str, key: &str, text: &str) -> Option<ExpressionError> {

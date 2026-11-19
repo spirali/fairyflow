@@ -434,3 +434,89 @@ fn aligning_runs_align_to_in_the_parent_or_a_picked_target() {
         "an element cannot be aligned inside itself"
     );
 }
+
+#[test]
+fn keys_are_added_and_removed_at_the_playhead() {
+    let (_dir, mut s) = setup();
+    let add = |member: &str| Change::AddKey {
+        member: member.into(),
+    };
+    let cases: Vec<(Vec<&str>, Change, &str)> = vec![
+        (vec!["rect1"], add("x"), "rect1.key(\"x\")"),
+        (
+            vec!["rect1"],
+            add("stroke"),
+            "rect1.key(\"stroke_color\", \"stroke_width\")",
+        ),
+        (
+            vec!["rect1", "rect2"],
+            add("x"),
+            "scene.pick(\"rect1\", \"rect2\").key(\"x\")",
+        ),
+        (
+            vec!["rect1", "rect2"],
+            Change::Expression {
+                own: "w".into(),
+                text: "rect1.w / 2".into(),
+            },
+            "scene.pick(\"rect1\", \"rect2\").w = expr(\"rect1.w / 2\")",
+        ),
+        (
+            vec!["rect1"],
+            set("opacity", EditValue::Text("50%".into())),
+            "rect1.opacity = 0.5",
+        ),
+    ];
+    for (targets, change, expected) in cases {
+        assert_eq!(command(&mut s, &targets, change).unwrap(), expected);
+        finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    }
+    assert!(
+        command(&mut s, &["rect1"], add("size"))
+            .unwrap_err()
+            .contains("cannot be animated")
+    );
+    assert!(
+        command(
+            &mut s,
+            &["rect1"],
+            set("rotation", EditValue::Text("50%".into()))
+        )
+        .is_err()
+    );
+    // Nothing is keyed yet, so there is no key to remove.
+    let gone = Change::RemoveKey { member: "x".into() };
+    assert_eq!(
+        command(&mut s, &["rect1"], gone).unwrap_err(),
+        "no key of x here"
+    );
+}
+
+#[test]
+fn a_key_under_the_playhead_is_removed_by_its_moment() {
+    use ff2_core::track::{Key, Property, Value};
+    use ff2_core::{Ease, ElementId, Ratio};
+    let (_dir, mut s) = setup();
+    let scene = s.current_scene().clone();
+    let segment = s.document().scene(&scene).unwrap().segments()[0]
+        .id()
+        .clone();
+    let key = |at: u32, v: f64| Key {
+        seg: segment.clone(),
+        at,
+        v: Value::Number(Ratio::from_f64(v).unwrap()),
+        ease: Ease::Linear,
+    };
+    s.commit_for_tests(vec![Op::SetTrack {
+        scene,
+        id: ElementId::parse("rect1").unwrap(),
+        property: Property::X,
+        track: vec![key(0, 10.0), key(1500, 90.0)],
+    }])
+    .unwrap();
+    let remove = || Change::RemoveKey { member: "x".into() };
+    assert_eq!(
+        command(&mut s, &["rect1"], remove()).unwrap(),
+        "rect1.clear_key(\"x\", at=0, segment=1)"
+    );
+}

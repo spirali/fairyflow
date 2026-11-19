@@ -26,6 +26,10 @@
      the properties panel uses no literal colors (feature 009, FR-027). */
   --color-danger: oklch(0.72 0.14 25);
   --color-warning: oklch(0.82 0.11 80);
+  /* value driven by an expression (feature 019) */
+  --color-bound: oklch(0.74 0.10 195);
+  /* value driven by an expression, as a field border (feature 019) */
+  --color-bound-700: oklch(0.48 0.065 195);
 
   /* Tonal ramps — generated in OKLCH on one shared lightness scale, so the
      same step of any role matches the others in visual value. */

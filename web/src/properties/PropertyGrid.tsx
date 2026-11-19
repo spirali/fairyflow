@@ -1,72 +1,28 @@
-import { LinkSimpleIcon, LinkIcon } from "@phosphor-icons/react";
-import { Fragment, type ReactNode, useEffect } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
 import type { PropertyRow } from "../connection/generated/PropertyRow";
 import { BoundField } from "./fields/BoundField";
 import { ColorField } from "./fields/ColorField";
-import { ChoiceField, DragLabel, NumberField, Switch, TextField } from "./fields/Field";
+import { ChoiceField, focusField, NumberField, Switch, TextField } from "./fields/Field";
 import { formatNumber } from "./fields/format";
 import { LengthField } from "./fields/LengthField";
-import { Marker } from "./Marker";
-import { panelEdit, useGesture } from "./usePanelEdit";
+import { RowMenu } from "./RowMenu";
+import { type Navigation, rowActions } from "./rowActions";
+import { SourceGlyph } from "./SourceGlyph";
+import { panelEdit } from "./usePanelEdit";
 
 const HEAD_STYLES = ["none", "triangle", "chevron", "dot"];
-
-/** The number a row's label drag starts from, if the row is a plain number. */
-function dragStart(row: PropertyRow): number | null {
-  // A bound row is changed through its expression, not by dragging its label.
-  if (row.binding) return null;
-  if (row.value.type === "number") return row.value.value;
-  if (row.value.type === "length" && !row.value.fill && !row.value.rel) return row.value.px;
-  return null;
-}
-
-/** A row's label; on number rows, dragging it sideways changes the value live (FR-005). */
-function RowLabel({ targets, row, readOnly }: { targets: string[]; row: PropertyRow; readOnly: boolean }) {
-  const gesture = useGesture(targets, row.member);
-  const start = dragStart(row);
-  const text = (
-    <span className="truncate" title={row.label}>
-      {row.label}
-    </span>
-  );
-  if (start === null || readOnly || !row.editable) return text;
-  return <DragLabel gesture={gesture} start={() => start} member={row.member} toValue={(v) => v} label={text} />;
-}
-
-function stateHint(row: PropertyRow): string | null {
-  if (row.state === "on_key") return "on keyframe";
-  if (row.state === "interpolated") return "interpolated";
-  return row.hint;
-}
 
 /** The value cell of one row. */
 function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow; readOnly: boolean }) {
   const editable = row.editable && !readOnly;
   const v = row.value;
-  const hint = stateHint(row);
-  // A bound pair has one expression, shown at `x`; `y` shows its value and where it comes from.
-  if (row.binding?.key === "pos" && row.member === "y" && targets.length === 1 && v.type === "number") {
-    return (
-      <span data-testid="pos-follows-x" className="flex h-[24px] items-center gap-2 text-[12px] text-neutral-500">
-        <span className="text-neutral-300">{formatNumber(v.value)}</span>
-        <span>set together with x</span>
-      </span>
-    );
-  }
-  if (row.binding && targets.length === 1) {
-    const valueText =
-      v.type === "number"
-        ? formatNumber(v.value)
-        : v.type === "length"
-          ? formatNumber(v.px)
-          : v.type === "color"
-            ? v.value
-            : v.type === "pair"
-              ? `(${formatNumber(v.value[0])}, ${formatNumber(v.value[1])})`
-              : "";
-    return <BoundField targets={targets} binding={row.binding} valueText={valueText} editable={editable} />;
+  // Bound on any target (also when the targets differ): one spreadsheet-style field. The `y` of
+  // a bound pair shows its value, and the expression is edited on `x`.
+  if (row.any_bound) {
+    const pairY = row.binding?.key === "pos" && row.member === "y";
+    return <BoundField targets={targets} row={row} editable={editable && !pairY} />;
   }
   if (row.units.length > 0 || v.type === "length")
     return <LengthField targets={targets} row={row} editable={editable} />;
@@ -77,9 +33,9 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
           targets={targets}
           member={row.member}
           value={v.value}
-          state={row.state}
+          state={row.source}
           editable={editable}
-          hint={hint}
+          hint={row.hint}
         />
       );
     case "mixed":
@@ -94,7 +50,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
       );
     case "color":
       return (
-        <ColorField targets={targets} member={row.member} value={v.value} state={row.state} editable={editable} />
+        <ColorField targets={targets} member={row.member} value={v.value} state={row.source} editable={editable} />
       );
     case "stroke":
       return (
@@ -103,14 +59,14 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
             targets={targets}
             member="stroke_color"
             value={v.color}
-            state={row.state}
+            state={row.source}
             editable={editable}
           />
           <NumberField
             targets={targets}
             member="stroke_width"
             value={v.width}
-            state={row.state}
+            state={row.source}
             editable={editable}
           />
         </div>
@@ -154,7 +110,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
               commitMember={row.member}
               testId={`field-${row.member}-${i}`}
               value={v.value[i]}
-              state={row.state}
+              state={row.source}
               editable={editable}
               toValue={(n) => (i ? [v.value[0], n] : [n, v.value[1]])}
             />
@@ -167,53 +123,22 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
   }
 }
 
-/** An unbound x or y row of one element that can be edited. */
-function canBind(row: PropertyRow): boolean {
-  return (row.member === "x" || row.member === "y") && !row.binding && row.editable;
-}
-
-/** Binds x or y to another element's edge: pick it on the canvas, keeping where this one is. */
-function BindButton({ id, member, wide }: { id: string; member: "x" | "y" | "pos"; wide?: boolean }) {
-  const stop = () => {
-    if (useEditor.getState().pick) {
-      useEditor.setState({ pick: null });
-      send({ type: "pick_mode", on: false });
-    }
-  };
-  useEffect(() => stop, []);
-  const start = () => {
-    useEditor.setState({
-      pick: {
-        onPick: (reference) => {
-          const target = reference === "slide" ? "slide" : reference.split(".")[0];
-          panelEdit([id], { type: "bind_to", member, to: target });
-        },
+/** Binds x, y or both to another element's edge: pick it on the canvas, keeping where this one is. */
+function startBindPick(id: string, member: "x" | "y" | "pos") {
+  useEditor.setState({
+    pick: {
+      onPick: (reference) => {
+        const target = reference === "slide" ? "slide" : reference.split(".")[0];
+        panelEdit([id], { type: "bind_to", member, to: target });
       },
-    });
-    send({ type: "pick_mode", on: true });
-  };
-  return (
-    <button
-      type="button"
-      data-testid={`bind-${member}`}
-      title={
-        member === "pos"
-          ? "Bind x and y to another element: click it on the canvas"
-          : `Bind ${member} to another element: click it on the canvas`
-      }
-      aria-label={member === "pos" ? "bind position to another element" : `bind ${member} to another element`}
-      className={`flex h-[24px] shrink-0 items-center justify-center gap-1 text-neutral-500 hover:text-neutral-100 ${wide ? "px-2 text-[11px]" : "w-[18px]"}`}
-      onClick={start}
-    >
-      {member === "pos" ? <LinkIcon size={13} /> : <LinkSimpleIcon size={12} />}
-      {wide && "Bind position to…"}
-    </button>
-  );
+    },
+  });
+  send({ type: "pick_mode", on: true });
 }
 
 /**
- * The property grid (mock 8a): `12px | 52px | 1fr`, a marker, a label and the value, with a
- * divider between sections.
+ * The property grid (mock 8a): `12px | 52px | 1fr`, a source glyph, a label that opens the row's
+ * menu, and the value, with a divider between sections (feature 019).
  */
 export function PropertyGrid({
   targets,
@@ -227,6 +152,42 @@ export function PropertyGrid({
   extra?: ReactNode;
 }) {
   const id = targets.length === 1 ? targets[0] : null;
+  // The member whose menu is open, if any.
+  const [open, setOpen] = useState<string | null>(null);
+  // Picking an element ends with the grid, so the canvas goes back to selecting.
+  useEffect(
+    () => () => {
+      if (useEditor.getState().pick) {
+        useEditor.setState({ pick: null });
+        send({ type: "pick_mode", on: false });
+      }
+    },
+    [],
+  );
+  const navigate = (row: PropertyRow, nav: Navigation, member: string) => {
+    const at = id ?? targets[0];
+    switch (nav) {
+      case "prev-key":
+      case "next-key":
+        send({ type: "go_property_key", id: at, member, forward: nav === "next-key" });
+        break;
+      case "select-source":
+        if (row.binding?.source) send({ type: "select", ids: [row.binding.source] });
+        break;
+      case "set-expression":
+        focusField(row.member, "=");
+        break;
+      case "edit-expression":
+        focusField(row.member);
+        break;
+      case "bind":
+        if (id) startBindPick(id, row.member === "y" ? "y" : "x");
+        break;
+      case "bind-pos":
+        if (id) startBindPick(id, "pos");
+        break;
+    }
+  };
   let section = "";
   return (
     <div
@@ -237,41 +198,61 @@ export function PropertyGrid({
       {rows.map((row) => {
         const divider = section !== "" && row.section !== section;
         section = row.section;
+        const editable = row.editable && !readOnly;
+        const items = rowActions(row, {
+          editable,
+          multi: targets.length > 1,
+          boundPairY: row.member === "y" && row.binding?.key === "pos",
+        });
         return (
           <Fragment key={row.member}>
             {divider && <div className="col-span-3 h-px bg-divider" />}
-            <div className="contents" data-member={row.member} data-state={row.state}>
+            <div className="contents" data-member={row.member} data-state={row.state} data-source={row.source}>
               <span className="pt-[6px]">
-                <Marker state={row.state} id={id} member={row.member} />
+                <SourceGlyph source={row.source} id={id} member={row.member} />
               </span>
-              <span className="flex h-[24px] items-center gap-[2px] truncate text-neutral-400">
-                <RowLabel targets={targets} row={row} readOnly={readOnly} />
-                {canBind(row) && id && <BindButton id={id} member={row.member as "x" | "y"} />}
+              <span className="flex h-[24px] items-center truncate text-neutral-400">
+                <RowMenu
+                  targets={targets}
+                  row={row}
+                  items={items}
+                  open={open === row.member}
+                  onOpenChange={(next) => setOpen(next ? row.member : null)}
+                  onNav={(nav, member) => navigate(row, nav, member)}
+                />
               </span>
-              {row.optional && id ? (
-                // The switch leads the value cell, so the 52 px label keeps its whole word.
-                <div className="flex min-w-0 items-start gap-[6px]">
-                  <span className="flex h-[24px] items-center">
-                    <Switch
-                      on={row.value.type !== "off"}
-                      label={row.member}
-                      disabled={readOnly}
-                      onChange={(on) => panelEdit(targets, { type: "switch", member: row.member, on })}
-                    />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <Value targets={targets} row={row} readOnly={readOnly} />
+              {/* Alt+Enter or the menu key opens the row's menu from the field (FR-017). */}
+              <div
+                className="min-w-0"
+                onKeyDownCapture={(event) => {
+                  if (items.length === 0) return;
+                  if ((event.key === "Enter" && event.altKey) || event.key === "ContextMenu") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setOpen(row.member);
+                  }
+                }}
+              >
+                {row.optional && id ? (
+                  // The switch leads the value cell, so the 52 px label keeps its whole word.
+                  <div className="flex min-w-0 items-start gap-[6px]">
+                    <span className="flex h-[24px] items-center">
+                      <Switch
+                        on={row.value.type !== "off"}
+                        label={row.member}
+                        disabled={readOnly}
+                        onChange={(on) => panelEdit(targets, { type: "switch", member: row.member, on })}
+                      />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <Value targets={targets} row={row} readOnly={readOnly} />
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <Value targets={targets} row={row} readOnly={readOnly} />
-              )}
-            </div>
-            {canBind(row) && id && row.member === "y" && !readOnly && (
-              <div className="col-span-3 flex justify-end">
-                <BindButton id={id} member="pos" wide />
+                ) : (
+                  <Value targets={targets} row={row} readOnly={readOnly} />
+                )}
               </div>
-            )}
+            </div>
           </Fragment>
         );
       })}

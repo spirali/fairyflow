@@ -28,8 +28,8 @@ badge.pos = box.ref.top_right + (8, -8)
 
 Without `.ref`, `title.y + 50` is a plain number and stores a constant. `expr("title.y + 50")`
 binds from text, and an error is reported with its position before anything changes.
-`el.definition("y")` tells how a property gets its value, and `el.unbind("y")` (or the
-**Unbind** button) replaces the expression by the value it gives now.
+`el.definition("y")` tells how a property gets its value, and `el.unbind("y")` (or **Unbind** in
+the label menu) replaces the expression by the value it gives now.
 
 Expressions can use `+ - * / %`, comparisons, `and`, `or`, `not`, `if(c, a, b)`, points such as
 `(10, 20)`, and functions: `sin`, `cos`, `sqrt`, `min`, `max`, `clamp`, `lerp`, `mix`,
@@ -38,12 +38,19 @@ exports and the player.
 
 ## Binding in the panel
 
-Type `=` and an expression in a number, length or color field: `=title.bottom + 24`. The field
-shows what is wrong while you type. A bound row shows the expression, its value and **Unbind**.
+Type `=` and an expression in a number, length or color field: `=title.bottom + 24`. While you
+type, the field shows what is wrong, or what the expression gives now (`→ 150`). A bound row has a
+teal **=** in its first column and works like a spreadsheet cell: it shows the value, and shows
+`= expression` while you edit it. Typing a plain value replaces the expression.
 
-Next to the labels **x** and **y** there is a link button, and a **Bind position to…** button below
-them. Click one, then click another element on the canvas: the property is bound to the nearest
-edge or corner of that element, and the element stays where it is. Press Esc to cancel.
+Click a row's label to open its menu. **Edit expression**, **Unbind** and **Select source element**
+are there for a bound row, and **Set expression…** for any other number, length or color row. On
+**x** and **y**, **Bind to element…** and **Bind x & y to element…** let you click another element
+on the canvas: the property is bound to the nearest edge or corner of that element, and the element
+stays where it is. Press Esc to cancel.
+
+With several elements selected, a field bound on any of them shows the shared value, or "mixed".
+Typing an expression into it binds them all.
 
 ## What an expression can read
 

@@ -473,7 +473,8 @@ impl Session {
                 id,
                 key,
                 text,
-            } => self.check_expression(request, &id, &key, &text),
+                others,
+            } => self.check_expression(request, &id, &key, &text, &others),
             ClientMessage::PanelGestureBegin { targets, member } => {
                 self.panel_gesture_begin(&targets, member)
             }
@@ -486,7 +487,11 @@ impl Session {
                 value,
             } => self.property_preview(&targets, &member, &value),
             ClientMessage::PickMode { on } => self.pick_mode = on,
-            ClientMessage::GoPropertyKey { id, member } => self.go_property_key(&id, &member),
+            ClientMessage::GoPropertyKey {
+                id,
+                member,
+                forward,
+            } => self.go_property_key(&id, &member, forward),
             ClientMessage::HitTest { x, y } => {
                 let resolved = self.resolved();
                 if self.pick_mode {

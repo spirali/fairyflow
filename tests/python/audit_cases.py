@@ -443,6 +443,10 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Collection.ease_keys()": [
         ("scene.pick('box').ease_keys({bad})", "ease", ['"wobbly"', "42"]),
     ],
+    "Collection.clear_key()": [
+        ("scene.pick('box').clear_key({bad})", "name", ["42", '"nosuch"']),
+        ('scene.pick(\'box\').clear_key("x", at={bad})', "at", ['"abc"', "-1"]),
+    ],
     "Collection.clear_keys()": [
         ("scene.pick('box').clear_keys({bad})", "name", ["42", '"nosuch"']),
         ("scene.pick('box').clear_keys(at={bad})", "at", ['"abc"', "-1"]),

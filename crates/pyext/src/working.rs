@@ -1834,9 +1834,28 @@ impl ConsoleDocument {
         let scene_value = scene_id(scene)?;
         let property = property(name)?;
         let target = self.scene(&scene_value)?;
-        let track = self.find(scene, id)?.track(property).unwrap_or(&[]);
+        let track: Track = self
+            .find(scene, id)?
+            .track(property)
+            .unwrap_or(&[])
+            .to_vec();
+        // What the property keeps as its static value when no key is left: the value of the key
+        // that goes, or the value at the playhead when the whole track goes.
+        let mut kept_value = None;
         let kept: Track = match ms {
-            None => Vec::new(),
+            None => {
+                if !track.is_empty() {
+                    let element = self.find(scene, id)?;
+                    kept_value = Some(value_at(
+                        target,
+                        element,
+                        property,
+                        self.at_for(&scene_value),
+                        &self.working.document().settings().colors,
+                    ));
+                }
+                Vec::new()
+            }
             Some(ms) => {
                 let (playhead_index, _) = self.at_for(&scene_value);
                 let segment = target
@@ -1853,15 +1872,29 @@ impl ConsoleDocument {
                 if kept.len() == track.len() {
                     return Err(PyLookupError::new_err("no key at that moment"));
                 }
+                if kept.is_empty() {
+                    kept_value = track
+                        .iter()
+                        .find(|k| &k.seg == segment && k.at == at)
+                        .map(|k| k.v.clone());
+                }
                 kept
             }
         };
         self.apply(Op::SetTrack {
-            scene: scene_value,
+            scene: scene_value.clone(),
             id: element_id(id)?,
             property,
             track: kept,
-        })
+        })?;
+        if let Some(value) = kept_value {
+            let element = self.find(scene, id)?;
+            let op =
+                ff2_core::timeline::static_op(self.scene(&scene_value)?, element, property, value)
+                    .map_err(py_error)?;
+            self.apply(op)?;
+        }
+        Ok(())
     }
 
     /// Fixes an element so `x` and `y` report this position on the slide.

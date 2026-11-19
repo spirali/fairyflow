@@ -320,6 +320,9 @@ pub enum ClientMessage {
         id: String,
         key: String,
         text: String,
+        /// The other targets of a multi-selection, checked with the same text (feature 019).
+        #[serde(default)]
+        others: Vec<String>,
     },
     /// A change from the properties panel, run as a console command.
     PanelEdit {
@@ -357,6 +360,9 @@ pub enum ClientMessage {
     GoPropertyKey {
         id: String,
         member: String,
+        /// `false` goes to the previous key (feature 019).
+        #[serde(default = "yes")]
+        forward: bool,
     },
     /// A layout action from the canvas, a menu, a popover or the palette, run as a console
     /// command; answered like a panel edit.
@@ -466,6 +472,10 @@ pub enum Change {
     Switch { member: String, on: bool },
     /// A length's unit: `px`, `fill` or `relative`.
     Unit { member: String, unit: String },
+    /// Keys the property at the playhead: `el.key(member)` (feature 019).
+    AddKey { member: String },
+    /// Removes the key at the playhead: `el.clear_key(member, at=…, segment=…)` (feature 019).
+    RemoveKey { member: String },
     /// Removes every key of one property.
     ClearTrack { member: String },
     /// Keys the property at the playhead with the previous key's value (`key(..., hold=True)`).
@@ -946,6 +956,9 @@ pub enum ServerMessage {
     ExpressionChecked {
         request: u32,
         error: Option<ExpressionError>,
+        /// The formatted result at the playhead when the text is fine; `mixed` when the
+        /// targets of a multi-selection would differ (feature 019).
+        value: Option<String>,
     },
     ConsoleLine {
         kind: ConsoleLineKind,
@@ -1153,6 +1166,42 @@ pub struct PropertyRow {
     pub problem: Option<String>,
     /// The expression this property is bound to, if it is (feature 017).
     pub binding: Option<BindingView>,
+    /// Where the value comes from at the playhead (feature 019).
+    pub source: RowSource,
+    /// The values of a combined row, each with its own source; empty for single-value rows.
+    pub parts: Vec<RowPart>,
+    /// The member accepts key actions.
+    pub keyable: bool,
+    /// Multi view only: the shared formatted value of the bound targets; `None` is mixed.
+    pub bound_value: Option<String>,
+    /// Bound on at least one target.
+    pub any_bound: bool,
+    /// The distinct sources of the targets; `[source]` for one element.
+    pub sources: Vec<RowSource>,
+}
+
+/// Where a row's value comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum RowSource {
+    Static,
+    OnKey,
+    Interpolated,
+    Bound,
+    BoundError,
+    Mixed,
+}
+
+/// One value inside a combined row, such as a stroke's colour or width.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct RowPart {
+    pub member: String,
+    pub label: String,
+    pub source: RowSource,
+    pub keyable: bool,
+    pub bindable: bool,
 }
 
 /// A property bound to an expression: the text as stored, and why it fails now, if it does.
@@ -1164,6 +1213,8 @@ pub struct BindingView {
     pub text: String,
     /// What is wrong with it at the playhead; the field then shows the fallback value.
     pub error: Option<String>,
+    /// The one element the expression reads, if it reads exactly one (feature 019).
+    pub source: Option<String>,
 }
 
 /// Where an expression typed in a field goes wrong, as byte offsets into the text.
@@ -1391,4 +1442,8 @@ pub struct StripState {
     pub align: Option<String>,
     pub distribute: Option<String>,
     pub center: Option<String>,
+}
+
+fn yes() -> bool {
+    true
 }

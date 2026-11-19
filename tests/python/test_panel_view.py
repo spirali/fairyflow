@@ -67,7 +67,6 @@ def test_values_are_what_the_console_reads(console):
     assert view["x"]["value"]["value"] == round(float(console.value("r.x")), 2)
     assert view["fill"]["value"]["value"] == "#ff8800"
     assert view["opacity"]["value"]["value"] == 0.5
-    assert view["opacity"]["hint"] == "50%"
     assert view["rotation"]["value"]["value"] == 15
 
 

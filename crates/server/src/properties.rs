@@ -4,8 +4,8 @@
 use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
     ChildPlacement, ChildRow, Fade, GroupView, KindCount, LifetimeView, MultiView, PanelTab,
-    PanelView, PositionView, PropertyRow, RelationView, RowState, RowValue, SegmentRef, SingleView,
-    StripState,
+    PanelView, PositionView, PropertyRow, RelationView, RowPart, RowSource, RowState, RowValue,
+    SegmentRef, SingleView, StripState,
 };
 use ff2_core::eval::{Diagnostic, ResolvedKind};
 use ff2_core::model::{ElementKind, Placement};
@@ -128,6 +128,12 @@ fn row(member: &str, label: &str, section: &str, value: RowValue) -> PropertyRow
         units: Vec::new(),
         problem: None,
         binding: None,
+        source: RowSource::Static,
+        parts: Vec::new(),
+        keyable: false,
+        bound_value: None,
+        any_bound: false,
+        sources: Vec::new(),
     }
 }
 
@@ -362,22 +368,34 @@ fn group_view(
     );
     align.section = "layout".into();
     let runs = group.direction().is_some();
+    let sourced = |row: PropertyRow| bind_rows(ctx, element, vec![row]).remove(0);
     GroupView {
         direction: direction.to_string(),
-        w: animated(length_row("w", group.w(), px.0, true, true), w_state),
-        h: animated(length_row("h", group.h(), px.1, true, true), h_state),
-        padding: number_row("padding", "padding", "layout", group.padding().to_f64()),
-        align,
-        gap: runs.then(|| number_row("gap", "gap", "layout", group.gap().to_f64())),
+        w: sourced(animated(
+            length_row("w", group.w(), px.0, true, true),
+            w_state,
+        )),
+        h: sourced(animated(
+            length_row("h", group.h(), px.1, true, true),
+            h_state,
+        )),
+        padding: sourced(number_row(
+            "padding",
+            "padding",
+            "layout",
+            group.padding().to_f64(),
+        )),
+        align: sourced(align),
+        gap: runs.then(|| sourced(number_row("gap", "gap", "layout", group.gap().to_f64()))),
         reserve: runs.then(|| {
-            row(
+            sourced(row(
                 "reserve",
                 "reserve",
                 "layout",
                 RowValue::Bool {
                     value: group.reserve(),
                 },
-            )
+            ))
         }),
         children: element
             .children()
@@ -634,7 +652,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         ctx.state(element, &[Property::Rotation]),
     ));
     let opacity = ctx.number(element, Property::Opacity);
-    let mut opacity_row = animated(
+    let opacity_row = animated(
         row(
             "opacity",
             "opacity",
@@ -645,7 +663,6 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         ),
         ctx.state(element, &[Property::Opacity]),
     );
-    opacity_row.hint = Some(format!("{}%", (opacity * 100.0).round()));
     rows.push(opacity_row);
     // The pivot as a point on the slide: the fractions of the element's box.
     let (fx, fy) = element.transform().pivot();
@@ -772,32 +789,159 @@ fn bound_key(element: &Element, member: &str) -> Option<ff2_core::PropKey> {
         .find(|key| element.expr(*key).is_some())
 }
 
+/// Why an expression fails at the playhead, if it does.
+fn expression_problem(ctx: &Ctx<'_>, element: &Element, key: ff2_core::PropKey) -> Option<String> {
+    ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
+        Diagnostic::Expression {
+            element: Some(id),
+            property,
+            problem,
+        } if id == element.id() && property == key.name() => Some(problem.to_string()),
+        _ => None,
+    })
+}
+
+/// Where a value comes from, given its track state and its binding.
+fn source_of(state: RowState, binding: Option<&crate::protocol::BindingView>) -> RowSource {
+    match (binding, state) {
+        (Some(binding), _) if binding.error.is_some() => RowSource::BoundError,
+        (Some(_), _) => RowSource::Bound,
+        (None, RowState::OnKey) => RowSource::OnKey,
+        (None, RowState::Interpolated) => RowSource::Interpolated,
+        _ => RowSource::Static,
+    }
+}
+
+/// The values of a combined row: member, label, tracks and the expression key, if any.
+type PartSpec = (
+    &'static str,
+    &'static str,
+    &'static [Property],
+    Option<ff2_core::PropKey>,
+);
+
+fn part_specs(member: &str) -> &'static [PartSpec] {
+    use ff2_core::PropKey;
+    match member {
+        "stroke" => &[
+            (
+                "stroke_color",
+                "Colour",
+                &[Property::StrokeColor],
+                Some(PropKey::StrokeColor),
+            ),
+            (
+                "stroke_width",
+                "Width",
+                &[Property::StrokeWidth],
+                Some(PropKey::StrokeWidth),
+            ),
+        ],
+        "start_head" => &[
+            ("start_head", "Style", &[], None),
+            ("start_head_size", "Size", &[], None),
+        ],
+        "end_head" => &[
+            ("end_head", "Style", &[], None),
+            ("end_head_size", "Size", &[], None),
+        ],
+        "scale" => &[
+            ("scale", "x", &[Property::ScaleX], Some(PropKey::ScaleX)),
+            ("scale", "y", &[Property::ScaleY], Some(PropKey::ScaleY)),
+        ],
+        "align" => &[
+            ("align", "x", &[Property::AlignX], Some(PropKey::AlignX)),
+            ("align", "y", &[Property::AlignY], Some(PropKey::AlignY)),
+        ],
+        "end" => &[
+            ("end", "x", &[Property::EndX], Some(PropKey::EndX)),
+            ("end", "y", &[Property::EndY], Some(PropKey::EndY)),
+        ],
+        _ => &[],
+    }
+}
+
+fn parts_of(ctx: &Ctx<'_>, element: &Element, member: &str) -> Vec<RowPart> {
+    part_specs(member)
+        .iter()
+        .map(|(part, label, properties, key)| {
+            let (state, _) = ctx.state(element, properties);
+            let source = match key.filter(|k| element.expr(*k).is_some()) {
+                Some(key) if expression_problem(ctx, element, key).is_some() => {
+                    RowSource::BoundError
+                }
+                Some(_) => RowSource::Bound,
+                None => source_of(state, None),
+            };
+            RowPart {
+                member: (*part).to_string(),
+                label: (*label).to_string(),
+                source,
+                keyable: crate::panel::keyable_member(part),
+                bindable: false,
+            }
+        })
+        .collect()
+}
+
+/// The one element an expression reads, if it reads exactly one.
+fn single_source(ctx: &Ctx<'_>, element: &Element, key: ff2_core::PropKey) -> Option<String> {
+    let mut ids: Vec<ElementId> = ff2_core::expr::scope::references(ctx.scene(), element.id())
+        .into_iter()
+        .filter(|(k, _)| *k == key)
+        .map(|(_, id)| id)
+        .collect();
+    ids.sort();
+    ids.dedup();
+    match ids.as_slice() {
+        [one] => Some(one.to_string()),
+        _ => None,
+    }
+}
+
 /// Marks the rows whose property an expression drives, with the failure at the playhead if
-/// there is one.
+/// there is one, and gives every row its source (feature 019).
 fn bind_rows(ctx: &Ctx<'_>, element: &Element, mut rows: Vec<PropertyRow>) -> Vec<PropertyRow> {
     for row in &mut rows {
-        let Some(key) = bound_key(element, &row.member) else {
-            continue;
+        row.keyable = crate::panel::KEYABLE.contains(&row.member.as_str());
+        if let Some(key) = bound_key(element, &row.member)
+            && let Some(expr) = element.expr(key)
+        {
+            row.binding = Some(crate::protocol::BindingView {
+                key: key.name().to_string(),
+                text: expr.text().to_string(),
+                error: expression_problem(ctx, element, key),
+                source: single_source(ctx, element, key),
+            });
+            row.editable = true;
+        }
+        row.parts = parts_of(ctx, element, &row.member);
+        row.source = match row.parts.split_first() {
+            Some((first, rest)) => {
+                if rest.iter().all(|p| p.source == first.source) {
+                    first.source
+                } else {
+                    RowSource::Mixed
+                }
+            }
+            None => source_of(row.state, row.binding.as_ref()),
         };
-        let Some(expr) = element.expr(key) else {
-            continue;
-        };
-        let error = ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
-            Diagnostic::Expression {
-                element: Some(id),
-                property,
-                problem,
-            } if id == element.id() && property == key.name() => Some(problem.to_string()),
-            _ => None,
-        });
-        row.binding = Some(crate::protocol::BindingView {
-            key: key.name().to_string(),
-            text: expr.text().to_string(),
-            error,
-        });
-        row.editable = true;
+        row.sources = vec![row.source];
+        row.any_bound = row.binding.is_some();
     }
     rows
+}
+
+/// The value as a bound field shows it.
+pub(crate) fn display_value(value: &RowValue) -> Option<String> {
+    use crate::panel::number;
+    match value {
+        RowValue::Number { value } => Some(number(*value)),
+        RowValue::Length { px, .. } => Some(number(*px)),
+        RowValue::Color { value } => Some(value.clone()),
+        RowValue::Pair { value } => Some(format!("({}, {})", number(value[0]), number(value[1]))),
+        _ => None,
+    }
 }
 
 fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
@@ -900,7 +1044,7 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
     }
     let all_rows: Vec<Vec<PropertyRow>> = elements
         .iter()
-        .map(|e| with_tabs(element_rows(ctx, e).0, e.kind()))
+        .map(|e| bind_rows(ctx, e, with_tabs(element_rows(ctx, e).0, e.kind())))
         .collect();
     let mut rows = Vec::new();
     if let Some((first, rest)) = all_rows.split_first() {
@@ -929,6 +1073,7 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
             }
             shared.keys = 0;
             shared.units.clear();
+            merge_sources(&mut shared, candidate, &others);
             rows.push(shared);
         }
     }
@@ -953,6 +1098,54 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
         rows,
         tabs,
         strip,
+    }
+}
+
+/// Gives a shared row the sources of its targets: equal sources stay, otherwise `mixed`.
+fn merge_sources(shared: &mut PropertyRow, first: &PropertyRow, others: &[&PropertyRow]) {
+    let all: Vec<&PropertyRow> = std::iter::once(first)
+        .chain(others.iter().copied())
+        .collect();
+    let common = |a: RowSource, b: RowSource| if a == b { a } else { RowSource::Mixed };
+    shared.source = all
+        .iter()
+        .skip(1)
+        .fold(first.source, |s, r| common(s, r.source));
+    shared.parts = first.parts.clone();
+    for (i, part) in shared.parts.iter_mut().enumerate() {
+        for other in &all[1..] {
+            if let Some(theirs) = other.parts.get(i) {
+                part.source = common(part.source, theirs.source);
+            }
+        }
+    }
+    let mut sources: Vec<RowSource> = all.iter().map(|r| r.source).collect();
+    sources.sort();
+    sources.dedup();
+    shared.sources = sources;
+    shared.any_bound = all.iter().any(|r| r.any_bound);
+    shared.binding = None;
+    shared.bound_value = None;
+    if shared.any_bound {
+        // Equal values show; different ones are "mixed".
+        let shown: Vec<Option<String>> = all.iter().map(|r| display_value(&r.value)).collect();
+        if let Some(Some(first_value)) = shown.first()
+            && shown.iter().all(|v| v.as_ref() == Some(first_value))
+        {
+            shared.bound_value = Some(first_value.clone());
+        }
+        if all
+            .iter()
+            .all(|r| r.binding.as_ref().map(|b| &b.key) == first.binding.as_ref().map(|b| &b.key))
+            && let Some(binding) = &first.binding
+        {
+            shared.binding = Some(crate::protocol::BindingView {
+                key: binding.key.clone(),
+                text: String::new(),
+                error: None,
+                source: None,
+            });
+        }
     }
 }
 

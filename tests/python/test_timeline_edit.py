@@ -182,3 +182,18 @@ def test_remove_time_deletes_and_moves_keys(box):
 def test_remove_time_with_nothing_after_is_refused(box):
     text = " ".join(errors(box.run("scene.remove_time(0.5, at=1)")))
     assert "no time after the playhead" in text
+
+
+def test_removing_the_last_key_leaves_the_value_it_gave(console):
+    console.ok("r = Rect(x=100, y=100, w=100, h=100)")
+    console.ok("r.key(x=300, at=0)")
+    console.ok('r.clear_key("x", at=0)')
+    assert console.value("r.keys('x')") == "[]"
+    assert console.value("r.x") == "300"
+
+
+def test_clear_key_on_a_collection_clears_each_element(console):
+    console.ok("a = Rect(x=10, y=10, w=50, h=50)\nb = Rect(x=20, y=10, w=50, h=50)")
+    console.ok('a.key(x=100, at=0)\nb.key(x=200, at=0)')
+    console.ok('Collection([a, b]).clear_key("x", at=0)')
+    assert console.value("[a.x, b.x]") == "[100, 200]"

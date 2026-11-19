@@ -59,7 +59,7 @@ test("a value that is not valid is refused next to the field", async ({ page }) 
   await editor.stop();
 });
 
-test("arrow keys and label drags preview live and commit once", async ({ page }) => {
+test("arrow keys preview live and commit once", async ({ page }) => {
   const editor = await start(page);
   await run(page, "Rect(x=100, y=100, w=200, h=100)");
   await selectInTree(page, "rect1");
@@ -71,17 +71,8 @@ test("arrow keys and label drags preview live and commit once", async ({ page })
   await expectEcho(page, "rect1.w = 212");
   expect(await echoCount(page)).toBe(before + 1);
 
-  // Dragging the label 30 px to the right: live, then one command on release.
-  const label = (await panelRow(page, "w").getByTestId("label-w").boundingBox())!;
-  await page.mouse.move(label.x + 5, label.y + label.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(label.x + 20, label.y + label.height / 2, { steps: 3 });
-  await page.mouse.move(label.x + 35, label.y + label.height / 2, { steps: 3 });
-  await page.mouse.up();
-  await expectEcho(page, "rect1.w = 242");
-  expect(await echoCount(page)).toBe(before + 2);
   await undo(page);
-  await expect(await value(page, "rect1.w")).toHaveText("212");
+  await expect(await value(page, "rect1.w")).toHaveText("200");
   await editor.stop();
 });
 

@@ -126,11 +126,23 @@ impl Session {
         if has_nodes {
             return self.set_node_edit(Some(id));
         }
+        // A double-click reaches into groups, rows and columns: the element under it is selected,
+        // whatever it is. Text and code select themselves as the editor opens.
+        if self.selection != [id.clone()] && !self.is_text_or_code(&id) {
+            self.select(&[id.to_string()]);
+        }
         if self.is_image(&id) {
             let bounds = self.element_bounds(&id);
             return self.open_in_program(&id, bounds);
         }
         self.open_editor(id);
+    }
+
+    fn is_text_or_code(&self, id: &ElementId) -> bool {
+        self.document
+            .scene(&self.current_scene)
+            .and_then(|scene| scene.element(id))
+            .is_some_and(|e| matches!(e.kind(), ElementKind::Text(_) | ElementKind::Code(_)))
     }
 
     fn is_image(&self, id: &ElementId) -> bool {

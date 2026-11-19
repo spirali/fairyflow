@@ -291,9 +291,12 @@ test("the properties panel holds the previous value at the playhead", async ({ p
   await animated(page);
   await run(page, "playhead.time = 0.8\nr.select()");
   // The panel shows the playhead's moment first: between keys.
-  await expect(page.getByTestId("marker-x")).toHaveAttribute("data-marker", "interpolated");
-  await page.getByTestId("marker-x").click({ button: "right" });
-  await page.getByTestId("hold-key-x").click();
+  await expect(page.getByTestId("property-grid").locator('[data-member="x"]')).toHaveAttribute(
+    "data-source",
+    "interpolated",
+  );
+  await page.getByTestId("label-x").click();
+  await page.getByTestId("menu-hold-x").click();
   await expect(await value(page, "r.keys('x')[2][1:3]")).toHaveText("(0.8, 500)");
 });
 

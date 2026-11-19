@@ -156,19 +156,26 @@ box.select()
   Layout (groups, rows and columns), Image and Lifetime. Only the tabs that apply show, the open tab
   stays as you select other elements, and a text or code element opens on its Text tab.
 - **Values:** type and press Enter, or Escape to keep the old value. Up and Down step a number
-  (Shift for ten steps), and dragging a field's label sideways changes it live; either way the
-  change is one undo step. A value that is not valid is refused under the field with the
-  console's message.
+  (Shift for ten steps); either way the change is one undo step. Opacity also takes a percentage,
+  such as `50%`. A value that is not valid is refused under the field with the console's message.
 - **Sizes:** a width or height has a unit menu: pixels, `fill`, or a fraction of the parent with
   an offset. Typing `fill` or `rel(0.5, -40)` works too.
-- **Keyframes:** a filled ◆ means the playhead is on a keyframe, and an edit changes that key; a
+- **Where a value comes from:** the first column of every row shows one glyph. Nothing means a
+  plain value; a filled ◆ means the playhead is on a keyframe, and an edit changes that key; a
   hollow ◆ means it is between keyframes, and an edit shifts the whole track (the hint says by how
-  much). With record on, an edit makes a key. Click ◆ for the next keyframe; right-click it to hold the
-  previous keyframe's value at the playhead, or to clear the track.
-- **Expressions:** a bound property shows its expression, its value and **Unbind**. Type `=` to
-  bind a field. The link buttons next to **x** and **y**, and **Bind position to…**, start picking:
-  click another element (an empty part of the slide picks the slide) and the property follows it,
-  with the element staying where it is. Esc cancels picking.
+  much); a teal **=** means an expression sets it, and a red **=** that the expression fails and the
+  fallback is shown; **–** means the selected elements, or the parts of a combined row such as
+  stroke, differ. With record on, an edit makes a key. Click ◆ for the next keyframe.
+- **The label menu:** click a row's label to change where its value comes from: **Add keyframe
+  here** (the first key, too), **Remove key here**, **Hold previous value here**, **Previous key**,
+  **Next key**, **Clear track**, **Set expression…** and **Unbind**. A row set by an expression has
+  no key actions. A combined row has a submenu for each part, and with several elements selected
+  the menu has the actions that fit all of them. Alt+Enter, or the menu key, in a field opens it.
+- **Expressions:** a bound property shows its value, and its expression while you edit it. Type
+  `=` to bind a field, with the result shown under it. **Bind to element…** and **Bind x & y to
+  element…** in the label menu start picking: click another element (an empty part of the slide
+  picks the slide) and the property follows it, with the element staying where it is. Esc cancels
+  picking.
 - **Bindings on the canvas:** a selected element's bindings are drawn as dashed lines to what it
   reads. Elements that read the selection show their lines fainter.
 - **Aligning:** the **In slide** section (**In group1** inside a group) aligns the element by
@@ -195,8 +202,8 @@ label.left = box.ref.right + 40
 ```
 
 - **Expressions:** type `=` in a number, length or color field to bind it; a bound row shows its
-  expression, its value and **Unbind**. The link buttons next to **x** and **y**, and **Bind
-  position to…**, bind to another element you click. See [Expressions](expressions.md).
+  value, and its expression while you edit it. **Bind to element…** in the label menu of **x** and
+  **y** binds to another element you click. See [Expressions](expressions.md).
 - **Variables:** a group's Variables tab (and the panel with nothing selected, for the slide) lists variables and adds, edits, renames and removes them. See
   [Variables](variables.md).
 

@@ -221,7 +221,7 @@ export interface EditorState {
   thumbnails: Record<string, string>;
   editHint: string | null;
   /** The latest answer to a `check_expression` request (feature 017). */
-  expressionCheck: { request: number; error: ExpressionError | null } | null;
+  expressionCheck: { request: number; error: ExpressionError | null; value: string | null } | null;
   /** The rename made in the interface that the server has not refused. */
   pendingRename: PendingRename | null;
   /** A refused rename made in the interface, shown at the item being renamed. */

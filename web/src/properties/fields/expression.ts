@@ -20,18 +20,26 @@ export function describeError(error: ExpressionError): string {
   return error.unknown_name ? error.message : `${error.message} (at ${error.start})`;
 }
 
+/** What the server said about typed expression text: where it fails, or what it would give. */
+export type ExpressionCheck = { error: ExpressionError | null; value: string | null };
+
+const NOTHING: ExpressionCheck = { error: null, value: null };
+
 /**
  * Asks the server whether `text` fits `key` of element `id` while it is typed, and gives the
- * answer for that very text. `null` means fine, or nothing asked yet.
+ * answer for that very text, with the value it would give now (feature 019). `others` are the
+ * further targets of a multi-selection. Nothing asked yet gives no error and no value.
  */
 export function useExpressionCheck(
   id: string | null,
   key: string,
   text: string | null,
-): ExpressionError | null {
+  others: string[] = [],
+): ExpressionCheck {
   const request = useRef<number | null>(null);
   const answer = useEditor((s) => s.expressionCheck);
   const [asked, setAsked] = useState<string | null>(null);
+  const othersKey = others.join(",");
   useEffect(() => {
     if (!id || text === null || text === "") {
       request.current = null;
@@ -41,10 +49,11 @@ export function useExpressionCheck(
     const timer = setTimeout(() => {
       request.current = nextCheck++;
       setAsked(text);
-      send({ type: "check_expression", request: request.current, id, key, text });
+      send({ type: "check_expression", request: request.current, id, key, text, others });
     }, 80);
     return () => clearTimeout(timer);
-  }, [id, key, text]);
-  if (answer && request.current === answer.request && asked === text) return answer.error;
-  return null;
+  }, [id, key, text, othersKey]);
+  if (answer && request.current === answer.request && asked === text)
+    return { error: answer.error, value: answer.value };
+  return NOTHING;
 }

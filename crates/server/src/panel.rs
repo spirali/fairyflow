@@ -7,6 +7,7 @@
 
 use crate::protocol::{Change, EditValue};
 use ff2_core::model::ElementKind;
+use ff2_core::track::Property;
 use ff2_core::{Defaults, Direction, ElementId, ResolvedScene, Scene};
 
 /// What a command is built from: the scene as it is and how it is shown.
@@ -16,6 +17,32 @@ pub struct CommandContext<'a> {
     pub defaults: &'a Defaults,
     /// The slide's size, the box of top-level elements.
     pub resolution: (f64, f64),
+    /// The playhead: the segment's position in the scene and the milliseconds into it.
+    pub playhead: (usize, f64),
+}
+
+/// Whether the panel can key a member: a row, or one part of the stroke row.
+pub(crate) fn keyable_member(member: &str) -> bool {
+    KEYABLE.contains(&member) || matches!(member, "stroke_color" | "stroke_width")
+}
+
+/// The tracks a panel member keys, as the console keys them together.
+pub(crate) fn key_properties(member: &str) -> Option<&'static [Property]> {
+    Some(match member {
+        "x" | "y" | "offset" => &[Property::X, Property::Y],
+        "scale" => &[Property::ScaleX, Property::ScaleY],
+        "rotation" => &[Property::Rotation],
+        "opacity" => &[Property::Opacity],
+        "fill" => &[Property::Fill],
+        "stroke" => &[Property::StrokeColor, Property::StrokeWidth],
+        "stroke_color" => &[Property::StrokeColor],
+        "stroke_width" => &[Property::StrokeWidth],
+        "w" => &[Property::W],
+        "h" => &[Property::H],
+        "align" => &[Property::AlignX, Property::AlignY],
+        "end" | "end_offset" => &[Property::EndX, Property::EndY],
+        _ => return None,
+    })
 }
 
 /// The group holding `id`, if it is not at the top level.
@@ -92,7 +119,7 @@ const LENGTHS: &[&str] = &["w", "h"];
 const TEXTS: &[&str] = &["font", "theme", "language", "path"];
 const HEAD_STYLES: &[&str] = &["none", "triangle", "chevron", "dot"];
 /// Members `clear_key()` accepts, as the panel names its rows.
-const KEYABLE: &[&str] = &[
+pub(crate) const KEYABLE: &[&str] = &[
     "x", "y", "scale", "rotation", "opacity", "fill", "stroke", "w", "h", "align",
 ];
 
@@ -269,6 +296,17 @@ fn set_command(
     value: &EditValue,
 ) -> Result<String, String> {
     let who = target(ids);
+    // Opacity also takes a percentage, such as `50%` (feature 019).
+    let percent = match (member, value) {
+        ("opacity", EditValue::Text(text)) => text
+            .trim()
+            .strip_suffix('%')
+            .and_then(|n| n.trim().parse::<f64>().ok())
+            .filter(|n| n.is_finite())
+            .map(|n| EditValue::Number(n / 100.0)),
+        _ => None,
+    };
+    let value = percent.as_ref().unwrap_or(value);
     let literal = match member {
         // Text and code always have a whole style (feature 015, FR-004).
         "size" | "font" | "theme" | "color" | "weight"
@@ -551,6 +589,90 @@ fn strip_command(
     }
 }
 
+/// The binding key a member's value is bound under, for the guard in `add_key`.
+fn bound_on(element: &ff2_core::Element, member: &str) -> bool {
+    let keys: &[&str] = match member {
+        "x" | "y" => &["x", "y", "pos"],
+        other => &[other],
+    };
+    ff2_core::track::PropKey::ALL
+        .into_iter()
+        .any(|k| keys.contains(&k.name()) && element.expr(k).is_some())
+}
+
+fn add_key_command(
+    context: &CommandContext<'_>,
+    targets: &[ElementId],
+    member: &str,
+) -> Result<String, String> {
+    if !keyable_member(member) {
+        return Err(format!("{member} cannot be animated"));
+    }
+    for id in targets {
+        if bound_on(find(context, id)?, member) {
+            return Err(format!("{member} is set by an expression: unbind it first"));
+        }
+    }
+    let who = target(targets);
+    if member == "stroke" {
+        Ok(format!("{who}.key(\"stroke_color\", \"stroke_width\")"))
+    } else {
+        Ok(format!("{who}.key({})", quoted(member)))
+    }
+}
+
+fn remove_key_command(
+    context: &CommandContext<'_>,
+    targets: &[ElementId],
+    member: &str,
+) -> Result<String, String> {
+    if !keyable_member(member) {
+        return Err(format!("{member} cannot be animated"));
+    }
+    let properties = key_properties(member).unwrap_or(&[]);
+    let (index, ms) = context.playhead;
+    let Some(segment) = context.scene.segments().get(index).map(|s| s.id().clone()) else {
+        return Err(format!("no key of {member} here"));
+    };
+    // The moment of the key under the playhead, which every target must have.
+    let mut moment: Option<u32> = None;
+    for id in targets {
+        let element = find(context, id)?;
+        let here = properties
+            .iter()
+            .filter_map(|p| element.track(*p))
+            .flatten()
+            .find(|k| k.seg == segment && (f64::from(k.at) - ms).abs() < 0.5)
+            .map(|k| k.at);
+        match (here, moment) {
+            (None, _) => return Err(format!("no key of {member} here")),
+            (Some(at), Some(first)) if at != first => {
+                return Err(format!("the keys of {member} are at different moments"));
+            }
+            (Some(at), _) => moment = Some(at),
+        }
+    }
+    let at = f64::from(moment.unwrap_or(0)) / 1000.0;
+    let who = target(targets);
+    let call = |name: &str| {
+        format!(
+            "{who}.clear_key({}, at={}, segment={})",
+            quoted(name),
+            number(at),
+            index + 1
+        )
+    };
+    if member == "stroke" {
+        Ok(format!(
+            "{}; {}",
+            call("stroke_color"),
+            call("stroke_width")
+        ))
+    } else {
+        Ok(call(member))
+    }
+}
+
 /// The console command for a panel change.
 pub fn command(
     context: &CommandContext<'_>,
@@ -568,7 +690,7 @@ pub fn command(
         Change::Switch { member, on } => switch_command(context, targets, member, *on),
         Change::Unit { member, unit } => unit_command(context, targets, member, unit),
         Change::ClearTrack { member } => {
-            if !KEYABLE.contains(&member.as_str()) {
+            if !keyable_member(member) {
                 return Err(format!("{member} cannot be animated"));
             }
             let who = target(targets);
@@ -580,8 +702,10 @@ pub fn command(
                 Ok(format!("{who}.clear_key({})", quoted(member)))
             }
         }
+        Change::AddKey { member } => add_key_command(context, targets, member),
+        Change::RemoveKey { member } => remove_key_command(context, targets, member),
         Change::HoldKey { member } => {
-            if !KEYABLE.contains(&member.as_str()) {
+            if !keyable_member(member) {
                 return Err(format!("{member} cannot be animated"));
             }
             let who = target(targets);
@@ -616,14 +740,11 @@ pub fn command(
                 .to_string(),
         ),
         Change::Expression { own, text } => {
-            let [id] = targets else {
-                return Err("expressions are set one element at a time".to_string());
-            };
             let text = text.trim();
             if text.is_empty() || text.contains('\n') {
                 return Err("type one expression, such as box1.right + 10".to_string());
             }
-            Ok(format!("{id}.{own} = expr({})", quoted(text)))
+            Ok(format!("{}.{own} = expr({})", target(targets), quoted(text)))
         }
         Change::ChildAlign { choice, x, y, to } => {
             child_align_command(context, targets, choice.as_deref(), *x, *y, to.as_deref())

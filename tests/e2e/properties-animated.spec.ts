@@ -26,7 +26,7 @@ test("between keys, an edit shifts the whole track and says so while typing", as
   await animated(page);
   const y = panelRow(page, "y");
   await expect(y).toHaveAttribute("data-state", "interpolated");
-  await expect(y.getByTestId("marker-y")).toHaveAttribute("data-marker", "interpolated");
+  await expect(y).toHaveAttribute("data-source", "interpolated");
   await expect(field(page, "y")).toHaveValue("300");
   await field(page, "y").click();
   await field(page, "y").press("Control+a");
@@ -59,15 +59,15 @@ test("with record on, an edit makes a key at the playhead", async ({ page }) => 
   await editor.stop();
 });
 
-test("the marker jumps to the next key and clears the track", async ({ page }) => {
+test("the glyph jumps to the next key and the label menu clears the track", async ({ page }) => {
   const editor = await start(page);
   await animated(page);
-  await panelRow(page, "y").getByTestId("marker-y").click();
+  await panelRow(page, "y").getByTestId("glyph-y").click();
   await expect(panelRow(page, "y")).toHaveAttribute("data-state", "on_key");
   await expect(field(page, "y")).toHaveValue("500");
   const before = await echoCount(page);
-  await panelRow(page, "y").getByTestId("marker-y").click({ button: "right" });
-  await page.getByTestId("clear-track-y").click();
+  await panelRow(page, "y").getByTestId("label-y").click();
+  await page.getByTestId("menu-clear-track-y").click();
   await expectEcho(page, 'rect1.clear_key("y")');
   expect(await echoCount(page)).toBe(before + 1);
   await expect(panelRow(page, "y")).toHaveAttribute("data-state", "static");

@@ -62,11 +62,11 @@ test("every control is one echo and one undo step", async ({ page }) => {
     ["switch", ["rect2"], async () => (await showing(page, panelRow(page, "stroke").getByTestId("switch-stroke"))).click()],
     ["choice", ["path1"], async () => (await showing(page, field(page, "start_head"))).selectOption("dot")],
     [
-      "marker clear",
+      "menu clear",
       ["rect1"],
       async () => {
-        await (await showing(page, panelRow(page, "y").getByTestId("marker-y"))).click({ button: "right" });
-        await page.getByTestId("clear-track-y").click();
+        await (await showing(page, panelRow(page, "y").getByTestId("label-y"))).click();
+        await page.getByTestId("menu-clear-track-y").click();
       },
     ],
     ["expression", ["text1"], () => type(page, field(page, "y"), "=rect1.y + 5")],

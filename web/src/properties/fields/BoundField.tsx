@@ -1,66 +1,84 @@
-import { LinkIcon } from "@phosphor-icons/react";
-import type { BindingView } from "../../connection/generated/BindingView";
-import { panelEdit } from "../usePanelEdit";
-import { useTextCommit, FieldNote, INPUT, inputBorder } from "./Field";
-import { describeError, expressionOf, useExpressionCheck } from "./expression";
+import { useRef, useState } from "react";
+import type { Change } from "../../connection/generated/Change";
+import type { PropertyRow } from "../../connection/generated/PropertyRow";
+import { FieldNote, INPUT, inputBorder, useTextCommit } from "./Field";
+import { describeError, expressionOf, isExpressionText, useExpressionCheck } from "./expression";
+import { displayValue, parseNumber } from "./format";
 
 /**
- * A property bound to an expression (feature 017): the expression text instead of a value, with
- * the value it gives as a hint, the failure if it fails, and an Unbind button that stores the
- * current value. Typing a new expression commits on Enter.
+ * What a bound field sends for typed text: `= expression` binds, anything else is a plain value,
+ * which makes the console unbind and store it. Empty text sends nothing.
+ */
+export function boundCommit(text: string, row: Pick<PropertyRow, "member" | "binding">): Change | null {
+  if (isExpressionText(text)) return { type: "expression", own: row.binding?.key ?? row.member, text: expressionOf(text) };
+  if (text.trim() === "") return null;
+  return { type: "set", member: row.member, value: parseNumber(text) ?? text.trim() };
+}
+
+/**
+ * A property driven by an expression, as one input, like a spreadsheet cell (feature 019): the
+ * tinted value when unfocused, `= expression` when focused, and what the typed expression gives
+ * under the field. With several targets it shows the shared value or "mixed", and focusing it
+ * shows nothing, because there is no one expression to show.
  */
 export function BoundField({
   targets,
-  binding,
-  valueText,
+  row,
   editable,
 }: {
   targets: string[];
-  binding: BindingView;
-  /** The value now, shown beside the expression. */
-  valueText: string;
+  row: PropertyRow;
   editable: boolean;
 }) {
-  const shown = `= ${binding.text}`;
+  const [focused, setFocused] = useState(false);
+  const discard = useRef(false);
+  const single = targets.length === 1;
+  const shownValue = single ? displayValue(row.value) : (row.bound_value ?? "");
+  const shownExpression = single && row.binding ? `= ${row.binding.text}` : "";
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
     targets,
-    (typed) => ({ type: "expression", own: binding.key, text: expressionOf(typed.includes("=") ? typed : `=${typed}`) }),
-    shown,
+    (typed) => boundCommit(typed, row),
+    focused ? shownExpression : shownValue,
   );
-  const typed = state.text !== null ? expressionOf(text.includes("=") ? text : `=${text}`) : null;
-  const checked = useExpressionCheck(targets.length === 1 ? targets[0] : null, binding.key, typed);
-  const problem = state.error ?? (checked ? describeError(checked) : null);
+  const typing = state.text !== null && isExpressionText(text) ? expressionOf(text) : null;
+  const checked = useExpressionCheck(targets[0] ?? null, row.binding?.key ?? row.member, typing, targets.slice(1));
+  const problem = state.error ?? (checked.error ? describeError(checked.error) : null);
+  const failing = row.source === "bound_error" || row.binding?.error;
+  const hint =
+    typing !== null && !problem && checked.value !== null
+      ? `→ ${checked.value}`
+      : row.binding?.error
+        ? `using the fallback: ${row.binding.error}`
+        : null;
   return (
-    <div className="flex min-w-0 flex-col gap-[2px]" data-testid={`bound-${binding.key}`}>
-      <div className="flex min-w-0 items-center gap-1">
-        <LinkIcon size={12} className="shrink-0 text-accent-300" aria-hidden />
-        <input
-          data-testid={`expression-${binding.key}`}
-          aria-label={binding.key}
-          readOnly={!editable}
-          value={text}
-          title={binding.error ?? binding.text}
-          className={`${INPUT} font-mono ${inputBorder(problem ?? binding.error, undefined)}`}
-          onChange={(event) => dispatch({ type: "type", text: event.target.value })}
-          onBlur={commit}
-          onKeyDown={onKeyDown}
-        />
-        <span data-testid={`value-${binding.key}`} className="shrink-0 text-[11px] text-neutral-500">
-          {valueText}
-        </span>
-        {editable && (
-          <button
-            type="button"
-            data-testid={`unbind-${binding.key}`}
-            className="btn btn-ghost"
-            style={{ height: 20, padding: "0 4px", fontSize: 11 }}
-            onClick={() => panelEdit(targets, { type: "unbind", member: binding.key })}
-          >
-            Unbind
-          </button>
-        )}
-      </div>
-      <FieldNote error={problem} hint={binding.error ? `using the fallback: ${binding.error}` : null} />
+    <div className="flex min-w-0 flex-col gap-[2px]" data-testid={`bound-${row.member}`}>
+      <input
+        data-testid={`field-${row.member}`}
+        aria-label={row.member}
+        readOnly={!editable}
+        value={text}
+        placeholder={single ? undefined : "mixed"}
+        title={row.binding?.error ?? row.binding?.text}
+        className={`${INPUT} ${focused ? "font-mono" : "text-bound"} ${inputBorder(problem, failing ? "bound_error" : "bound")}`}
+        onFocus={() => setFocused(true)}
+        onChange={(event) => dispatch({ type: "type", text: event.target.value })}
+        onBlur={() => {
+          if (discard.current) dispatch({ type: "escape" });
+          else commit();
+          discard.current = false;
+          setFocused(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && state.text !== null) {
+            event.preventDefault();
+            discard.current = true;
+            event.currentTarget.blur();
+            return;
+          }
+          onKeyDown(event);
+        }}
+      />
+      <FieldNote error={problem} hint={hint} />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { BoundingBoxIcon, ColumnsIcon, RowsIcon } from "@phosphor-icons/react";
 import { openStagger } from "../canvas/popovers";
 import type { GroupView } from "../connection/generated/GroupView";
 import { NumberField } from "./fields/Field";
-import { Marker } from "./Marker";
+import { SourceGlyph } from "./SourceGlyph";
 import { PropertyGrid } from "./PropertyGrid";
 import { DotGrid } from "./DotGrid";
 import { panelEdit } from "./usePanelEdit";
@@ -107,7 +107,7 @@ export function GroupSection({ id, view, readOnly }: { id: string; view: GroupVi
         data-member="align"
       >
         <span className="pt-[6px]">
-          <Marker state={view.align.state} id={id} member="align" />
+          <SourceGlyph source={view.align.source} id={id} member="align" />
         </span>
         <span className="pt-[4px] text-neutral-400">align</span>
         <AlignGrid
@@ -115,7 +115,7 @@ export function GroupSection({ id, view, readOnly }: { id: string; view: GroupVi
           member="align"
           testId="group-align"
           value={align}
-          state={view.align.state}
+          state={view.align.source}
           editable={!readOnly}
           onDot={(fx, fy) => panelEdit([id], { type: "set", member: "align", value: [fx, fy] })}
         />

@@ -378,7 +378,8 @@ fn coord_of(value: &Value) -> Result<Coord, OpError> {
     Coord::from_f64(number).map_err(|_| OpError::InvalidGeometry)
 }
 
-pub(crate) fn static_op(
+/// The op that sets a property's static value, the one it has when it has no keys.
+pub fn static_op(
     scene: &Scene,
     element: &Element,
     property: Property,

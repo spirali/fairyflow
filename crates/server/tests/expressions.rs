@@ -86,14 +86,15 @@ fn check(session: &mut Session, id: &str, key: &str, text: &str) -> Option<(u32,
         id: id.to_string(),
         key: key.to_string(),
         text: text.to_string(),
+        others: Vec::new(),
     });
     session
         .take_outbound()
         .into_iter()
         .find_map(|m| match m {
-            ServerMessage::ExpressionChecked { request: 5, error } => {
-                Some(error.map(|e| (e.start, e.end, e.unknown_name)))
-            }
+            ServerMessage::ExpressionChecked {
+                request: 5, error, ..
+            } => Some(error.map(|e| (e.start, e.end, e.unknown_name))),
             _ => None,
         })
         .expect("an answer")
@@ -142,4 +143,135 @@ fn the_overlay_draws_what_the_selection_reads_and_what_reads_it() {
         assert_eq!(line.follower, follower);
         assert!(line.label.contains("title.y + 50"), "{}", line.label);
     }
+}
+
+/// `a` is 200 wide; `b` and `c` are bound to half of it, `d` is a plain 100, `e` is bound to a
+/// quarter of it, and `f` reads a name that does not exist.
+fn widths() -> (tempfile::TempDir, Session) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("talk");
+    let id = session_at(&root).current_scene().to_string();
+    let rect = |n: u32, name: &str, w: u32, expr: Option<(&str, u32)>| {
+        let exprs = expr.map_or(String::new(), |(text, fallback)| {
+            format!(r#", "exprs": {{ "w": {{ "=": "{text}", "fallback": {fallback} }} }}"#)
+        });
+        format!(
+            r##"{{ "id": "rect{n}", "name": "{name}", "x": 10, "y": {n}0, "kind": "rect", "w": {w}, "h": 40, "fill": "#112233ff", "corner_radius": 0{exprs} }}"##
+        )
+    };
+    let elements = [
+        rect(1, "a", 200, None),
+        rect(2, "b", 100, Some(("a.w / 2", 100))),
+        rect(3, "c", 100, Some(("a.w / 2", 100))),
+        rect(4, "d", 100, None),
+        rect(5, "e", 50, Some(("a.w / 4", 50))),
+        rect(6, "f", 100, Some(("nosuch.w", 100))),
+    ]
+    .join(",");
+    let scene = format!(r#"{{ "schema_version": 7, "id": "{id}", "elements": [ {elements} ] }}"#);
+    fs::write(root.join("scenes/scene-1.json"), scene).unwrap();
+    let session = session_at(&root);
+    (dir, session)
+}
+
+fn multi_view(session: &mut Session, ids: &[&str]) -> ff2_server::protocol::PropertyRow {
+    session.handle(ClientMessage::Select { ids: Vec::new() });
+    session.take_outbound();
+    session.handle(ClientMessage::Select {
+        ids: ids.iter().map(|i| i.to_string()).collect(),
+    });
+    let view = session
+        .take_outbound()
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMessage::Properties { view } => Some(*view),
+            _ => None,
+        })
+        .last()
+        .expect("a properties message");
+    view.multi
+        .unwrap()
+        .rows
+        .into_iter()
+        .find(|r| r.member == "w")
+        .expect("a w row")
+}
+
+#[test]
+fn a_bound_row_has_a_source_and_names_the_element_it_reads() {
+    use ff2_server::protocol::RowSource;
+    let (_dir, mut session) = widths();
+    let view = view_of(&mut session, "rect2");
+    let rows = view.single.unwrap().rows;
+    let w = rows.iter().find(|r| r.member == "w").unwrap();
+    assert_eq!(w.source, RowSource::Bound);
+    assert!(w.any_bound);
+    assert_eq!(w.binding.as_ref().unwrap().source.as_deref(), Some("rect1"));
+    let view = view_of(&mut session, "rect6");
+    let rows = view.single.unwrap().rows;
+    let w = rows.iter().find(|r| r.member == "w").unwrap();
+    assert_eq!(w.source, RowSource::BoundError);
+}
+
+#[test]
+fn a_selection_of_bound_rows_shows_a_value_only_when_they_agree() {
+    use ff2_server::protocol::RowSource;
+    let (_dir, mut session) = widths();
+    let both = multi_view(&mut session, &["rect2", "rect3"]);
+    assert_eq!(both.source, RowSource::Bound);
+    assert_eq!(both.bound_value.as_deref(), Some("100"));
+    assert!(both.binding.is_some());
+    let differ = multi_view(&mut session, &["rect2", "rect5"]);
+    assert_eq!(differ.bound_value, None);
+    let half = multi_view(&mut session, &["rect2", "rect4"]);
+    assert_eq!(half.binding, None);
+    assert!(half.any_bound);
+    assert_eq!(half.source, RowSource::Mixed);
+    assert_eq!(half.sources, vec![RowSource::Static, RowSource::Bound]);
+}
+
+#[test]
+fn a_typed_expression_comes_back_with_its_value_at_the_playhead() {
+    let (_dir, mut session) = widths();
+    let value = |session: &mut Session, id: &str, text: &str, others: &[&str]| {
+        session.take_outbound();
+        session.handle(ClientMessage::CheckExpression {
+            request: 9,
+            id: id.to_string(),
+            key: "w".to_string(),
+            text: text.to_string(),
+            others: others.iter().map(|o| o.to_string()).collect(),
+        });
+        session
+            .take_outbound()
+            .into_iter()
+            .find_map(|m| match m {
+                ServerMessage::ExpressionChecked {
+                    request: 9,
+                    error,
+                    value,
+                } => Some((error.is_some(), value)),
+                _ => None,
+            })
+            .expect("an answer")
+    };
+    assert_eq!(
+        value(&mut session, "rect4", "a.w / 2", &[]),
+        (false, Some("100".to_string()))
+    );
+    // The document is untouched: rect4 still has no expression.
+    assert!(
+        view_of(&mut session, "rect4")
+            .single
+            .unwrap()
+            .rows
+            .iter()
+            .all(|r| r.binding.is_none())
+    );
+    assert_eq!(value(&mut session, "rect4", "nosuch.w", &[]), (true, None));
+    // Another target reads something else, so the result differs between targets.
+    assert_eq!(
+        value(&mut session, "rect4", "self.y", &["rect5"]),
+        (false, Some("mixed".to_string()))
+    );
 }

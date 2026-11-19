@@ -293,3 +293,165 @@ fn a_span_font_is_not_a_problem_of_the_field() {
     let view = select(&mut s, &["text1"]);
     assert_eq!(row(&view, "font").problem, None);
 }
+
+fn keyed(s: &mut Session, id: &str, property: Property, keys: &[(u32, f64)]) {
+    let scene = s.current_scene().clone();
+    let segment = s.document().scene(&scene).unwrap().segments()[0]
+        .id()
+        .clone();
+    let track = keys
+        .iter()
+        .map(|(at, v)| Key {
+            seg: segment.clone(),
+            at: *at,
+            v: Value::Number(Ratio::from_f64(*v).unwrap()),
+            ease: Ease::Linear,
+        })
+        .collect();
+    s.commit_for_tests(vec![Op::SetTrack {
+        scene,
+        id: ElementId::parse(id).unwrap(),
+        property,
+        track,
+    }])
+    .unwrap();
+}
+
+fn seek(s: &mut Session, ms: f64) -> PanelView {
+    let scene = s.current_scene().clone();
+    let segment = s.document().scene(&scene).unwrap().segments()[0]
+        .id()
+        .to_string();
+    s.handle(ClientMessage::Seek { segment, ms });
+    s.publish_state_for_tests();
+    latest_view(s).unwrap()
+}
+
+#[test]
+fn a_rows_source_follows_its_track_and_the_playhead() {
+    use ff2_server::protocol::RowSource;
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    keyed(&mut s, "rect1", Property::Y, &[(0, 100.0), (1000, 500.0)]);
+    let view = select(&mut s, &["rect1"]);
+    assert_eq!(row(&view, "x").source, RowSource::Static);
+    assert_eq!(row(&view, "x").sources, vec![RowSource::Static]);
+    assert!(row(&view, "x").keyable);
+    assert!(
+        view.single
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .any(|r| !r.keyable)
+    );
+    assert_eq!(row(&view, "y").source, RowSource::OnKey);
+    let view = seek(&mut s, 500.0);
+    assert_eq!(row(&view, "y").source, RowSource::Interpolated);
+}
+
+#[test]
+fn a_combined_row_is_mixed_when_only_one_part_is_keyed() {
+    use ff2_server::protocol::RowSource;
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    keyed(
+        &mut s,
+        "rect1",
+        Property::StrokeWidth,
+        &[(0, 2.0), (1000, 6.0)],
+    );
+    let view = select(&mut s, &["rect1"]);
+    let stroke = row(&view, "stroke");
+    assert_eq!(stroke.source, RowSource::Mixed);
+    let parts: Vec<_> = stroke
+        .parts
+        .iter()
+        .map(|p| (p.member.as_str(), p.source))
+        .collect();
+    assert_eq!(
+        parts,
+        vec![
+            ("stroke_color", RowSource::Static),
+            ("stroke_width", RowSource::OnKey)
+        ]
+    );
+    assert_eq!(row(&view, "scale").parts.len(), 2);
+}
+
+#[test]
+fn a_selections_source_is_mixed_only_when_the_sources_differ() {
+    use ff2_server::protocol::RowSource;
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    draw(&mut s, 500.0, 100.0);
+    let multi_row = |view: &PanelView, member: &str| {
+        view.multi
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .find(|r| r.member == member)
+            .unwrap()
+            .clone()
+    };
+    // Different values, same source: not mixed.
+    keyed(&mut s, "rect1", Property::Rotation, &[(0, 10.0)]);
+    keyed(&mut s, "rect2", Property::Rotation, &[(0, 30.0)]);
+    let view = select(&mut s, &["rect1", "rect2"]);
+    let rotation = multi_row(&view, "rotation");
+    assert_eq!(rotation.value, RowValue::Mixed);
+    assert_eq!(rotation.source, RowSource::OnKey);
+    // Equal values, different sources: mixed.
+    keyed(&mut s, "rect1", Property::Opacity, &[(0, 1.0)]);
+    let view = select(&mut s, &["rect1", "rect2"]);
+    let opacity = multi_row(&view, "opacity");
+    assert_eq!(opacity.source, RowSource::Mixed);
+    assert_eq!(opacity.sources, vec![RowSource::Static, RowSource::OnKey]);
+}
+
+#[test]
+fn going_to_a_key_can_run_backwards_and_wraps_round() {
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    keyed(
+        &mut s,
+        "rect1",
+        Property::Y,
+        &[(0, 100.0), (1000, 200.0), (2000, 300.0)],
+    );
+    seek(&mut s, 1000.0);
+    let go = |s: &mut Session, forward| {
+        s.handle(ClientMessage::GoPropertyKey {
+            id: "rect1".to_string(),
+            member: "y".to_string(),
+            forward,
+        });
+        s.playhead_ms()
+    };
+    assert_eq!(go(&mut s, true), 2000.0);
+    seek(&mut s, 1000.0);
+    assert_eq!(go(&mut s, false), 0.0);
+    assert_eq!(go(&mut s, false), 2000.0);
+}
+
+#[test]
+fn double_clicking_a_rect_in_a_column_selects_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("talk");
+    let id = session_at(&root).current_scene().to_string();
+    let scene = format!(
+        r##"{{ "schema_version": 7, "id": "{id}", "elements": [
+            {{ "id": "column1", "kind": "group", "x": 100, "y": 100, "direction": "column",
+               "children": [
+                 {{ "id": "rect1", "kind": "rect", "w": 100, "h": 40, "fill": "#112233ff", "corner_radius": 0 }}
+               ] }}
+        ] }}"##
+    );
+    std::fs::write(root.join("scenes/scene-1.json"), scene).unwrap();
+    let mut s = session_at(&root);
+    select(&mut s, &["column1"]);
+    s.handle(ClientMessage::OpenEditorAt { x: 150.0, y: 120.0 });
+    let view = latest_view(&mut s).expect("the selection changed");
+    assert_eq!(view.single.unwrap().id, "rect1");
+}

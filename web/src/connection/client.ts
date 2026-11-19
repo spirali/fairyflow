@@ -427,7 +427,8 @@ function handleMessage(message: ServerMessage): void {
       socket?.close();
       break;
     case "expression_checked":
-      useEditor.setState({ expressionCheck: { request: message.request, error: message.error } });
+      useEditor.setState({ expressionCheck: { request: message.request, error: message.error, value: message.value },
+      });
       break;
     case "pong":
       break;

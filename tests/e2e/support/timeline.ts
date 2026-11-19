@@ -16,8 +16,12 @@ export async function run(page: Page, command: string) {
     }
     await expect(prompt(page)).toContainText(first, { timeout: 1000 });
   }).toPass();
-  await page.keyboard.press("Shift+Enter");
-  await expect(prompt(page)).not.toContainText(command.split("\n")[0]);
+  // While an earlier command (such as one from the panel) is still running, the console ignores
+  // the submit and keeps the text, so press again until it takes.
+  await expect(async () => {
+    if (((await prompt(page).textContent()) ?? "").includes(first)) await page.keyboard.press("Shift+Enter");
+    await expect(prompt(page)).not.toContainText(first, { timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
 }
 
 export async function value(page: Page, expression: string) {

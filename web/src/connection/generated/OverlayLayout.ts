@@ -19,9 +19,9 @@ direction: string, gap: number,
  */
 gaps: Array<ElementBounds>, reserved: Array<ReservedSlot>, 
 /**
- * Where the "+ item" button sits.
+ * Where the "+ item" button sits; none for an empty row or column, which has nothing to copy.
  */
-add_item: [number, number], 
+add_item: [number, number] | null, 
 /**
  * The insertion line while dropping into or reordering this row or column.
  */

@@ -121,7 +121,7 @@ fn add_item_for_text_opens_a_pending_editor_in_the_column_and_commits_with_the_t
     });
     s.take_console_jobs();
     finish(&mut s, CommandStatus::Ok, Vec::new(), None);
-    // An empty column takes a text child.
+    // A column whose last child is a text takes a text child.
     let scene = s.current_scene().clone();
     let group = ff2_core::Group::run(
         ff2_core::Direction::Column,
@@ -129,16 +129,31 @@ fn add_item_for_text_opens_a_pending_editor_in_the_column_and_commits_with_the_t
         ff2_core::Coord::from_pixels(10),
         true,
     );
-    s.commit_for_tests(vec![Op::InsertElement {
-        scene,
-        parent: None,
-        index: 0,
-        element: ff2_core::Element::new(
-            ff2_core::ElementId::parse("column1").unwrap(),
-            ff2_core::Placement::at(ff2_core::Coord::ZERO, ff2_core::Coord::ZERO),
-            ff2_core::ElementKind::Group(group),
-        ),
-    }])
+    s.commit_for_tests(vec![
+        Op::InsertElement {
+            scene: scene.clone(),
+            parent: None,
+            index: 0,
+            element: ff2_core::Element::new(
+                ff2_core::ElementId::parse("column1").unwrap(),
+                ff2_core::Placement::at(ff2_core::Coord::ZERO, ff2_core::Coord::ZERO),
+                ff2_core::ElementKind::Group(group),
+            ),
+        },
+        Op::InsertElement {
+            scene,
+            parent: Some(ff2_core::ElementId::parse("column1").unwrap()),
+            index: 0,
+            element: ff2_core::Element::new(
+                ff2_core::ElementId::parse("text1").unwrap(),
+                ff2_core::Placement::Auto { align: None },
+                ff2_core::ElementKind::Text(ff2_core::Text::new(
+                    "First",
+                    ff2_core::model::Defaults::dark().text_style(),
+                )),
+            ),
+        },
+    ])
     .unwrap();
     s.take_outbound();
     s.handle(ClientMessage::LayoutAction {
@@ -223,7 +238,7 @@ fn wrap_in_row_orders_left_to_right() {
 }
 
 #[test]
-fn wrap_of_touching_elements_has_no_gap_and_one_element_is_refused() {
+fn wrap_of_touching_elements_has_no_gap_and_one_element_is_wrapped_too() {
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     draw(&mut s, 100.0, 200.0);
@@ -238,15 +253,46 @@ fn wrap_of_touching_elements_has_no_gap_and_one_element_is_refused() {
     .unwrap();
     assert_eq!(text, "Column(rect1, rect2)");
     finish(&mut s, CommandStatus::Ok, Vec::new(), None);
-    let error = command(
+    let one = command(
         &mut s,
         LayoutAction::Wrap {
             ids: ids(&["rect1"]),
             direction: "column".into(),
         },
     )
-    .unwrap_err();
-    assert_eq!(error, "Select two or more elements.");
+    .unwrap();
+    assert_eq!(one, "Column(rect1)");
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    let none = command(
+        &mut s,
+        LayoutAction::Wrap {
+            ids: Vec::new(),
+            direction: "row".into(),
+        },
+    );
+    assert_eq!(none.unwrap_err(), "Select one or more elements.");
+}
+
+#[test]
+fn insert_run_runs_an_empty_column_or_row() {
+    let (_dir, mut s) = setup();
+    let column = LayoutAction::InsertRun {
+        direction: "column".into(),
+    };
+    assert_eq!(command(&mut s, column).unwrap(), "Column()");
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    let out = s.take_outbound();
+    assert!(out.iter().any(|m| matches!(m,
+        ServerMessage::ConsoleLine { text, .. } if text == "Column()")));
+    let row = LayoutAction::InsertRun {
+        direction: "row".into(),
+    };
+    assert_eq!(command(&mut s, row).unwrap(), "Row()");
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    let bad = LayoutAction::InsertRun {
+        direction: "grid".into(),
+    };
+    assert_eq!(command(&mut s, bad).unwrap_err(), "unknown direction grid");
 }
 
 fn grid(targets: &[&str], source: &str, cols: u32, rows: u32, gap: [f64; 2]) -> LayoutAction {

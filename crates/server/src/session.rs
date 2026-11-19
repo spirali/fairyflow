@@ -492,14 +492,27 @@ impl Session {
                 if self.pick_mode {
                     // Picking a relation's reference: the element under the pointer, and the tag
                     // or code line clicked inside it (FR-015).
-                    let id = resolved.hit_leaf(x, y, &*self.context).cloned();
+                    let id = crate::layout_overlay::hit_with_placeholders(
+                        self.displayed_scene(),
+                        &resolved,
+                        x,
+                        y,
+                        true,
+                        &*self.context,
+                    );
                     let part = id.as_ref().and_then(|id| self.part_at(&resolved, id, x, y));
                     let id = id.map(|id| id.to_string());
                     self.send(ServerMessage::HitResult { id, part });
                 } else {
-                    let id = resolved
-                        .hit_test(x, y, &*self.context)
-                        .map(ToString::to_string);
+                    let id = crate::layout_overlay::hit_with_placeholders(
+                        self.displayed_scene(),
+                        &resolved,
+                        x,
+                        y,
+                        false,
+                        &*self.context,
+                    )
+                    .map(|id| id.to_string());
                     self.send(ServerMessage::HitResult { id, part: None });
                 }
             }
@@ -948,6 +961,7 @@ impl Session {
         let relations =
             crate::binding_overlay::bindings(self.displayed_scene(), resolved, &self.selection);
         let moving = self.gesture.as_ref().is_some_and(|g| g.moves());
+        let placeholders = crate::layout_overlay::placeholders(self.displayed_scene(), resolved);
         (arrow.is_some()
             || !relations.is_empty()
             || hover.is_some()
@@ -957,7 +971,8 @@ impl Session {
             || layout.is_some()
             || text_cursor.is_some()
             || ghost.is_some()
-            || grid.is_some())
+            || grid.is_some()
+            || !placeholders.is_empty())
         .then_some(crate::protocol::Overlay {
             mode,
             arrow,
@@ -971,6 +986,7 @@ impl Session {
             hover,
             relations,
             moving,
+            placeholders,
         })
     }
 
@@ -1009,13 +1025,15 @@ impl Session {
             .iter()
             .filter(|id| resolved.get(id).is_some_and(|e| e.alive))
             .filter_map(|id| {
-                resolved.bounds_of(id).map(|b| ElementBounds {
-                    id: id.to_string(),
-                    x: b.x,
-                    y: b.y,
-                    w: b.w,
-                    h: b.h,
-                })
+                crate::layout_overlay::placeholder_box(self.displayed_scene(), &resolved, id)
+                    .or_else(|| resolved.bounds_of(id))
+                    .map(|b| ElementBounds {
+                        id: id.to_string(),
+                        x: b.x,
+                        y: b.y,
+                        w: b.w,
+                        h: b.h,
+                    })
             })
             .collect();
         let overlay = self.overlay(&resolved).map(Box::new);

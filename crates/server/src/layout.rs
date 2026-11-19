@@ -34,12 +34,14 @@ impl Session {
             Err(text) => return self.property_error(request, text),
         };
         let notice = self.layout_notice(&scene, action);
+        let select_created = matches!(action, LayoutAction::InsertRun { .. });
         self.dry_run_clear();
         self.run_gui_command(
             text,
             request,
             GuiAfter {
                 notice,
+                select_created,
                 ..GuiAfter::default()
             },
         );
@@ -55,10 +57,9 @@ impl Session {
         let Some(run) = scene.element(&group_id) else {
             return false;
         };
-        // Like the last child, empty; or default text in an empty group.
-        let defaults = &self.document.settings().defaults;
+        // Like the last child, empty. An empty group has nothing to copy.
         let kind = match run.children().last().map(|c| c.kind()) {
-            None => ff2_core::ElementKind::Text(ff2_core::Text::new("", defaults.text_style())),
+            None => return false,
             Some(ff2_core::ElementKind::Text(text)) => {
                 ff2_core::ElementKind::Text(text.with_markup(""))
             }
@@ -69,7 +70,8 @@ impl Session {
         };
         let resolved = self.resolved_document();
         let at = crate::layout_overlay::layout_overlay(&scene, &resolved, &group_id)
-            .map_or([0.0, 0.0], |o| o.add_item);
+            .and_then(|o| o.add_item)
+            .unwrap_or([0.0, 0.0]);
         let height = match &kind {
             ff2_core::ElementKind::Code(code) => code.size().to_f64(),
             ff2_core::ElementKind::Text(text) => text.size().to_f64(),

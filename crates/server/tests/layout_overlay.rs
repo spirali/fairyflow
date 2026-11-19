@@ -57,7 +57,7 @@ fn a_selected_column_shows_its_outline_label_and_gaps() {
     assert!(layout.reserved.is_empty());
     assert_eq!(
         layout.add_item,
-        [100.0, 100.0 + 3.0 * 40.0 + 2.0 * 24.0 + 12.0]
+        Some([100.0, 100.0 + 3.0 * 40.0 + 2.0 * 24.0 + 12.0])
     );
 }
 
@@ -131,4 +131,127 @@ fn nothing_shows_without_a_row_or_column_in_focus() {
     draw(&mut s, 100.0, 100.0);
     select(&mut s, "rect1");
     assert!(overlay(&mut s).is_none());
+}
+
+// ---- Empty row and column placeholders (feature 018) -----------------------------------------
+
+use ff2_core::{Coord, Element, ElementId, ElementKind, Group, Op, Placement, Ratio};
+use ff2_server::protocol::ElementBounds;
+
+fn empty_column(s: &mut Session, id: &str, at: (i32, i32)) {
+    let scene = s.current_scene().clone();
+    let group = Group::run(Direction::Column, Ratio::ZERO, Coord::ZERO, true);
+    s.commit_for_tests(vec![Op::InsertElement {
+        scene,
+        parent: None,
+        index: s
+            .document()
+            .scene(s.current_scene())
+            .unwrap()
+            .elements()
+            .len(),
+        element: Element::new(
+            ElementId::parse(id).unwrap(),
+            Placement::at(Coord::from_pixels(at.0), Coord::from_pixels(at.1)),
+            ElementKind::Group(group),
+        ),
+    }])
+    .unwrap();
+}
+
+fn geometry(s: &mut Session) -> (Vec<ElementBounds>, Vec<ElementBounds>) {
+    s.next_render();
+    s.take_outbound()
+        .into_iter()
+        .find_map(|m| match m {
+            ServerMessage::Geometry {
+                seq,
+                overlay,
+                bounds,
+                ..
+            } => {
+                s.handle(ClientMessage::FrameAck { seq });
+                Some((overlay.map(|o| o.placeholders).unwrap_or_default(), bounds))
+            }
+            _ => None,
+        })
+        .expect("a geometry message")
+}
+
+fn hit(s: &mut Session, x: f64, y: f64) -> Option<String> {
+    s.handle(ClientMessage::HitTest { x, y });
+    s.take_outbound().into_iter().find_map(|m| match m {
+        ServerMessage::HitResult { id, .. } => Some(id),
+        _ => None,
+    })?
+}
+
+#[test]
+fn an_empty_column_gets_a_placeholder_until_it_has_an_item() {
+    let (_dir, mut s) = project();
+    empty_column(&mut s, "column1", (900, 500));
+    let (placeholders, _) = geometry(&mut s);
+    let [p] = placeholders.as_slice() else {
+        panic!("one placeholder, got {placeholders:?}");
+    };
+    assert_eq!((p.id.as_str(), p.w, p.h), ("column1", 160.0, 90.0));
+    // Centered on the run's own anchor.
+    let resolved_center = (p.x + p.w / 2.0, p.y + p.h / 2.0);
+    assert!(resolved_center.0 >= 900.0 - 1.0 && resolved_center.1 >= 500.0 - 1.0);
+
+    // A child removes the placeholder.
+    let scene = s.current_scene().clone();
+    s.commit_for_tests(vec![Op::InsertElement {
+        scene,
+        parent: Some(ElementId::parse("column1").unwrap()),
+        index: 0,
+        element: Element::new(
+            ElementId::parse("item11").unwrap(),
+            Placement::Auto { align: None },
+            ElementKind::Rect(ff2_core::Rect::new(
+                (Coord::from_pixels(100), Coord::from_pixels(40)),
+                ff2_core::Color::from_rgba8(1, 2, 3, 255),
+                None,
+                Coord::ZERO,
+            )),
+        ),
+    }])
+    .unwrap();
+    assert!(geometry(&mut s).0.is_empty());
+    s.handle(ClientMessage::Undo);
+    assert_eq!(geometry(&mut s).0.len(), 1);
+}
+
+#[test]
+fn a_click_inside_a_placeholder_selects_the_run_even_over_other_content() {
+    let (_dir, mut s) = project();
+    draw(&mut s, 900.0, 500.0);
+    empty_column(&mut s, "column1", (900, 500));
+    let (placeholders, _) = geometry(&mut s);
+    let p = placeholders[0].clone();
+    let (cx, cy) = (p.x + p.w / 2.0, p.y + p.h / 2.0);
+    assert_eq!(hit(&mut s, cx, cy).as_deref(), Some("column1"));
+    // A press with the select tool selects the run, and its bounds are the placeholder box.
+    down(&mut s, cx, cy, ff2_server::protocol::Tool::Select, false);
+    s.handle(ClientMessage::PointerUp {
+        x: cx,
+        y: cy,
+        snap: false,
+        constrain: false,
+        alt: false,
+    });
+    let (_, bounds) = geometry(&mut s);
+    let [b] = bounds.as_slice() else {
+        panic!("one selected box, got {bounds:?}");
+    };
+    assert_eq!(b.id, "column1");
+    assert_eq!((b.x, b.y, b.w, b.h), (p.x, p.y, p.w, p.h));
+}
+
+#[test]
+fn an_empty_column_has_no_add_item_button() {
+    let (_dir, mut s) = project();
+    empty_column(&mut s, "column1", (900, 500));
+    select(&mut s, "column1");
+    assert_eq!(overlay(&mut s).expect("an overlay").add_item, None);
 }

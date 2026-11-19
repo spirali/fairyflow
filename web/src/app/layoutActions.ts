@@ -1,6 +1,7 @@
 import { ColumnsIcon, GridFourIcon, RowsIcon, SelectionIcon, StackIcon } from "@phosphor-icons/react";
 import { canArrange, canStagger, openGrid, openStagger } from "../canvas/popovers";
 import { send } from "../connection/client";
+import { useEditor } from "../connection/store";
 import type { LayoutAction } from "../connection/generated/LayoutAction";
 import type { TreeRow } from "../connection/generated/TreeRow";
 import type { EditorState } from "../connection/store";
@@ -42,8 +43,54 @@ export function layoutAction(action: LayoutAction): number {
   return request;
 }
 
+/** Ends an inline text edit before a toolbar button acts, as one undo step. */
+function commitEditor(): void {
+  if (useEditor.getState().markup) send({ type: "editor_commit" });
+}
+
+/** The Group, Column and Row toolbar buttons (feature 018). */
+export const LAYOUT_BUTTONS = ["insert.group", "insert.column", "insert.row"] as const;
+
 /** Group, Wrap in column and Wrap in row, for the palette and the Ctrl+G menu (R-14). */
 export function registerLayoutActions(getState: () => EditorState): void {
+  register({
+    id: "insert.group",
+    consoleName: "Group()",
+    label: "Group",
+    icon: SelectionIcon,
+    enabled: (state) => {
+      const { selection, tree } = state;
+      if (selection.length === 0) return "A group needs at least one element — select some first.";
+      const parents = new Set(selection.map((id) => parentOf(tree, id)?.id ?? null));
+      if (parents.size > 1) return "Select elements in the same group.";
+      return true;
+    },
+    run: () => {
+      commitEditor();
+      layoutAction({ type: "group", ids: getState().selection });
+    },
+  });
+  for (const [id, label, direction, icon] of [
+    ["insert.column", "Column", "column", RowsIcon],
+    ["insert.row", "Row", "row", ColumnsIcon],
+  ] as const) {
+    register({
+      id,
+      consoleName: `${label}()`,
+      label,
+      icon,
+      enabled: () => true,
+      run: () => {
+        commitEditor();
+        const { selection } = getState();
+        layoutAction(
+          selection.length > 0
+            ? { type: "wrap", ids: selection, direction }
+            : { type: "insert_run", direction },
+        );
+      },
+    });
+  }
   register({
     id: "group",
     consoleName: "Group()",

@@ -93,11 +93,16 @@ pub fn layout_overlay(
             element_bounds(&pair[0].0, bar)
         })
         .collect();
-    let add_item = match laid_out.last() {
-        Some((_, last)) if row => [last.x + last.w + ADD_ITEM_OFFSET, outline.y],
-        Some((_, last)) => [outline.x, last.y + last.h + ADD_ITEM_OFFSET],
-        None if row => [outline.x + outline.w + ADD_ITEM_OFFSET, outline.y],
-        None => [outline.x, outline.y + outline.h + ADD_ITEM_OFFSET],
+    // "+ item" copies the last child, so an empty run has no button.
+    let add_item = if element.children().is_empty() {
+        None
+    } else {
+        Some(match laid_out.last() {
+            Some((_, last)) if row => [last.x + last.w + ADD_ITEM_OFFSET, outline.y],
+            Some((_, last)) => [outline.x, last.y + last.h + ADD_ITEM_OFFSET],
+            None if row => [outline.x + outline.w + ADD_ITEM_OFFSET, outline.y],
+            None => [outline.x, outline.y + outline.h + ADD_ITEM_OFFSET],
+        })
     };
     Some(OverlayLayout {
         id: run.to_string(),
@@ -129,5 +134,102 @@ impl Session {
     /// The caret of a new text or code element before its first character.
     pub(crate) fn text_cursor(&self) -> Option<[f64; 3]> {
         self.pending_caret()
+    }
+}
+
+/// Width and height of the editor-only box an empty row or column gets, in slide units.
+pub const PLACEHOLDER_W: f64 = 160.0;
+pub const PLACEHOLDER_H: f64 = 90.0;
+
+/// The placeholder box of an empty row or column that is visible now, centered on the run's
+/// resolved bounds (feature 018, R-08).
+pub fn placeholder_box(scene: &Scene, resolved: &ResolvedScene, id: &ElementId) -> Option<Bounds> {
+    let element = scene.element(id)?;
+    let ElementKind::Group(group) = element.kind() else {
+        return None;
+    };
+    if group.direction().is_none() || !element.children().is_empty() {
+        return None;
+    }
+    let b = resolved.bounds_of(id)?;
+    let (cx, cy) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
+    Some(Bounds::new(
+        cx - PLACEHOLDER_W / 2.0,
+        cy - PLACEHOLDER_H / 2.0,
+        PLACEHOLDER_W,
+        PLACEHOLDER_H,
+    ))
+}
+
+/// The editor-only boxes of every empty row and column visible now, in tree order.
+pub fn placeholders(scene: &Scene, resolved: &ResolvedScene) -> Vec<ElementBounds> {
+    let mut boxes = Vec::new();
+    for element in scene.elements() {
+        collect_placeholders(scene, resolved, element, &mut boxes);
+    }
+    boxes
+}
+
+fn collect_placeholders(
+    scene: &Scene,
+    resolved: &ResolvedScene,
+    element: &ff2_core::Element,
+    boxes: &mut Vec<ElementBounds>,
+) {
+    if let Some(b) = placeholder_box(scene, resolved, element.id()) {
+        boxes.push(element_bounds(element.id(), b));
+    }
+    for child in element.children() {
+        collect_placeholders(scene, resolved, child, boxes);
+    }
+}
+
+/// What a click at a point reaches: an empty run's placeholder first (topmost last in tree
+/// order), then whatever the slide shows there. `leaf` asks for the innermost element, as a
+/// double-click does; otherwise the top-level one, as a click does.
+pub fn hit_with_placeholders<M: ff2_core::Measurer + ?Sized>(
+    scene: &Scene,
+    resolved: &ResolvedScene,
+    x: f64,
+    y: f64,
+    leaf: bool,
+    measurer: &M,
+) -> Option<ElementId> {
+    let inside = |b: &ElementBounds| x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+    if let Some(found) = placeholders(scene, resolved)
+        .iter()
+        .rev()
+        .find(|b| inside(b))
+        && let Ok(id) = ElementId::parse(&found.id)
+    {
+        if leaf {
+            return Some(id);
+        }
+        // A click reaches the top-level ancestor.
+        let mut top = id;
+        while let Some((Some(parent), _)) = scene.locate(&top) {
+            top = parent.id().clone();
+        }
+        return Some(top);
+    }
+    if leaf {
+        resolved.hit_leaf(x, y, measurer).cloned()
+    } else {
+        resolved.hit_test(x, y, measurer).cloned()
+    }
+}
+
+impl Session {
+    /// `hit_with_placeholders` on the displayed scene and its resolved frame.
+    pub(crate) fn hit_at(&self, x: f64, y: f64, leaf: bool) -> Option<ElementId> {
+        let resolved = self.resolved();
+        hit_with_placeholders(
+            self.displayed_scene(),
+            &resolved,
+            x,
+            y,
+            leaf,
+            &*self.context,
+        )
     }
 }

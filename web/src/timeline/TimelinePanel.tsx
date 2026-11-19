@@ -36,7 +36,7 @@ function TransportButton({
       aria-label={label}
       title={title ?? label}
       onClick={onClick}
-      className={`grid h-[24px] min-w-[26px] place-items-center rounded-[4px] border px-1 font-mono text-[10.5px] ${
+      className={`grid h-[24px] min-w-[26px] shrink-0 place-items-center rounded-[4px] border px-1 font-mono text-[10.5px] whitespace-nowrap ${
         accent ? "border-accent-700 text-accent-200" : "border-divider text-neutral-300"
       } hover:bg-neutral-800`}
     >
@@ -182,7 +182,7 @@ export function TimelinePanel() {
       className="flex min-h-0 flex-1 flex-col bg-surface"
       onPointerDownCapture={() => useEditor.getState().setFocusArea("timeline")}
     >
-      <header className="flex h-[36px] shrink-0 items-center gap-2 px-[10px]">
+      <header className="@container flex h-[36px] shrink-0 items-center gap-2 px-[10px]">
         <span className="font-medium text-neutral-100">Timeline</span>
         <span data-testid="timeline-segment" className="text-neutral-500">
           · seg {current + 1}
@@ -212,7 +212,7 @@ export function TimelinePanel() {
             {hint}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <TimeControls />
           <button
             type="button"
@@ -251,10 +251,10 @@ export function TimelinePanel() {
           <TransportButton label="Segment end" onClick={() => send({ type: "go_edge", end: true })}>
             <ArrowLineRightIcon size={13} />
           </TransportButton>
-          <span data-testid="timeline-readout" className="ml-2 font-mono text-[11px] text-neutral-200">
+          <span data-testid="timeline-readout" className="ml-2 font-mono text-[11px] whitespace-nowrap text-neutral-200 @max-[500px]:hidden">
             f {pad(frameOf(ms))} / {pad(frameOf(duration))}
           </span>
-          <span data-testid="timeline-seconds" className="font-mono text-[11px] text-neutral-500">
+          <span data-testid="timeline-seconds" className="font-mono text-[11px] whitespace-nowrap text-neutral-500 @max-[560px]:hidden">
             {(ms / 1000).toFixed(2)}s
           </span>
         </div>

@@ -1,6 +1,9 @@
 #!/bin/bash
 # Runs every automated check for the project. Stops at the first failure.
 set -euo pipefail
+# The whole check runs under one memory cap (see scripts/capped.sh); FF2_TEST_MEMORY changes it.
+self="$(realpath "$0")"
+[ "${FF2_CAPPED:-}" = 1 ] || exec "$(dirname "$self")/capped.sh" "$self" "$@"
 cd "$(dirname "$0")/.."
 
 cargo fmt --check

@@ -19,6 +19,8 @@ import {
 } from "@phosphor-icons/react";
 import type { Tool } from "../connection/generated/Tool";
 import { useEditor } from "../connection/store";
+import { LAYOUT_BUTTONS } from "./layoutActions";
+import { actions } from "./actions";
 import { openNewDrawing } from "./NewDrawingDialog";
 import { openProjectFile } from "./ProjectFileEditor";
 import { ProblemsButton } from "./ProblemsButton";
@@ -37,6 +39,44 @@ export const TOOLS: { label: string; icon: Icon; tool: Tool; key: string; consol
   { label: "Code", icon: CodeIcon, tool: "code", key: "C", consoleName: "Code()" },
   { label: "Image", icon: ImageIcon, tool: "image", key: "I", consoleName: "Image()" },
 ];
+
+const LAYOUT_TIPS: Record<string, string> = {
+  "insert.group": "Group (wraps the selection)",
+  "insert.column": "Column (wraps the selection, or adds an empty column)",
+  "insert.row": "Row (wraps the selection, or adds an empty row)",
+};
+
+/** Group, Column and Row: wrap the selection, or add an empty run (feature 018). */
+function LayoutButtons() {
+  // Only what the buttons depend on, so that frames and drags do not re-render the toolbar.
+  useEditor((s) => s.selection);
+  useEditor((s) => s.tree);
+  const state = useEditor.getState();
+  return (
+    <>
+      {LAYOUT_BUTTONS.map((id) => {
+        const action = actions().find((a) => a.id === id);
+        if (!action) return null;
+        const enabled = action.enabled(state);
+        const IconType = action.icon;
+        return (
+          <button
+            key={id}
+            type="button"
+            data-testid={`layout-button-${id.split(".")[1]}`}
+            aria-label={action.label}
+            title={enabled === true ? LAYOUT_TIPS[id] : enabled}
+            disabled={enabled !== true}
+            onClick={() => action.run()}
+            className="grid h-[30px] w-8 place-items-center rounded-sm border border-transparent text-neutral-300 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:text-neutral-600 disabled:hover:bg-transparent"
+          >
+            <IconType size={16} />
+          </button>
+        );
+      })}
+    </>
+  );
+}
 
 export function ToolBar() {
   const active = useEditor((s) => s.tool);
@@ -98,6 +138,8 @@ export function ToolBar() {
         >
           <PaintBrushIcon size={16} />
         </button>
+        <span className="mx-1 my-[6px] w-px bg-neutral-800" aria-hidden="true" />
+        <LayoutButtons />
       </div>
       <div className="flex min-w-[256px] items-center justify-end gap-2">
         <ProblemsButton />

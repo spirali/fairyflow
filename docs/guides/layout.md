@@ -75,7 +75,16 @@ Selecting a row or column, or something inside one, shows its dashed outline and
 Children that are not alive yet, while the row or column reserves their room, show as dashed slots
 labelled with the segment they are born in. **+ item** adds a child like the last one, born one
 segment after it (adding a cue if needed); for text and code it opens the editor first. It runs
-`column1.add_item(…)`.
+`column1.add_item(…)`. An empty row or column has no **+ item**, since there is nothing to copy.
+
+
+- **Create inside:** with a row or column, or one of its children, selected, the Rect, Ellipse, Image, Text and Code tools
+  make their element as a child when you click or drag inside its outline (or its dashed box when
+  empty). The click only chooses the place among the children, the nearest insertion line. It runs
+  `column1.add(Rect(w=…, h=…), 1)`. Outside the outline, or with anything else selected, the
+  element goes on the slide as before.
+  **New drawing** has no click, so it goes at the end of the selected row or column, or right after
+  the selected child (`column1.add(Drawing(…), 1)`).
 
 - **Drop in:** drag an element over a row or column and drop it at the insertion line
   (`column1.add(rect4, 1)`). Hold Shift during the drag to drop it on top instead.
@@ -87,6 +96,18 @@ segment after it (adding a cue if needed); for text and code it opens the editor
   spacing. The new column is made in the elements' parent (inside a row or column it takes the
   first one's slot); elements from different parents are taken out into a new column on the
   slide.
+
+## Toolbar buttons
+
+The toolbar has **Group**, **Column** and **Row** buttons after the tools. With elements selected,
+they wrap the selection (`Group(…)`, `Column(…)`, `Row(…)`); a single element is enough. With
+nothing selected, **Column** and **Row** add an empty one at the center of the slide
+(`Column()`), and **Group** is disabled.
+
+An empty row or column has no size, so the editor shows a dashed 160×90 box labelled `column` or
+`row` in its place. You can click it, select it with a rectangle and use **+ item** on it. The box
+disappears as soon as it holds something, and it is never shown in the present window, thumbnails or
+exports.
 
 Joining a row or column, or being placed by a grid, removes an expression on the element's position;
 a notice offers Undo.

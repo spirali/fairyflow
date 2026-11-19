@@ -145,7 +145,10 @@ impl Session {
             Ok(size) => size,
             Err(reason) => return self.refuse("new_drawing", reason),
         };
-        let index = scene.elements().len();
+        let slot = self.creation_slot();
+        let index = slot
+            .as_ref()
+            .map_or_else(|| scene.elements().len(), |(_, index)| *index);
         let settings = self.document.settings().clone();
         let (x, y) = centered(&settings, &size);
         let (Ok(cw), Ok(ch), Ok(cx), Ok(cy)) = (
@@ -163,20 +166,28 @@ impl Session {
         let id = self.peek_element_id("img");
         let element = Element::new(
             id.clone(),
-            Placement::at(cx, cy),
+            if slot.is_some() {
+                Placement::Auto { align: None }
+            } else {
+                Placement::at(cx, cy)
+            },
             ElementKind::Image(Image::new(path, Some(cw), Some(ch))),
         )
         .with_name(name.clone().unwrap_or_else(|| id.to_string()));
         let op = Op::InsertElement {
             scene: self.current_scene.clone(),
-            parent: None,
+            parent: slot.as_ref().map(|(group, _)| group.clone()),
             index,
             element,
         };
         if let Err(error) = self.commit(vec![op]) {
             return self.refuse("new_drawing", error);
         }
-        self.echo(crate::echo::new_drawing(name.as_deref(), size.w, size.h));
+        let text = crate::echo::new_drawing(name.as_deref(), size.w, size.h);
+        self.echo(match &slot {
+            Some((group, index)) => format!("{group}.add({text}, {index})"),
+            None => text,
+        });
         self.send(crate::protocol::ServerMessage::DrawingCreated { id: id.to_string() });
         self.remember_element_id(&id);
         self.selection = vec![id.clone()];

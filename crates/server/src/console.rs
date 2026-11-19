@@ -190,6 +190,8 @@ pub(crate) struct GuiAfter {
     pub notice_output: bool,
     /// Echoes nothing when the command changed nothing, such as a reorder at the edge.
     pub quiet_if_unchanged: bool,
+    /// Selects the top-level element the command inserted (an empty row or column).
+    pub select_created: bool,
 }
 
 #[derive(Default)]
@@ -617,6 +619,18 @@ impl Session {
                 if ok {
                     if !(after.quiet_if_unchanged && ops.is_empty()) {
                         self.echo(text);
+                    }
+                    if after.select_created
+                        && let Some(id) = ops.iter().rev().find_map(|op| match op {
+                            Op::InsertElement {
+                                parent: None,
+                                element,
+                                ..
+                            } => Some(element.id().clone()),
+                            _ => None,
+                        })
+                    {
+                        self.select(&[id.to_string()]);
                     }
                     self.send(ServerMessage::PropertyApplied { request });
                     if after.notice_output && !output.trim().is_empty() {

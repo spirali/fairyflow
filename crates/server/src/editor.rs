@@ -115,7 +115,7 @@ impl Session {
         if self.shape_editing.node_edit.is_some() && self.insert_node_at(x, y) {
             return;
         }
-        let Some(id) = self.resolved().hit_leaf(x, y, &*self.context).cloned() else {
+        let Some(id) = self.hit_at(x, y, true) else {
             return;
         };
         let has_nodes = self
@@ -401,9 +401,12 @@ impl Session {
                     ff2_core::Placement::Absolute { x, y } => (*x, *y),
                     _ => (ff2_core::Coord::ZERO, ff2_core::Coord::ZERO),
                 };
-                let text = match language {
-                    Some(language) => crate::echo::code(source, language, x, y),
-                    None => crate::echo::text(source, x, y),
+                let text = match (&pending.parent, language) {
+                    (Some(group), _) => {
+                        crate::echo::text_in(group, pending.index, source, language)
+                    }
+                    (None, Some(language)) => crate::echo::code(source, language, x, y),
+                    (None, None) => crate::echo::text(source, x, y),
                 };
                 let id = session.element;
                 let op = Op::InsertElement {

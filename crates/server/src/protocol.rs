@@ -399,6 +399,10 @@ pub enum LayoutAction {
     Group {
         ids: Vec<String>,
     },
+    /// An empty column or row, centered on the slide: `column` or `row`.
+    InsertRun {
+        direction: String,
+    },
     AddItem {
         group: String,
     },
@@ -771,8 +775,8 @@ pub struct OverlayLayout {
     /// Bars between consecutive laid-out children, in order.
     pub gaps: Vec<ElementBounds>,
     pub reserved: Vec<ReservedSlot>,
-    /// Where the "+ item" button sits.
-    pub add_item: [f64; 2],
+    /// Where the "+ item" button sits; none for an empty row or column, which has nothing to copy.
+    pub add_item: Option<[f64; 2]>,
     /// The insertion line while dropping into or reordering this row or column.
     pub insertion: Option<[[f64; 2]; 2]>,
 }
@@ -808,6 +812,8 @@ pub struct Overlay {
     pub relations: Vec<OverlayRelation>,
     /// A drag is moving something, so the relations are drawn as live links.
     pub moving: bool,
+    /// Editor-only boxes for empty rows and columns (feature 018).
+    pub placeholders: Vec<ElementBounds>,
 }
 
 /// An image file in the project's `assets` folder.

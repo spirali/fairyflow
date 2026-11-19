@@ -100,8 +100,8 @@ pub fn command(
         LayoutAction::Wrap { ids, direction } => {
             let ids = parse_ids(ids)?;
             known(scene, &ids)?;
-            if ids.len() < 2 {
-                return Err("Select two or more elements.".to_string());
+            if ids.is_empty() {
+                return Err("Select one or more elements.".to_string());
             }
             let (constructor, row) = match direction.as_str() {
                 "row" => ("Row", true),
@@ -121,6 +121,11 @@ pub fn command(
             let names: Vec<String> = ids.iter().map(ToString::to_string).collect();
             Ok(format!("Group({})", names.join(", ")))
         }
+        LayoutAction::InsertRun { direction } => match direction.as_str() {
+            "column" => Ok("Column()".to_string()),
+            "row" => Ok("Row()".to_string()),
+            _ => Err(format!("unknown direction {direction}")),
+        },
         LayoutAction::AddItem { group } => {
             let group = ElementId::parse(group).map_err(|_| format!("unknown element {group}"))?;
             known(scene, std::slice::from_ref(&group))?;

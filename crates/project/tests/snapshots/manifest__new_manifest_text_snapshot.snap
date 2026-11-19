@@ -1,0 +1,60 @@
+---
+source: crates/project/tests/manifest.rs
+expression: new_text()
+---
+schema_version = 7
+resolution = [1920, 1080]
+scenes = ["main"]
+
+[defaults]
+background = "#14151fff"
+fill = "#968ae0ff"
+stroke_width = 0
+corner_radius = 0
+
+[defaults.fonts]
+paths = []
+
+# ── Options you can set ─────────────────────────────────────────────
+# Uncomment a line to use it. More in docs/guides/project-files.md.
+
+# [defaults]
+# Outline color for shapes; used when stroke_width is above 0.
+# stroke = "#ffffffff"
+# Time and easing of transitions between segments, in milliseconds.
+# transition_ms = 300
+# transition_ease = "ease_out"   # linear, ease_in, ease_out, ease_in_out or step
+
+# [defaults.text]
+# Copied into each new text when it is created; later changes do not restyle it.
+# font = "sans-serif"
+# size = 48
+# weight = 400   # 1 to 1000, or "normal" / "bold"
+# italic = false
+# color = "#ffffffff"   # a color, or a name from [colors]
+
+# [defaults.code]
+# The same keys as [defaults.text], plus the syntax highlighting theme.
+# font = "monospace"
+# size = 32
+# weight = 400
+# italic = false
+# color = "#ffffffff"
+# theme = "base16-ocean.dark"
+
+# [defaults.fonts]
+# Map a generic family to an installed font. Folders with font files go in paths.
+# sans-serif = "DejaVu Sans"
+# monospace = "DejaVu Sans Mono"
+
+# [colors]
+# Named colors; use the name anywhere a color goes. Changing one recolors every use.
+# accent = "#f0a030"
+
+# [constants]
+# Read-only values for expressions and the console, as project.constants.
+# margin = 24
+
+# [editors]
+# The program that "Open in" starts for each image file extension.
+# svg = "inkscape"

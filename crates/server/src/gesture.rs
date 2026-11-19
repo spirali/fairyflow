@@ -270,7 +270,7 @@ impl Session {
             }
             Tool::Text | Tool::Code => {
                 // On an element of the same kind, the tool edits it instead (spec edge case).
-                let hit = self.resolved().hit_leaf(x, y, &*self.context).cloned();
+                let hit = self.hit_at(x, y, true);
                 let same = hit.as_ref().and_then(|id| {
                     let scene = self.document.scene(&self.current_scene)?;
                     let element = scene.element(id)?;
@@ -312,7 +312,7 @@ impl Session {
         if self.shape_editing.node_edit.is_some() && self.press_node_edit(x, y, extend, snap) {
             return;
         }
-        let hit = self.resolved().hit_test(x, y, &*self.context).cloned();
+        let hit = self.hit_at(x, y, false);
         let is_path = hit.as_ref().is_some_and(|id| {
             self.document
                 .scene(&self.current_scene)
@@ -511,7 +511,7 @@ impl Session {
     fn select_at(&mut self, x: f64, y: f64, extend: bool) {
         let mut deselect: Option<ElementId> = None;
         let resolved = self.resolved();
-        let hit = resolved.hit_test(x, y, &*self.context).cloned();
+        let hit = self.hit_at(x, y, false);
         match hit {
             None => {
                 let before = self.selection.clone();
@@ -530,10 +530,7 @@ impl Session {
             }
             Some(id) => {
                 // A child picked from the tree can be pressed on directly.
-                let pressed = resolved
-                    .hit_leaf(x, y, &*self.context)
-                    .cloned()
-                    .unwrap_or_else(|| id.clone());
+                let pressed = self.hit_at(x, y, true).unwrap_or_else(|| id.clone());
                 let inside_selection = {
                     let scene = self
                         .document
@@ -1019,11 +1016,21 @@ impl Session {
                         .into_iter()
                         .collect()
                 };
-                let Some(Op::InsertElement { element, .. }) = ops.first() else {
+                let Some(Op::InsertElement {
+                    element,
+                    parent,
+                    index,
+                    ..
+                }) = ops.first()
+                else {
                     return;
                 };
                 let id = element.id().clone();
-                let Some(text) = echo::shape(element) else {
+                let text = match parent {
+                    Some(group) => echo::shape_in(group, *index, element),
+                    None => echo::shape(element),
+                };
+                let Some(text) = text else {
                     return;
                 };
                 match self.commit(ops) {
@@ -1060,20 +1067,85 @@ impl Session {
             let height = style.size.to_f64();
             (ElementKind::Text(ff2_core::Text::new("", style)), height)
         };
-        let index = self
-            .document
-            .scene(&self.current_scene)
-            .expect("the current scene exists")
-            .elements()
-            .len();
+        // Inside the selected row or column the run places it.
+        let target = self.creation_target((left, top));
+        let index = target.as_ref().map_or_else(
+            || {
+                self.document
+                    .scene(&self.current_scene)
+                    .expect("the current scene exists")
+                    .elements()
+                    .len()
+            },
+            |t| t.index,
+        );
         let pending = crate::editor::PendingElement {
-            placement: Placement::at(x, y),
-            parent: None,
+            placement: if target.is_some() {
+                Placement::Auto { align: None }
+            } else {
+                Placement::at(x, y)
+            },
+            parent: target.map(|t| t.group),
             index,
             commit: crate::editor::PendingCommit::Ops { tool },
             caret: [x.to_f64(), y.to_f64(), height],
         };
         self.open_pending_editor(kind, pending);
+    }
+
+    /// Where an element made without a click goes: the end of the lone selected row or column,
+    /// or right after the lone selected child of one. `None` puts it on the slide.
+    pub(crate) fn creation_slot(&self) -> Option<(ElementId, usize)> {
+        let [selected] = self.selection.as_slice() else {
+            return None;
+        };
+        let scene = self.document.scene(&self.current_scene)?;
+        let is_run = |element: &Element| {
+            matches!(element.kind(), ElementKind::Group(g) if g.direction().is_some())
+        };
+        let element = scene.element(selected)?;
+        if is_run(element) {
+            return Some((element.id().clone(), element.children().len()));
+        }
+        let (Some(parent), _) = scene.locate(selected)? else {
+            return None;
+        };
+        let index = parent.children().iter().position(|c| c.id() == selected)?;
+        is_run(parent).then(|| (parent.id().clone(), index + 1))
+    }
+
+    /// The row or column a new element made at `point` goes into, with its place among the
+    /// children: the lone selected row or column, or the one holding the lone selected child.
+    /// Only inside its outline (or the dashed box of an empty one).
+    pub(crate) fn creation_target(&self, point: (f64, f64)) -> Option<DropTarget> {
+        let [selected] = self.selection.as_slice() else {
+            return None;
+        };
+        let scene = self.document.scene(&self.current_scene)?;
+        let is_run = |element: &Element| {
+            matches!(element.kind(), ElementKind::Group(g) if g.direction().is_some())
+        };
+        let selected_element = scene.element(selected)?;
+        let element = if is_run(selected_element) {
+            selected_element
+        } else {
+            match scene.locate(selected)? {
+                (Some(parent), _) if is_run(parent) => parent,
+                _ => return None,
+            }
+        };
+        let id = element.id();
+        if !element.children().is_empty() {
+            return self.drop_target_at(point, &[], Some(id));
+        }
+        let b = crate::layout_overlay::placeholder_box(scene, &self.resolved(), id)?;
+        let inside =
+            point.0 >= b.x && point.0 <= b.x + b.w && point.1 >= b.y && point.1 <= b.y + b.h;
+        inside.then(|| DropTarget {
+            group: id.clone(),
+            index: 0,
+            line: [[b.x, b.y], [b.x, b.y]],
+        })
     }
 
     /// The row or column a drag would drop into, with its insertion line (research R-11).
@@ -1215,7 +1287,9 @@ impl Session {
         let (left, top, right, bottom) = (area.x, area.y, area.x + area.w, area.y + area.h);
         let mut selection = base.to_vec();
         for element in scene.elements() {
-            let Some(b) = resolved.bounds_of(element.id()) else {
+            let Some(b) = crate::layout_overlay::placeholder_box(scene, &resolved, element.id())
+                .or_else(|| resolved.bounds_of(element.id()))
+            else {
                 continue;
             };
             let hit = if enclose {
@@ -1353,10 +1427,20 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
+        // Inside the selected row or column the run places it; a line keeps its own place.
+        let target = if matches!(shape, DrawShape::Line) {
+            None
+        } else {
+            self.creation_target(start)
+        };
+        let (parent, index, placement) = match target {
+            Some(t) => (Some(t.group), t.index, Placement::Auto { align: None }),
+            None => (None, scene.elements().len(), placement),
+        };
         Some(Op::InsertElement {
             scene: self.current_scene.clone(),
-            parent: None,
-            index: scene.elements().len(),
+            parent,
+            index,
             element: Element::new(self.peek_element_id(prefix), placement, kind),
         })
     }

@@ -4,6 +4,7 @@ import { useEditor } from "../connection/store";
 import { GroupMenu } from "../app/GroupMenu";
 import { BindingLabels, BindingShapes } from "./BindingOverlay";
 import { LayoutLabels, LayoutShapes } from "./LayoutOverlay";
+import { PlaceholderOverlay } from "./PlaceholderOverlay";
 import { BirthBadges, GridPreview } from "./PopoverOverlay";
 
 /** Slide units per CSS pixel of the overlay, so handles keep their screen size. */
@@ -358,6 +359,9 @@ export function SelectionOverlay() {
         <BindingLabels overlay={overlay} width={width} height={height} />
       )}
       {overlay?.layout && <LayoutLabels layout={overlay.layout} width={width} height={height} />}
+      {overlay && overlay.placeholders.length > 0 && (
+        <PlaceholderOverlay overlay={overlay} width={width} height={height} />
+      )}
       <GroupMenu width={width} height={height} />
       <BirthBadges width={width} height={height} />
       {overlay?.arrow?.labels.map((label) => (

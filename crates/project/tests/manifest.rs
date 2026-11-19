@@ -289,3 +289,249 @@ fn constants_are_read_typed_and_written_back_without_disturbing_the_file() {
         data.problems
     );
 }
+
+// ---- The commented options reference of a new project.toml (feature 018) -----------------------
+
+use ff2_core::Settings;
+use ff2_project::manifest::{MANIFEST_OPTIONS, new_manifest_text};
+
+const REFERENCE_START: &str = "# ── Options you can set";
+
+fn new_text() -> String {
+    new_manifest_text("main", &Settings::default())
+}
+
+/// `(table, key, line index)` of every commented `# key = value` line in the reference.
+fn commented_examples(text: &str) -> Vec<(String, String, usize)> {
+    let mut table = String::new();
+    let mut found = Vec::new();
+    let start = text.find(REFERENCE_START).expect("a reference block");
+    let first_line = text[..start].lines().count();
+    for (index, line) in text[start..].lines().enumerate() {
+        let Some(rest) = line.strip_prefix("# ") else {
+            continue;
+        };
+        if let Some(name) = rest.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+            table = name.to_string();
+        } else if let Some((key, _)) = rest.split_once(" = ")
+            && !key.contains(' ')
+            && !table.is_empty()
+        {
+            found.push((table.clone(), key.to_string(), first_line + index));
+        }
+    }
+    found
+}
+
+/// The text with line `line` uncommented, merging its table header into an active table.
+fn with_uncommented(text: &str, table: &str, line: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let example = lines[line].strip_prefix("# ").unwrap();
+    let head = text.find(REFERENCE_START).unwrap();
+    let mut active = text[..head].trim_end().to_string();
+    let header = format!("[{table}]");
+    if active.lines().any(|l| l == header) {
+        // Merge into the active table, right after its header.
+        let mut merged = String::new();
+        for l in active.lines() {
+            merged.push_str(l);
+            merged.push('\n');
+            if l == header {
+                merged.push_str(example);
+                merged.push('\n');
+            }
+        }
+        merged
+    } else {
+        active.push_str(&format!("\n\n{header}\n{example}\n"));
+        active
+    }
+}
+
+#[test]
+fn new_manifest_lists_every_option() {
+    let text = new_text();
+    let (document, _) = parse(&text).unwrap();
+    let examples = commented_examples(&text);
+    for option in MANIFEST_OPTIONS {
+        let (table, key) = option.rsplit_once('.').unwrap_or(("", option));
+        let active = {
+            let mut item = document.as_item();
+            let mut ok = true;
+            for part in table.split('.').filter(|p| !p.is_empty()) {
+                match item.get(part) {
+                    Some(next) => item = next,
+                    None => ok = false,
+                }
+                if !ok {
+                    break;
+                }
+            }
+            ok && item.get(key).is_some()
+        };
+        let commented = examples.iter().any(|(t, k, _)| t == table && k == key);
+        assert!(
+            active || commented,
+            "{option} is neither active nor commented"
+        );
+        assert!(
+            !(active && commented),
+            "{option} is active and also commented"
+        );
+    }
+}
+
+#[test]
+fn every_commented_example_loads() {
+    let text = new_text();
+    let examples = commented_examples(&text);
+    assert!(examples.len() > 10, "{examples:?}");
+    for (table, key, line) in examples {
+        let edited = with_uncommented(&text, &table, line);
+        let (_, data) = parse(&edited).unwrap_or_else(|e| panic!("{table}.{key}: {e}\n{edited}"));
+        assert!(
+            data.problems.is_empty(),
+            "{table}.{key}: {:?}\n{edited}",
+            data.problems
+        );
+        let (_, baseline) = parse(&text).unwrap();
+        assert_ne!(
+            data.settings, baseline.settings,
+            "{table}.{key} changes nothing once uncommented"
+        );
+    }
+}
+
+#[test]
+fn descriptions_are_at_most_two_lines() {
+    let text = new_text();
+    let start = text.find(REFERENCE_START).unwrap();
+    let mut run = 0;
+    for line in text[start..].lines().skip(2) {
+        let Some(rest) = line.strip_prefix("# ") else {
+            run = 0;
+            continue;
+        };
+        let is_example = rest
+            .split_once(" = ")
+            .is_some_and(|(k, _)| !k.contains(' '));
+        let is_header = rest.starts_with('[');
+        if is_example || is_header {
+            run = 0;
+        } else {
+            run += 1;
+            assert!(run <= 2, "more than two description lines before {line:?}");
+        }
+    }
+}
+
+#[test]
+fn active_keys_are_not_repeated_as_comments() {
+    let mut settings = Settings::default();
+    settings.defaults.stroke = Some(ff2_core::ColorRef::parse("#ff0000").unwrap());
+    let text = new_manifest_text("main", &settings);
+    let (document, _) = parse(&text).unwrap();
+    assert!(document["defaults"].get("stroke").is_some());
+    assert!(
+        !commented_examples(&text)
+            .iter()
+            .any(|(t, k, _)| t == "defaults" && k == "stroke"),
+        "{text}"
+    );
+}
+
+#[test]
+fn unknown_key_is_reported_and_the_project_still_loads() {
+    let text = format!("{PLAIN}\n[defaults]\nfil = \"red\"\nbackground = \"#000000\"\n");
+    let (_, data) = parse(&text).unwrap();
+    assert_eq!(data.problems, vec!["unknown setting \"defaults.fil\""]);
+    assert_eq!(
+        data.settings.defaults.background.to_string(),
+        "#000000ff",
+        "the rest still applies"
+    );
+    // Free-form tables and font aliases are not reported.
+    let free = format!(
+        "{PLAIN}\n[colors]\nbrand = \"#f0a030\"\n[constants]\nmargin = 24\n[editors]\nsvg = \"inkscape\"\n[defaults.fonts]\nmonospace = \"DejaVu Sans Mono\"\n"
+    );
+    let (_, data) = parse(&free).unwrap();
+    assert!(data.problems.is_empty(), "{:?}", data.problems);
+    let top = format!("{PLAIN}\nstray = 1\n");
+    let (_, data) = parse(&top).unwrap();
+    assert_eq!(data.problems, vec!["unknown setting \"stray\""]);
+}
+
+#[test]
+fn reference_survives_rewrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("talk");
+    let mut project = open_or_create(&root).ok().unwrap();
+    let before = fs::read_to_string(root.join("project.toml")).unwrap();
+    let tail = |text: &str| text[text.find(REFERENCE_START).unwrap()..].to_string();
+    let reference = tail(&before);
+
+    let sync = |project: &mut ff2_project::LoadedProject| {
+        project
+            .files
+            .sync(&project.document, &HashSet::new())
+            .unwrap();
+        fs::read_to_string(root.join("project.toml")).unwrap()
+    };
+    assert_eq!(sync(&mut project), before, "saving unchanged is identical");
+
+    let mut settings = project.document.settings().clone();
+    settings.defaults.background = ff2_core::ColorRef::parse("#102030").unwrap();
+    settings
+        .colors
+        .push(("brand".into(), ff2_core::Color::parse("#f0a030").unwrap()));
+    settings.editors = editors(&[("svg", &["inkscape"])]);
+    settings.constants.push((
+        "margin".into(),
+        ff2_core::ConstValue::Number(ff2_core::Ratio::from_f64(24.0).unwrap()),
+    ));
+    project
+        .document
+        .apply(Op::SetProjectSettings { settings })
+        .unwrap();
+    let after = sync(&mut project);
+    assert!(
+        after.contains("[colors]") && after.contains("[editors]"),
+        "{after}"
+    );
+    assert_eq!(tail(&after), reference);
+    // The added tables come before the reference.
+    assert!(after.find("[editors]").unwrap() < after.find(REFERENCE_START).unwrap());
+
+    let mut settings = project.document.settings().clone();
+    settings.colors.clear();
+    settings.editors.clear();
+    settings.constants.clear();
+    project
+        .document
+        .apply(Op::SetProjectSettings { settings })
+        .unwrap();
+    let removed = sync(&mut project);
+    assert_eq!(tail(&removed), reference);
+}
+
+#[test]
+fn existing_manifest_gets_no_reference() {
+    let (dir, mut project) = project_with(PLAIN);
+    let mut settings = project.document.settings().clone();
+    settings.defaults.background = ff2_core::ColorRef::parse("#102030").unwrap();
+    project
+        .document
+        .apply(Op::SetProjectSettings { settings })
+        .unwrap();
+    project
+        .files
+        .sync(&project.document, &HashSet::new())
+        .unwrap();
+    let written = fs::read_to_string(dir.path().join("project.toml")).unwrap();
+    assert!(!written.contains("Options you can set"), "{written}");
+}
+
+#[test]
+fn new_manifest_text_snapshot() {
+    insta::assert_snapshot!("new_manifest_text_snapshot", new_text());
+}

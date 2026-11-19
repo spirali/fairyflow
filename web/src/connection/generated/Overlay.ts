@@ -40,4 +40,8 @@ relations: Array<OverlayRelation>,
 /**
  * A drag is moving something, so the relations are drawn as live links.
  */
-moving: boolean, };
+moving: boolean, 
+/**
+ * Editor-only boxes for empty rows and columns (feature 018).
+ */
+placeholders: Array<ElementBounds>, };

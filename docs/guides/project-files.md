@@ -76,6 +76,11 @@ A scene's own background is stored in its scene file.
 Without a terminal, pass `--yes` to create the project without asking. `--theme dark` or
 `--theme light` picks the theme without asking.
 
+A new `project.toml` ends with every option as a comment, with a line or two on what it does, so
+uncomment what you need. The editor keeps these comments when it rewrites the file. Existing
+projects do not get them. A setting the editor does not know, such as a misspelled key, is reported
+in Problems, and the rest of the file still applies.
+
 ## Scene files
 
 Scene files are written by the editor and are not meant to be edited by hand; the element tree is

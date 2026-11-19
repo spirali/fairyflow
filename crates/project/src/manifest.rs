@@ -403,6 +403,64 @@ fn read_positive(value: Option<&Value>) -> Result<u32, String> {
         .ok_or_else(|| "resolution must be positive".to_string())
 }
 
+/// Every fixed setting the manifest reader understands, as dotted paths. The new-project template
+/// lists each of them, and a key outside this list (and outside `MANIFEST_FREE_TABLES`) is
+/// reported as unknown.
+pub const MANIFEST_OPTIONS: &[&str] = &[
+    "schema_version",
+    "resolution",
+    "scenes",
+    "defaults.background",
+    "defaults.fill",
+    "defaults.stroke",
+    "defaults.stroke_width",
+    "defaults.corner_radius",
+    "defaults.transition_ms",
+    "defaults.transition_ease",
+    "defaults.text.font",
+    "defaults.text.size",
+    "defaults.text.weight",
+    "defaults.text.italic",
+    "defaults.text.color",
+    "defaults.code.font",
+    "defaults.code.size",
+    "defaults.code.weight",
+    "defaults.code.italic",
+    "defaults.code.color",
+    "defaults.code.theme",
+    "defaults.fonts.paths",
+];
+
+/// Tables whose keys the user names: colors, constants and external editors. The generic-family
+/// aliases of `defaults.fonts` are checked by `read_fonts`.
+pub const MANIFEST_FREE_TABLES: &[&str] = &["colors", "constants", "editors"];
+
+/// Reports every key that is not a known setting. Loading is unaffected.
+fn report_unknown_keys(document: &DocumentMut, problems: &mut Vec<String>) {
+    fn walk(table: &Table, path: &str, problems: &mut Vec<String>) {
+        for (key, item) in table.iter() {
+            let dotted = if path.is_empty() {
+                key.to_string()
+            } else {
+                format!("{path}.{key}")
+            };
+            if MANIFEST_FREE_TABLES.contains(&dotted.as_str()) || dotted == "defaults.fonts" {
+                continue;
+            }
+            let known = MANIFEST_OPTIONS.contains(&dotted.as_str());
+            let on_the_way = MANIFEST_OPTIONS
+                .iter()
+                .any(|option| option.starts_with(&format!("{dotted}.")));
+            match item.as_table() {
+                Some(inner) if on_the_way => walk(inner, &dotted, problems),
+                _ if known => {}
+                _ => problems.push(format!("unknown setting \"{dotted}\"")),
+            }
+        }
+    }
+    walk(document.as_table(), "", problems);
+}
+
 fn read_data(document: &DocumentMut, previous: &[(String, Color)]) -> Result<ManifestData, String> {
     let version = document
         .get("schema_version")
@@ -437,6 +495,7 @@ fn read_data(document: &DocumentMut, previous: &[(String, Color)]) -> Result<Man
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut problems = Vec::new();
+    report_unknown_keys(document, &mut problems);
     let colors = read_colors(document.get("colors"), previous, &mut problems)?;
     let constants = read_constants(document.get("constants"), &colors, &mut problems)?;
     let defaults_table = document.get("defaults").and_then(Item::as_table);
@@ -811,16 +870,121 @@ fn write_constants(document: &mut DocumentMut, constants: &[(String, ff2_core::C
     }
 }
 
+/// The commented reference that ends a new manifest: `(table, description, key, example)`.
+/// An entry whose key the template writes as an active setting is left out. The description is at
+/// most two comment lines, and an example may carry an inline `# …` note.
+const OPTIONS_REFERENCE: &[(&str, &str, &str, &str)] = &[
+    (
+        "defaults",
+        "Outline color for shapes; used when stroke_width is above 0.",
+        "stroke",
+        "\"#ffffffff\"",
+    ),
+    (
+        "defaults",
+        "Time and easing of transitions between segments, in milliseconds.",
+        "transition_ms",
+        "300",
+    ),
+    (
+        "defaults",
+        "",
+        "transition_ease",
+        "\"ease_out\"   # linear, ease_in, ease_out, ease_in_out or step",
+    ),
+    (
+        "defaults.text",
+        "Copied into each new text when it is created; later changes do not restyle it.",
+        "font",
+        "\"sans-serif\"",
+    ),
+    ("defaults.text", "", "size", "48"),
+    (
+        "defaults.text",
+        "",
+        "weight",
+        "400   # 1 to 1000, or \"normal\" / \"bold\"",
+    ),
+    ("defaults.text", "", "italic", "false"),
+    (
+        "defaults.text",
+        "",
+        "color",
+        "\"#ffffffff\"   # a color, or a name from [colors]",
+    ),
+    (
+        "defaults.code",
+        "The same keys as [defaults.text], plus the syntax highlighting theme.",
+        "font",
+        "\"monospace\"",
+    ),
+    ("defaults.code", "", "size", "32"),
+    ("defaults.code", "", "weight", "400"),
+    ("defaults.code", "", "italic", "false"),
+    ("defaults.code", "", "color", "\"#ffffffff\""),
+    ("defaults.code", "", "theme", "\"base16-ocean.dark\""),
+    (
+        "defaults.fonts",
+        "Map a generic family to an installed font. Folders with font files go in paths.",
+        "sans-serif",
+        "\"DejaVu Sans\"",
+    ),
+    ("defaults.fonts", "", "monospace", "\"DejaVu Sans Mono\""),
+    (
+        "colors",
+        "Named colors; use the name anywhere a color goes. Changing one recolors every use.",
+        "accent",
+        "\"#f0a030\"",
+    ),
+    (
+        "constants",
+        "Read-only values for expressions and the console, as project.constants.",
+        "margin",
+        "24",
+    ),
+    (
+        "editors",
+        "The program that \"Open in\" starts for each image file extension.",
+        "svg",
+        "\"inkscape\"",
+    ),
+];
+
+/// The reference block for a manifest that already writes `active` keys, as `table.key` paths.
+fn options_reference(active: &[String]) -> String {
+    let mut text = String::from(
+        "# ── Options you can set ─────────────────────────────────────────────\n\
+         # Uncomment a line to use it. More in docs/guides/project-files.md.\n",
+    );
+    let mut table = "";
+    for (entry_table, description, key, example) in OPTIONS_REFERENCE {
+        if active.contains(&format!("{entry_table}.{key}")) {
+            continue;
+        }
+        if *entry_table != table {
+            table = entry_table;
+            text.push_str(&format!("\n# [{table}]\n"));
+        }
+        if !description.is_empty() {
+            text.push_str(&format!("# {description}\n"));
+        }
+        text.push_str(&format!("# {key} = {example}\n"));
+    }
+    text
+}
+
 /// The text of a new project's manifest.
 pub fn new_manifest_text(scene_name: &str, settings: &Settings) -> String {
     let (width, height) = settings.resolution;
     let defaults = &settings.defaults;
+    let mut active: Vec<String> = Vec::new();
     let mut text = format!(
         "schema_version = {SCHEMA_VERSION}\nresolution = [{width}, {height}]\nscenes = [\"{scene_name}\"]\n\n[defaults]\nbackground = \"{}\"\nfill = \"{}\"\n",
         defaults.background, defaults.fill,
     );
     if let Some(stroke) = &defaults.stroke {
         text.push_str(&format!("stroke = \"{stroke}\"\n"));
+        active.push("defaults.stroke".to_string());
     }
     text.push_str(&format!(
         "stroke_width = {}\ncorner_radius = {}\n",
@@ -828,10 +992,14 @@ pub fn new_manifest_text(scene_name: &str, settings: &Settings) -> String {
     ));
     if let Some(color) = &defaults.text.color {
         text.push_str(&format!("\n[defaults.text]\ncolor = \"{color}\"\n"));
+        active.push("defaults.text.color".to_string());
     }
     if let Some(theme) = &defaults.code.theme {
         text.push_str(&format!("\n[defaults.code]\ntheme = \"{theme}\"\n"));
+        active.push("defaults.code.theme".to_string());
     }
     text.push_str("\n[defaults.fonts]\npaths = []\n");
+    text.push('\n');
+    text.push_str(&options_reference(&active));
     text
 }

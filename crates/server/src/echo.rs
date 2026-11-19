@@ -116,6 +116,37 @@ pub fn shape(element: &ff2_core::Element) -> Option<String> {
     })
 }
 
+/// `column1.add(Rect(w=…, h=…), 1)` for a shape a draw gesture made inside a row or column.
+pub fn shape_in(group: &ElementId, index: usize, element: &ff2_core::Element) -> Option<String> {
+    let made = match element.kind() {
+        ff2_core::ElementKind::Rect(rect) => format!("Rect(w={}, h={})", rect.w(), rect.h()),
+        ff2_core::ElementKind::Ellipse(e) => format!("Ellipse(w={}, h={})", e.w(), e.h()),
+        ff2_core::ElementKind::Image(i) => {
+            let mut text = format!("Image({}", literal(i.path()));
+            if let Some(w) = i.w() {
+                text.push_str(&format!(", w={w}"));
+            }
+            if let Some(h) = i.h() {
+                text.push_str(&format!(", h={h}"));
+            }
+            text.push(')');
+            text
+        }
+        _ => return None,
+    };
+    Some(format!("{group}.add({made}, {index})"))
+}
+
+/// `column1.add(Text("Hello"), 1)` for a text or code the tool made inside a row or column.
+pub fn text_in(group: &ElementId, index: usize, source: &str, language: Option<&str>) -> String {
+    let made = match language {
+        None => format!("Text({})", literal(source)),
+        Some("text") => format!("Code({})", literal(source)),
+        Some(language) => format!("Code({}, language={})", literal(source), literal(language)),
+    };
+    format!("{group}.add({made}, {index})")
+}
+
 /// Text as a Python string literal.
 pub fn literal(text: &str) -> String {
     serde_json::to_string(text).expect("strings always serialize")

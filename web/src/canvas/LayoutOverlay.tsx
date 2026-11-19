@@ -149,17 +149,19 @@ export function LayoutLabels({
           {slot.label}
         </div>
       ))}
-      <button
-        type="button"
-        data-testid="add-item"
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={addItem}
-        className="absolute flex h-[20px] items-center gap-1 rounded-[4px] border border-accent-700 bg-surface px-[6px] text-[11px] text-accent-200 hover:bg-accent-900"
-        style={at(layout.add_item[0], layout.add_item[1], width, height)}
-      >
-        <PlusIcon size={10} />
-        item
-      </button>
+      {layout.add_item && (
+        <button
+          type="button"
+          data-testid="add-item"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={addItem}
+          className="absolute flex h-[20px] items-center gap-1 rounded-[4px] border border-accent-700 bg-surface px-[6px] text-[11px] text-accent-200 hover:bg-accent-900"
+          style={at(layout.add_item[0], layout.add_item[1], width, height)}
+        >
+          <PlusIcon size={10} />
+          item
+        </button>
+      )}
     </>
   );
 }

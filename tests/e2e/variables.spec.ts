@@ -79,3 +79,50 @@ test("variables can be renamed in the panel, and the slide has its own", async (
   await expectEcho(page, "slide.vars.count = 2");
   await editor.stop();
 });
+
+test("a variable has a source glyph and a label menu for keys and expressions", async ({ page }) => {
+  const editor = await start(page);
+  await run(page, "Group(Rect(w=50, h=50), name='clock', x=100, y=100)");
+  await run(page, "group1.vars.hours = 3");
+  await selectInTree(page, "group1");
+  await showTab(page, "variables");
+  const row = page.getByTestId("variable-hours");
+  await expect(row).toHaveAttribute("data-source", "static");
+  await page.getByTestId("variable-name-hours").click();
+  await page.getByTestId("variable-menu-add-key-hours").click();
+  await expectEcho(page, "group1.vars.hours.key(3)");
+  await expect(row).toHaveAttribute("data-source", "on_key");
+  await page.getByTestId("variable-name-hours").click();
+  await page.getByTestId("variable-menu-remove-key-hours").click();
+  await expect(row).toHaveAttribute("data-source", "static");
+
+  // A computed variable shows its value, tinted, and `=` until it is unbound.
+  await page.getByTestId("variable-name-hours").click();
+  await page.getByTestId("variable-menu-set-expression-hours").click();
+  await expect(page.getByTestId("variable-field-hours")).toBeFocused();
+  await expect(page.getByTestId("variable-field-hours")).toHaveValue("=");
+  await page.keyboard.type("2 + 3");
+  await page.keyboard.press("Enter");
+  await expect(row).toHaveAttribute("data-source", "bound");
+  await page.getByTestId("variable-field-hours").press("Escape");
+  await expect(page.getByTestId("variable-field-hours")).toHaveValue("5");
+  await page.getByTestId("variable-name-hours").click();
+  await page.getByTestId("variable-menu-unbind-hours").click();
+  await expect(row).toHaveAttribute("data-source", "static");
+  await editor.stop();
+});
+
+test("a keyed variable is edited by keying it at the playhead", async ({ page }) => {
+  const editor = await start(page);
+  await run(page, "Group(Rect(w=50, h=50), name='clock', x=100, y=100)");
+  await run(page, "group1.vars.angle = 0\ngroup1.vars.angle.key(10, at=0)\ngroup1.vars.angle.key(50, at=1)");
+  await selectInTree(page, "group1");
+  await showTab(page, "variables");
+  const field = page.getByTestId("variable-field-angle");
+  await expect(field).toBeEnabled();
+  await field.fill("20");
+  await field.press("Enter");
+  await expectEcho(page, "group1.vars.angle.key(20)");
+  await expect(await value(page, "[k[2] for k in group1.vars.angle.keys]")).toHaveText("[20, 50]");
+  await editor.stop();
+});

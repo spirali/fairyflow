@@ -727,7 +727,14 @@ pub fn command(
             let [id] = targets else {
                 return Err("variables are edited one group at a time".to_string());
             };
-            variable_command(&id.to_string(), action, name, ty.as_deref(), text.as_deref())
+            variable_command(
+                &id.to_string(),
+                action,
+                name,
+                ty.as_deref(),
+                text.as_deref(),
+                context.playhead,
+            )
         }
         Change::Unbind { member } => {
             if member.is_empty() || !member.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
@@ -814,6 +821,7 @@ pub(crate) fn variable_command(
     name: &str,
     ty: Option<&str>,
     text: Option<&str>,
+    playhead: (usize, f64),
 ) -> Result<String, String> {
     if name.is_empty()
         || name.starts_with(|c: char| c.is_ascii_digit())
@@ -849,6 +857,12 @@ pub(crate) fn variable_command(
             }
             Ok(format!("{id}.vars.{name}.key({value})"))
         }
+        // The key under the playhead (feature 019).
+        "remove_key" => Ok(format!(
+            "{id}.vars.{name}.remove_key({}, {})",
+            number(playhead.1.round() / 1000.0),
+            playhead.0 + 1
+        )),
         other => Err(format!("unknown variable action {other}")),
     }
 }
@@ -864,7 +878,7 @@ mod variable_tests {
     #[test]
     fn variable_changes_become_console_commands() {
         let run = |action, ty: Option<&str>, text: Option<&str>| {
-            variable_command("group1", action, "hours", ty, text)
+            variable_command("group1", action, "hours", ty, text, (0, 0.0))
         };
         assert_eq!(
             run("set", Some("number"), Some("3")).unwrap(),
@@ -888,8 +902,12 @@ mod variable_tests {
             run("key", Some("number"), Some("6")).unwrap(),
             "group1.vars.hours.key(6)"
         );
+        assert_eq!(
+            variable_command("group1", "remove_key", "hours", None, None, (1, 500.0)).unwrap(),
+            "group1.vars.hours.remove_key(0.5, 2)"
+        );
         assert!(run("set", Some("number"), Some("x")).is_err());
-        assert!(variable_command("group1", "set", "1x", None, None).is_err());
+        assert!(variable_command("group1", "set", "1x", None, None, (0, 0.0)).is_err());
     }
 }
 

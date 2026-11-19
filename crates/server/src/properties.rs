@@ -1016,7 +1016,25 @@ fn variable_views(
                 }
                 _ => None,
             });
+            let source = match &var.value {
+                ff2_core::VarValue::Const(_) => RowSource::Static,
+                ff2_core::VarValue::Expr(_) if error.is_some() => RowSource::BoundError,
+                ff2_core::VarValue::Expr(_) => RowSource::Bound,
+                ff2_core::VarValue::Keys(track) => {
+                    let (index, ms) = ctx.at();
+                    let segment = ctx.scene().segments().get(index).map(|s| s.id().clone());
+                    let on_key = track.iter().any(|k| {
+                        Some(&k.seg) == segment.as_ref() && (f64::from(k.at) - ms).abs() < 0.5
+                    });
+                    if on_key {
+                        RowSource::OnKey
+                    } else {
+                        RowSource::Interpolated
+                    }
+                }
+            };
             crate::protocol::VariableView {
+                source,
                 name: name.clone(),
                 ty: var.ty.name().to_string(),
                 kind: kind.to_string(),

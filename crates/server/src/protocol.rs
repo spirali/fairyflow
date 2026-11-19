@@ -1139,6 +1139,8 @@ pub struct VariableView {
     pub keys: u32,
     /// Why its expression fails at the playhead, if it does.
     pub error: Option<String>,
+    /// Where the value comes from at the playhead (feature 019).
+    pub source: RowSource,
 }
 
 /// One property, with its value at the playhead and how it is defined.

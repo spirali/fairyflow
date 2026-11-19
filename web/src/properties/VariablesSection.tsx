@@ -1,8 +1,11 @@
 import { PlusIcon, XIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { DropdownMenu } from "radix-ui";
+import { useEffect, useRef, useState } from "react";
+import type { Change } from "../connection/generated/Change";
 import type { VariableView } from "../connection/generated/VariableView";
-import { FieldNote, INPUT, inputBorder, useTextCommit } from "./fields/Field";
+import { FieldNote, focusInput, INPUT, inputBorder, useTextCommit } from "./fields/Field";
 import { useEditor } from "../connection/store";
+import { SourceGlyph } from "./SourceGlyph";
 import { panelEdit, useField } from "./usePanelEdit";
 
 const TYPES = ["number", "bool", "string", "point", "color"];
@@ -12,9 +15,55 @@ export function variableText(variable: VariableView): string {
   return variable.kind === "expr" ? `=${variable.text ?? ""}` : variable.value;
 }
 
-/** The variable's name; a double-click renames it, and what reads it is rewritten. */
+/**
+ * What typing in a variable's field does: on a keyed variable a value keys it at the playhead
+ * (it changes the key there, or adds one), and `=expression` replaces the keys. Anything else
+ * sets the value.
+ */
+export function variableAction(variable: Pick<VariableView, "kind">, typed: string): "set" | "key" {
+  return variable.kind === "keys" && !typed.trim().startsWith("=") ? "key" : "set";
+}
+
+/** One entry of a variable's menu: an edit, or moving the keyboard into the field. */
+export type VariableAction = { id: string; label: string; change?: Change; focus?: "=" | "" };
+
+/**
+ * The label menu of a variable, with the actions of a property row that apply to it (feature
+ * 019): keys from the playhead, and expressions. Empty when read only.
+ */
+export function variableActions(variable: VariableView, readOnly: boolean): VariableAction[] {
+  if (readOnly) return [];
+  const edit = (action: string, text: string | null): Change => ({
+    type: "variable",
+    action,
+    name: variable.name,
+    ty: variable.type,
+    text,
+  });
+  const addKey = (label: string) => ({ id: "add-key", label, change: edit("key", variable.value) });
+  switch (variable.source) {
+    case "static":
+      return [addKey("Add keyframe here"), { id: "set-expression", label: "Set expression…", focus: "=" }];
+    case "on_key":
+      return [{ id: "remove-key", label: "Remove key here", change: edit("remove_key", null) }];
+    case "interpolated":
+      return [addKey("Add key here")];
+    case "bound":
+    case "bound_error":
+      return [
+        { id: "edit-expression", label: "Edit expression", focus: "" },
+        { id: "unbind", label: "Unbind", change: edit("set", variable.value) },
+      ];
+    default:
+      return [];
+  }
+}
+
+/** The variable's name; a click opens its menu, and a double-click renames it, and what reads it is rewritten. */
 function RenameName({ id, variable, readOnly }: { id: string; variable: VariableView; readOnly: boolean }) {
   const [editing, setEditing] = useState(false);
+  const later = useRef<(() => void) | null>(null);
+  const items = variableActions(variable, readOnly);
   const request = useEditor((s) => s.variablesRequest);
   // The palette's "Rename variable" starts the same edit.
   useEffect(() => {
@@ -36,10 +85,10 @@ function RenameName({ id, variable, readOnly }: { id: string; variable: Variable
     setEditing(false);
   };
   if (!editing) {
-    return (
+    const name = (
       <span
         data-testid={`variable-name-${variable.name}`}
-        className="flex h-[24px] items-center truncate text-neutral-400"
+        className={`flex h-[24px] items-center truncate text-neutral-400 ${items.length > 0 ? "cursor-pointer hover:underline" : ""}`}
         title={`${variable.type}${readOnly ? "" : " · double-click to rename"}`}
         onDoubleClick={() => !readOnly && setEditing(true)}
       >
@@ -50,6 +99,42 @@ function RenameName({ id, variable, readOnly }: { id: string; variable: Variable
           </span>
         )}
       </span>
+    );
+    if (items.length === 0) return name;
+    return (
+      <DropdownMenu.Root modal={false}>
+        <DropdownMenu.Trigger asChild>{name}</DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            side="bottom"
+            align="start"
+            className="z-50 min-w-[160px] rounded-lg bg-surface p-1 text-[12px]"
+            style={{ boxShadow: "var(--shadow-md)" }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              later.current?.();
+              later.current = null;
+            }}
+          >
+            {items.map((item) => (
+              <DropdownMenu.Item
+                key={item.id}
+                data-testid={`variable-menu-${item.id}-${variable.name}`}
+                className="cursor-default rounded-sm px-2 py-1 text-neutral-200 outline-none data-[highlighted]:bg-accent-900"
+                onSelect={() => {
+                  if (item.change) panelEdit([id], item.change);
+                  else {
+                    const initial = item.focus;
+                    later.current = () => focusInput(`variable-field-${variable.name}`, initial || undefined);
+                  }
+                }}
+              >
+                {item.label}
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
     );
   }
   return (
@@ -73,15 +158,21 @@ function RenameName({ id, variable, readOnly }: { id: string; variable: Variable
 }
 
 function VariableRow({ id, variable, readOnly }: { id: string; variable: VariableView; readOnly: boolean }) {
-  const display = variableText(variable);
+  const [focused, setFocused] = useState(false);
+  // Like a bound property: the value while not editing, `=expression` while editing.
+  const bound = variable.kind === "expr";
+  const display = bound && !focused ? variable.value : variableText(variable);
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
     [id],
-    (typed) => ({ type: "variable", action: "set", name: variable.name, ty: variable.type, text: typed }),
+    (typed) => ({ type: "variable", action: variableAction(variable, typed), name: variable.name, ty: variable.type, text: typed }),
     display,
   );
   const error = state.error ?? variable.error;
   return (
-    <div data-testid={`variable-${variable.name}`} className="contents">
+    <div data-testid={`variable-${variable.name}`} data-source={variable.source} className="contents">
+      <span className="pt-[6px]">
+        <SourceGlyph source={variable.source} id={null} member={`var-${variable.name}`} />
+      </span>
       <RenameName id={id} variable={variable} readOnly={readOnly} />
       <div className="flex min-w-0 flex-col gap-[2px]">
         <div className="flex gap-1">
@@ -89,11 +180,14 @@ function VariableRow({ id, variable, readOnly }: { id: string; variable: Variabl
             data-testid={`variable-field-${variable.name}`}
             aria-label={variable.name}
             value={text}
-            disabled={readOnly || variable.kind === "keys"}
-            placeholder={variable.kind === "keys" ? `${variable.keys} keys` : undefined}
-            className={`${INPUT} ${inputBorder(error)} min-w-0 flex-1`}
+            disabled={readOnly}
+                        className={`${INPUT} ${inputBorder(error, bound ? (variable.error ? "bound_error" : "bound") : undefined)} ${bound && !focused ? "text-bound" : ""} min-w-0 flex-1`}
+            onFocus={() => setFocused(true)}
             onChange={(event) => dispatch({ type: "type", text: event.target.value })}
-            onBlur={commit}
+            onBlur={() => {
+              commit();
+              setFocused(false);
+            }}
             onKeyDown={onKeyDown}
           />
           {!readOnly && (
@@ -108,7 +202,7 @@ function VariableRow({ id, variable, readOnly }: { id: string; variable: Variabl
             </button>
           )}
         </div>
-        {variable.kind === "keys" && <FieldNote error={null} hint={`${variable.value} · keyed in the timeline`} />}
+        {variable.kind === "keys" && <FieldNote error={null} hint={`${variable.keys} keys · typing a value keys it here`} />}
         <FieldNote error={error} hint={null} />
       </div>
     </div>
@@ -219,7 +313,7 @@ export function VariablesSection({
         </div>
       )}
       {variables.length > 0 && (
-        <div className="grid items-start gap-x-[6px] gap-y-[6px] text-[12px]" style={{ gridTemplateColumns: "52px minmax(0,1fr)" }}>
+        <div className="grid items-start gap-x-[6px] gap-y-[6px] text-[12px]" style={{ gridTemplateColumns: "12px 52px minmax(0,1fr)" }}>
           {variables.map((variable) => (
             <VariableRow key={variable.name} id={id} variable={variable} readOnly={readOnly} />
           ))}

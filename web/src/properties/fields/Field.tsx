@@ -303,13 +303,17 @@ export function ChoiceField({
  * menu. With `initial`, the text is replaced, the way typing would.
  */
 export function focusField(member: string, initial?: string): void {
-  const input =
-    document.querySelector<HTMLInputElement>(`[data-testid="field-${member}"]`) ??
-    document.querySelector<HTMLInputElement>(`[data-testid="field-${member}-0"]`);
-  if (!input) return;
+  focusInput(`field-${member}`, initial) || focusInput(`field-${member}-0`, initial);
+}
+
+/** Focuses the input with this test ID, replacing its text when `initial` is given. */
+export function focusInput(testId: string, initial?: string): boolean {
+  const input = document.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`);
+  if (!input) return false;
   input.focus();
-  if (initial === undefined) return;
+  if (initial === undefined) return true;
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
   set?.call(input, initial);
   input.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
 }

@@ -201,6 +201,7 @@ impl Session {
                 name,
                 ty.as_deref(),
                 text.as_deref(),
+                (self.timeline.index(), self.timeline.ms()),
             ) {
                 Ok(command) => {
                     let busy = self.console_stuck();

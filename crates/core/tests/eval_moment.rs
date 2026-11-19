@@ -1,12 +1,10 @@
 //! A scene at a moment: animated values, reached in any order.
 
-use ff2_core::eval::{Diagnostic, Measurer};
-use ff2_core::timeline::hold_lost_tags;
+use ff2_core::eval::Measurer;
 use ff2_core::{
-    Anchor, Bounds, Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse,
-    Group, Key, Op, OpError, Part, Path, Placement, Property, Ratio, Rect, Reference, Relative,
-    ResolvedKind, ResolvedScene, Scene, SceneId, Segment, SegmentId, Settings, Stroke, TagMetrics,
-    Text, TextMetrics, Transform, Value, evaluate,
+    Bounds, Code, Color, Coord, Ease, Element, ElementId, ElementKind, Ellipse, Group, Key, Path,
+    Placement, Property, Ratio, Rect, ResolvedKind, ResolvedScene, Scene, SceneId, Segment,
+    SegmentId, Settings, Stroke, TagMetrics, Text, TextMetrics, Transform, Value, evaluate,
 };
 use std::sync::Arc;
 
@@ -207,130 +205,6 @@ fn a_line_animates_its_stroke_width() {
     assert_eq!(stroke.unwrap().width, px(4));
 }
 
-fn relation(target: u64) -> Placement {
-    Placement::Relative(Relative {
-        own_anchor: Anchor::TopLeft,
-        reference: Reference::Element {
-            id: rect_id(target),
-            part: None,
-        },
-        anchor: Anchor::TopRight,
-        dx: px(10),
-        dy: Coord::ZERO,
-        held: None,
-    })
-}
-
-#[test]
-fn a_relation_animates_its_offset_and_still_follows() {
-    let target = rect(1, at(0, 0)).with_track(Property::X, ramp(0.0, 100.0));
-    let follower = rect(2, relation(1)).with_track(Property::X, ramp(10.0, 30.0));
-    let out = resolve(vec![target, follower], 0, 500.0);
-    close(out.bounds_of(&rect_id(2)).unwrap().x, 50.0 + 100.0 + 20.0);
-}
-
-#[test]
-fn a_moment_looks_the_same_however_it_is_reached() {
-    let elements = || {
-        vec![
-            rect(1, at(0, 0)).with_track(Property::X, ramp(0.0, 100.0)),
-            rect(2, relation(1)),
-        ]
-    };
-    let scene = scene(elements());
-    let settings = Settings::default();
-    let direct = evaluate(&scene, &settings, 0, 500.0, &Fake);
-    evaluate(&scene, &settings, 1, 0.0, &Fake);
-    evaluate(&scene, &settings, 0, 900.0, &Fake);
-    assert_eq!(evaluate(&scene, &settings, 0, 500.0, &Fake), direct);
-}
-
-fn tagged_text() -> Element {
-    Element::new(
-        ElementId::new("text", 1),
-        at(0, 0),
-        ElementKind::Text(Text::new("«t:word»", ff2_core::TextStyle::builtin_text())),
-    )
-}
-
-fn relation_to_tag(held: Option<(Coord, Coord)>) -> Placement {
-    Placement::Relative(Relative {
-        own_anchor: Anchor::TopLeft,
-        reference: Reference::Element {
-            id: ElementId::new("text", 1),
-            part: Some(Part::Tag("t".to_string())),
-        },
-        anchor: Anchor::TopLeft,
-        dx: Coord::ZERO,
-        dy: Coord::ZERO,
-        held,
-    })
-}
-
-#[test]
-fn a_lost_tag_uses_the_held_position_with_no_earlier_evaluation() {
-    let plain = Element::new(
-        ElementId::new("text", 1),
-        at(0, 0),
-        ElementKind::Text(Text::new("no tag", ff2_core::TextStyle::builtin_text())),
-    );
-    let out = resolve(
-        vec![plain, rect(1, relation_to_tag(Some((px(77), px(5)))))],
-        0,
-        0.0,
-    );
-    close(out.bounds_of(&rect_id(1)).unwrap().x, 77.0);
-    assert!(
-        out.diagnostics
-            .iter()
-            .any(|d| matches!(d, Diagnostic::MissingTag { .. }))
-    );
-}
-
-#[test]
-fn the_held_position_is_ignored_while_the_tag_exists() {
-    let out = resolve(
-        vec![
-            tagged_text(),
-            rect(1, relation_to_tag(Some((px(77), px(5))))),
-        ],
-        0,
-        0.0,
-    );
-    close(out.bounds_of(&rect_id(1)).unwrap().x, 10.0);
-}
-
-#[test]
-fn removing_a_tag_in_use_stores_the_current_position() {
-    let scene = scene(vec![tagged_text(), rect(1, relation_to_tag(None))]);
-    let resolved = evaluate(&scene, &Settings::default(), 0, 0.0, &Fake);
-    let text = ElementId::new("text", 1);
-    let ops = hold_lost_tags(
-        &scene,
-        &resolved,
-        &text,
-        &ElementKind::Text(Text::new("gone", ff2_core::TextStyle::builtin_text())),
-    );
-    assert_eq!(ops.len(), 1);
-    let Op::SetPlacement {
-        placement: Placement::Relative(relative),
-        ..
-    } = &ops[0]
-    else {
-        panic!("expected a placement");
-    };
-    assert_eq!(relative.held, Some((px(10), Coord::ZERO)));
-    assert!(
-        hold_lost_tags(
-            &scene,
-            &resolved,
-            &text,
-            &ElementKind::Text(Text::new("«t:kept»", ff2_core::TextStyle::builtin_text()))
-        )
-        .is_empty()
-    );
-}
-
 fn group(transform: Transform, children: Vec<Element>) -> Element {
     Element::new(
         ElementId::new("group", 1),
@@ -339,66 +213,6 @@ fn group(transform: Transform, children: Vec<Element>) -> Element {
     )
     .with_transform(transform)
     .with_children(children)
-}
-
-#[test]
-fn a_cycle_through_an_animated_group_is_refused() {
-    // The child's position depends on something outside, which depends on the
-    // group, and a turning group's pivot depends on the child.
-    let child = rect(1, relation(2));
-    let outside = rect(
-        2,
-        Placement::Relative(Relative {
-            own_anchor: Anchor::TopLeft,
-            reference: Reference::Element {
-                id: ElementId::new("group", 1),
-                part: None,
-            },
-            anchor: Anchor::TopRight,
-            dx: Coord::ZERO,
-            dy: Coord::ZERO,
-            held: None,
-        }),
-    );
-    let animated =
-        group(Transform::identity(), vec![child]).with_track(Property::Rotation, ramp(0.0, 90.0));
-    let invalid = Scene::new(
-        SceneId::parse("a").unwrap(),
-        "a".to_string(),
-        vec![animated, outside],
-    )
-    .with_segments(segments());
-    assert!(matches!(
-        invalid.validate(),
-        Err(OpError::ReferenceCycle(_))
-    ));
-}
-
-#[test]
-fn turning_a_group_by_key_can_be_refused_during_apply() {
-    let child = rect(
-        1,
-        Placement::Relative(Relative {
-            own_anchor: Anchor::TopLeft,
-            reference: Reference::Slide,
-            anchor: Anchor::TopRight,
-            dx: Coord::ZERO,
-            dy: Coord::ZERO,
-            held: None,
-        }),
-    );
-    let mut document = Document::new(
-        Settings::default(),
-        vec![scene(vec![group(Transform::identity(), vec![child])])],
-    )
-    .unwrap();
-    let result = document.apply(Op::SetTrack {
-        scene: SceneId::parse("a").unwrap(),
-        id: ElementId::new("group", 1),
-        property: Property::Rotation,
-        track: ramp(0.0, 90.0),
-    });
-    assert!(matches!(result, Err(OpError::ReferenceCycle(_))));
 }
 
 fn two_segments_lifetime(from: Option<u64>, to: Option<u64>) -> ff2_core::Lifetime {
@@ -461,25 +275,4 @@ fn a_column_without_reservation_closes_up() {
     close(early.bounds_of(&rect_id(2)).unwrap().y, 0.0);
     let later = resolve(vec![column_of(false, children)], 1, 0.0);
     close(later.bounds_of(&rect_id(2)).unwrap().y, 60.0);
-}
-
-#[test]
-fn a_relation_to_a_dead_element_holds_its_last_alive_position() {
-    let target = rect(1, at(0, 0))
-        .with_track(Property::X, vec![number(1, 0, 0.0), number(1, 1000, 100.0)])
-        .with_lifetime(two_segments_lifetime(None, Some(1)));
-    let out = resolve(vec![target, rect(2, relation(1))], 1, 0.0);
-    close(out.bounds_of(&rect_id(2)).unwrap().x, 100.0 + 100.0 + 10.0);
-    assert!(
-        out.diagnostics
-            .iter()
-            .any(|d| matches!(d, Diagnostic::DeadReference { .. }))
-    );
-}
-
-#[test]
-fn a_relation_to_an_element_not_yet_born_uses_its_first_alive_position() {
-    let target = rect(1, at(300, 0)).with_lifetime(two_segments_lifetime(Some(2), None));
-    let out = resolve(vec![target, rect(2, relation(1))], 0, 0.0);
-    close(out.bounds_of(&rect_id(2)).unwrap().x, 300.0 + 100.0 + 10.0);
 }

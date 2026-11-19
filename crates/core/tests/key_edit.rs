@@ -47,6 +47,7 @@ fn scene(x: Vec<Key>, opacity: Vec<Key>) -> Scene {
 
 fn pick(property: Property, segment: u64, at: u32) -> KeyPick {
     KeyPick {
+        variable: None,
         element: ElementId::new("rect", 1),
         property,
         segment: SegmentId::new(segment),
@@ -412,5 +413,108 @@ fn a_hold_without_an_earlier_key_is_refused() {
     assert_eq!(
         error,
         OpError::UnknownKey("no earlier x keyframe to hold before 0.2 s in segment 1".to_string())
+    );
+}
+
+// ---- keys of variables (feature 017) -----------------------------------------------
+
+use ff2_core::{Group, VarType, VarValue, Variable};
+
+fn clock(keys: Vec<Key>) -> Scene {
+    let holder = Element::new(
+        ElementId::new("group", 1),
+        Placement::origin(),
+        ElementKind::Group(Group::default()),
+    )
+    .with_var(
+        "hours",
+        Variable {
+            ty: VarType::Number,
+            value: VarValue::Keys(keys),
+        },
+    );
+    Scene::new(scene_id(), "a".to_string(), vec![holder]).with_segments(vec![
+        Segment::new(SegmentId::new(1), Some("c1".to_string())),
+        Segment::new(SegmentId::new(2), None),
+    ])
+}
+
+fn var_pick(segment: u64, at: u32) -> KeyPick {
+    KeyPick {
+        element: ElementId::new("group", 1),
+        property: Property::X,
+        variable: Some("hours".to_string()),
+        segment: SegmentId::new(segment),
+        at,
+    }
+}
+
+fn keys_after(scene: &Scene, ops: Vec<Op>) -> Vec<(u64, u32, f64)> {
+    let mut doc = Document::new(Settings::default(), vec![scene.clone()]).unwrap();
+    let mut history = ff2_core::History::new();
+    history
+        .commit(&mut doc, ff2_core::Transaction::new(ops))
+        .unwrap();
+    let holder = doc.scenes()[0]
+        .element(&ElementId::new("group", 1))
+        .unwrap();
+    match &holder.vars()["hours"].value {
+        VarValue::Keys(keys) => keys
+            .iter()
+            .map(|k| (k.seg.number(), k.at, k.v.as_number().unwrap()))
+            .collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn variable_keys_move_ease_and_delete_like_property_keys() {
+    let scene = clock(vec![key(1, 0, 3.0), key(1, 1000, 6.0)]);
+    let colors = [];
+    let moved = apply(
+        &scene,
+        &colors,
+        &[var_pick(1, 1000)],
+        &KeyEdit::Shift { by_ms: 500 },
+    )
+    .unwrap();
+    assert_eq!(
+        keys_after(&scene, moved.ops),
+        vec![(1, 0, 3.0), (1, 1500, 6.0)]
+    );
+    assert_eq!(moved.picks[0].at, 1500);
+    let eased = apply(
+        &scene,
+        &colors,
+        &[var_pick(1, 0)],
+        &KeyEdit::Ease { ease: Ease::EaseIn },
+    )
+    .unwrap();
+    assert_eq!(eased.ops.len(), 1);
+    let deleted = apply(&scene, &colors, &[var_pick(1, 1000)], &KeyEdit::Delete).unwrap();
+    assert_eq!(keys_after(&scene, deleted.ops), vec![(1, 0, 3.0)]);
+    assert!(apply(&scene, &colors, &[var_pick(1, 7)], &KeyEdit::Delete).is_err());
+}
+
+#[test]
+fn a_variable_key_added_here_holds_the_value_at_that_moment() {
+    let scene = clock(vec![key(1, 0, 3.0), key(1, 1000, 6.0)]);
+    let added = apply(
+        &scene,
+        &[],
+        &[],
+        &KeyEdit::AddHereVariable {
+            element: ElementId::new("group", 1),
+            name: "hours".to_string(),
+            segment: SegmentId::new(1),
+            at: 500,
+            ease: Ease::Linear,
+            hold: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        keys_after(&scene, added.ops),
+        vec![(1, 0, 3.0), (1, 500, 4.5), (1, 1000, 6.0)]
     );
 }

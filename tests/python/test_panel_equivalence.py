@@ -60,7 +60,7 @@ def prepare(console, setup, at, record):
 
 def drag_by(console, dx, dy):
     """Drags rect1 on the canvas by a distance, as a pointer gesture."""
-    box = json.loads(console.value("json.dumps([rect1.left.x, rect1.top.y, rect1.right.x, rect1.bottom.y])").strip("'"))
+    box = json.loads(console.value("json.dumps([rect1.left, rect1.top, rect1.right, rect1.bottom])").strip("'"))
     start = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
     console.send(type="pointer_down", x=start[0], y=start[1], tool="select", extend=False)
     console.send(type="pointer_move", x=start[0] + dx / 2, y=start[1] + dy / 2)

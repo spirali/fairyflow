@@ -32,7 +32,7 @@ code = Code("""fn first<T: Clone>(items: &[T]) -> T {
     items[0].«clone:clone»()
 }""", language="rust", x=160, y=300, size=60)
 note = Text("<text size='40' color='#f5c542'>a copy, not a borrow</text>")
-note.top = code.tag("clone").bottom + (0, 24)
+note.top = code.ref.tag("clone").bottom + 24
 ```
 
 ## Lines
@@ -46,7 +46,7 @@ for x in range(10):
 print(total)""", language="python", x=160, y=300, size=64)
 line = code.lines(2, 3)
 mark = Rect(w=line.w + 40, h=line.h + 16, fill="#56b6c233")
-mark.center = line.center
+mark.center = code.ref.lines(2, 3).center
 ```
 
 `code.line(n)` is one line and `code.lines(first, last)` a range. Both are *parts* with a box and
@@ -61,7 +61,7 @@ code = Code("""def area(w, h):
     «ret:return» w * h""", language="python", x=160, y=300, size=64)
 cue()
 note = Text("<text size='40' color='#f5c542'>← the result</text>")
-note.left = code.tag("ret").right + (260, 0)
+note.left = code.ref.tag("ret").right + 260
 note.born = 2
 ```
 

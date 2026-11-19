@@ -472,6 +472,7 @@ dependencies = [
  "csscolorparser",
  "insta",
  "kurbo",
+ "libm",
  "proptest",
  "serde",
  "serde_json",
@@ -2442,6 +2443,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b67efb37e106e55ce722a510d6b5f9c17f083e5fc79afc2badeb12cc313d9487"
 dependencies = [
  "wit-bindgen",
+]
+
+[[package]]
+name = "wasm-bits"
+version = "0.1.0"
+dependencies = [
+ "ff2-core",
 ]
 
 [[package]]

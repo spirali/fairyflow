@@ -111,13 +111,7 @@ pub fn shape(element: &ff2_core::Element) -> Option<String> {
             }
             line(x, y, last.x(), last.y())
         }
-        ff2_core::ElementKind::Image(i) => image(
-            i.path(),
-            x,
-            y,
-            i.w().and_then(|w| w.px()),
-            i.h().and_then(|h| h.px()),
-        ),
+        ff2_core::ElementKind::Image(i) => image(i.path(), x, y, i.w(), i.h()),
         _ => return None,
     })
 }
@@ -279,7 +273,11 @@ pub fn key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String {
         } => {
             return key_hold(element, *property, *at);
         }
+        KeyEdit::AddHereVariable { .. } => return variable_key_edit(scene, edit, picks),
     };
+    if picks.iter().any(|p| p.variable.is_some()) {
+        return variable_key_edit(scene, edit, picks);
+    }
     let trailing = match edit {
         KeyEdit::Stretch { about_ms, .. } => {
             Some(format!("about={}", seconds(f64::from(*about_ms))))
@@ -461,6 +459,7 @@ mod key_edit_tests {
         KeyPick {
             element: ElementId::new("rect", n),
             property,
+            variable: None,
             segment: SegmentId::new(1),
             at,
         }
@@ -605,5 +604,72 @@ mod copy_tests {
         assert_eq!(paste(None), "paste()");
         assert_eq!(paste(Some("share")), "paste(drawings=\"share\")");
         assert_eq!(reorder(&one, "send_to_front"), "rect1.send_to_front()");
+    }
+}
+
+/// A timeline edit of a variable's keys as console commands (feature 017). Moving or stretching
+/// keys has no command of its own, so it is written as a comment.
+fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String {
+    let who = |id: &ElementId| {
+        if id.as_str() == ff2_core::key_edit::SLIDE_OWNER {
+            "slide".to_string()
+        } else {
+            id.to_string()
+        }
+    };
+    let segment_number = |pick: &KeyPick| {
+        scene
+            .segment_index(&pick.segment)
+            .map_or(1, |index| index + 1)
+    };
+    match edit {
+        KeyEdit::AddHereVariable {
+            element,
+            name,
+            segment,
+            at,
+            ..
+        } => {
+            let index = scene.segment_index(segment).map_or(1, |i| i + 1);
+            let var = format!("{}.vars.{name}", who(element));
+            format!(
+                "{var}.key({var}.value, at={}, segment={index})",
+                seconds(f64::from(*at))
+            )
+        }
+        KeyEdit::Ease { ease } => picks
+            .iter()
+            .filter_map(|pick| {
+                Some(format!(
+                    "{}.vars.{}.ease_key(\"{}\", {}, {})",
+                    who(&pick.element),
+                    pick.variable.as_ref()?,
+                    ease_label(*ease),
+                    seconds(f64::from(pick.at)),
+                    segment_number(pick)
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
+        KeyEdit::Delete => picks
+            .iter()
+            .filter_map(|pick| {
+                Some(format!(
+                    "{}.vars.{}.remove_key({}, {})",
+                    who(&pick.element),
+                    pick.variable.as_ref()?,
+                    seconds(f64::from(pick.at)),
+                    segment_number(pick)
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
+        _ => {
+            let names: Vec<String> = picks
+                .iter()
+                .filter_map(|p| Some(format!("{}.vars.{}", who(&p.element), p.variable.as_ref()?)))
+                .collect();
+            format!("# moved the keys of {}", names.join(", "))
+        }
     }
 }

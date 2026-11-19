@@ -33,8 +33,8 @@ def test_a_styled_part_is_stored_in_the_markup(console, editor):
 def test_a_tag_matches_the_position_of_its_word(console):
     console.ok('t = Text("hello «who:world» end", x=100, y=200)')
     assert float(console.value("t.tag('who').x")) > 100
-    right = float(console.value("t.tag('who').right.x"))
-    assert float(console.value("t.tag('who').left.x")) < right < float(console.value("t.right.x"))
+    right = float(console.value("t.tag('who').right"))
+    assert float(console.value("t.tag('who').left")) < right < float(console.value("t.right"))
     word = float(console.value("t.tag('who').w"))
     console.ok('w = Text("world", x=0, y=0)')
     assert abs(word - float(console.value("w.w"))) < 1.0
@@ -42,7 +42,7 @@ def test_a_tag_matches_the_position_of_its_word(console):
 
 def test_a_tag_has_a_baseline_inside_its_box(console):
     console.ok('t = Text("«a:word»", x=0, y=100)')
-    baseline = float(console.value("t.tag('a').baseline.y"))
+    baseline = float(console.value("t.tag('a').baseline"))
     assert 100 < baseline < 100 + float(console.value("t.h"))
 
 
@@ -62,10 +62,10 @@ def test_default_size_comes_from_the_project(tmp_path):
     project = tmp_path / "talk"
     (project / "scenes").mkdir(parents=True)
     (project / "project.toml").write_text(
-        'schema_version = 6\nresolution = [1920, 1080]\nscenes = ["a"]\n\n[defaults.text]\nsize = 100\n'
+        'schema_version = 7\nresolution = [1920, 1080]\nscenes = ["a"]\n\n[defaults.text]\nsize = 100\n'
     )
     (project / "scenes" / "a.json").write_text(
-        json.dumps({"schema_version": 6, "id": "aaaa", "elements": []})
+        json.dumps({"schema_version": 7, "id": "aaaa", "elements": []})
     )
     editor = start_editor(project)
     client = ConsoleClient(editor)

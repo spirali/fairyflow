@@ -8,6 +8,11 @@ use crate::session::Session;
 use ff2_core::key_edit::{KeyEdit, KeyPick, apply};
 use ff2_core::{Ease, ElementId, Property, SegmentId};
 
+/// The variable a timeline row names: `vars.hours` is `hours`.
+pub(crate) fn variable_row(property: &str) -> Option<&str> {
+    property.strip_prefix("vars.")
+}
+
 pub(crate) fn property_named(name: &str) -> Option<Property> {
     Property::ALL.into_iter().find(|p| p.name() == name)
 }
@@ -19,7 +24,10 @@ pub(crate) fn ease_named(name: &str) -> Option<Ease> {
 pub(crate) fn pick_row(pick: &KeyPick) -> KeyPickRow {
     KeyPickRow {
         element: pick.element.to_string(),
-        property: pick.property.name().to_string(),
+        property: match &pick.variable {
+            Some(name) => format!("vars.{name}"),
+            None => pick.property.name().to_string(),
+        },
         segment: pick.segment.to_string(),
         at: pick.at,
     }
@@ -28,9 +36,14 @@ pub(crate) fn pick_row(pick: &KeyPick) -> KeyPickRow {
 pub(crate) fn parse_picks(rows: &[KeyPickRow]) -> Option<Vec<KeyPick>> {
     rows.iter()
         .map(|row| {
+            let variable = variable_row(&row.property).map(str::to_string);
             Some(KeyPick {
                 element: ElementId::parse(&row.element).ok()?,
-                property: property_named(&row.property)?,
+                property: match &variable {
+                    Some(_) => Property::X,
+                    None => property_named(&row.property)?,
+                },
+                variable,
                 segment: SegmentId::parse(&row.segment).ok()?,
                 at: row.at,
             })
@@ -85,7 +98,35 @@ impl Session {
         self.run_key_edit("key_delete", &picks, &KeyEdit::Delete, None);
     }
 
+    /// `key_add_here` and `key_hold_here` on a variable row.
+    fn variable_key_here(
+        &mut self,
+        request: &str,
+        element: &str,
+        name: &str,
+        segment: &str,
+        ms: f64,
+        hold: bool,
+    ) {
+        let (Ok(element), Ok(segment)) = (ElementId::parse(element), SegmentId::parse(segment))
+        else {
+            return self.refuse(request, "unknown element or segment");
+        };
+        let edit = KeyEdit::AddHereVariable {
+            element,
+            name: name.to_string(),
+            segment: segment.clone(),
+            at: ff2_core::timeline::round_to_frame(ms),
+            ease: self.document.settings().defaults.transition_ease,
+            hold,
+        };
+        self.run_key_edit(request, &[], &edit, None);
+    }
+
     pub(crate) fn key_add_here(&mut self, element: &str, property: &str, segment: &str, ms: f64) {
+        if let Some(name) = variable_row(property) {
+            return self.variable_key_here("key_add_here", element, name, segment, ms, false);
+        }
         let (Ok(element), Some(property), Ok(segment)) = (
             ElementId::parse(element),
             property_named(property),
@@ -115,6 +156,9 @@ impl Session {
     }
 
     pub(crate) fn key_hold_here(&mut self, element: &str, property: &str, segment: &str, ms: f64) {
+        if let Some(name) = variable_row(property) {
+            return self.variable_key_here("key_hold_here", element, name, segment, ms, true);
+        }
         let (Ok(element), Some(property), Ok(segment)) = (
             ElementId::parse(element),
             property_named(property),
@@ -176,6 +220,7 @@ impl Session {
             .map(|k| KeyPick {
                 element: id.clone(),
                 property,
+                variable: None,
                 segment: segment.clone(),
                 at: k.at,
             })

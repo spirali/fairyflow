@@ -19,6 +19,7 @@ import { ProgramQuestionPopover } from "./ProgramQuestion";
 import { registerActions } from "./registerActions";
 import { Toasts } from "./Toasts";
 import { ToolBar } from "./ToolBar";
+import { useCtrlPick } from "./useCtrlPick";
 import { useShortcuts } from "./useShortcuts";
 
 registerActions();
@@ -33,6 +34,7 @@ export function SessionReplaced() {
 
 export function EditorShell() {
   useShortcuts();
+  useCtrlPick();
   const replaced = useEditor((s) => s.sessionReplaced);
   const canUndo = useEditor((s) => s.canUndo);
   const connection = useEditor((s) => s.connection);

@@ -3,6 +3,7 @@ import type { PanelTab } from "../connection/generated/PanelTab";
 import type { PropertyRow } from "../connection/generated/PropertyRow";
 import { useEditor } from "../connection/store";
 import { GroupSection } from "./GroupSection";
+import { VariablesSection } from "./VariablesSection";
 import { ImageProperties, useSelectedImage } from "./ImageProperties";
 import { LifetimeSection } from "./LifetimeSection";
 import { MarkupEditor } from "./MarkupEditor";
@@ -92,7 +93,6 @@ export function PropertiesPanel() {
               key={`${single.id}-${tab}`}
               targets={[single.id]}
               rows={rowsIn(single.rows, tab)}
-              position={tab === "position" ? single.position : undefined}
               readOnly={readOnly}
             />
           )}
@@ -101,6 +101,9 @@ export function PropertiesPanel() {
           )}
           {tab === "layout" && single.group && (
             <GroupSection id={single.id} view={single.group} readOnly={readOnly} />
+          )}
+          {tab === "variables" && (
+            <VariablesSection id={single.id} variables={single.variables} readOnly={readOnly} />
           )}
           {tab === "image" && (
             <>
@@ -120,9 +123,19 @@ export function PropertiesPanel() {
       ) : markupOpen ? (
         <MarkupEditor embedded />
       ) : (
-        <p data-testid="panel-hint" className="m-0 text-[12px] text-neutral-500">
-          Select an element to see its properties.
-        </p>
+        <>
+          <p data-testid="panel-hint" className="m-0 text-[12px] text-neutral-500">
+            Select an element to see its properties.
+          </p>
+          <div data-testid="slide-variables" className="border-t border-divider pt-3">
+            <VariablesSection
+              id="slide"
+              title="Slide variables"
+              variables={panel?.slide_variables ?? []}
+              readOnly={readOnly}
+            />
+          </div>
+        </>
       )}
     </section>
   );

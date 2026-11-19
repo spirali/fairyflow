@@ -40,7 +40,7 @@ INTEGER = ['"abc"', "None", "True", "1.5"]
 COLOR = ["42", '"notacolor"']
 OPTIONAL_COLOR = COLOR
 POINT = ['"ab"', "(1,)", '(1, "a")', "None", "42"]
-ANCHOR_OR_POINT = ['"ab"', "(1,)", "None", "42"]
+POINT_ONLY = ['"ab"', "(1,)", "None", "42"]
 ANCHOR = ["(1, 2)", '"ab"', "None", "42"]
 ELEMENT = ["42", '"box"', "None"]
 TEXT = ["42", "None"]
@@ -97,8 +97,8 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("Path([(0, 0), (1, 1)], name={bad})", "name", NAME),
     ],
     "SceneRef.Arrow()": [
-        ("Arrow({bad}, (1, 1))", "start", ANCHOR_OR_POINT),
-        ("Arrow((0, 0), {bad})", "end", ANCHOR_OR_POINT),
+        ("Arrow({bad}, (1, 1))", "start", POINT_ONLY),
+        ("Arrow((0, 0), {bad})", "end", POINT_ONLY),
         ("Arrow((0, 0), (1, 1), start_head={bad})", "start_head", ['"arrowish"', "42"]),
         ("Arrow((0, 0), (1, 1), end_head={bad})", "end_head", ['"arrowish"', "42"]),
         ("Arrow((0, 0), (1, 1), head_size={bad})", "head_size", POSITIVE),
@@ -239,9 +239,6 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("box.align_to(x=0.5, to={bad})", "to", ["42", '"box"', "(1, 2)"]),
         ("pile.children[0].align_to(y={bad})", "y", ["1", "0.5"]),
     ],
-    "Element.at()": [("box.at({bad}, 0)", "fx", NUMBER), ("box.at(0, {bad})", "fy", NUMBER)],
-    "Part.at()": [('snippet.tag("f").at({bad}, 0)', "fx", NUMBER)],
-    "Slide.at()": [("slide.at(0, {bad})", "fy", NUMBER)],
     "Element.clear_key()": [
         ("box.clear_key({bad})", "name", ["42", '"nosuch"']),
         ('box.clear_key("x", at={bad})', "at", ['"abc"', "True", "-1"]),
@@ -267,17 +264,9 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("bare.end = {bad}", None, ["(1, 2)"]),
     ],
     "Element.start=": [
-        ("pointer.start = {bad}", None, ANCHOR_OR_POINT),
-        ("line1.start = {bad}", None, ANCHOR_OR_POINT),
+        ("pointer.start = {bad}", None, POINT_ONLY),
+        ("line1.start = {bad}", None, POINT_ONLY),
         ("bare.start = {bad}", None, ["(1, 2)"]),
-    ],
-    "Element.end_gap=": [
-        ("pointer.end_gap = {bad}", None, NON_NEGATIVE),
-        ("line1.end_gap = {bad}", None, ["5"]),
-    ],
-    "Element.start_gap=": [
-        ("pointer.start_gap = {bad}", None, NON_NEGATIVE),
-        ("wave.start_gap = {bad}", None, NON_NEGATIVE),
     ],
     "Element.end_head=": [
         ("pointer.end_head = {bad}", None, HEAD),
@@ -313,10 +302,6 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Element.rotation=": [("box.rotation = {bad}", None, NUMBER)],
     "Element.scale=": [("box.scale = {bad}", None, POSITIVE + ['("a", 1)', "(1, 2, 3)"])],
     "Element.pivot=": [("box.pivot = {bad}", None, ['"ab"', "(1,)", '(1, "a")', "42"])],
-    # box has no relation, so even a good offset is refused, naming the fix.
-    "Element.offset=": [("box.offset = {bad}", None, ['"ab"', "(1,)", '(1, "a")', "(1, 2)"])],
-    "Element.start_offset=": [("pointer.start_offset = {bad}", None, ['"ab"', "(1,)", "(1, 2)"])],
-    "Element.end_offset=": [("pointer.end_offset = {bad}", None, ['"ab"', "(1,)"])],
     "Element.fade_in=": [("box.fade_in = {bad}", None, ['"abc"', "True", "[1]", "-1"])],
     # box is at the top level, so it has no parent to align in.
     "Element.align_self=": [
@@ -383,30 +368,32 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("box.place({bad}, 0)", "x", NUMBER),
         ("box.place(0, {bad})", "y", NUMBER),
     ],
-    # The nine anchors assign relations.
+    # The box points are read from a fraction of the box.
     **{
-        f"Element.{anchor}=": [(f"box.{anchor} = {{bad}}", None, ANCHOR)]
-        for anchor in (
-            "center", "left", "right", "top", "bottom",
-            "top_left", "top_right", "bottom_left", "bottom_right",
+        f"{cls}.point()": [
+            (f"{target}.point({{bad}}, 0)", "fx", NUMBER),
+            (f"{target}.point(0, {{bad}})", "fy", NUMBER),
+        ]
+        for cls, target in (("Element", "box"), ("Part", 'snippet.tag("f")'), ("Slide", "slide"))
+    },
+    # ---- expressions (feature 017) ----
+    "Element.definition()": [("box.definition({bad})", "prop", ['"nosuch"', "42", "None"])],
+    "Element.unbind()": [("box.unbind({bad})", "prop", ['"nosuch"', "42", "None"])],
+    "expr()": [("expr({bad})", "text", ["42", "None", "(1, 2)"])],
+    "rel()": [("rel({bad})", "fraction", ['"abc"', "None", "True"])],
+    "Element.pos=": [("box.pos = {bad}", None, ['"ab"', "(1,)", "42", "None"])],
+    "Element.origin=": [("box.origin = {bad}", None, ['"nosuch"', "(1,)", "42", "None"])],
+    **{
+        f"Element.{name}=": [(f"box.{name} = {{bad}}", None, ['"ab"', "None", "[1]"])]
+        for name in ("left", "right", "top", "bottom", "center_x", "center_y")
+    },
+    **{
+        f"Element.{name}=": [(f"box.{name} = {{bad}}", None, ['"ab"', "(1,)", "None", "42"])]
+        for name in (
+            "top_left", "top_center", "top_right", "left_center", "center", "right_center",
+            "bottom_left", "bottom_center", "bottom_right",
         )
     },
-    # ---- parts, anchors and the slide cannot be placed ----
-    **{
-        f"Part.{anchor}=": [(f'snippet.tag("f").{anchor} = {{bad}}', None, ["box.right", "(1, 2)"])]
-        for anchor in (
-            "center", "left", "right", "top", "bottom",
-            "top_left", "top_right", "bottom_left", "bottom_right",
-        )
-    },
-    **{
-        f"Slide.{anchor}=": [(f"slide.{anchor} = {{bad}}", None, ["box.right", "(1, 2)"])]
-        for anchor in (
-            "center", "left", "right", "top", "bottom",
-            "top_left", "top_right", "bottom_left", "bottom_right",
-        )
-    },
-    "Anchor.__add__()": [("box.right + {bad}", "offset", ['"ab"', "(1,)", "None", "42"])],
     # ---- nodes ----
     "NodeRef.x=": [("wave.nodes[0].x = {bad}", None, NUMBER)],
     "NodeRef.y=": [("wave.nodes[0].y = {bad}", None, NUMBER)],
@@ -419,6 +406,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     ],
     "NodeList.__getitem__()": [("wave.nodes[{bad}]", "index", INDEX_NODES)],
     # ---- collections ----
+    "SceneRef.__getitem__()": [("scene[{bad}]", "path", ["42", "None", "\"nosuch\""])],
     "Collection.__getitem__()": [("scene.elements[{bad}]", "index", ['"a"', "None", "999"])],
     "Collection.align()": [("scene.pick('box', 'other').align({bad})", "edge", ['"diagonal"', "42"])],
     "Collection.align_to()": [
@@ -483,10 +471,6 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Project.background=": [("project.background = {bad}", None, COLOR + ["None"])],
     "Project.editors=": [("project.editors = {bad}", None, ["42", '{"kra": 42}', '{"kra": [42]}'])],
     "cue()": [("cue({bad})", "name", ["42", '"has space"'])],
-    "rel()": [
-        ("rel({bad})", "fraction", ['"abc"', "None", "True"]),
-        ("rel(1, offset={bad})", "offset", ['"abc"', "None", "True"]),
-    ],
 }
 
 # Members that take no arguments, or only read. `SceneRef.Col()` is an alias of `Column()`,
@@ -499,8 +483,16 @@ NO_ARGUMENTS = {
     "Element.scene", "Element.select()", "Element.ungroup()",
     "Collection.__iter__()", "Collection.__len__()", "Collection.always()",
     "Collection.delete()", "Collection.select()",
-    "Part.baseline", "Part.h", "Part.w", "Part.x", "Part.y",
-    "Anchor.x", "Anchor.y",
+    "Element.ref", "Element.full_name", "Slide.ref", "Element.vars", "Slide.vars", "Project.constants", "Part.baseline", "Part.h", "Part.w", "Part.x", "Part.y",
+    *(
+        f"{cls}.{name}"
+        for cls in ("Part", "Slide")
+        for name in (
+            "left", "right", "top", "bottom", "center_x", "center_y", "top_left", "top_center",
+            "top_right", "left_center", "center", "right_center", "bottom_left",
+            "bottom_center", "bottom_right",
+        )
+    ),
     "Segment.delete_cue()", "Segment.duration", "Segment.number",
     "Segments.__iter__()", "Segments.__len__()",
     "Scenes.__iter__()", "Scenes.__len__()",

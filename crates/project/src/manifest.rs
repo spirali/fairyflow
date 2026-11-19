@@ -150,6 +150,72 @@ fn read_fonts(table: Option<&Table>, problems: &mut Vec<String>) -> Result<FontS
     Ok(fonts)
 }
 
+/// The value of a `[constants]` entry: number, `#` color, bool, string or a pair of numbers.
+fn constant_from(item: &Item) -> Option<ff2_core::ConstValue> {
+    use ff2_core::ConstValue;
+    if let Some(b) = item.as_bool() {
+        return Some(ConstValue::Bool(b));
+    }
+    if let Some(n) = number(item) {
+        return ff2_core::Ratio::from_f64(n).ok().map(ConstValue::Number);
+    }
+    if let Some(text) = item.as_str() {
+        if text.starts_with('#') {
+            return Color::parse(text).ok().map(ConstValue::Color);
+        }
+        return Some(ConstValue::Str(text.to_string()));
+    }
+    let array = item.as_array()?;
+    if array.len() != 2 {
+        return None;
+    }
+    let pair = |i: usize| {
+        let value = array.get(i)?;
+        value
+            .as_float()
+            .or_else(|| value.as_integer().map(|v| v as f64))
+    };
+    Some(ConstValue::Point(
+        Coord::from_f64(pair(0)?).ok()?,
+        Coord::from_f64(pair(1)?).ok()?,
+    ))
+}
+
+/// `[constants]`, in file order. A bad entry is a problem and is skipped.
+fn read_constants(
+    item: Option<&Item>,
+    colors: &[(String, Color)],
+    problems: &mut Vec<String>,
+) -> Result<Vec<(String, ff2_core::ConstValue)>, String> {
+    let Some(item) = item else {
+        return Ok(Vec::new());
+    };
+    let table = item.as_table_like().ok_or("constants must be a table")?;
+    let mut constants: Vec<(String, ff2_core::ConstValue)> = Vec::new();
+    for (name, value) in table.iter() {
+        let problem = if !ff2_core::ids::is_valid_element_name(name) {
+            Some(format!("constants: \"{name}\" is not a valid name"))
+        } else if colors.iter().any(|(n, _)| n == name) {
+            Some(format!("constants: \"{name}\" is also a color"))
+        } else if constants.iter().any(|(n, _)| n == name) {
+            Some(format!("constants: \"{name}\" is defined twice"))
+        } else {
+            match constant_from(value) {
+                Some(constant) => {
+                    constants.push((name.to_string(), constant));
+                    None
+                }
+                None => Some(format!(
+                    "constants.{name}: {} is not a number, color, bool, string or point",
+                    value.to_string().trim()
+                )),
+            }
+        };
+        problems.extend(problem);
+    }
+    Ok(constants)
+}
+
 /// `[colors]`, in file order. A bad entry is a problem: a name that existed in `previous` keeps
 /// its old value, so references survive a typo; a new one is skipped (feature 015, R-09).
 fn read_colors(
@@ -372,6 +438,7 @@ fn read_data(document: &DocumentMut, previous: &[(String, Color)]) -> Result<Man
 
     let mut problems = Vec::new();
     let colors = read_colors(document.get("colors"), previous, &mut problems)?;
+    let constants = read_constants(document.get("constants"), &colors, &mut problems)?;
     let defaults_table = document.get("defaults").and_then(Item::as_table);
     let fonts = read_fonts(
         defaults_table
@@ -388,6 +455,7 @@ fn read_data(document: &DocumentMut, previous: &[(String, Color)]) -> Result<Man
             defaults,
             fonts,
             colors,
+            constants,
             editors,
         },
         scene_names,
@@ -500,6 +568,9 @@ impl Manifest {
         }
         if self.current.settings.colors != settings.colors {
             write_colors(&mut self.document, &settings.colors);
+        }
+        if self.current.settings.constants != settings.constants {
+            write_constants(&mut self.document, &settings.constants);
         }
         if self.current.settings.editors != settings.editors {
             write_editors(&mut self.document, &settings.editors);
@@ -692,6 +763,50 @@ fn write_colors(document: &mut DocumentMut, colors: &[(String, Color)]) {
             == Some(*color);
         if !same {
             table[name.as_str()] = value(color.to_string());
+        }
+    }
+}
+
+fn constant_item(constant: &ff2_core::ConstValue) -> Item {
+    use ff2_core::ConstValue;
+    match constant {
+        ConstValue::Number(n) => value(n.to_f64()),
+        ConstValue::Color(c) => value(c.to_string()),
+        ConstValue::Bool(b) => value(*b),
+        ConstValue::Str(s) => value(s.as_str()),
+        ConstValue::Point(x, y) => {
+            let mut array = Array::new();
+            array.push(x.to_f64());
+            array.push(y.to_f64());
+            value(array)
+        }
+    }
+}
+
+fn write_constants(document: &mut DocumentMut, constants: &[(String, ff2_core::ConstValue)]) {
+    if constants.is_empty() {
+        document.remove("constants");
+        return;
+    }
+    if !document.contains_table("constants") {
+        document["constants"] = Item::Table(Table::new());
+    }
+    let table = document["constants"]
+        .as_table_mut()
+        .expect("constants is a table");
+    let stale: Vec<String> = table
+        .iter()
+        .map(|(k, _)| k.to_string())
+        .filter(|k| !constants.iter().any(|(n, _)| n == k))
+        .collect();
+    for key in stale {
+        table.remove(&key);
+    }
+    for (name, constant) in constants {
+        // A value that already reads as the same constant stays as written.
+        let same = table.get(name).and_then(constant_from).as_ref() == Some(constant);
+        if !same {
+            table[name.as_str()] = constant_item(constant);
         }
     }
 }

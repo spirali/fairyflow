@@ -89,7 +89,7 @@ def test_add_item_is_one_undo_step(console):
 
 
 def bounds(console, name):
-    text = console.value(f"({name}.left.x, {name}.top.y, {name}.right.x, {name}.bottom.y)")
+    text = console.value(f"({name}.left, {name}.top, {name}.right, {name}.bottom)")
     return tuple(round(float(v), 1) for v in text.strip("()").split(","))
 
 

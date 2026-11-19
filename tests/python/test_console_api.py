@@ -52,8 +52,8 @@ def test_sel_moves_only_the_selection(console):
 
 def test_properties_can_be_read_and_set(console):
     console.ok("Rect(x=1.5, y=2, w=30, h=40, name='box')")
-    console.ok("rect1.w = 400")
-    assert console.value("rect1.w") == "400"
+    console.ok("box.w = 400")
+    assert console.value("box.w") == "400"
     console.ok("box.h = 50; box.corner_radius = 8; box.fill = 'red'")
     assert console.value("box.fill") == "'#ff0000ff'"
     assert console.value("box.corner_radius") == "8"
@@ -131,8 +131,9 @@ def test_names_refer_to_elements_and_cannot_be_reassigned(console):
     make_rects(console, 1)
     console.ok("rect1.name = 'title'")
     assert console.value("title.id") == "'rect1'"
-    assert "belongs to the console" in errors(console.run("title = 5"))[0]
-    assert console.value("title.id") == "'rect1'"
+    # A name of the author's own shadows the element of that name (FR-059); console names stay.
+    console.ok("title = 5")
+    assert console.value("title") == "5"
     assert "belongs to the console" in errors(console.run("scene = 5"))[0]
     assert console.value("scene.name") == "'scene-1'"
 
@@ -234,14 +235,13 @@ def completions(console, text):
     return message["from"], message["items"]
 
 
-def test_completion_offers_ids_names_members_and_variables(console):
+def test_completion_offers_names_members_and_variables(console):
     make_rects(console, 1)
     console.ok("rect1.name = 'title'; my_value = 1")
-    assert "rect1" in completions(console, "rec")[1]
     assert "title" in completions(console, "tit")[1]
-    start, items = completions(console, "x = rect1.mo")
+    start, items = completions(console, "x = title.mo")
     assert start == 4
-    assert "rect1.move(" in items
+    assert "title.move(" in items
     assert "my_value" in completions(console, "my_")[1]
 
 

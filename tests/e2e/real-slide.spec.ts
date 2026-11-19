@@ -36,7 +36,7 @@ bullets = Column(*[Text(f"Bullet {i}") for i in range(1, 6)], gap=8, x=100, y=14
 listing = Code("fn «entry:main»() {\\n${code}\\n}", language="rust", x=700, y=40, size=26, name="listing")
 picture = Image("assets/gradient.png", x=100, y=700, w=256, name="picture")
 pin = Ellipse(w=30, h=30, fill="#ee9933", name="pin")
-pin.left = listing.tag("entry").right + (12, 0)`;
+pin.left = listing.ref.tag("entry").right + 12`;
 
 test("a whole slide is built from the console and every kind works like a rectangle", async ({
   page,

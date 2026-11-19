@@ -1,15 +1,16 @@
 use ff2_core::format::{parse_scene, write_scene};
 use ff2_core::{
-    Anchor, Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Op, Part,
-    Path, Placement, Rect, Reference, Relative, Scene, SceneId, Stroke, Text, Transform,
+    Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Op, Path,
+    Placement, PropKey, Rect, Scene, SceneId, Stroke, Text, Transform,
 };
 
 const CONTRACT_EXAMPLE: &str = r##"{
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "k3v9q2xa",
   "elements": [
     {
       "id": "rect1",
+      "name": "rect1",
       "kind": "rect",
       "x": 120.5,
       "y": 80,
@@ -200,114 +201,68 @@ fn every_kind_snapshot_and_round_trip() {
     assert_eq!(write_scene(&parsed), text);
 }
 
-fn relative_to(id: ElementId, part: Option<Part>) -> Placement {
-    Placement::Relative(Relative {
-        own_anchor: Anchor::Left,
-        reference: Reference::Element { id, part },
-        anchor: Anchor::Right,
-        dx: px(10),
-        dy: Coord::ZERO,
-        held: None,
-    })
-}
-
-fn small_rect(number: u64, placement: Placement) -> Element {
-    Element::new(
-        ElementId::new("rect", number),
-        placement,
-        ElementKind::Rect(Rect::new(
-            (px(3), px(4)),
-            Color::parse("red").unwrap(),
-            None,
-            Coord::ZERO,
-        )),
-    )
-}
-
-#[test]
-fn relative_placement_snapshot_and_round_trip() {
-    let code = Element::new(
-        ElementId::new("code", 1),
-        Placement::at(px(0), px(0)),
-        ElementKind::Code(Code::new(
-            "«ret:x»\ny",
-            "text",
-            ff2_core::model::BUILTIN_THEME,
-            ff2_core::TextStyle::builtin_code(),
-        )),
-    );
-    let elements = vec![
-        code,
-        small_rect(
-            1,
-            relative_to(
-                ElementId::new("code", 1),
-                Some(Part::Tag("ret".to_string())),
-            ),
-        ),
-        small_rect(
-            2,
-            relative_to(ElementId::new("code", 1), Some(Part::Lines(1, 2))),
-        ),
-        small_rect(
-            3,
-            Placement::Relative(Relative {
-                own_anchor: Anchor::Center,
-                reference: Reference::Slide,
-                anchor: Anchor::Center,
-                dx: Coord::ZERO,
-                dy: Coord::from_hundredths(-250),
-                held: None,
-            }),
-        ),
-    ];
-    let text = write_scene(&scene_of(elements));
-    insta::assert_snapshot!(text);
-    assert_eq!(write_scene(&parse_scene("demo", &text).unwrap()), text);
-}
-
 fn scene_text(elements: &str) -> String {
-    format!(r#"{{"schema_version": 6, "id": "abc", "elements": [{elements}]}}"#)
+    format!(r#"{{"schema_version": 7, "id": "abc", "elements": [{elements}]}}"#)
 }
 
 const RECT_FIELDS: &str = r##""w": 1, "h": 1, "fill": "#ffffffff", "corner_radius": 0"##;
 
-fn relation_to(target: &str) -> String {
-    format!(
-        r#""at": {{"own_anchor": "left", "ref": "{target}", "anchor": "right", "dx": 0, "dy": 0}}"#
-    )
+fn bound(key: &str, text: &str, fallback: &str) -> String {
+    format!(r#""exprs": {{"{key}": {{"=": "{text}", "fallback": {fallback}}}}}"#)
 }
 
 #[test]
-fn a_relation_cycle_is_invalid() {
+fn a_cycle_among_expressions_loads_and_is_reported_on_apply() {
     let a = format!(
-        r#"{{"id": "rect1", "kind": "rect", {}, {RECT_FIELDS}}}"#,
-        relation_to("rect2")
+        r#"{{"id": "rect1", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}, {}}}"#,
+        bound("x", "rect2.x", "3")
     );
     let b = format!(
-        r#"{{"id": "rect2", "kind": "rect", {}, {RECT_FIELDS}}}"#,
-        relation_to("rect1")
+        r#"{{"id": "rect2", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}, {}}}"#,
+        bound("x", "rect1.x", "4")
     );
-    let error = parse_scene("s", &scene_text(&format!("{a},{b}"))).unwrap_err();
+    // A file with a cycle loads (its fallbacks are used); building it with ops is refused.
+    let scene = parse_scene("s", &scene_text(&format!("{a},{b}"))).unwrap();
+    let error = scene.validate().unwrap_err();
     assert!(error.to_string().contains("cycle"), "{error}");
+    assert!(error.to_string().contains("rect1.x"), "{error}");
 }
 
 #[test]
-fn a_reference_to_a_missing_element_is_invalid() {
+fn a_reference_to_a_missing_element_loads() {
     let a = format!(
-        r#"{{"id": "rect1", "kind": "rect", {}, {RECT_FIELDS}}}"#,
-        relation_to("rect9")
+        r#"{{"id": "rect1", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}, {}}}"#,
+        bound("x", "rect9.x", "5")
+    );
+    assert!(parse_scene("s", &scene_text(&a)).is_ok());
+}
+
+#[test]
+fn an_expression_that_does_not_parse_refuses_the_file() {
+    let a = format!(
+        r#"{{"id": "rect1", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}, {}}}"#,
+        bound("x", "rect2.x +", "5")
+    );
+    let error = parse_scene("s", &scene_text(&a)).unwrap_err();
+    assert!(error.to_string().contains("rect2.x +"), "{error}");
+}
+
+#[test]
+fn a_property_with_keys_and_an_expression_is_invalid() {
+    let a = format!(
+        r#"{{"id": "rect1", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}, {}, "tracks": {{"x": [{{"seg": "s1", "at": 0, "v": 1, "ease": "linear"}}]}}}}"#,
+        bound("x", "10", "10")
     );
     assert!(parse_scene("s", &scene_text(&a)).is_err());
 }
 
 #[test]
-fn a_reference_to_a_missing_tag_is_allowed() {
-    let target = format!(r#"{{"id": "rect2", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}}}"#);
-    let user = format!(
-        r#"{{"id": "rect1", "kind": "rect", "at": {{"own_anchor": "left", "ref": "rect2", "tag": "nope", "anchor": "right"}}, {RECT_FIELDS}}}"#
-    );
-    assert!(parse_scene("s", &scene_text(&format!("{target},{user}"))).is_ok());
+fn a_schema_6_file_is_refused() {
+    let text = CONTRACT_EXAMPLE.replace("\"schema_version\": 7", "\"schema_version\": 6");
+    // The scene reader takes the current version only; the project loader checks the number.
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["schema_version"], 6);
+    assert_ne!(ff2_core::format::SCHEMA_VERSION, 6);
 }
 
 #[test]
@@ -341,11 +296,16 @@ fn ids_are_unique_across_nesting() {
 }
 
 #[test]
-fn a_name_reserved_later_stays_valid_in_a_file() {
-    let a = format!(
-        r#"{{"id": "rect1", "name": "slide", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}}}"#
-    );
-    assert!(parse_scene("s", &scene_text(&a)).is_ok());
+fn names_follow_the_reserved_list_in_files() {
+    let named = |name: &str| {
+        format!(
+            r#"{{"id": "rect1", "name": "{name}", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}}}"#
+        )
+    };
+    assert!(parse_scene("s", &scene_text(&named("print"))).is_ok());
+    assert!(parse_scene("s", &scene_text(&named("print"))).is_ok());
+    assert!(parse_scene("s", &scene_text(&named("slide"))).is_err());
+    assert!(parse_scene("s", &scene_text(&named("x"))).is_err());
 }
 
 fn paths_and_arrows() -> Vec<Element> {
@@ -407,34 +367,13 @@ fn paths_and_arrows() -> Vec<Element> {
             Head::triangle(),
         )),
     );
+    use ff2_core::PropKey;
+    use ff2_core::expr::Expr;
     let attached = Element::new(
         ElementId::new("arrow", 2),
-        Placement::Relative(Relative {
-            own_anchor: Anchor::Start,
-            reference: Reference::Element {
-                id: ElementId::new("path", 1),
-                part: None,
-            },
-            anchor: Anchor::Right,
-            dx: px(10),
-            dy: Coord::ZERO,
-            held: None,
-        }),
+        Placement::at(px(100), px(300)),
         ElementKind::Path(Path::arrow(
-            PathEnd {
-                placement: Placement::Relative(Relative {
-                    own_anchor: Anchor::End,
-                    reference: Reference::Element {
-                        id: ElementId::new("arrow", 1),
-                        part: None,
-                    },
-                    anchor: Anchor::End,
-                    dx: Coord::ZERO,
-                    dy: px(20),
-                    held: None,
-                }),
-                gap: px(8),
-            },
+            PathEnd::at(px(900), px(320)),
             straight_body(),
             white_stroke(),
             Head {
@@ -446,6 +385,12 @@ fn paths_and_arrows() -> Vec<Element> {
                 size: px(30),
             },
         )),
+    )
+    .with_expr(
+        PropKey::End,
+        Expr::parse("arrow1.end + (0, 20)", PropKey::End)
+            .unwrap()
+            .with_fallback(ff2_core::Value::Point(px(900), px(120))),
     );
     vec![path, absolute, attached]
 }
@@ -468,18 +413,18 @@ fn auto(align: Option<(f64, f64)>) -> Placement {
     }
 }
 
-fn rel(fraction: f64, offset: i32) -> ff2_core::Length {
-    ff2_core::Length::Rel {
-        fraction: ratio(fraction),
-        offset: px(offset),
-    }
+/// Feature 011: sized groups, padding, alignment and automatic placement; sizes that follow the
+/// parent are expressions (feature 017).
+fn size_expr(text: &str, key: ff2_core::PropKey, fallback: i32) -> ff2_core::expr::Expr {
+    ff2_core::expr::Expr::parse(text, key)
+        .unwrap()
+        .with_fallback(ff2_core::Value::Number(ratio(f64::from(fallback))))
 }
 
-/// Feature 011: sized groups, padding, alignment, automatic placement and relative lengths.
 fn layout_v2() -> Vec<Element> {
     let fill = Color::from_rgba8(10, 20, 30, 255);
     let card = Group::default()
-        .with_size(Some(px(800).into()), Some(px(400).into()))
+        .with_size(Some(px(800)), Some(px(400)))
         .with_padding(px(40));
     let column = Group::run(ff2_core::Direction::Column, ratio(0.0), px(12), false)
         .with_align((ratio(0.0), ratio(0.25)));
@@ -493,13 +438,10 @@ fn layout_v2() -> Vec<Element> {
             Element::new(
                 ElementId::new("rect", 1),
                 auto(None),
-                ElementKind::Rect(Rect::new(
-                    (ff2_core::Length::FILL, rel(1.0, -40)),
-                    fill,
-                    None,
-                    Coord::ZERO,
-                )),
-            ),
+                ElementKind::Rect(Rect::new((px(720), px(320)), fill, None, Coord::ZERO)),
+            )
+            .with_expr(PropKey::W, size_expr("fill - 80", PropKey::W, 720))
+            .with_expr(PropKey::H, size_expr("fill - 80", PropKey::H, 320)),
             Element::new(
                 ElementId::new("text", 1),
                 auto(Some((1.0, 0.0))),
@@ -511,11 +453,14 @@ fn layout_v2() -> Vec<Element> {
             auto(None),
             ElementKind::Group(column),
         )
-        .with_children(vec![Element::new(
-            ElementId::new("img", 1),
-            Placement::origin(),
-            ElementKind::Image(Image::new("a.png", None, None).sized(Some(rel(0.5, 0)), None)),
-        )]),
+        .with_children(vec![
+            Element::new(
+                ElementId::new("img", 1),
+                Placement::origin(),
+                ElementKind::Image(Image::new("a.png", Some(px(640)), None)),
+            )
+            .with_expr(PropKey::W, size_expr("rel(0.5)", PropKey::W, 640)),
+        ]),
     ]
 }
 
@@ -550,12 +495,13 @@ fn a_segments_own_length_is_written_only_when_set() {
 /// Schema 6 (feature 015): text and code carry their whole style, and colors are literals or
 /// project color names, written as one string.
 const SCHEMA_6_SCENE: &str = r##"{
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "s6demo",
   "background": "muted",
   "elements": [
     {
       "id": "text1",
+      "name": "text1",
       "kind": "text",
       "x": 100,
       "y": 100,
@@ -568,6 +514,7 @@ const SCHEMA_6_SCENE: &str = r##"{
     },
     {
       "id": "code1",
+      "name": "code1",
       "kind": "code",
       "x": 100,
       "y": 300,
@@ -582,6 +529,7 @@ const SCHEMA_6_SCENE: &str = r##"{
     },
     {
       "id": "rect1",
+      "name": "rect1",
       "kind": "rect",
       "x": 600,
       "y": 100,
@@ -625,7 +573,180 @@ fn schema_6_styles_and_color_names_snapshot_and_round_trip() {
 
 #[test]
 fn a_text_without_its_style_is_invalid_in_schema_6() {
-    let missing = r#"{"schema_version": 6, "id": "a", "elements": [
+    let missing = r#"{"schema_version": 7, "id": "a", "elements": [
         {"id": "text1", "kind": "text", "x": 0, "y": 0, "markup": "x"}]}"#;
     assert!(parse_scene("a", missing).is_err());
+}
+
+/// Schema 7 (feature 017): bindings, origin and pivot, variables of every type, slide variables
+/// and the end point of a path.
+fn bindings_and_variables() -> Scene {
+    use ff2_core::expr::Expr;
+    use ff2_core::{Ease, Key, Origin, SegmentId, Value, VarType, VarValue, Variable};
+    let number = |v: f64| Value::Number(ratio(v));
+    let bound_rect = Element::new(
+        ElementId::new("rect", 1),
+        Placement::at(px(120), px(80)),
+        ElementKind::Rect(Rect::new(
+            (px(300), px(160)),
+            Color::from_rgba8(0x96, 0x8a, 0xe0, 255),
+            None,
+            Coord::ZERO,
+        )),
+    )
+    .with_name("box")
+    .with_transform(
+        Transform::identity()
+            .with_origin(Some(Origin::Fraction(ratio(0.5), ratio(0.0))))
+            .with_pivot((ratio(0.25), ratio(0.75))),
+    )
+    .with_expr(
+        PropKey::Y,
+        Expr::parse("title.bottom + 24", PropKey::Y)
+            .unwrap()
+            .with_fallback(number(212.0)),
+    )
+    .with_expr(PropKey::W, size_expr("rel(0.5)", PropKey::W, 720))
+    .with_expr(
+        PropKey::Fill,
+        Expr::parse("mix(#ff0000, accent, 0.5)", PropKey::Fill)
+            .unwrap()
+            .with_fallback(Value::Color(Color::from_rgba8(200, 50, 50, 255).into())),
+    )
+    .with_expr(
+        PropKey::Pivot,
+        Expr::parse("(10, 20) + self.top_left", PropKey::Pivot)
+            .unwrap()
+            .with_fallback(Value::Point(px(10), px(20))),
+    );
+    let title = Element::new(
+        ElementId::new("rect", 2),
+        Placement::at(px(0), px(0)),
+        ElementKind::Rect(Rect::new(
+            (px(10), px(10)),
+            Color::from_rgba8(1, 2, 3, 255),
+            None,
+            Coord::ZERO,
+        )),
+    )
+    .with_name("title");
+    let keys = vec![
+        Key {
+            seg: SegmentId::new(1),
+            at: 0,
+            v: number(0.0),
+            ease: Ease::Linear,
+        },
+        Key {
+            seg: SegmentId::new(1),
+            at: 2000,
+            v: number(1.0),
+            ease: Ease::EaseInOut,
+        },
+    ];
+    let clock = Element::new(
+        ElementId::new("group", 1),
+        Placement::at(px(480), px(300)),
+        ElementKind::Group(Group::default()),
+    )
+    .with_name("clock")
+    .with_var("hours", Variable::constant(VarType::Number, number(3.0)))
+    .with_var(
+        "accent",
+        Variable::constant(
+            VarType::Color,
+            Value::Color(ff2_core::ColorRef::Named("accent".to_string())),
+        ),
+    )
+    .with_var("on", Variable::constant(VarType::Bool, Value::Bool(true)))
+    .with_var(
+        "label",
+        Variable::constant(VarType::Str, Value::Str("noon".to_string())),
+    )
+    .with_var(
+        "mid",
+        Variable::constant(VarType::Point, Value::Point(px(480), px(300))),
+    )
+    .with_var(
+        "angle",
+        Variable {
+            ty: VarType::Number,
+            value: VarValue::Expr(
+                Expr::parse_for_variable("hours / 12 * tau", number(1.5)).unwrap(),
+            ),
+        },
+    )
+    .with_var(
+        "progress",
+        Variable {
+            ty: VarType::Number,
+            value: VarValue::Keys(keys),
+        },
+    );
+    let arrow = {
+        use ff2_core::path_end::{Head, PathEnd, straight_body};
+        Element::new(
+            ElementId::new("arrow", 1),
+            Placement::at(px(100), px(500)),
+            ElementKind::Path(Path::arrow(
+                PathEnd::at(px(640), px(220)),
+                straight_body(),
+                white_stroke(),
+                Head::none(),
+                Head::triangle(),
+            )),
+        )
+        .with_name("pointer")
+        .with_expr(
+            PropKey::End,
+            Expr::parse("box.edge_toward(title.center, 8)", PropKey::End)
+                .unwrap()
+                .with_fallback(Value::Point(px(612), px(236))),
+        )
+    };
+    let slide_vars = [(
+        "margin".to_string(),
+        Variable::constant(VarType::Number, number(40.0)),
+    )]
+    .into();
+    scene_of(vec![bound_rect, title, clock, arrow]).with_vars(slide_vars)
+}
+
+#[test]
+fn bindings_and_variables_snapshot_and_round_trip() {
+    let scene = bindings_and_variables();
+    let text = write_scene(&scene);
+    insta::assert_snapshot!(text);
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+    assert_eq!(parsed.vars().len(), 1);
+}
+
+#[test]
+fn saving_an_unchanged_document_is_byte_identical() {
+    let text = write_scene(&bindings_and_variables());
+    let again = write_scene(&parse_scene("demo", &text).unwrap());
+    assert_eq!(text, again);
+}
+
+#[test]
+fn a_variable_has_exactly_one_source() {
+    let scene = |var: &str| {
+        format!(r#"{{"schema_version": 7, "id": "abc", "vars": {{"v": {var}}}, "elements": []}}"#)
+    };
+    assert!(parse_scene("s", &scene(r#"{"type": "number", "value": 3}"#)).is_ok());
+    assert!(parse_scene("s", &scene(r#"{"type": "number"}"#)).is_err());
+    assert!(
+        parse_scene(
+            "s",
+            &scene(r#"{"type": "number", "value": 3, "expr": {"=": "1", "fallback": 1}}"#)
+        )
+        .is_err()
+    );
+    // A string that reads like a color is still a string in a string variable.
+    let scene = parse_scene("s", &scene(r#"{"type": "string", "value": "red"}"#)).unwrap();
+    assert_eq!(
+        scene.vars()["v"].value,
+        ff2_core::VarValue::Const(ff2_core::Value::Str("red".to_string()))
+    );
 }

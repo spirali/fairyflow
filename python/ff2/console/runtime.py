@@ -53,16 +53,47 @@ def _format_error(error: BaseException) -> str:
     return "".join(details.format()).rstrip()
 
 
+class AmbiguousName(NameError):
+    """A bare name that several elements have, in different groups."""
+
+
+class ConsoleGlobals(dict):
+    """The names a command runs with. Console names and the author's own variables are real
+    entries, so they win. A name that is neither is looked up among the scene's elements as it is
+    used, after which Python's builtins are tried: `print` can name an element and still print
+    until it does (feature 017, R-14)."""
+
+    ctx: "api.Context | None" = None
+
+    def __missing__(self, name: str):
+        ctx = self.ctx
+        if ctx is None or name.startswith("__") or hasattr(builtins, name):
+            raise KeyError(name)
+        scene = ctx.doc.current_scene()
+        found = ctx.doc.elements_named(scene, name)
+        if not found:
+            # Commands the editor builds still name elements by their internal ID, which keeps
+            # working after a rename. People are shown names instead (T069).
+            if name in ctx.doc.all_element_ids(scene):
+                return api.Element(ctx, scene, name)
+            raise KeyError(name)
+        if len(found) == 1:
+            return api.Element(ctx, scene, found[0][0])
+        paths = ", ".join(path for _, path in found)
+        raise AmbiguousName(f'"{name}" is ambiguous: {paths}')
+
+
 class Runtime:
     def __init__(self, root):
         self.root = Path(root)
         self.ctx = api.Context()
-        self.namespace: dict = {"__name__": "__console__", "__builtins__": builtins}
+        self.namespace = ConsoleGlobals({"__name__": "__console__", "__builtins__": builtins})
         self.bound: dict = {}
 
     # ---- names ----------------------------------------------------------
 
     def _bind(self, ctx: api.Context) -> dict:
+        self.namespace.ctx = ctx
         names = api.bindings(ctx)
         names["undo"] = self._undo
         names["redo"] = self._redo
@@ -128,7 +159,8 @@ class Runtime:
         it binds stays behind. Returns the error the console would show, or None."""
         ctx = api.Context()
         ctx.begin(doc)
-        namespace = {"__builtins__": __builtins__, **api.bindings(ctx)}
+        namespace = ConsoleGlobals({"__builtins__": __builtins__, **api.bindings(ctx)})
+        namespace.ctx = ctx
         try:
             with contextlib.redirect_stdout(_Output()), contextlib.redirect_stderr(_Output()):
                 exec(compile(text, "<dry run>", "exec"), namespace)
@@ -144,7 +176,7 @@ class Runtime:
         ctx = api.Context()
         ctx.begin(doc)
         try:
-            values = preview.evaluate(text, api.bindings(ctx))
+            values = preview.evaluate(text, {**api.bindings(ctx), **api.element_names(ctx)})
         except KeyboardInterrupt:
             raise
         except BaseException:
@@ -173,7 +205,7 @@ class Runtime:
         if not match:
             return (cursor, [])
         token = match.group()
-        completer = rlcompleter.Completer(self.namespace)
+        completer = rlcompleter.Completer({**self.namespace, **api.element_names(self.ctx)})
         items: list[str] = []
         with contextlib.suppress(Exception):
             while len(items) < COMPLETION_LIMIT:

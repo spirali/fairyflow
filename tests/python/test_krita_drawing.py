@@ -54,7 +54,7 @@ def test_bad_sizes_raise(krita_console):
 
 
 def test_drawing_is_reserved_and_not_previewed(krita_console, krita_editor):
-    lines = krita_console.run('r = Rect(w=10, h=10)\nr.name = "Drawing"')
+    lines = krita_console.run('r = Rect(w=10, h=10)\nr.name = "fill"')
     assert errors(lines)
     krita_console.send(type="console_preview", text="Drawing('bird')")
     krita_console.wait_for("console_preview")

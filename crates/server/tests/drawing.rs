@@ -37,12 +37,12 @@ fn images(session: &Session) -> Vec<(Option<String>, String, f64, f64, f64, f64)
         .iter()
         .filter_map(|e| match (e.kind(), e.placement()) {
             (ElementKind::Image(image), ff2_core::Placement::Absolute { x, y }) => Some((
-                e.name().map(str::to_string),
+                (e.name() != e.id().as_str()).then(|| e.name().to_string()),
                 image.path().to_string(),
                 x.to_f64(),
                 y.to_f64(),
-                image.w().unwrap().px().unwrap().to_f64(),
-                image.h().unwrap().px().unwrap().to_f64(),
+                image.w().unwrap().to_f64(),
+                image.h().unwrap().to_f64(),
             )),
             _ => None,
         })
@@ -122,7 +122,7 @@ fn a_bad_or_used_name_and_a_bad_size_are_refused_before_any_file_is_written() {
         refusals(&invalid),
         vec![r#""two words" is not a valid name"#.to_string()]
     );
-    let reserved = new_drawing(&mut session, Some("Drawing"), 100.0, 100.0);
+    let reserved = new_drawing(&mut session, Some("fill"), 100.0, 100.0);
     assert_eq!(refusals(&reserved).len(), 1);
     let empty = new_drawing(&mut session, Some("cloud"), 0.0, 100.0);
     assert_eq!(

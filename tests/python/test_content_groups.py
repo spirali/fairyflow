@@ -55,7 +55,7 @@ def test_the_group_is_a_usable_reference(pair):
     pair.ok("g = Group(a, b)")
     assert pair.value("g.w") == "300"
     pair.ok("c = Rect(w=10, h=10)")
-    pair.ok("c.left = g.right")
+    pair.ok("c.x = g.right")
     assert pair.value("c.x") == "400"
 
 

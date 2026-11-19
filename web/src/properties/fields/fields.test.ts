@@ -57,3 +57,19 @@ describe("length fields", () => {
     expect(lengthUnit("wide")).toBeNull();
   });
 });
+
+describe("expression text in a field (feature 017)", () => {
+  it("is text that starts with =", async () => {
+    const { isExpressionText, expressionOf, describeError } = await import("./expression");
+    expect(isExpressionText("=title.y + 50")).toBe(true);
+    expect(isExpressionText("  = 5")).toBe(true);
+    expect(isExpressionText("50")).toBe(false);
+    expect(expressionOf("= title.y + 50 ")).toBe("title.y + 50");
+    expect(describeError({ start: 9, end: 9, message: "expected a value", unknown_name: false })).toBe(
+      "expected a value (at 9)",
+    );
+    expect(describeError({ start: 0, end: 6, message: "unknown name `nosuch`", unknown_name: true })).toBe(
+      "unknown name `nosuch`",
+    );
+  });
+});

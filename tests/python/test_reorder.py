@@ -100,13 +100,6 @@ def test_in_a_column_the_order_is_the_slot(console):
     assert console.value("col.children[1].y") == first or float(console.value("col.children[1].y")) > float(first)
 
 
-def test_a_relation_is_kept_when_the_order_changes(console):
-    console.ok("a = Rect(0, 0, 100, 50); n = Text('x'); n.left = a.right + (10, 0)")
-    before = console.value("(n.x, n.y)")
-    console.ok("n.send_to_back()")
-    assert console.value("(n.x, n.y)") == before
-
-
 def test_scene_add_moves_an_element_out_of_a_group_and_keeps_its_place(console):
     console.ok("g = Group(Rect(100, 100, 50, 50), Rect(200, 100, 50, 50))")
     console.ok("inner = g.children[1]")

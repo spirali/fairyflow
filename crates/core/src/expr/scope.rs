@@ -1,0 +1,376 @@
+//! Names in expressions, from the scene's point of view: checking an expression when it is
+//! set, and writing references to elements as the shortest name that reaches them.
+
+use super::types::{Ty, TypeEnv, check as check_types};
+use super::{Expr, Problem};
+use crate::ids::ElementId;
+use crate::model::{ConstValue, Element, Scene, Settings, VarType};
+use crate::track::PropKey;
+
+/// Why an expression was refused when it was set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckError {
+    /// The byte range of the text the problem is about.
+    pub start: usize,
+    pub end: usize,
+    pub message: String,
+    /// A name that does not resolve, as opposed to a syntax or type problem.
+    pub unknown_name: bool,
+}
+
+impl std::fmt::Display for CheckError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} (at {})", self.message, self.start)
+    }
+}
+
+fn var_type(ty: VarType) -> Ty {
+    match ty {
+        VarType::Number => Ty::Number,
+        VarType::Color => Ty::Color,
+        VarType::Bool => Ty::Bool,
+        VarType::Str => Ty::Str,
+        VarType::Point => Ty::Point,
+    }
+}
+
+fn constant_type(value: &ConstValue) -> Ty {
+    match value {
+        ConstValue::Number(_) => Ty::Number,
+        ConstValue::Color(_) => Ty::Color,
+        ConstValue::Bool(_) => Ty::Bool,
+        ConstValue::Str(_) => Ty::Str,
+        ConstValue::Point(..) => Ty::Point,
+    }
+}
+
+/// What the checker knows about the scene's names, from inside one group (`None` is the slide).
+struct SceneTypes<'a> {
+    scene: &'a Scene,
+    settings: &'a Settings,
+    scope: Option<ElementId>,
+}
+
+impl SceneTypes<'_> {
+    fn parent_of(&self, id: &ElementId) -> Option<ElementId> {
+        self.scene
+            .locate(id)
+            .and_then(|(parent, _)| parent.map(|p| p.id().clone()))
+    }
+}
+
+/// The member names that read a number, a point or a color, for the type of `a.member`.
+fn member_type(base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
+    let _ = args;
+    Some(match member {
+        "x" | "y" | "w" | "h" | "left" | "right" | "top" | "bottom" | "center_x" | "center_y"
+        | "rotation" | "scale_x" | "scale_y" | "opacity" | "stroke_width" | "baseline" => {
+            Ty::Number
+        }
+        "pos" | "start" | "end" | "at" | "tangent" | "edge_toward" | "point" | "top_left"
+        | "top_center" | "top_right" | "left_center" | "center" | "right_center"
+        | "bottom_left" | "bottom_center" | "bottom_right" => Ty::Point,
+        "fill" | "stroke_color" => Ty::Color,
+        "tag" | "lines" => Ty::Part,
+        "content" => Ty::Element,
+        "vars" => Ty::Any,
+        // A child of a group; its kind is not known here.
+        _ if base == Ty::Element => Ty::Element,
+        _ => return None,
+    })
+}
+
+impl TypeEnv for SceneTypes<'_> {
+    fn name(&self, name: &str) -> Option<Ty> {
+        if matches!(name, "self" | "parent" | "slide") {
+            return Some(Ty::Element);
+        }
+        let mut scope = self.scope.clone();
+        loop {
+            let (vars, children): (_, &[Element]) = match &scope {
+                Some(id) => {
+                    let group = self.scene.element(id)?;
+                    (group.vars(), group.children())
+                }
+                None => (self.scene.vars(), self.scene.elements()),
+            };
+            if let Some(variable) = vars.get(name) {
+                return Some(var_type(variable.ty));
+            }
+            if children.iter().any(|c| c.name() == name) {
+                return Some(Ty::Element);
+            }
+            match scope {
+                None => break,
+                Some(id) => scope = self.parent_of(&id),
+            }
+        }
+        if let Some((_, constant)) = self.settings.constants.iter().find(|(n, _)| n == name) {
+            return Some(constant_type(constant));
+        }
+        if self.settings.colors.iter().any(|(n, _)| n == name) {
+            return Some(Ty::Color);
+        }
+        None
+    }
+
+    fn member(&self, base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
+        member_type(base, member, args)
+    }
+}
+
+/// Parses and checks `text` as the expression of `key` on `element`. Names that do not resolve
+/// are refused (R-11); the types of what it reads are checked as far as they are known.
+pub fn check(
+    scene: &Scene,
+    settings: &Settings,
+    element: &ElementId,
+    key: PropKey,
+    text: &str,
+) -> Result<Expr, CheckError> {
+    let expr = Expr::parse(text, key).map_err(|e| CheckError {
+        start: e.position,
+        end: (e.position + 1).min(text.len()),
+        message: format!("expected {}", e.expected),
+        unknown_name: false,
+    })?;
+    let scope = scene
+        .locate(element)
+        .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+    let env = SceneTypes {
+        scene,
+        settings,
+        scope,
+    };
+    let found = check_types(expr.ast(), &env, Some(key)).map_err(|e| CheckError {
+        start: e.span.start,
+        end: e.span.end,
+        unknown_name: matches!(e.problem, Problem::Unresolved(_)),
+        message: e.problem.to_string(),
+    })?;
+    let wanted: Ty = key.value_type().into();
+    if found != wanted && found != Ty::Any {
+        return Err(CheckError {
+            start: 0,
+            end: text.len(),
+            message: format!(
+                "{} is a {}, but this is a {}",
+                key.name(),
+                wanted.name(),
+                found.name()
+            ),
+            unknown_name: false,
+        });
+    }
+    Ok(expr)
+}
+
+/// Checks a variable's expression: a type of its own, names resolved from the group (or slide).
+pub fn check_variable(
+    scene: &Scene,
+    settings: &Settings,
+    owner: Option<&ElementId>,
+    ty: VarType,
+    text: &str,
+) -> Result<Expr, CheckError> {
+    let expr = Expr::parse_for_variable(text, ty.zero()).map_err(|e| CheckError {
+        start: e.position,
+        end: (e.position + 1).min(text.len()),
+        message: format!("expected {}", e.expected),
+        unknown_name: false,
+    })?;
+    let env = SceneTypes {
+        scene,
+        settings,
+        scope: owner.cloned(),
+    };
+    let found = check_types(expr.ast(), &env, None).map_err(|e| CheckError {
+        start: e.span.start,
+        end: e.span.end,
+        unknown_name: matches!(e.problem, Problem::Unresolved(_)),
+        message: e.problem.to_string(),
+    })?;
+    let wanted = var_type(ty);
+    if found != wanted && found != Ty::Any {
+        return Err(CheckError {
+            start: 0,
+            end: text.len(),
+            message: format!(
+                "this is a {}, but the variable is a {}",
+                found.name(),
+                wanted.name()
+            ),
+            unknown_name: false,
+        });
+    }
+    Ok(expr)
+}
+
+// ----- References as text -----
+
+/// The element a name reaches from inside `scope` (`None` is the slide), if a child of some
+/// enclosing group has it and no variable of a nearer scope hides it.
+pub(super) fn resolve_first<'a>(
+    scene: &'a Scene,
+    scope: Option<&ElementId>,
+    name: &str,
+) -> Option<&'a Element> {
+    let mut scope = scope.cloned();
+    loop {
+        let (vars, children): (_, &[Element]) = match &scope {
+            Some(id) => {
+                let group = scene.element(id)?;
+                (group.vars(), group.children())
+            }
+            None => (scene.vars(), scene.elements()),
+        };
+        if vars.contains_key(name) {
+            return None;
+        }
+        if let Some(found) = children.iter().find(|c| c.name() == name) {
+            return Some(found);
+        }
+        let id = scope?;
+        scope = scene
+            .locate(&id)
+            .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+    }
+}
+
+/// The names from the top level down to `id`, outermost first.
+fn path_names(scene: &Scene, id: &ElementId) -> Option<Vec<String>> {
+    let mut names = Vec::new();
+    let mut cursor = id.clone();
+    loop {
+        let element = scene.element(&cursor)?;
+        names.push(element.name().to_string());
+        match scene.locate(&cursor)? {
+            (Some(parent), _) => cursor = parent.id().clone(),
+            (None, _) => break,
+        }
+    }
+    names.reverse();
+    Some(names)
+}
+
+/// The shortest name or dotted path that reaches `target` from `reader`'s scope. Names are
+/// lexical (FR-034), so a shorter form is used only where it reaches the same element.
+pub fn reference_text(scene: &Scene, reader: &ElementId, target: &ElementId) -> Option<String> {
+    let names = path_names(scene, target)?;
+    let scope = scene
+        .locate(reader)
+        .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+    for take in 1..=names.len() {
+        let tail = &names[names.len() - take..];
+        let Some(first) = resolve_first(scene, scope.as_ref(), &tail[0]) else {
+            continue;
+        };
+        // Follow the rest of the names down the children.
+        let mut at = first;
+        let mut ok = true;
+        for name in &tail[1..] {
+            match at.children().iter().find(|c| c.name() == name) {
+                Some(next) => at = next,
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if ok && at.id() == target {
+            return Some(tail.join("."));
+        }
+    }
+    None
+}
+
+/// Replaces the internal tokens `⟨id⟩` in `text` by names the reader can use, and checks that
+/// each one reaches the element it stands for (R-16).
+pub fn relativize(scene: &Scene, reader: &ElementId, text: &str) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('⟨') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + '⟨'.len_utf8()..];
+        let Some(close) = after.find('⟩') else {
+            return Err("an unfinished element reference".to_string());
+        };
+        let id = ElementId::parse(&after[..close])
+            .map_err(|_| format!("{} is not an element", &after[..close]))?;
+        let name = reference_text(scene, reader, &id).ok_or_else(|| {
+            format!(
+                "{} cannot be reached by name from here",
+                scene
+                    .element(&id)
+                    .map_or(id.to_string(), |e| e.name().to_string())
+            )
+        })?;
+        out.push_str(&name);
+        rest = &after[close + '⟩'.len_utf8()..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// The elements an element's expressions read, with the property that reads them: the deepest
+/// element each dotted reference reaches (`card.title.y` reads `title`). Names that do not
+/// resolve, and `self`, `parent` and `slide`, read nothing.
+pub fn references(scene: &Scene, element: &ElementId) -> Vec<(PropKey, ElementId)> {
+    use super::ast::Node;
+    let Some(owner) = scene.element(element) else {
+        return Vec::new();
+    };
+    let scope = scene
+        .locate(element)
+        .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+    let mut found = Vec::new();
+    for (key, expr) in owner.exprs() {
+        let mut here: Vec<ElementId> = Vec::new();
+        // A member chain is handled from its outermost member, so each chain counts once.
+        fn visit(
+            ast: &super::ast::Ast,
+            scene: &Scene,
+            scope: Option<&ElementId>,
+            found: &mut Vec<ElementId>,
+        ) {
+            // Peel members off to the base name, remembering them from the inside out.
+            let mut chain: Vec<&str> = Vec::new();
+            let mut base = ast;
+            while let Node::Member(inner, name, _) = &base.node {
+                chain.push(name);
+                base = inner;
+            }
+            chain.reverse();
+            match &base.node {
+                Node::Name(name) => {
+                    if let Some(mut at) = resolve_first(scene, scope, name) {
+                        for member in chain {
+                            match at.children().iter().find(|c| c.name() == member) {
+                                Some(next) => at = next,
+                                None => break,
+                            }
+                        }
+                        if !found.contains(at.id()) {
+                            found.push(at.id().clone());
+                        }
+                    }
+                }
+                Node::Point(a, b) | Node::Binary(_, a, b) => {
+                    visit(a, scene, scope, found);
+                    visit(b, scene, scope, found);
+                }
+                Node::Unary(_, a) => visit(a, scene, scope, found),
+                Node::Call(callee, args) => {
+                    visit(callee, scene, scope, found);
+                    for arg in args {
+                        visit(arg, scene, scope, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        visit(expr.ast(), scene, scope.as_ref(), &mut here);
+        found.extend(here.into_iter().map(|id| (*key, id)));
+    }
+    found
+}

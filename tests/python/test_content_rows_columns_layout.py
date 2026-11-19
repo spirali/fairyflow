@@ -62,11 +62,6 @@ def test_positioning_a_child_is_refused_with_a_reason(column):
     assert column.value("a.y") == "100"
 
 
-def test_a_relation_on_a_child_is_refused(column):
-    column.ok("r = Rect(w=1, h=1)")
-    assert "row or column" in errors(column.run("a.left = r.right"))[0]
-
-
 def test_ungrouping_keeps_positions(column, editor):
     column.ok("s.ungroup()")
     assert [row["id"] for row in column.state["tree"]] == ["rect1", "rect2"]

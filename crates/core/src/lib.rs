@@ -5,6 +5,8 @@ pub mod color;
 pub mod coord;
 pub mod copy;
 pub mod eval;
+pub mod expr;
+
 pub mod format;
 pub mod history;
 pub mod ids;
@@ -27,17 +29,18 @@ pub use eval::{
     Affine, Bounds, Diagnostic, Measurer, NullMeasurer, PathEnds, ResolvedElement, ResolvedKind,
     ResolvedScene, TagMetrics, TextMetrics, evaluate,
 };
+pub use expr::Expr;
 pub use history::History;
 pub use ids::{ElementId, IdAllocator, SceneId, SegmentId};
 pub use key_edit::{KeyEdit, KeyEditResult, KeyPick};
 pub use model::{
-    Anchor, Code, Defaults, Direction, Document, Element, ElementKind, Ellipse, FontSettings,
-    Group, Image, Length, Lifetime, Part, Path, Placement, Rect, Reference, Relative, Scene,
-    Segment, Settings, Stroke, StyleDefaults, Text, TextStyle, Transform,
+    Anchor, Code, ConstValue, Defaults, Direction, Document, Element, ElementKind, Ellipse,
+    FontSettings, Group, Image, Lifetime, Origin, Part, Path, Placement, Rect, Scene, Segment,
+    Settings, Stroke, StyleDefaults, Text, TextStyle, Transform, VarType, VarValue, Variable,
 };
-pub use op::{Op, OpError, bake_dependents};
+pub use op::{Op, OpError};
 pub use path_end::{Head, HeadStyle, PathEnd};
 pub use shape::{Node, Shape};
-pub use track::{Ease, Key, Property, Track, Value};
+pub use track::{Ease, Key, PropKey, Property, Track, Value, ValueType};
 pub use transaction::Transaction;
 pub use working::WorkingDocument;

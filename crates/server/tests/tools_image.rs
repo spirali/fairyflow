@@ -106,11 +106,11 @@ fn a_drag_fits_the_box_keeping_the_aspect_ratio() {
     let limited_by_height = 1000.0 / w > 50.0 / h;
     if limited_by_height {
         assert!(image.w().is_none());
-        assert_eq!(image.h().unwrap().px().unwrap().to_f64(), 50.0);
+        assert_eq!(image.h().unwrap().to_f64(), 50.0);
         assert_eq!(echo, "Image(\"assets/g.png\", x=100, y=100, h=50)");
     } else {
         assert!(image.h().is_none());
-        assert_eq!(image.w().unwrap().px().unwrap().to_f64(), 1000.0);
+        assert_eq!(image.w().unwrap().to_f64(), 1000.0);
     }
 }
 

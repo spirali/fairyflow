@@ -6,8 +6,8 @@
 //! console offers; only the relation popover's raw expression is passed through as typed.
 
 use crate::protocol::{Change, EditValue};
-use ff2_core::model::{ElementKind, Placement};
-use ff2_core::{Anchor, Defaults, Direction, ElementId, Length, ResolvedScene, Scene};
+use ff2_core::model::ElementKind;
+use ff2_core::{Defaults, Direction, ElementId, ResolvedScene, Scene};
 
 /// What a command is built from: the scene as it is and how it is shown.
 pub struct CommandContext<'a> {
@@ -91,34 +91,6 @@ const NUMBERS: &[&str] = &[
 const LENGTHS: &[&str] = &["w", "h"];
 const TEXTS: &[&str] = &["font", "theme", "language", "path"];
 const HEAD_STYLES: &[&str] = &["none", "triangle", "chevron", "dot"];
-const ANCHORS: &[&str] = &[
-    "center",
-    "left",
-    "right",
-    "top",
-    "bottom",
-    "top_left",
-    "top_right",
-    "bottom_left",
-    "bottom_right",
-    "baseline",
-    "start",
-    "end",
-];
-const OWN_ANCHORS: &[&str] = &[
-    "center",
-    "left",
-    "right",
-    "top",
-    "bottom",
-    "top_left",
-    "top_right",
-    "bottom_left",
-    "bottom_right",
-    "baseline",
-    "start",
-    "end",
-];
 /// Members `clear_key()` accepts, as the panel names its rows.
 const KEYABLE: &[&str] = &[
     "x", "y", "scale", "rotation", "opacity", "fill", "stroke", "w", "h", "align",
@@ -164,10 +136,13 @@ fn parse_rel(text: &str) -> Option<(f64, f64)> {
 }
 
 fn rel_text(fraction: f64, offset: f64) -> String {
+    // `rel` takes the fraction only; an offset is added to it (feature 017).
     if offset == 0.0 {
         format!("rel({})", number(fraction))
+    } else if offset < 0.0 {
+        format!("rel({}) - {}", number(fraction), number(-offset))
     } else {
-        format!("rel({}, {})", number(fraction), number(offset))
+        format!("rel({}) + {}", number(fraction), number(offset))
     }
 }
 
@@ -343,7 +318,7 @@ fn set_command(
             EditValue::Null(_) => "None".to_string(),
             _ => number(value_number(member, value)?),
         },
-        "pivot" | "align" | "align_self" | "offset" | "start_offset" | "end_offset" => {
+        "origin" | "pivot" | "align" | "align_self" | "offset" | "start_offset" | "end_offset" => {
             match value {
                 EditValue::Null(_) if member == "pivot" => "None".to_string(),
                 _ => {
@@ -485,280 +460,6 @@ fn unit_command(
     Ok(format!("{id}.{member} = {literal}"))
 }
 
-fn valid_reference(text: &str) -> bool {
-    if text == "slide" {
-        return true;
-    }
-    let (base, rest) = match text.find('.') {
-        Some(i) => (&text[..i], &text[i..]),
-        None => (text, ""),
-    };
-    if ElementId::parse(base).is_err() && !is_identifier(base) {
-        return false;
-    }
-    if rest.is_empty() {
-        return true;
-    }
-    if let Some(tag) = rest
-        .strip_prefix(".tag(\"")
-        .and_then(|r| r.strip_suffix("\")"))
-    {
-        return !tag.is_empty() && !tag.contains(['"', '\\', '\n']);
-    }
-    if let Some(line) = rest
-        .strip_prefix(".line(")
-        .and_then(|r| r.strip_suffix(')'))
-    {
-        return line.parse::<u32>().is_ok();
-    }
-    if let Some(lines) = rest
-        .strip_prefix(".lines(")
-        .and_then(|r| r.strip_suffix(')'))
-    {
-        let mut parts = lines.split(',').map(str::trim);
-        return parts.next().is_some_and(|p| p.parse::<u32>().is_ok())
-            && parts.next().is_some_and(|p| p.parse::<u32>().is_ok())
-            && parts.next().is_none();
-    }
-    false
-}
-
-fn is_identifier(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-fn valid_anchor(text: &str) -> bool {
-    if ANCHORS.contains(&text) {
-        return true;
-    }
-    text.strip_prefix("at(")
-        .and_then(|r| r.strip_suffix(')'))
-        .is_some_and(|inner| {
-            let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
-            parts.len() == 2 && parts.iter().all(|p| p.parse::<f64>().is_ok())
-        })
-}
-
-/// The relation an element (or an arrow end) has now, if any.
-fn current_relation<'a>(
-    element: &'a ff2_core::Element,
-    own: &str,
-) -> Option<&'a ff2_core::model::Relative> {
-    let placement = match (element.kind(), own) {
-        (ElementKind::Path(arrow), "end") => &arrow.end()?.placement,
-        _ => element.placement(),
-    };
-    match placement {
-        Placement::Relative(relative) => Some(relative),
-        _ => None,
-    }
-}
-
-/// The console name of an anchor.
-pub fn anchor_name(anchor: Anchor) -> String {
-    crate::path_ends::anchor_member(anchor).into_owned()
-}
-
-/// The member a relation is set through: the own anchor, or `start`/`end` for an arrow.
-fn relation_member(element: &ff2_core::Element, own: &str) -> Result<String, String> {
-    if !OWN_ANCHORS.contains(&own) {
-        return Err(format!("unknown anchor {own}"));
-    }
-    match (element.kind(), own) {
-        (ElementKind::Path(path), "start" | "end") if !path.shape().is_closed() => {
-            Ok(own.to_string())
-        }
-        (_, "start" | "end") => Err(format!("{own} is only for open paths")),
-        _ => Ok(own.to_string()),
-    }
-}
-
-fn relation_command(
-    context: &CommandContext<'_>,
-    ids: &[ElementId],
-    own: &str,
-    anchor: Option<&str>,
-    reference: Option<&str>,
-    offset: Option<[f64; 2]>,
-) -> Result<String, String> {
-    let [id] = ids else {
-        return Err("relations are changed one element at a time".to_string());
-    };
-    let element = find(context, id)?;
-    let current = current_relation(element, own);
-    // An own point at fractions of the box other than a named anchor, as `align_to` writes it,
-    // has no member the console can assign; a new target or anchor then places the top left
-    // instead, keeping the element where it is.
-    let fraction = own.starts_with("at(") && valid_anchor(own);
-    let own = if fraction { "top_left" } else { own };
-    let member = relation_member(element, own)?;
-    if anchor.is_none() && reference.is_none() {
-        let Some([dx, dy]) = offset else {
-            return Err("nothing to change".to_string());
-        };
-        if current.is_none() {
-            return Err(format!("{id} has no relation; use place()"));
-        }
-        let offset_member = match (element.kind(), own) {
-            (ElementKind::Path(_), "start") => "start_offset",
-            (ElementKind::Path(_), "end") => "end_offset",
-            _ => "offset",
-        };
-        return Ok(format!("{id}.{offset_member} = {}", pair(dx, dy)));
-    }
-    let reference = match reference {
-        Some(text) => {
-            if !valid_reference(text) {
-                return Err(format!("{text} is not something a relation can refer to"));
-            }
-            text.to_string()
-        }
-        None => match current {
-            Some(relative) => crate::path_ends::reference_expression(&relative.reference),
-            None => return Err("pick what to relate to first".to_string()),
-        },
-    };
-    let anchor = match anchor {
-        Some(text) => {
-            if !valid_anchor(text) {
-                return Err(format!("unknown anchor {text}"));
-            }
-            text.to_string()
-        }
-        None => current.map_or_else(
-            || "center".to_string(),
-            |r| anchor_name(crate::path_ends::named_anchor(r.anchor)),
-        ),
-    };
-    // A relation to something else keeps the element where it is, as a new one does: the
-    // offset is the distance between the two anchors now. A new anchor on the same reference
-    // keeps the offset.
-    let new_reference =
-        current.is_some_and(|r| crate::path_ends::reference_expression(&r.reference) != reference);
-    let (dx, dy) = match (offset, current) {
-        (Some([dx, dy]), _) => (dx, dy),
-        (None, Some(r)) if !new_reference && !fraction => (r.dx.to_f64(), r.dy.to_f64()),
-        (None, Some(r)) => keep_in_place(context, id, own, &reference, &anchor)
-            .unwrap_or((r.dx.to_f64(), r.dy.to_f64())),
-        (None, None) => keep_in_place(context, id, own, &reference, &anchor).unwrap_or((0.0, 0.0)),
-    };
-    let offset_text = if dx == 0.0 && dy == 0.0 {
-        String::new()
-    } else {
-        format!(" + {}", pair(dx, dy))
-    };
-    Ok(format!("{id}.{member} = {reference}.{anchor}{offset_text}"))
-}
-
-fn parse_anchor(name: &str) -> Option<Anchor> {
-    if let Some(inner) = name.strip_prefix("at(").and_then(|r| r.strip_suffix(')')) {
-        let mut parts = inner.split(',').map(|p| p.trim().parse::<f64>());
-        let fx = ff2_core::Ratio::from_f64(parts.next()?.ok()?).ok()?;
-        let fy = ff2_core::Ratio::from_f64(parts.next()?.ok()?).ok()?;
-        return Some(Anchor::Fraction(fx, fy));
-    }
-    serde_json::from_str(&format!("\"{name}\"")).ok()
-}
-
-/// The offset that makes a new relation leave the element where it is.
-fn keep_in_place(
-    context: &CommandContext<'_>,
-    id: &ElementId,
-    own: &str,
-    reference: &str,
-    anchor: &str,
-) -> Option<(f64, f64)> {
-    let own_anchor = parse_anchor(own)?;
-    let target_anchor = parse_anchor(anchor)?;
-    let own_point = match own_anchor {
-        // An open path's start and end are its own points, not points of its box.
-        Anchor::Start | Anchor::End => {
-            let current = context.resolved.get(id)?;
-            let ff2_core::ResolvedKind::Path {
-                ends: Some(ends), ..
-            } = &current.kind
-            else {
-                return None;
-            };
-            let point = if own_anchor == Anchor::Start {
-                ends.start
-            } else {
-                ends.end
-            };
-            current.transform.apply(point.0, point.1)
-        }
-        _ => context.resolved.bounds_of(id)?.anchor(own_anchor),
-    };
-    let target_bounds = if reference == "slide" {
-        ff2_core::eval::Bounds::new(0.0, 0.0, context.resolution.0, context.resolution.1)
-    } else {
-        let base = reference.split('.').next()?;
-        let target = ElementId::parse(base).ok()?;
-        let part = if let Some(tag) = reference
-            .split_once(".tag(\"")
-            .and_then(|(_, rest)| rest.strip_suffix("\")"))
-        {
-            Some(ff2_core::model::Part::Tag(tag.to_string()))
-        } else if let Some(line) = reference
-            .split_once(".line(")
-            .and_then(|(_, rest)| rest.strip_suffix(')'))
-        {
-            let line = line.parse::<u32>().ok()?;
-            Some(ff2_core::model::Part::Lines(line, line))
-        } else {
-            None
-        };
-        match part {
-            Some(part) => context.resolved.part_bounds(&target, &part)?,
-            None => context.resolved.bounds_of(&target)?,
-        }
-    };
-    let target_point = target_bounds.anchor(target_anchor);
-    Some((
-        ((own_point.0 - target_point.0) * 100.0).round() / 100.0,
-        ((own_point.1 - target_point.1) * 100.0).round() / 100.0,
-    ))
-}
-
-fn bake_command(
-    context: &CommandContext<'_>,
-    ids: &[ElementId],
-    own: &str,
-) -> Result<String, String> {
-    let [id] = ids else {
-        return Err("bake one element at a time".to_string());
-    };
-    let element = find(context, id)?;
-    let resolved = context
-        .resolved
-        .get(id)
-        .ok_or_else(|| format!("no element with ID {id}"))?;
-    match (element.kind(), own) {
-        (ElementKind::Path(_), "end") => {
-            let ff2_core::eval::ResolvedKind::Path {
-                ends: Some(ends), ..
-            } = &resolved.kind
-            else {
-                return Err(format!("{id} has no end"));
-            };
-            let (x, y) = resolved.transform.apply(ends.end.0, ends.end.1);
-            Ok(format!("{id}.end = {}", pair(x, y)))
-        }
-        (ElementKind::Path(_), "start") => {
-            let (x, y) = resolved.slide_position();
-            Ok(format!("{id}.start = {}", pair(x, y)))
-        }
-        _ => {
-            let (x, y) = resolved.slide_position();
-            Ok(format!("{id}.place({}, {})", number(x), number(y)))
-        }
-    }
-}
-
 fn child_align_command(
     context: &CommandContext<'_>,
     ids: &[ElementId],
@@ -812,6 +513,16 @@ fn child_align_command(
         parts.push(format!("to={to}"));
     }
     Ok(format!("{id}.align_to({})", parts.join(", ")))
+}
+
+/// Whether `text` names an element or slide: identifiers joined by dots, such as `card.box`.
+fn valid_reference(text: &str) -> bool {
+    !text.is_empty()
+        && text.split('.').all(|part| {
+            let mut chars = part.chars();
+            chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                && chars.all(|c| c.is_alphanumeric() || c == '_')
+        })
 }
 
 fn strip_command(
@@ -882,36 +593,38 @@ pub fn command(
                 Ok(format!("{who}.key({}, hold=True)", quoted(member)))
             }
         }
-        Change::Relation {
-            own,
-            anchor,
-            reference,
-            offset,
-        } => relation_command(
-            context,
-            targets,
-            own,
-            anchor.as_deref(),
-            reference.as_deref(),
-            *offset,
+        Change::BindTo { member, to } => bind_to_command(context, targets, member, to),
+        Change::Variable {
+            action,
+            name,
+            ty,
+            text,
+        } => {
+            let [id] = targets else {
+                return Err("variables are edited one group at a time".to_string());
+            };
+            variable_command(&id.to_string(), action, name, ty.as_deref(), text.as_deref())
+        }
+        Change::Unbind { member } => {
+            if member.is_empty() || !member.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(format!("{member} is not a property"));
+            }
+            Ok(format!("{}.unbind({})", target(targets), quoted(member)))
+        }
+        Change::Relation { .. } | Change::Bake { .. } => Err(
+            "relations are gone: bind the property to an expression instead, such as = box1.right + 10"
+                .to_string(),
         ),
         Change::Expression { own, text } => {
             let [id] = targets else {
-                return Err("relations are changed one element at a time".to_string());
+                return Err("expressions are set one element at a time".to_string());
             };
-            if own.starts_with("at(") {
-                return Err(format!(
-                    "{id} is placed by its point {own}, which only align_to can set; pick a new target or anchor first"
-                ));
-            }
-            let member = relation_member(find(context, id)?, own)?;
             let text = text.trim();
             if text.is_empty() || text.contains('\n') {
-                return Err("type one expression, such as box1.right + (10, 0)".to_string());
+                return Err("type one expression, such as box1.right + 10".to_string());
             }
-            Ok(format!("{id}.{member} = {text}"))
+            Ok(format!("{id}.{own} = expr({})", quoted(text)))
         }
-        Change::Bake { own } => bake_command(context, targets, own),
         Change::ChildAlign { choice, x, y, to } => {
             child_align_command(context, targets, choice.as_deref(), *x, *y, to.as_deref())
         }
@@ -939,18 +652,213 @@ pub fn command(
     }
 }
 
-/// The length's value as shown: pixels now, or the relative form.
-pub fn length_parts(length: Option<Length>) -> (Option<(f64, f64)>, bool) {
-    match length {
-        Some(Length::Rel { fraction, offset }) => {
-            let f = fraction.to_f64();
-            let o = offset.to_f64();
-            if (f - 1.0).abs() < 1e-9 && o == 0.0 {
-                (None, true)
-            } else {
-                (Some((f, o)), false)
-            }
+/// The console text for a value typed into a variable's field: `=expression`, a number,
+/// `true`/`false`, a `(x, y)` point, a `#color`, or otherwise text.
+fn variable_value(ty: Option<&str>, text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if let Some(expression) = text.strip_prefix('=') {
+        let expression = expression.trim();
+        if expression.is_empty() || expression.contains('\n') {
+            return Err("type one expression after =".to_string());
         }
-        _ => (None, false),
+        return Ok(format!("expr({})", quoted(expression)));
     }
+    Ok(match ty {
+        Some("number") | None if text.parse::<f64>().is_ok_and(f64::is_finite) => text.to_string(),
+        Some("bool") => match text {
+            "true" | "True" => "True".to_string(),
+            "false" | "False" => "False".to_string(),
+            _ => return Err("a bool is true or false".to_string()),
+        },
+        Some("color") => format!("ff2.color({})", quoted(text)),
+        Some("point") => {
+            let parts: Vec<f64> = text
+                .trim_matches(|c| c == '(' || c == ')')
+                .split(',')
+                .filter_map(|p| p.trim().parse().ok())
+                .collect();
+            let [x, y] = parts[..] else {
+                return Err("a point is two numbers, such as (10, 20)".to_string());
+            };
+            format!("({}, {})", number(x), number(y))
+        }
+        Some("number") => return Err("a number, or =expression".to_string()),
+        _ => quoted(text),
+    })
+}
+
+pub(crate) fn variable_command(
+    who: &str,
+    action: &str,
+    name: &str,
+    ty: Option<&str>,
+    text: Option<&str>,
+) -> Result<String, String> {
+    if name.is_empty()
+        || name.starts_with(|c: char| c.is_ascii_digit())
+        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(format!("{name} is not a name; use letters, digits and _"));
+    }
+    let id = who;
+    match action {
+        "rename" => {
+            let new = text.unwrap_or("").trim();
+            if new.is_empty() {
+                return Err("type the new name".to_string());
+            }
+            Ok(format!("{id}.vars.{name}.rename({})", quoted(new)))
+        }
+        "remove" => Ok(format!("del {id}.vars.{name}")),
+        "set" => {
+            let default = match ty {
+                Some("number") | None => "0",
+                Some("bool") => "false",
+                Some("color") => "#ffffff",
+                Some("point") => "(0, 0)",
+                _ => "",
+            };
+            let value = variable_value(ty, text.unwrap_or(default))?;
+            Ok(format!("{id}.vars.{name} = {value}"))
+        }
+        "key" => {
+            let value = variable_value(ty, text.unwrap_or("0"))?;
+            if value.starts_with("expr(") {
+                return Err("a key holds a value, not an expression".to_string());
+            }
+            Ok(format!("{id}.vars.{name}.key({value})"))
+        }
+        other => Err(format!("unknown variable action {other}")),
+    }
+}
+
+#[cfg(test)]
+mod variable_tests {
+    use super::*;
+
+    fn id() -> Vec<ElementId> {
+        vec![ElementId::new("group", 1)]
+    }
+
+    #[test]
+    fn variable_changes_become_console_commands() {
+        let run = |action, ty: Option<&str>, text: Option<&str>| {
+            variable_command("group1", action, "hours", ty, text)
+        };
+        assert_eq!(
+            run("set", Some("number"), Some("3")).unwrap(),
+            "group1.vars.hours = 3"
+        );
+        assert_eq!(run("set", None, None).unwrap(), "group1.vars.hours = 0");
+        assert_eq!(
+            run("set", Some("number"), Some("=a + 1")).unwrap(),
+            "group1.vars.hours = expr(\"a + 1\")"
+        );
+        assert_eq!(
+            run("set", Some("color"), Some("#f80")).unwrap(),
+            "group1.vars.hours = ff2.color(\"#f80\")"
+        );
+        assert_eq!(
+            run("set", Some("point"), Some("(1, 2)")).unwrap(),
+            "group1.vars.hours = (1, 2)"
+        );
+        assert_eq!(run("remove", None, None).unwrap(), "del group1.vars.hours");
+        assert_eq!(
+            run("key", Some("number"), Some("6")).unwrap(),
+            "group1.vars.hours.key(6)"
+        );
+        assert!(run("set", Some("number"), Some("x")).is_err());
+        assert!(variable_command("group1", "set", "1x", None, None).is_err());
+    }
+}
+
+#[cfg(test)]
+mod rel_tests {
+    use super::*;
+
+    #[test]
+    fn an_offset_is_added_to_the_fraction() {
+        assert_eq!(rel_text(0.5, 0.0), "rel(0.5)");
+        assert_eq!(rel_text(0.5, -40.0), "rel(0.5) - 40");
+        assert_eq!(rel_text(1.0, 20.0), "rel(1) + 20");
+    }
+}
+
+/// `el.x = other.ref.right + (el.x - other.right)`: the element follows `other`'s edge on the
+/// side it is on, and stays where it is now. The offset is worked out by the console.
+fn bind_to_command(
+    context: &CommandContext<'_>,
+    ids: &[ElementId],
+    member: &str,
+    to: &str,
+) -> Result<String, String> {
+    let [id] = ids else {
+        return Err("bind one element at a time".to_string());
+    };
+    let axes: &[usize] = match member {
+        "x" => &[0],
+        "y" => &[1],
+        "pos" => &[0, 1],
+        _ => {
+            return Err(format!(
+                "{member} cannot be bound to another element this way"
+            ));
+        }
+    };
+    let bounds = context
+        .resolved
+        .bounds_of(id)
+        .ok_or_else(|| format!("no element with ID {id}"))?;
+    let (reference, read, size) = if to == "slide" {
+        ("slide.ref".to_string(), "slide".to_string(), None)
+    } else {
+        let other = ElementId::parse(to).map_err(|_| format!("{to} is not an element"))?;
+        if &other == id {
+            return Err("an element cannot follow itself".to_string());
+        }
+        let b = context
+            .resolved
+            .bounds_of(&other)
+            .ok_or_else(|| format!("no element with ID {to}"))?;
+        (format!("{other}.ref"), other.to_string(), Some(b))
+    };
+    // Per axis: the side of the other element this one is on, and the offset from it.
+    let mut edges = Vec::new();
+    for &axis in axes {
+        let me = if axis == 0 {
+            bounds.x + bounds.w / 2.0
+        } else {
+            bounds.y + bounds.h / 2.0
+        };
+        let there = match &size {
+            Some(b) if axis == 0 => b.x + b.w / 2.0,
+            Some(b) => b.y + b.h / 2.0,
+            None if axis == 0 => 960.0,
+            None => 540.0,
+        };
+        let (low, high) = if axis == 0 {
+            ("left", "right")
+        } else {
+            ("top", "bottom")
+        };
+        edges.push(if me >= there { high } else { low });
+    }
+    if let [edge] = edges[..] {
+        return Ok(format!(
+            "{id}.{member} = {reference}.{edge} + ({id}.{member} - {read}.{edge})"
+        ));
+    }
+    let corner = format!(
+        "{}_{}",
+        if edges[1] == "bottom" {
+            "bottom"
+        } else {
+            "top"
+        },
+        edges[0]
+    );
+    Ok(format!(
+        "{id}.pos = {reference}.{corner} + ({id}.x - {read}.{}, {id}.y - {read}.{})",
+        edges[0], edges[1]
+    ))
 }

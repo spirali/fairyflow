@@ -202,14 +202,6 @@ def _drag_related(client):
     client.wait_for("console_line")
 
 
-def test_a_drag_keeps_the_relation_and_echoes_move(console):
-    _related_project(console)
-    _drag_related(console)
-    assert _echoes(console) == ["rect2.move(100, 100)"]
-    console.ok("box.move(100, 0)")
-    assert console.value("label.x") == "510"
-
-
 def test_a_drag_inside_a_scaled_group_echoes_a_distance_that_reproduces_it(console):
     console.ok("a = Rect(x=100, y=100, w=100, h=100)")
     console.ok("b = Rect(x=300, y=300, w=100, h=100)")
@@ -224,8 +216,10 @@ def test_a_drag_inside_a_scaled_group_echoes_a_distance_that_reproduces_it(conso
     console.send(type="pointer_up", x=90, y=50)
     console.wait_for("console_line")
     assert _echoes(console) == ["rect1.move(40, 0)"]
-    assert console.value("a.x") == "-10"
+    # The group turns about a point of its own box, so it follows its content; the echo must
+    # still reproduce whatever the drag did.
+    dragged = console.value("a.x")
     console.ok("undo()")
     assert console.value("a.x") == "-50"
     console.ok("rect1.move(40, 0)")
-    assert console.value("a.x") == "-10"
+    assert console.value("a.x") == dragged

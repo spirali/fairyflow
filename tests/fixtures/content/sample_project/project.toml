@@ -1,5 +1,5 @@
 # A project with every element kind.
-schema_version = 6
+schema_version = 7
 resolution = [1920, 1080]
 scenes = ["all"]
 

@@ -34,6 +34,7 @@ import { useElementSize } from "../app/useElementSize";
 import { send } from "../connection/client";
 import type { TreeRow } from "../connection/generated/TreeRow";
 import { useEditor } from "../connection/store";
+import { shortestReference } from "./reference";
 import { promptControl } from "../console/promptControl";
 
 const LIFETIME_CELLS = 8;
@@ -63,7 +64,7 @@ function clickRow(event: MouseEvent, id: string) {
     return;
   }
   if (promptControl.active()) {
-    promptControl.insert(id);
+    promptControl.insert(shortestReference(useEditor.getState().tree, id));
     return;
   }
   const { selection } = useEditor.getState();

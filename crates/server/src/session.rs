@@ -15,7 +15,7 @@ use ff2_core::ids::is_available_for_new_name;
 use ff2_core::timeline::{add_cue, born_here, delete_cue, key_times};
 use ff2_core::{
     Document, Element, ElementId, History, IdAllocator, Lifetime, Op, OpError, ResolvedScene,
-    Scene, SceneId, SegmentId, Transaction, bake_dependents, evaluate,
+    Scene, SceneId, SegmentId, Transaction, evaluate,
 };
 use ff2_project::{LoadedProject, ProjectFiles};
 use ff2_raster::{Region, RenderContext, frame_size};
@@ -89,7 +89,6 @@ pub struct Session {
     /// While on, canvas clicks pick a relation's reference instead of selecting.
     pub(crate) pick_mode: bool,
     /// The first drag of a related element said that it keeps its relation.
-    pub(crate) told_relation_drag: bool,
     /// A live preview from the properties panel (research R-02).
     pub(crate) panel_gesture: Option<crate::panel_gesture::PanelGesture>,
     pub(crate) key_gesture: Option<crate::key_gesture::KeyGesture>,
@@ -145,11 +144,20 @@ fn shown_kind(kind: &ff2_core::model::ElementKind) -> &'static str {
 }
 
 /// A key's value, short enough for a tooltip.
-fn key_value_label(value: &ff2_core::Value) -> String {
+pub(crate) fn key_value_label(value: &ff2_core::Value) -> String {
     match value {
         ff2_core::Value::Number(n) => crate::panel::number(n.to_f64()),
         ff2_core::Value::Color(c) => c.to_string(),
         ff2_core::Value::Shape(shape) => format!("{} nodes", shape.nodes().len()),
+        ff2_core::Value::Point(x, y) => {
+            format!(
+                "({}, {})",
+                crate::panel::number(x.to_f64()),
+                crate::panel::number(y.to_f64())
+            )
+        }
+        ff2_core::Value::Bool(b) => b.to_string(),
+        ff2_core::Value::Str(s) => s.clone(),
     }
 }
 
@@ -170,7 +178,7 @@ fn tree_row(
     let alive = parent_alive && (first..=last).contains(&segment);
     TreeRow {
         id: element.id().to_string(),
-        name: element.name().map(str::to_string),
+        name: Some(element.name().to_string()),
         kind: shown_kind(element.kind()).to_string(),
         children: element
             .children()
@@ -254,7 +262,6 @@ impl Session {
             panel_font_edits: HashSet::new(),
             sent_properties: None,
             pick_mode: false,
-            told_relation_drag: false,
             panel_gesture: None,
             key_gesture: None,
             present: crate::present::PresentSession::default(),
@@ -461,6 +468,12 @@ impl Session {
                 change,
             } => self.panel_edit(request, &targets, &change),
             ClientMessage::Ping => self.send(ServerMessage::Pong),
+            ClientMessage::CheckExpression {
+                request,
+                id,
+                key,
+                text,
+            } => self.check_expression(request, &id, &key, &text),
             ClientMessage::PanelGestureBegin { targets, member } => {
                 self.panel_gesture_begin(&targets, member)
             }
@@ -932,13 +945,8 @@ impl Session {
         let ghost = self.gesture.as_ref().and_then(|g| g.ghost.clone());
         let grid = self.dry_run_grid();
         let hover = self.node_hover_overlay(resolved);
-        let (w, h) = self.document.settings().resolution;
-        let relations = crate::relation_overlay::relations(
-            self.displayed_scene(),
-            resolved,
-            &self.selection,
-            (f64::from(w), f64::from(h)),
-        );
+        let relations =
+            crate::binding_overlay::bindings(self.displayed_scene(), resolved, &self.selection);
         let moving = self.gesture.as_ref().is_some_and(|g| g.moves());
         (arrow.is_some()
             || !relations.is_empty()
@@ -1187,7 +1195,9 @@ impl Session {
             })
             .cloned()
             .collect();
-        let mut ops = bake_dependents(scene, &self.resolved(), &removed);
+        // What reads a deleted element keeps its fallback value and a diagnostic.
+        let _ = scene;
+        let mut ops: Vec<Op> = Vec::new();
         ops.extend(removed.into_iter().map(|id| Op::RemoveElement {
             scene: self.current_scene.clone(),
             id,
@@ -1217,19 +1227,26 @@ impl Session {
         let Ok(id) = ElementId::parse(id) else {
             return self.refuse("rename_element", "unknown element");
         };
-        let name = name.filter(|n| !n.is_empty());
-        if let Some(new) = &name
-            && !is_available_for_new_name(new)
-        {
-            return self.refuse("rename_element", OpError::InvalidName(new.clone()));
+        // An empty name goes back to the automatic one, the ID's text.
+        let name = name
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| id.to_string());
+        if !is_available_for_new_name(&name) {
+            return self.refuse("rename_element", OpError::InvalidName(name));
         }
-        let text = echo::rename_element(&id, name.as_deref());
-        let op = Op::RenameElement {
-            scene: self.current_scene.clone(),
-            id,
-            name,
+        let text = echo::rename_element(&id, Some(&name));
+        let ops = match self.document.scene(&self.current_scene).map(|scene| {
+            ff2_core::expr::edit::rename_ops(
+                scene,
+                &ff2_core::expr::edit::RenameTarget::Element(id.clone()),
+                &name,
+            )
+        }) {
+            Some(Ok(ops)) => ops,
+            Some(Err(error)) => return self.refuse("rename_element", error),
+            None => return self.refuse("rename_element", "unknown scene"),
         };
-        match self.commit(vec![op]) {
+        match self.commit(ops) {
             Ok(()) => self.echo(text),
             Err(error) => self.refuse("rename_element", error),
         }
@@ -1438,6 +1455,31 @@ impl Session {
         let index = self.timeline.index().min(scene.segments().len() - 1);
         let segment = scene.segments()[index].id().clone();
         let mut rows = Vec::new();
+        // The slide's own keyed variables, shown when nothing is selected.
+        if self.selection.is_empty() {
+            for (name, var) in scene.vars() {
+                let ff2_core::VarValue::Keys(track) = &var.value else {
+                    continue;
+                };
+                rows.push(TrackRow {
+                    element: ff2_core::key_edit::SLIDE_OWNER.to_string(),
+                    label: "slide".to_string(),
+                    property: format!("vars.{name}"),
+                    parent: None,
+                    depth: 0,
+                    alive: true,
+                    keys: track
+                        .iter()
+                        .filter(|k| k.seg == segment)
+                        .map(|k| KeyInfo {
+                            at: k.at,
+                            ease: crate::echo::ease_label(k.ease).to_string(),
+                            value: key_value_label(&k.v),
+                        })
+                        .collect(),
+                });
+            }
+        }
         for element in scene.elements() {
             self.collect_track_rows(
                 scene, element, None, 0, true, false, index, &segment, &mut rows,
@@ -1481,8 +1523,35 @@ impl Session {
                 {
                     rows.push(TrackRow {
                         element: element.id().to_string(),
-                        label: element.name().unwrap_or(element.id().as_str()).to_string(),
+                        label: element.name().to_string(),
                         property: property.name().to_string(),
+                        parent: parent.map(ToString::to_string),
+                        depth,
+                        alive,
+                        keys,
+                    });
+                }
+            }
+        }
+        if self.selection.is_empty() || selected {
+            for (name, var) in element.vars() {
+                let ff2_core::VarValue::Keys(track) = &var.value else {
+                    continue;
+                };
+                let keys: Vec<KeyInfo> = track
+                    .iter()
+                    .filter(|k| &k.seg == segment)
+                    .map(|k| KeyInfo {
+                        at: k.at,
+                        ease: crate::echo::ease_label(k.ease).to_string(),
+                        value: key_value_label(&k.v),
+                    })
+                    .collect();
+                if !keys.is_empty() || (selected && !self.selection.is_empty()) {
+                    rows.push(TrackRow {
+                        element: element.id().to_string(),
+                        label: element.name().to_string(),
+                        property: format!("vars.{name}"),
                         parent: parent.map(ToString::to_string),
                         depth,
                         alive,

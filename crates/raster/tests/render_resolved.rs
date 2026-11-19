@@ -425,13 +425,14 @@ fn a_transition_midway_on_elements_that_are_not_groups() {
 
 mod paths_and_arrows {
     use super::*;
+    use ff2_core::expr::Expr;
     use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
-    use ff2_core::{Anchor, Node, Reference, Relative, Shape};
+    use ff2_core::{Node, PropKey, Shape};
 
     fn arrow(
         n: u64,
         start: (i32, i32),
-        end: Placement,
+        end: (i32, i32),
         heads: (Head, Head),
         body: Shape,
     ) -> Element {
@@ -439,10 +440,7 @@ mod paths_and_arrows {
             ElementId::new("arrow", n),
             at(start.0, start.1),
             ElementKind::Path(Path::arrow(
-                PathEnd {
-                    placement: end,
-                    gap: px(8),
-                },
+                PathEnd::at(px(end.0), px(end.1)),
                 body,
                 stroke(6, "#e7e5fe"),
                 heads.0,
@@ -472,30 +470,21 @@ mod paths_and_arrows {
     #[test]
     fn an_attached_arrow_is_clipped_at_its_target() {
         let target = rect(1, 1100, 350, 400, 250, true, 16);
-        let end = Placement::Relative(Relative {
-            own_anchor: Anchor::End,
-            reference: Reference::Element {
-                id: ElementId::new("rect", 1),
-                part: None,
-            },
-            anchor: Anchor::Center,
-            dx: Coord::ZERO,
-            dy: Coord::ZERO,
-            held: None,
-        });
-        assert_scene_golden(
-            "arrow_clipped",
-            vec![
-                target,
-                arrow(
-                    1,
-                    (200, 200),
-                    end,
-                    (Head::none(), Head::triangle()),
-                    straight_body(),
-                ),
-            ],
+        // The end stops 8 pixels short of the target, on the line from the start to its center.
+        let clipped = arrow(
+            1,
+            (200, 200),
+            (1300, 475),
+            (Head::none(), Head::triangle()),
+            straight_body(),
+        )
+        .with_expr(
+            PropKey::End,
+            Expr::parse("rect1.edge_toward((200, 200), 8)", PropKey::End)
+                .unwrap()
+                .with_fallback(ff2_core::Value::Point(px(1300), px(475))),
         );
+        assert_scene_golden("arrow_clipped", vec![target, clipped]);
     }
 
     #[test]
@@ -514,7 +503,7 @@ mod paths_and_arrows {
                 arrow(
                     i as u64 + 1,
                     (200, y),
-                    Placement::at(px(1700), px(y)),
+                    (1700, y),
                     (head(*style, 36), head(*style, 36)),
                     bent(),
                 )
@@ -823,87 +812,34 @@ fn a_group_halfway_through_growing_and_realigning() {
     at_moment("group_growing_halfway", vec![element], 1, 500.0);
 }
 
-fn rel(f: f64, offset: i32) -> ff2_core::Length {
-    ff2_core::Length::Rel {
-        fraction: fraction(f),
-        offset: px(offset),
-    }
-}
-
-#[test]
-fn fill_background_hugging_text() {
-    let background = |n: u64| {
-        Element::new(
-            ElementId::new("rect", n),
-            auto(),
-            ElementKind::Rect(Rect::new(
-                (ff2_core::Length::FILL, ff2_core::Length::FILL),
-                Color::parse("#2a2b3d").unwrap(),
-                None,
-                px(16),
-            )),
-        )
-    };
-    let text = |n: u64, markup: &str| {
-        Element::new(
-            ElementId::new("text", n),
-            auto(),
-            ElementKind::Text(Text::new(markup, golden::text_style())),
-        )
-    };
-    // Relative sizes measure the usable area without padding, so the padding goes on an inner group.
-    let label = |n: u64, markup: &str, x: i32, y: i32| {
-        let inner = Element::new(
-            ElementId::new("group", n + 10),
-            auto(),
-            ElementKind::Group(ff2_core::Group::default().with_padding(px(24))),
-        )
-        .with_children(vec![text(n, markup)]);
-        Element::new(
-            ElementId::new("group", n),
-            at(x, y),
-            ElementKind::Group(ff2_core::Group::default()),
-        )
-        .with_children(vec![background(n), inner])
-    };
-    // With the padding on the same group, "fill" covers only the text.
-    let direct = Element::new(
-        ElementId::new("group", 9),
-        at(200, 800),
-        ElementKind::Group(ff2_core::Group::default().with_padding(px(24))),
-    )
-    .with_children(vec![
-        background(9),
-        text(9, "<text size='56'>Fill without padding</text>"),
-    ]);
-    assert_scene_golden(
-        "fill_hugs_text",
-        vec![
-            label(1, "<text size='56'>Short</text>", 200, 200),
-            label(2, "<text size='56'>A much longer label</text>", 200, 500),
-            direct,
-        ],
-    );
-}
-
 #[test]
 fn relative_widths_in_a_sized_group() {
     let group = ff2_core::Group::default()
-        .with_size(Some(px(1200).into()), Some(px(600).into()))
+        .with_size(Some(px(1200)), Some(px(600)))
         .with_padding(px(40))
         .with_align((fraction(0.0), fraction(0.0)));
-    let bar = |n: u64, f: f64, offset: i32, y: i32, color: &str| {
+    // A bar's width is a share of the content box (1120 px) plus an offset, written as an
+    // expression: `fill`, `rel(0.5)` and `fill - 200`.
+    let bar = |n: u64, text: &str, width: i32, y: i32, color: &str| {
         Element::new(
             ElementId::new("rect", n),
             Placement::Auto {
                 align: Some((fraction(0.0), fraction(y as f64 / 100.0))),
             },
             ElementKind::Rect(Rect::new(
-                (rel(f, offset), px(80)),
+                (px(width), px(80)),
                 Color::parse(color).unwrap(),
                 None,
                 Coord::ZERO,
             )),
+        )
+        .with_expr(
+            ff2_core::PropKey::W,
+            ff2_core::expr::Expr::parse(text, ff2_core::PropKey::W)
+                .unwrap()
+                .with_fallback(ff2_core::Value::Number(
+                    ff2_core::Ratio::from_f64(f64::from(width)).unwrap(),
+                )),
         )
     };
     let frame = Element::new(
@@ -922,9 +858,9 @@ fn relative_widths_in_a_sized_group() {
         ElementKind::Group(group),
     )
     .with_children(vec![
-        bar(1, 1.0, 0, 0, "#e0a050"),
-        bar(2, 0.5, 0, 50, "#50a0e0"),
-        bar(3, 1.0, -200, 100, "#a0e050"),
+        bar(1, "fill", 1120, 0, "#e0a050"),
+        bar(2, "rel(0.5)", 560, 50, "#50a0e0"),
+        bar(3, "fill - 200", 920, 100, "#a0e050"),
     ]);
     assert_scene_golden("relative_widths", vec![frame, element]);
 }

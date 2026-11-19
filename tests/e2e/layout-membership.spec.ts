@@ -29,7 +29,7 @@ test("Wrap in column from Ctrl+G orders by position and stays in place (US5)", a
   await page.getByTestId("group-menu").locator('[data-action="wrap.column"]').click();
   await expect.poll(() => lastEcho(page)).toMatch(/^Column\(text2, text1, text3(, gap=\d+)?\)$/);
   await expect(elementRow(page, "column1")).toBeVisible();
-  await expect(await value(page, "round(column1.top.y)")).toHaveText("150");
+  await expect(await value(page, "round(column1.top)")).toHaveText("150");
   await editor.stop();
 });
 
@@ -52,7 +52,7 @@ test("drop into a column at a position; Shift keeps it on top", async ({ page })
   await editor.stop();
 });
 
-test("a child dragged out leaves; dragged inside reorders; a relation shows its notice", async ({ page }) => {
+test("a child dragged out leaves; dragged inside reorders", async ({ page }) => {
   const editor = await launch();
   await open(page, editor);
   await run(page, "Column(Rect(w=200, h=80), Rect(w=200, h=80), Rect(w=200, h=80), gap=40, x=200, y=200)");
@@ -66,10 +66,6 @@ test("a child dragged out leaves; dragged inside reorders; a relation shows its 
   await drag(page, [300, 240], [300, 390]);
   await expect.poll(() => lastEcho(page)).toBe("column1.move_child(rect1, 1)");
 
-  await run(page, "anchor = Rect(x=900, y=200, w=100, h=60); follower = Rect(w=100, h=60); follower.left = anchor.right + (10, 0)");
-  await selectInTree(page, "rect5");
-  await drag(page, [1050, 230], [300, 280]);
-  await expect(page.getByText("relation removed")).toBeVisible();
   await editor.stop();
 });
 

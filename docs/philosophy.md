@@ -26,9 +26,9 @@ and no hidden code that must run before the slide can be shown. The console keep
 what you typed, but only so you can find and reuse a command. Nothing is ever replayed to rebuild
 a scene.
 
-Relations are the one place where something stays "live": `label.left = box.right + (10, 0)`
-keeps the label next to the box when the box moves. A relation is stored as data in the
-document, not as code.
+Expressions are the one place where something stays "live": `label.left = box.ref.right + 10`
+keeps the label next to the box when the box moves. An expression is stored as text in the
+document, in a small language that cannot run code or touch files.
 
 ## Every change is one undoable step
 

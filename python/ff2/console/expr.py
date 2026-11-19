@@ -1,0 +1,376 @@
+"""Expressions in the console (feature 017).
+
+An `Expr` builds the text of an expression as you compute with it: `title.ref.y + 50` is the
+expression `title.y + 50`, ready to store on a property. Elements appear in it as internal tokens
+that the document turns into names when the expression is stored, so a console-made binding reads
+the same as one typed by hand and copies and pastes like one.
+"""
+
+import math
+import re
+
+# Binding strengths, from the loosest operator to a plain name or call.
+_OR, _AND, _NOT, _CMP, _SUM, _PROD, _UNARY, _ATOM = 1, 2, 3, 4, 5, 6, 7, 9
+
+TOKEN = re.compile("⟨([a-z]+[0-9]+)⟩")
+
+
+def literal(value) -> str:
+    """A plain Python value as expression text."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("an expression cannot hold infinity or NaN")
+        text = f"{value:.10f}".rstrip("0").rstrip(".") if isinstance(value, float) else str(value)
+        return "0" if text in ("-0", "") else text
+    if isinstance(value, str):
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    if hasattr(value, "x") and hasattr(value, "y") and type(value).__name__ == "Point":
+        return f"({literal(value.x)}, {literal(value.y)})"
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        return f"({literal(value[0])}, {literal(value[1])})"
+    raise TypeError(f"{value!r} cannot be part of an expression")
+
+
+class Expr:
+    """An expression: a value that depends on other things.
+
+    Members, operators and functions build bigger expressions, and plain numbers, tuples and
+    `Point`s mix in. Assign one to a property to bind it: `label.y = title.ref.y + 50`. Printing
+    it shows the text that will be stored. Comparisons build expressions too, so an `Expr` cannot
+    stand in a Python `if`.
+    """
+
+    __slots__ = ("_text", "_prec", "_scene_of")
+
+    def __init__(self, text: str, prec: int = _ATOM, scene_of=None):
+        self._text = text
+        self._prec = prec
+        self._scene_of = scene_of
+
+    # ---- text -----------------------------------------------------------
+
+    def _wrapped(self, least: int) -> str:
+        return f"({self._text})" if self._prec < least else self._text
+
+    def _named(self) -> str:
+        """The text with element tokens written as names from the top level of the scene."""
+        scene_of = self._scene_of
+        if scene_of is None:
+            return self._text
+        ctx, scene = scene_of
+
+        def name(match) -> str:
+            try:
+                return ctx.doc.path_of(scene, match.group(1))
+            except LookupError:
+                return match.group(1)
+
+        return TOKEN.sub(name, self._text)
+
+    def __str__(self) -> str:
+        return self._named()
+
+    def __repr__(self) -> str:
+        return f'Expr("{self._named()}")'
+
+    def __bool__(self):
+        raise TypeError(
+            "an expression cannot be used as True or False; use ff2.if_(condition, a, b)"
+        )
+
+    __hash__ = None
+
+    # ---- members and calls ----------------------------------------------
+
+    def __getattr__(self, name: str) -> "Expr":
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return Expr(f"{self._wrapped(_ATOM)}.{name}", _ATOM, self._scene_of)
+
+    def __call__(self, *arguments) -> "Expr":
+        parts = ", ".join(_text(a) for a in arguments)
+        return Expr(f"{self._wrapped(_ATOM)}({parts})", _ATOM, self._scene_of)
+
+    # ---- operators ------------------------------------------------------
+
+    def _binary(self, symbol: str, prec: int, left, right) -> "Expr":
+        text = f"{_wrapped(left, prec)} {symbol} {_wrapped(right, prec + 1)}"
+        return Expr(text, prec, self._scene_of)
+
+    def __add__(self, other):
+        # `x + -5` reads better as `x - 5`.
+        if isinstance(other, (int, float)) and not isinstance(other, bool) and other < 0:
+            return self._binary("-", _SUM, self, -other)
+        return self._binary("+", _SUM, self, other)
+
+    def __radd__(self, other):
+        return self._binary("+", _SUM, other, self)
+
+    def __sub__(self, other):
+        return self._binary("-", _SUM, self, other)
+
+    def __rsub__(self, other):
+        return self._binary("-", _SUM, other, self)
+
+    def __mul__(self, other):
+        return self._binary("*", _PROD, self, other)
+
+    def __rmul__(self, other):
+        return self._binary("*", _PROD, other, self)
+
+    def __truediv__(self, other):
+        return self._binary("/", _PROD, self, other)
+
+    def __rtruediv__(self, other):
+        return self._binary("/", _PROD, other, self)
+
+    def __mod__(self, other):
+        return self._binary("%", _PROD, self, other)
+
+    def __rmod__(self, other):
+        return self._binary("%", _PROD, other, self)
+
+    def __neg__(self):
+        return Expr(f"-{self._wrapped(_UNARY)}", _UNARY, self._scene_of)
+
+    def __pos__(self):
+        return self
+
+    def __eq__(self, other):
+        return self._binary("==", _CMP, self, other)
+
+    def __ne__(self, other):
+        return self._binary("!=", _CMP, self, other)
+
+    def __lt__(self, other):
+        return self._binary("<", _CMP, self, other)
+
+    def __le__(self, other):
+        return self._binary("<=", _CMP, self, other)
+
+    def __gt__(self, other):
+        return self._binary(">", _CMP, self, other)
+
+    def __ge__(self, other):
+        return self._binary(">=", _CMP, self, other)
+
+    def __and__(self, other):
+        return self._binary("and", _AND, self, other)
+
+    def __or__(self, other):
+        return self._binary("or", _OR, self, other)
+
+    def __invert__(self):
+        return Expr(f"not {self._wrapped(_NOT)}", _NOT, self._scene_of)
+
+
+def _text(value) -> str:
+    return value._text if isinstance(value, Expr) else literal(value)
+
+
+def _wrapped(value, least: int) -> str:
+    return value._wrapped(least) if isinstance(value, Expr) else _literal_wrapped(value, least)
+
+
+def _literal_wrapped(value, least: int) -> str:
+    text = literal(value)
+    # A negative number is a unary expression.
+    return f"({text})" if text.startswith("-") and least > _UNARY else text
+
+
+def is_expr(value) -> bool:
+    return isinstance(value, Expr)
+
+
+# ---- what `definition()` returns -----------------------------------------
+
+
+class Definition:
+    """How a property gets its value: `Const`, `Keys` or `Bound`."""
+
+    __slots__ = ()
+
+
+class Const(Definition):
+    __slots__ = ("value",)
+
+    def __init__(self, value):
+        self.value = value
+
+    def __eq__(self, other):
+        return isinstance(other, Const) and self.value == other.value
+
+    __hash__ = None
+
+    def __repr__(self) -> str:
+        return f"Const({self.value!r})"
+
+
+class Keys(Definition):
+    __slots__ = ("count",)
+
+    def __init__(self, count: int):
+        self.count = count
+
+    def __eq__(self, other):
+        return isinstance(other, Keys) and self.count == other.count
+
+    __hash__ = None
+
+    def __repr__(self) -> str:
+        return f"Keys({self.count} keys)"
+
+
+class Bound(Definition):
+    """A property bound to an expression. It equals an `Expr` with the same text."""
+
+    __slots__ = ("text",)
+
+    def __init__(self, text: str):
+        self.text = text
+
+    def __eq__(self, other):
+        if isinstance(other, Bound):
+            return self.text == other.text
+        if isinstance(other, Expr):
+            return self.text == other._named()
+        return NotImplemented
+
+    __hash__ = None
+
+    def __str__(self) -> str:
+        return self.text
+
+    def __repr__(self) -> str:
+        return f'Expr("{self.text}")'
+
+
+# ---- ff2.* and the short forms ---------------------------------------------
+
+
+def _is_plain(value) -> bool:
+    if isinstance(value, Expr):
+        return False
+    if isinstance(value, (tuple, list)):
+        return all(_is_plain(v) for v in value)
+    return True
+
+
+def _function(name: str, plain=None):
+    """A language function: a number or `Point` when every argument is plain, else an `Expr`."""
+
+    def call(*arguments):
+        if plain is not None and all(_is_plain(a) for a in arguments):
+            return plain(*arguments)
+        return Expr(f"{name}({', '.join(_text(a) for a in arguments)})", _ATOM)
+
+    call.__name__ = name
+    call.__doc__ = f"The expression function `{name}`."
+    return call
+
+
+def _point(x, y):
+    from ff2.console.api import Point
+
+    return Point(x, y)
+
+
+def _rotate(p, around, angle):
+    (px, py), (cx, cy) = p, around
+    s, c = math.sin(angle), math.cos(angle)
+    dx, dy = px - cx, py - cy
+    return _point(cx + dx * c - dy * s, cy + dx * s + dy * c)
+
+
+def _lerp(a, b, t):
+    if isinstance(a, (tuple, list)) or hasattr(a, "x"):
+        return _point(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+    return a + (b - a) * t
+
+
+def _normalize(p):
+    length = math.hypot(*p)
+    if length == 0:
+        raise ValueError("cannot normalize (0, 0)")
+    return _point(p[0] / length, p[1] / length)
+
+
+class ColorValue(str):
+    """A color made with `ff2.color`, so a variable gets the color type (a plain string is text)."""
+
+    __slots__ = ()
+
+
+class _Namespace:
+    """`ff2.sin`, `ff2.polar`, … : the expression language's functions."""
+
+    pi = math.pi
+    tau = math.tau
+
+    sin = staticmethod(_function("sin", math.sin))
+    cos = staticmethod(_function("cos", math.cos))
+    tan = staticmethod(_function("tan", math.tan))
+    asin = staticmethod(_function("asin", math.asin))
+    acos = staticmethod(_function("acos", math.acos))
+    atan = staticmethod(_function("atan", math.atan))
+    sqrt = staticmethod(_function("sqrt", math.sqrt))
+    abs = staticmethod(_function("abs", abs))
+    floor = staticmethod(_function("floor", math.floor))
+    ceil = staticmethod(_function("ceil", math.ceil))
+    round = staticmethod(_function("round", lambda v: math.floor(v + 0.5) if v >= 0 else -math.floor(-v + 0.5)))
+    atan2 = staticmethod(_function("atan2", math.atan2))
+    pow = staticmethod(_function("pow", math.pow))
+    min = staticmethod(_function("min", min))
+    max = staticmethod(_function("max", max))
+    clamp = staticmethod(_function("clamp", lambda v, lo, hi: min(max(v, lo), hi)))
+    lerp = staticmethod(_function("lerp", _lerp))
+    mix = staticmethod(_function("mix"))
+    deg = staticmethod(_function("deg", math.degrees))
+    rad = staticmethod(_function("rad", math.radians))
+    polar = staticmethod(_function("polar", lambda r, a: _point(r * math.cos(a), r * math.sin(a))))
+    rotate = staticmethod(_function("rotate", _rotate))
+    distance = staticmethod(_function("distance", lambda a, b: math.hypot(a[0] - b[0], a[1] - b[1])))
+    length = staticmethod(_function("length", lambda p: math.hypot(*p)))
+    normalize = staticmethod(_function("normalize", _normalize))
+
+    @staticmethod
+    def color(text):
+        """A color value for a variable: `clock.vars.tint = ff2.color("#f80")`."""
+        if not isinstance(text, str):
+            raise TypeError(f"ff2.color(): text must be a string, got {text!r} ({type(text).__name__})")
+        return ColorValue(text)
+
+    @staticmethod
+    def if_(condition, a, b):
+        """`if(condition, a, b)`: only the chosen branch is evaluated."""
+        return Expr(f"if({_text(condition)}, {_text(a)}, {_text(b)})", _ATOM)
+
+    @staticmethod
+    def str(value):
+        """The value as text."""
+        return Expr(f"str({_text(value)})", _ATOM)
+
+
+ff2 = _Namespace()
+
+
+def expr(text: str) -> Expr:
+    """An expression from text, such as `expr("title.y + 50")`. It is parsed when assigned."""
+    if not isinstance(text, str):
+        raise TypeError(f"expr(): text must be a string, got {text!r} ({type(text).__name__})")
+    return Expr(text, _OR)
+
+
+fill = Expr("fill")
+
+
+def rel(fraction) -> Expr:
+    """`rel(f)`: the fraction `f` of the parent's content box, for `w` and `h`."""
+    from . import checks
+
+    if not isinstance(fraction, Expr):
+        checks.number("rel()", "fraction", fraction)
+    return Expr(f"rel({_text(fraction)})", _ATOM)

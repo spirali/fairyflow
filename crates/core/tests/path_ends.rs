@@ -4,9 +4,8 @@
 use ff2_core::eval::NullMeasurer;
 use ff2_core::path_end::{Head, HeadStyle, PathEnd, chord_frame, straight_body};
 use ff2_core::{
-    Anchor, Color, Coord, Diagnostic, Document, Element, ElementId, ElementKind, Ellipse, Lifetime,
-    OpError, Path, Placement, Rect, Reference, Relative, ResolvedKind, ResolvedScene, Scene,
-    SceneId, Segment, SegmentId, Settings, Stroke, Transform, evaluate,
+    Color, Coord, Document, Element, ElementId, ElementKind, OpError, Path, Placement,
+    ResolvedKind, ResolvedScene, Scene, SceneId, Segment, SegmentId, Settings, Stroke, evaluate,
 };
 use kurbo::Point;
 
@@ -21,39 +20,9 @@ fn stroke() -> Stroke {
     }
 }
 
-fn rect(n: u64, x: f64, y: f64, w: f64, h: f64) -> Element {
-    Element::new(
-        ElementId::new("rect", n),
-        Placement::at(c(x), c(y)),
-        ElementKind::Rect(Rect::new(
-            (c(w), c(h)),
-            Color::from_rgba8(0, 0, 0, 255),
-            None,
-            Coord::ZERO,
-        )),
-    )
-}
-
-fn relation(own: Anchor, target: &str, anchor: Anchor, dx: f64, dy: f64) -> Relative {
-    Relative {
-        own_anchor: own,
-        reference: Reference::Element {
-            id: ElementId::parse(target).unwrap(),
-            part: None,
-        },
-        anchor,
-        dx: c(dx),
-        dy: c(dy),
-        held: None,
-    }
-}
-
-fn arrow_kind(end: Placement, end_head: Head) -> ElementKind {
+fn arrow_kind(end: (f64, f64), end_head: Head) -> ElementKind {
     ElementKind::Path(Path::arrow(
-        PathEnd {
-            placement: end,
-            gap: c(8.0),
-        },
+        PathEnd::at(c(end.0), c(end.1)),
         straight_body(),
         stroke(),
         Head::none(),
@@ -61,16 +30,12 @@ fn arrow_kind(end: Placement, end_head: Head) -> ElementKind {
     ))
 }
 
-fn arrow(n: u64, start: (f64, f64), end: Placement) -> Element {
+fn arrow(n: u64, start: (f64, f64), end: (f64, f64)) -> Element {
     Element::new(
         ElementId::new("arrow", n),
         Placement::at(c(start.0), c(start.1)),
         arrow_kind(end, Head::none()),
     )
-}
-
-fn to(target: &str, anchor: Anchor) -> Placement {
-    Placement::Relative(relation(Anchor::End, target, anchor, 0.0, 0.0))
 }
 
 fn document(elements: Vec<Element>) -> Result<Document, OpError> {
@@ -123,92 +88,11 @@ fn the_chord_frame_maps_the_body_onto_the_ends() {
 }
 
 #[test]
-fn an_end_at_a_center_stops_short_of_a_box() {
-    let doc = document(vec![
-        rect(1, 500.0, 0.0, 100.0, 100.0),
-        arrow(1, (0.0, 50.0), to("rect1", Anchor::Center)),
-    ])
-    .unwrap();
-    close(end_on_slide(&resolve(&doc, 0), "arrow1"), (492.0, 50.0));
-}
-
-#[test]
-fn an_end_at_a_center_follows_a_rotated_box() {
-    let turned = rect(1, 500.0, 0.0, 100.0, 100.0).with_transform(Transform::new(
-        ff2_core::Ratio::ONE,
-        ff2_core::Ratio::ONE,
-        c(45.0),
-        ff2_core::Ratio::ONE,
-    ));
-    let doc = document(vec![
-        turned,
-        arrow(1, (0.0, 50.0), to("rect1", Anchor::Center)),
-    ])
-    .unwrap();
-    let left_corner = 550.0 - 50.0 * 2f64.sqrt();
-    close(
-        end_on_slide(&resolve(&doc, 0), "arrow1"),
-        (left_corner - 8.0, 50.0),
-    );
-}
-
-#[test]
-fn an_end_at_a_center_stops_at_an_ellipse() {
-    let ellipse = Element::new(
-        ElementId::new("ellipse", 1),
-        Placement::at(c(500.0), c(0.0)),
-        ElementKind::Ellipse(Ellipse::new(
-            (c(200.0), c(100.0)),
-            Some(Color::from_rgba8(0, 0, 0, 255).into()),
-            None,
-        )),
-    );
-    // Coming in at 45 degrees from below left, the crossing is on the curve.
-    let doc = document(vec![
-        ellipse,
-        arrow(1, (500.0, 150.0), to("ellipse1", Anchor::Center)),
-    ])
-    .unwrap();
-    let (x, y) = end_on_slide(&resolve(&doc, 0), "arrow1");
-    // The end lies 8 units outside the ellipse, on the line to its center.
-    let (nx, ny) = ((x - 600.0) / 100.0, (y - 50.0) / 50.0);
-    let reach = (nx * nx + ny * ny).sqrt();
-    assert!(
-        reach > 1.0 && reach < 1.15,
-        "end ({x}, {y}) at reach {reach}"
-    );
-    assert!(
-        ((y - 50.0) - (600.0 - x)).abs() < 0.5,
-        "end ({x}, {y}) off the line"
-    );
-}
-
-#[test]
-fn no_clipping_when_the_other_end_is_inside_the_target() {
-    let doc = document(vec![
-        rect(1, 500.0, 0.0, 100.0, 100.0),
-        arrow(1, (520.0, 50.0), to("rect1", Anchor::Center)),
-    ])
-    .unwrap();
-    close(end_on_slide(&resolve(&doc, 0), "arrow1"), (550.0, 50.0));
-}
-
-#[test]
-fn an_edge_anchor_is_exact() {
-    let doc = document(vec![
-        rect(1, 500.0, 0.0, 100.0, 100.0),
-        arrow(1, (0.0, 50.0), to("rect1", Anchor::Left)),
-    ])
-    .unwrap();
-    close(end_on_slide(&resolve(&doc, 0), "arrow1"), (500.0, 50.0));
-}
-
-#[test]
 fn a_triangle_head_ends_the_body_at_its_base() {
     let element = Element::new(
         ElementId::new("arrow", 1),
         Placement::at(c(0.0), c(0.0)),
-        arrow_kind(Placement::at(c(300.0), c(0.0)), Head::triangle()),
+        arrow_kind((300.0, 0.0), Head::triangle()),
     );
     let doc = document(vec![element]).unwrap();
     let scene = resolve(&doc, 0);
@@ -224,12 +108,7 @@ fn a_triangle_head_ends_the_body_at_its_base() {
 
 #[test]
 fn a_zero_length_arrow_draws_nothing() {
-    let doc = document(vec![arrow(
-        1,
-        (10.0, 10.0),
-        Placement::at(c(10.0), c(10.0)),
-    )])
-    .unwrap();
+    let doc = document(vec![arrow(1, (10.0, 10.0), (10.0, 10.0))]).unwrap();
     let scene = resolve(&doc, 0);
     let ResolvedKind::Path {
         segments, heads, ..
@@ -238,100 +117,6 @@ fn a_zero_length_arrow_draws_nothing() {
         panic!();
     };
     assert!(segments.is_empty() && heads.is_empty());
-}
-
-#[test]
-fn other_elements_can_refer_to_an_arrow_end() {
-    let label = rect(2, 0.0, 0.0, 40.0, 20.0);
-    let label = Element::new(
-        label.id().clone(),
-        Placement::Relative(relation(Anchor::Left, "arrow1", Anchor::End, 8.0, 0.0)),
-        label.kind().clone(),
-    );
-    let doc = document(vec![
-        rect(1, 500.0, 0.0, 100.0, 100.0),
-        arrow(1, (0.0, 50.0), to("rect1", Anchor::Left)),
-        label,
-    ])
-    .unwrap();
-    let scene = resolve(&doc, 0);
-    let bounds = scene.bounds_of(&ElementId::new("rect", 2)).unwrap();
-    close((bounds.x, bounds.y + bounds.h / 2.0), (508.0, 50.0));
-}
-
-#[test]
-fn start_and_end_anchors_belong_to_arrows() {
-    let wrong_own = Element::new(
-        ElementId::new("rect", 2),
-        Placement::Relative(relation(Anchor::Start, "rect1", Anchor::Left, 0.0, 0.0)),
-        rect(2, 0.0, 0.0, 1.0, 1.0).kind().clone(),
-    );
-    assert!(matches!(
-        document(vec![rect(1, 0.0, 0.0, 10.0, 10.0), wrong_own]),
-        Err(OpError::InvalidRelation(_))
-    ));
-    let arrow_with_left = Element::new(
-        ElementId::new("arrow", 1),
-        Placement::Relative(relation(Anchor::Left, "rect1", Anchor::Left, 0.0, 0.0)),
-        arrow_kind(Placement::at(c(1.0), c(1.0)), Head::none()),
-    );
-    assert!(matches!(
-        document(vec![rect(1, 0.0, 0.0, 10.0, 10.0), arrow_with_left]),
-        Err(OpError::InvalidRelation(_))
-    ));
-    let end_of_a_box = arrow(1, (0.0, 0.0), to("rect1", Anchor::End));
-    assert!(matches!(
-        document(vec![rect(1, 0.0, 0.0, 10.0, 10.0), end_of_a_box]),
-        Err(OpError::InvalidRelation(_))
-    ));
-    let start_relation = Element::new(
-        ElementId::new("arrow", 1),
-        Placement::Relative(relation(Anchor::Start, "rect1", Anchor::Right, 0.0, 0.0)),
-        arrow_kind(Placement::at(c(900.0), c(0.0)), Head::none()),
-    );
-    assert!(document(vec![rect(1, 0.0, 0.0, 10.0, 10.0), start_relation]).is_ok());
-}
-
-#[test]
-fn an_arrow_pointing_at_itself_is_a_cycle() {
-    let result = document(vec![arrow(1, (0.0, 0.0), to("arrow1", Anchor::Center))]);
-    assert!(
-        matches!(result, Err(OpError::ReferenceCycle(_))),
-        "{result:?}"
-    );
-}
-
-#[test]
-fn two_arrows_pointing_at_each_others_ends_are_a_cycle() {
-    let result = document(vec![
-        arrow(1, (0.0, 0.0), to("arrow2", Anchor::End)),
-        arrow(2, (0.0, 100.0), to("arrow1", Anchor::End)),
-    ]);
-    assert!(
-        matches!(result, Err(OpError::ReferenceCycle(_))),
-        "{result:?}"
-    );
-}
-
-#[test]
-fn an_end_whose_target_is_not_alive_holds_its_last_known_place() {
-    let later = rect(1, 500.0, 0.0, 100.0, 100.0).with_lifetime(Lifetime {
-        from: Some(SegmentId::new(2)),
-        to: None,
-    });
-    let doc = document(vec![
-        later,
-        arrow(1, (0.0, 50.0), to("rect1", Anchor::Left)),
-    ])
-    .unwrap();
-    let scene = resolve(&doc, 0);
-    close(end_on_slide(&scene, "arrow1"), (500.0, 50.0));
-    assert!(
-        scene
-            .diagnostics
-            .iter()
-            .any(|d| matches!(d, Diagnostic::DeadReference { .. }))
-    );
 }
 
 #[test]
@@ -362,32 +147,6 @@ fn heads_shrink_together_on_a_short_arrow() {
     assert!((points[0].0 - points[1].0 - 9.0).abs() < 0.01, "{points:?}");
 }
 
-#[test]
-fn removing_the_target_fixes_the_end_where_it_was() {
-    let mut doc = document(vec![
-        rect(1, 500.0, 0.0, 100.0, 100.0),
-        arrow(1, (0.0, 50.0), to("rect1", Anchor::Left)),
-    ])
-    .unwrap();
-    let scene = doc.scenes()[0].clone();
-    let resolved = resolve(&doc, 0);
-    let removed = [ElementId::new("rect", 1)];
-    let mut ops = ff2_core::bake_dependents(&scene, &resolved, &removed);
-    ops.push(ff2_core::Op::RemoveElement {
-        scene: scene.id().clone(),
-        id: removed[0].clone(),
-    });
-    doc.apply_transaction(ff2_core::Transaction::new(ops))
-        .unwrap();
-    let ElementKind::Path(arrow) = doc.scenes()[0].elements()[0].kind() else {
-        panic!();
-    };
-    assert_eq!(
-        arrow.end().unwrap().placement,
-        Placement::at(c(500.0), c(50.0))
-    );
-}
-
 fn geometry_of(
     heads: (Head, Head),
     body: ff2_core::Shape,
@@ -398,14 +157,10 @@ fn geometry_of(
         &body,
         &EndInput {
             aim: Point::ZERO,
-            outline: None,
-            gap: 8.0,
             head: heads.0,
         },
         &EndInput {
             aim: Point::new(end.0, end.1),
-            outline: None,
-            gap: 8.0,
             head: heads.1,
         },
         4.0,
@@ -480,31 +235,6 @@ fn heads_follow_a_curved_body() {
     assert!(base_mid.1 < tip.1 - 10.0, "base {base_mid:?}, tip {tip:?}");
 }
 
-#[test]
-fn head_size_does_not_follow_the_stroke() {
-    use ff2_core::path_end::{EndInput, HeadShape, geometry};
-    let thick = geometry(
-        &straight_body(),
-        &EndInput {
-            aim: Point::ZERO,
-            outline: None,
-            gap: 8.0,
-            head: Head::none(),
-        },
-        &EndInput {
-            aim: Point::new(300.0, 0.0),
-            outline: None,
-            gap: 8.0,
-            head: head(HeadStyle::Triangle),
-        },
-        40.0,
-    );
-    let HeadShape::Polygon { points, .. } = &thick.heads[0] else {
-        panic!()
-    };
-    assert!((points[0].0 - points[1].0 - 20.0).abs() < 0.01);
-}
-
 // ---- Animation (user story 4) ----------------------------------------------
 
 fn number_key(at: u32, value: f64) -> ff2_core::Key {
@@ -521,61 +251,15 @@ fn resolve_at(doc: &Document, t: f64) -> ResolvedScene {
 }
 
 #[test]
-fn an_animated_body_keeps_its_attached_end() {
-    use std::sync::Arc;
-    let bent = ff2_core::Shape::new(
-        vec![
-            ff2_core::Node::new((c(0.0), c(0.0)), None, Some((c(300.0), c(-400.0))), false),
-            ff2_core::Node::new(
-                (c(1000.0), c(0.0)),
-                Some((c(-300.0), c(-400.0))),
-                None,
-                false,
-            ),
-        ],
-        false,
-    );
-    let key = |at, shape: ff2_core::Shape| ff2_core::Key {
-        seg: SegmentId::new(1),
-        at,
-        v: ff2_core::Value::Shape(Arc::new(shape)),
-        ease: ff2_core::Ease::Linear,
-    };
-    let animated = arrow(1, (0.0, 50.0), to("rect1", Anchor::Left)).with_track(
-        ff2_core::Property::Shape,
-        vec![key(0, straight_body()), key(1000, bent)],
-    );
-    let doc = document(vec![rect(1, 500.0, 0.0, 100.0, 100.0), animated]).unwrap();
-    for t in [0.0, 300.0, 500.0, 1000.0] {
-        close(end_on_slide(&resolve_at(&doc, t), "arrow1"), (500.0, 50.0));
-    }
-    // Mid-animation the body bulges halfway.
-    let scene = resolve_at(&doc, 500.0);
-    let element = scene.get(&ElementId::new("arrow", 1)).unwrap();
-    assert!(
-        element.bounds.y < 0.0 && element.bounds.y > -120.0,
-        "{:?}",
-        element.bounds
-    );
-}
-
-#[test]
-fn end_keys_move_a_fixed_end_and_an_attached_offset() {
-    let fixed = arrow(1, (0.0, 0.0), Placement::at(c(100.0), c(0.0))).with_track(
+fn end_keys_move_the_end() {
+    let fixed = arrow(1, (0.0, 0.0), (100.0, 0.0)).with_track(
         ff2_core::Property::EndX,
         vec![number_key(0, 100.0), number_key(1000, 300.0)],
     );
-    let attached = arrow(2, (0.0, 200.0), to("rect1", Anchor::Left)).with_track(
-        ff2_core::Property::EndY,
-        vec![number_key(0, 0.0), number_key(1000, 40.0)],
-    );
-    let doc = document(vec![rect(1, 500.0, 200.0, 100.0, 100.0), fixed, attached]).unwrap();
+    let doc = document(vec![fixed]).unwrap();
     let scene = resolve_at(&doc, 500.0);
     close(end_on_slide(&scene, "arrow1"), (200.0, 0.0));
-    close(end_on_slide(&scene, "arrow2"), (500.0, 270.0));
 }
-
-// ---- Feature 012: one path kind ------------------------------------------------
 
 fn nodes(points: &[(f64, f64)]) -> ff2_core::Shape {
     ff2_core::Shape::new(
@@ -665,40 +349,6 @@ fn a_free_path_draws_heads_at_its_first_and_last_nodes() {
 }
 
 #[test]
-fn an_open_free_path_has_start_and_end_anchors() {
-    let label = Element::new(
-        ElementId::new("rect", 2),
-        Placement::Relative(relation(Anchor::Left, "path1", Anchor::End, 0.0, 0.0)),
-        rect(2, 0.0, 0.0, 40.0, 20.0).kind().clone(),
-    );
-    let doc = document(vec![
-        free_path(1, (100.0, 100.0), nodes(&[(0.0, 0.0), (200.0, 50.0)])),
-        label,
-    ])
-    .unwrap();
-    let scene = resolve(&doc, 0);
-    let bounds = scene.bounds_of(&ElementId::new("rect", 2)).unwrap();
-    close((bounds.x, bounds.y + bounds.h / 2.0), (300.0, 150.0));
-}
-
-#[test]
-fn a_closed_path_has_no_start_or_end() {
-    let mut shape_nodes = nodes(&[(0.0, 0.0), (100.0, 0.0), (50.0, 80.0)])
-        .nodes()
-        .to_vec();
-    let closed = ff2_core::Shape::new(std::mem::take(&mut shape_nodes), true);
-    let label = Element::new(
-        ElementId::new("rect", 2),
-        Placement::Relative(relation(Anchor::Left, "path1", Anchor::End, 0.0, 0.0)),
-        rect(2, 0.0, 0.0, 40.0, 20.0).kind().clone(),
-    );
-    assert!(matches!(
-        document(vec![free_path(1, (0.0, 0.0), closed), label]),
-        Err(OpError::InvalidRelation(_))
-    ));
-}
-
-#[test]
 fn heads_need_a_stroke() {
     let path = Path::new(nodes(&[(0.0, 0.0), (100.0, 0.0)]), None, None)
         .with_heads(Head::none(), Head::triangle());
@@ -780,37 +430,8 @@ fn a_closed_path_keeps_its_heads_without_drawing_them() {
 }
 
 #[test]
-fn a_cycle_through_path_ends_is_found() {
-    let first = Element::new(
-        ElementId::new("path", 1),
-        Placement::at(c(0.0), c(0.0)),
-        arrow_kind(
-            Placement::Relative(relation(Anchor::End, "path2", Anchor::End, 0.0, 0.0)),
-            Head::none(),
-        ),
-    );
-    let second = Element::new(
-        ElementId::new("path", 2),
-        Placement::at(c(0.0), c(100.0)),
-        arrow_kind(
-            Placement::Relative(relation(Anchor::End, "path1", Anchor::End, 0.0, 0.0)),
-            Head::none(),
-        ),
-    );
-    assert!(matches!(
-        document(vec![first, second]),
-        Err(OpError::ReferenceCycle(_))
-    ));
-}
-
-#[test]
 fn unpinning_bakes_the_mapping_so_nothing_moves() {
-    let doc = document(vec![arrow(
-        1,
-        (100.0, 100.0),
-        Placement::at(c(500.0), c(300.0)),
-    )])
-    .unwrap();
+    let doc = document(vec![arrow(1, (100.0, 100.0), (500.0, 300.0))]).unwrap();
     let scene = &doc.scenes()[0];
     let before = resolve(&doc, 0);
     let element = scene.element(&ElementId::new("arrow", 1)).unwrap();

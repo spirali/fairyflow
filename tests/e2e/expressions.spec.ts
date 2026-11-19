@@ -1,0 +1,129 @@
+import { expect } from "@playwright/test";
+import { click, drag } from "./support/editor";
+import { test } from "./support/test";
+import {
+  expectEcho,
+  field,
+  panelRow,
+  rowError,
+  run,
+  selectInTree,
+  start,
+  typeInRow,
+  undo,
+  value,
+} from "./support/panel";
+
+// Feature 017, User Story 1: a property bound to an expression, from the panel.
+
+async function twoRects(page: import("@playwright/test").Page) {
+  await run(page, "Rect(x=100, y=100, w=200, h=50, name='title')");
+  await run(page, "Rect(x=100, y=400, w=80, h=30, name='label')");
+}
+
+test("typing =expression binds a field, shows the expression and follows its source", async ({
+  page,
+}) => {
+  const editor = await start(page);
+  await twoRects(page);
+  await selectInTree(page, "rect2");
+  await typeInRow(page, "y", "=title.y + 50");
+  await expectEcho(page, 'rect2.y = expr("title.y + 50")');
+  const bound = page.getByTestId("bound-y");
+  await expect(bound).toBeVisible();
+  await expect(page.getByTestId("expression-y")).toHaveValue("= title.y + 50");
+  await expect(page.getByTestId("value-y")).toHaveText("150");
+
+  // Moving the source moves the label.
+  await run(page, "title.y = 300");
+  await expect(page.getByTestId("value-y")).toHaveText("350");
+
+  // One undo takes the binding away.
+  await undo(page);
+  await undo(page);
+  await expect(page.getByTestId("bound-y")).toHaveCount(0);
+  await editor.stop();
+});
+
+test("an expression that is wrong is refused with a position, before it is committed", async ({
+  page,
+}) => {
+  const editor = await start(page);
+  await twoRects(page);
+  await selectInTree(page, "rect2");
+  const input = field(page, "y");
+  await input.fill("=title.y +");
+  await expect(rowError(page, "y")).toContainText("(at 9)");
+  await input.fill("=nosuch.y");
+  await expect(rowError(page, "y")).toContainText("unknown name");
+  await input.press("Enter");
+  await expect(rowError(page, "y")).toBeVisible();
+  await expect(page.getByTestId("bound-y")).toHaveCount(0);
+  await editor.stop();
+});
+
+test("the Unbind button stores the current value", async ({ page }) => {
+  const editor = await start(page);
+  await twoRects(page);
+  await selectInTree(page, "rect2");
+  await typeInRow(page, "y", "=title.y + 50");
+  await page.getByTestId("unbind-y").click();
+  await expectEcho(page, 'rect2.unbind("y")');
+  await expect(page.getByTestId("bound-y")).toHaveCount(0);
+  await expect(await value(page, "rect2.y")).toHaveText("150");
+  await run(page, "title.y = 0");
+  await expect(await value(page, "rect2.y")).toHaveText("150");
+  await editor.stop();
+});
+
+test("the canvas draws a line from what a selection reads", async ({ page }) => {
+  const editor = await start(page);
+  await twoRects(page);
+  await selectInTree(page, "rect2");
+  await typeInRow(page, "y", "=title.y + 50");
+  await expect(panelRow(page, "y")).toBeVisible();
+  await expect(page.locator("[data-testid^='binding-line']").first()).toBeVisible();
+  await editor.stop();
+});
+
+test("the bind button binds y to the element picked on the canvas, keeping the place", async ({ page }) => {
+  const editor = await start(page);
+  await twoRects(page);
+  await selectInTree(page, "rect2");
+  await page.getByTestId("bind-y").click();
+  await expect(page.getByTestId("pick-banner")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("pick-banner")).toHaveCount(0);
+  await page.getByTestId("bind-y").click();
+  // rect1 (title) is at 100..300 x 100..150 on the slide.
+  await click(page, 150, 120);
+  await expect(page.getByTestId("pick-banner")).toHaveCount(0);
+  await expect(page.getByTestId("bound-y")).toBeVisible();
+  await expect(page.getByTestId("value-y")).toHaveText("400");
+  await run(page, "title.h = 100");
+  await expect(page.getByTestId("value-y")).toHaveText("450");
+  await editor.stop();
+});
+
+test("the position bind button binds both axes at once, keeping the place", async ({ page }) => {
+  const editor = await start(page);
+  await twoRects(page);
+  await selectInTree(page, "rect2");
+  await page.getByTestId("bind-pos").click();
+  await click(page, 150, 120);
+  await expect(page.getByTestId("bound-pos")).toBeVisible();
+  await expect(page.getByTestId("pos-follows-x")).toBeVisible();
+  await run(page, "title.x = 200; title.y = 200");
+  await expect(await value(page, "label.x")).toHaveText("200");
+  await editor.stop();
+});
+
+test("dragging a bound element changes the offset in its expression", async ({ page }) => {
+  const editor = await start(page);
+  await twoRects(page);
+  await run(page, "label.y = title.ref.y + 300");
+  await selectInTree(page, "rect2");
+  await drag(page, [140, 415], [140, 445]);
+  await expect(page.getByTestId("expression-y")).toHaveValue("= title.y + 330");
+  await editor.stop();
+});

@@ -1,6 +1,6 @@
 # Template for documentation examples. ff2-docs copies this folder for every
 # example, with docs/fonts next to it, so pictures look the same on any machine.
-schema_version = 6
+schema_version = 7
 resolution = [1920, 1080]
 scenes = ["intro"]
 

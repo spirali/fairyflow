@@ -101,14 +101,6 @@ def test_a_position_key_on_a_column_child_is_refused(console):
     console.ok("a.key(opacity=0, at=0)")
 
 
-def test_a_relation_animates_its_offset(console):
-    console.ok("b = Rect(x=100, y=0, w=100, h=10)")
-    console.ok("a = Rect(w=10, h=10)\na.left = b.right + (10, 0)")
-    console.ok("a.key(x=500, at=0)")
-    console.ok("b.move(100, 0)")
-    assert console.value("a.x") == "600"
-
-
 def test_a_key_on_a_kind_without_the_property_is_refused(console):
     console.ok('t = Text("x")')
     assert errors(console.run('t.key(fill="red", at=0)'))
@@ -134,12 +126,3 @@ def test_an_animated_group_cannot_be_ungrouped(console):
     console.ok("r = Rect()\ng = Group(r)\ng.key(opacity=0, at=0)")
     assert "animated" in errors(console.run("g.ungroup()"))[0]
 
-
-def test_deleting_a_target_keeps_an_animated_offset_moving(console):
-    console.ok("b = Rect(x=100, y=0, w=100, h=10)")
-    console.ok("a = Rect(w=10, h=10)\na.left = b.right")
-    console.ok('a.key(x=0, at=0, ease="linear")\na.key(x=50, at=1, ease="linear")')
-    console.ok("b.delete()")
-    assert console.value("a.x") == "0"
-    console.ok("playhead.time = 1")
-    assert console.value("a.x") == "50"

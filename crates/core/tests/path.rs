@@ -2,8 +2,8 @@
 
 use ff2_core::eval::NullMeasurer;
 use ff2_core::{
-    Anchor, Color, Coord, Document, Element, ElementId, ElementKind, Node, Path, Placement,
-    Reference, Relative, ResolvedKind, Scene, SceneId, Settings, Shape, Stroke, evaluate,
+    Color, Coord, Document, Element, ElementId, ElementKind, Node, Path, Placement, ResolvedKind,
+    Scene, SceneId, Settings, Shape, Stroke, evaluate,
 };
 
 fn c(v: f64) -> Coord {
@@ -113,31 +113,6 @@ fn a_self_crossing_path_fills_by_the_non_zero_rule() {
     );
     let resolved = scene(vec![path(1, 0.0, 0.0, loops, fill())]);
     assert!(resolved.hit_test(50.0, 50.0, &NullMeasurer).is_some());
-}
-
-#[test]
-fn a_path_has_box_anchors() {
-    let follower = Element::new(
-        ElementId::new("path", 2),
-        Placement::Relative(Relative {
-            own_anchor: Anchor::TopLeft,
-            reference: Reference::Element {
-                id: ElementId::new("path", 1),
-                part: None,
-            },
-            anchor: Anchor::BottomRight,
-            dx: Coord::ZERO,
-            dy: Coord::ZERO,
-            held: None,
-        }),
-        ElementKind::Path(Path::new(square(true), fill(), None)),
-    );
-    let resolved = scene(vec![path(1, 10.0, 20.0, square(true), fill()), follower]);
-    let b = resolved.bounds_of(&ElementId::new("path", 2)).unwrap();
-    assert!(
-        (b.x - 110.0).abs() < 0.01 && (b.y - 120.0).abs() < 0.01,
-        "{b:?}"
-    );
 }
 
 #[test]

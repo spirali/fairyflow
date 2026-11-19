@@ -314,6 +314,13 @@ pub enum ClientMessage {
     ArrowToToken {
         tag: String,
     },
+    /// Asks whether expression text fits a property, while it is typed (feature 017).
+    CheckExpression {
+        request: u32,
+        id: String,
+        key: String,
+        text: String,
+    },
     /// A change from the properties panel, run as a console command.
     PanelEdit {
         request: u32,
@@ -438,6 +445,17 @@ pub enum EditValue {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum Change {
+    /// Replaces an expression by the value it gives now: `el.unbind(member)`.
+    Unbind { member: String },
+    /// A group's variable, or the slide's when the target is `slide`: `set` (value or
+    /// `=expression` in `text`, `ty` for a new one), `remove`, `rename` (the new name in `text`),
+    /// `key` (the value in `text`, at the playhead).
+    Variable {
+        action: String,
+        name: String,
+        ty: Option<String>,
+        text: Option<String>,
+    },
     /// `el.member = value`.
     Set { member: String, value: EditValue },
     /// An optional property on (with its default) or off (`None`).
@@ -458,6 +476,9 @@ pub enum Change {
     },
     /// A relation typed as a console expression, such as `box1.right + (10, 0)`.
     Expression { own: String, text: String },
+    /// Binds `x` or `y` to another element's edge, keeping where the element is now:
+    /// `el.x = other.ref.right + 24` (feature 017). `to` is an element ID or `slide`.
+    BindTo { member: String, to: String },
     /// Replaces a relation by the absolute position it has now.
     Bake { own: String },
     /// An element's alignment in its parent (the slide at the top level): `start`, `center`,
@@ -915,6 +936,11 @@ pub enum ServerMessage {
     SessionReplaced,
     /// The answer to `Ping`.
     Pong,
+    /// The answer to `CheckExpression`: `error` is `None` when the text is fine.
+    ExpressionChecked {
+        request: u32,
+        error: Option<ExpressionError>,
+    },
     ConsoleLine {
         kind: ConsoleLineKind,
         text: String,
@@ -1051,6 +1077,8 @@ pub struct PanelView {
     pub read_only: bool,
     /// A console command is running, so changes are refused.
     pub busy: bool,
+    /// The slide's own variables (feature 017), shown when nothing is selected.
+    pub slide_variables: Vec<VariableView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -1070,6 +1098,28 @@ pub struct SingleView {
     pub lifetime: LifetimeView,
     pub group: Option<GroupView>,
     pub child: Option<ChildPlacement>,
+    /// A group's variables, in name order (feature 017).
+    pub variables: Vec<VariableView>,
+}
+
+/// One variable of a group.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct VariableView {
+    pub name: String,
+    /// `number`, `color`, `bool`, `string` or `point`.
+    #[serde(rename = "type")]
+    #[ts(rename = "type")]
+    pub ty: String,
+    /// `const`, `keys` or `expr`.
+    pub kind: String,
+    /// The expression text, for `expr`.
+    pub text: Option<String>,
+    /// The value at the playhead, as the console would print it.
+    pub value: String,
+    pub keys: u32,
+    /// Why its expression fails at the playhead, if it does.
+    pub error: Option<String>,
 }
 
 /// One property, with its value at the playhead and how it is defined.
@@ -1095,6 +1145,29 @@ pub struct PropertyRow {
     pub units: Vec<String>,
     /// A problem shown at the field, such as a font that was not found (feature 015).
     pub problem: Option<String>,
+    /// The expression this property is bound to, if it is (feature 017).
+    pub binding: Option<BindingView>,
+}
+
+/// A property bound to an expression: the text as stored, and why it fails now, if it does.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct BindingView {
+    /// The property key that holds the expression: `y`, `pos`, `w`, …
+    pub key: String,
+    pub text: String,
+    /// What is wrong with it at the playhead; the field then shows the fallback value.
+    pub error: Option<String>,
+}
+
+/// Where an expression typed in a field goes wrong, as byte offsets into the text.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ExpressionError {
+    pub start: u32,
+    pub end: u32,
+    pub message: String,
+    pub unknown_name: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -1300,6 +1373,7 @@ pub enum PanelTab {
     Position,
     Style,
     Layout,
+    Variables,
     Image,
     Lifetime,
 }

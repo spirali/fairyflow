@@ -3,15 +3,15 @@
 
 use crate::echo;
 use crate::node_edit::{self, HandleSide, PenNode};
-use crate::path_ends::{self, AnchorTarget, EndChoice, SNAP_PIXELS};
-use crate::protocol::{ArrowSide, ElementBounds, NoticeLevel, OverlayAnchor, ServerMessage, Tool};
+use crate::path_ends::{self, EndChoice, SNAP_PIXELS};
+use crate::protocol::{ArrowSide, ElementBounds, OverlayAnchor, ServerMessage, Tool};
 use crate::session::Session;
 use ff2_core::eval::Affine;
 use ff2_core::evaluate;
 use ff2_core::timeline::{Edit, EditContext, edit_properties, value_at};
 use ff2_core::{
-    Coord, Element, ElementId, ElementKind, Op, Placement, Property, Ratio, Rect, Relative,
-    ResolvedScene, Scene, Stroke, Value,
+    Coord, Element, ElementId, ElementKind, Op, Placement, Property, Ratio, Rect, ResolvedScene,
+    Scene, Stroke, Value,
 };
 
 /// A pointer movement under this many screen pixels is a click.
@@ -24,8 +24,6 @@ struct MoveItem {
     id: ElementId,
     /// Its position in its parent.
     local: (f64, f64),
-    /// Its relation, if it has one.
-    relation: Option<Relative>,
     /// Converts a distance on the slide to the parent's coordinates.
     to_parent: Affine,
     /// The placement's two numbers at the playhead.
@@ -103,9 +101,6 @@ enum Kind {
         original: Box<Element>,
         to_parent: Affine,
         choice: EndChoice,
-        /// Whether an attached end keeps its relation with a new offset: a drag that does not
-        /// attach it elsewhere.
-        offset_kept: bool,
     },
     /// Bending one segment of a path with the node tool (feature 012, research R-06).
     Bend {
@@ -239,7 +234,7 @@ impl Session {
             Tool::Ellipse => self.start_draw(DrawShape::Ellipse, x, y),
             Tool::Line => self.start_draw(DrawShape::Line, x, y),
             Tool::Arrow => {
-                let start = self.end_choice((x, y), snap, None);
+                let start = self.end_choice((x, y));
                 let kind = Kind::DrawArrow {
                     end: start.clone(),
                     start,
@@ -456,47 +451,9 @@ impl Session {
         self.threshold() / CLICK_THRESHOLD * SNAP_PIXELS
     }
 
-    /// Anchors near a point that an end may attach to.
-    fn anchor_candidates(&self, point: (f64, f64), arrow: Option<&ElementId>) -> Vec<AnchorTarget> {
-        let scene = self
-            .document
-            .scene(&self.current_scene)
-            .expect("the current scene exists");
-        path_ends::candidates(scene, &self.resolved(), point, arrow)
-    }
-
-    /// Where an end goes for the pointer at `point`: the nearest anchor with
-    /// Ctrl held, otherwise the point itself.
-    fn end_choice(&self, point: (f64, f64), snap: bool, arrow: Option<&ElementId>) -> EndChoice {
-        if !snap {
-            return EndChoice::Point(point);
-        }
-        let candidates = self.anchor_candidates(point, arrow);
-        match path_ends::nearest(&candidates, point, self.snap_reach()) {
-            Some(target) => EndChoice::Attached(target.clone()),
-            None => EndChoice::Point(point),
-        }
-    }
-
-    /// The anchor dots near a point, marking the one an end would attach to.
-    fn anchor_dots(
-        &self,
-        point: (f64, f64),
-        arrow: Option<&ElementId>,
-        chosen: &EndChoice,
-    ) -> Vec<OverlayAnchor> {
-        let hot = match chosen {
-            EndChoice::Attached(t) => Some(t.point),
-            EndChoice::Point(_) => None,
-        };
-        self.anchor_candidates(point, arrow)
-            .into_iter()
-            .map(|c| OverlayAnchor {
-                x: c.point.0,
-                y: c.point.1,
-                hot: hot == Some(c.point),
-            })
-            .collect()
+    /// Where an end goes for the pointer at `point`.
+    fn end_choice(&self, point: (f64, f64)) -> EndChoice {
+        EndChoice::Point(point)
     }
 
     /// Starts dragging an end of the one selected arrow if the press is on
@@ -546,7 +503,6 @@ impl Session {
             original: Box::new(element.clone()),
             to_parent,
             choice: EndChoice::Point((x, y)),
-            offset_kept: false,
         };
         self.gesture = Some(Gesture::new(kind, (x, y), snap));
         true
@@ -822,7 +778,6 @@ impl Session {
                 side,
                 original,
                 choice,
-                offset_kept,
                 ..
             } => {
                 if !gesture.active || gesture.ops.is_empty() {
@@ -833,27 +788,16 @@ impl Session {
                     ArrowSide::Start => "start",
                     ArrowSide::End => "end",
                 };
-                let had_relation = path_ends::end_relation(&original, side).is_some();
-                let value = match (&choice, offset_kept) {
-                    (EndChoice::Point(p), true) => {
-                        // The end kept its relation; echo it with its new offset.
-                        gesture
-                            .preview
-                            .as_ref()
-                            .and_then(|scene| scene.element(&id))
-                            .and_then(|e| path_ends::end_relation(e, side).cloned())
-                            .map_or_else(
-                                || path_ends::point_expression(*p),
-                                |r| {
-                                    path_ends::anchor_expression(&r.reference, r.anchor, r.dx, r.dy)
-                                },
-                            )
-                    }
-                    _ => choice.expression(),
-                };
+                let value = choice.expression();
+                // Released over another element: the end follows it, 8 px short of its outline
+                // (feature 017, FR-045); one command, so one undo step.
+                if let Some(text) = self.attach_command(&id, side, (x, y)) {
+                    let request = self.server_request();
+                    self.run_gui_command(text, request, crate::console::GuiAfter::default());
+                    return;
+                }
                 // A free path's end is its first or last node, which moves alone (feature 012).
-                let free_node = free_end_node(&original, side)
-                    .filter(|_| !had_relation && matches!(choice, EndChoice::Point(_)));
+                let free_node = free_end_node(&original, side);
                 let text = match free_node {
                     Some(index) => node_edit::move_echo(
                         &id,
@@ -985,7 +929,7 @@ impl Session {
                     .scene(&self.current_scene)
                     .expect("the current scene exists");
                 let notice = crate::layout_actions::relation_notice_targets(scene, &ids)
-                    .then(|| "relation removed".to_string());
+                    .then(|| "position binding removed".to_string());
                 let request = self.server_request();
                 self.run_gui_command(
                     text,
@@ -1031,21 +975,32 @@ impl Session {
                         ops = edit.ops;
                         moved_ms = edit.moved_ms;
                     }
-                    let text = move_echo(&items, gesture.start, (x, y));
-                    let related = items.iter().any(|i| i.relation.is_some());
+                    let expressions: Vec<String> = ops
+                        .iter()
+                        .filter_map(|op| match op {
+                            Op::SetExpression {
+                                element,
+                                key,
+                                expr: Some(expr),
+                                ..
+                            } => Some(format!(
+                                "{element}.{} = expr({:?})",
+                                key.name(),
+                                expr.text()
+                            )),
+                            _ => None,
+                        })
+                        .collect();
+                    let text = if expressions.is_empty() {
+                        move_echo(&items, gesture.start, (x, y))
+                    } else {
+                        expressions.join("\n")
+                    };
                     match self.commit(ops) {
                         Ok(()) => {
                             self.echo(text);
                             if let Some(ms) = moved_ms {
                                 self.move_playhead_within_segment(ms);
-                            }
-                            if related && !self.told_relation_drag {
-                                self.told_relation_drag = true;
-                                self.notice(
-                                    NoticeLevel::Info,
-                                    "Dragging keeps a relation and changes only its offset. To fix the element in place, use Bake to absolute in its relation popover.",
-                                    None,
-                                );
                             }
                         }
                         Err(error) => self.refuse("pointer_up", error),
@@ -1420,15 +1375,12 @@ impl Session {
         let start = gesture.start;
         let snap = gesture.snap;
         let mut hint = None;
-        let mut anchors = Vec::new();
+        let anchors = Vec::new();
         let mut chosen = None;
         let gesture = self.gesture.as_ref().expect("checked above");
         let ops = match &gesture.kind {
             Kind::DrawArrow { start: from, .. } => {
-                let end = self.end_choice((x, y), snap, None);
-                if snap {
-                    anchors = self.anchor_dots((x, y), None, &end);
-                }
+                let end = self.end_choice((x, y));
                 let defaults = &self.document.settings().defaults;
                 let stroke = Stroke {
                     color: defaults.stroke.clone().unwrap_or(defaults.fill.clone()),
@@ -1535,41 +1487,17 @@ impl Session {
                 ops
             }
             Kind::DragEnd {
-                id,
+                id: _,
                 side,
                 original,
                 to_parent,
                 ..
             } => {
-                let choice = self.end_choice((x, y), snap, Some(id));
-                if snap {
-                    anchors = self.anchor_dots((x, y), Some(id), &choice);
-                }
-                let relation = path_ends::end_relation(original, *side);
-                // A drag that does not attach the end elsewhere keeps its relation.
-                let offset_kept = relation.is_some() && matches!(choice, EndChoice::Point(_));
+                let choice = self.end_choice((x, y));
                 let ops = self
-                    .end_ops(
-                        original,
-                        *side,
-                        &choice,
-                        offset_kept,
-                        *to_parent,
-                        (dx, dy),
-                        &mut hint,
-                    )
+                    .end_ops(original, *side, &choice, *to_parent, (dx, dy), &mut hint)
                     .unwrap_or_default();
                 chosen = Some(choice);
-                if let Some(Gesture {
-                    kind:
-                        Kind::DragEnd {
-                            offset_kept: kept, ..
-                        },
-                    ..
-                }) = self.gesture.as_mut()
-                {
-                    *kept = offset_kept;
-                }
                 ops
             }
             Kind::Move { items, .. } => {
@@ -1706,10 +1634,6 @@ fn move_items(
         let Some(to_parent) = resolved.parent_transform(current).inverse() else {
             continue;
         };
-        let relation = match element.placement() {
-            Placement::Relative(relative) => Some(relative.clone()),
-            Placement::Absolute { .. } | Placement::Auto { .. } => None,
-        };
         let slot_of = |property| {
             value_at(scene, element, property, at, &[])
                 .as_number()
@@ -1725,11 +1649,7 @@ fn move_items(
             (slot_of(Property::X), slot_of(Property::Y))
         };
         let arrow = match element.kind() {
-            ElementKind::Path(arrow)
-                if arrow.end().is_some_and(|end| !end.placement.is_relative()) =>
-            {
-                Some(arrow.clone())
-            }
+            ElementKind::Path(arrow) if arrow.end().is_some() => Some(arrow.clone()),
             _ => None,
         };
         items.push(MoveItem {
@@ -1739,7 +1659,6 @@ fn move_items(
             animated: record || has_track,
             id: id.clone(),
             local: (current.local.x, current.local.y),
-            relation,
             to_parent,
         });
     }
@@ -1839,24 +1758,79 @@ impl Session {
                     axis(Property::EndY, item.end_slot.1 + local_dy, local_dy)?;
                 }
             } else {
-                edit.ops.push(Op::SetPlacement {
-                    scene: self.current_scene.clone(),
-                    id: item.id.clone(),
-                    placement: moved_placement(item, dx, dy)?,
-                });
+                let (local_dx, local_dy) = local_delta(item, dx, dy);
+                let mut placement_dx = local_dx;
+                let mut placement_dy = local_dy;
+                let mut driven: Vec<&str> = Vec::new();
+                if let Some(element) = self
+                    .document
+                    .scene(&self.current_scene)
+                    .and_then(|scene| scene.element(&item.id))
+                {
+                    use ff2_core::PropKey;
+                    use ff2_core::expr::edit::{DragOffset, drag_offset};
+                    let handled = |key: PropKey, delta: (f64, f64), ops: &mut Vec<Op>| {
+                        let expr = element.expr(key)?;
+                        match drag_offset(expr, key, delta) {
+                            DragOffset::Rewritten(next) => ops.push(Op::SetExpression {
+                                scene: self.current_scene.clone(),
+                                element: item.id.clone(),
+                                key,
+                                expr: Some(next),
+                            }),
+                            DragOffset::Driven => {}
+                        }
+                        Some(matches!(drag_offset(expr, key, delta), DragOffset::Driven))
+                    };
+                    if element.expr(PropKey::Pos).is_some() {
+                        if handled(PropKey::Pos, (local_dx, local_dy), &mut edit.ops) == Some(true)
+                        {
+                            driven.extend(["x", "y"]);
+                        }
+                        placement_dx = 0.0;
+                        placement_dy = 0.0;
+                    } else {
+                        if element.expr(PropKey::X).is_some() {
+                            if handled(PropKey::X, (local_dx, 0.0), &mut edit.ops) == Some(true) {
+                                driven.push("x");
+                            }
+                            placement_dx = 0.0;
+                        }
+                        if element.expr(PropKey::Y).is_some() {
+                            if handled(PropKey::Y, (local_dy, 0.0), &mut edit.ops) == Some(true) {
+                                driven.push("y");
+                            }
+                            placement_dy = 0.0;
+                        }
+                    }
+                }
+                if !driven.is_empty() {
+                    edit.hint = Some(format!(
+                        "{} {} driven by an expression",
+                        driven.join(" and "),
+                        if driven.len() == 1 { "is" } else { "are" }
+                    ));
+                }
+                if placement_dx != 0.0 || placement_dy != 0.0 {
+                    edit.ops.push(Op::SetPlacement {
+                        scene: self.current_scene.clone(),
+                        id: item.id.clone(),
+                        placement: Placement::at(
+                            Coord::from_f64(item.local.0 + placement_dx).ok()?,
+                            Coord::from_f64(item.local.1 + placement_dy).ok()?,
+                        ),
+                    });
+                }
                 if let Some(arrow) = &item.arrow
                     && let Some(end) = arrow.end()
-                    && let Placement::Absolute { x, y } = end.placement
                 {
+                    let (x, y) = (end.x, end.y);
                     let (local_dx, local_dy) = local_delta(item, dx, dy);
                     let mut moved = arrow.clone();
-                    moved.set_end(Some(ff2_core::PathEnd {
-                        placement: Placement::at(
-                            Coord::from_f64(x.to_f64() + local_dx).ok()?,
-                            Coord::from_f64(y.to_f64() + local_dy).ok()?,
-                        ),
-                        gap: end.gap,
-                    }));
+                    moved.set_end(Some(ff2_core::PathEnd::at(
+                        Coord::from_f64(x.to_f64() + local_dx).ok()?,
+                        Coord::from_f64(y.to_f64() + local_dy).ok()?,
+                    )));
                     edit.ops.push(Op::SetElementKind {
                         scene: self.current_scene.clone(),
                         id: item.id.clone(),
@@ -1895,66 +1869,21 @@ impl Session {
         original: &Element,
         side: ArrowSide,
         choice: &EndChoice,
-        offset_kept: bool,
         to_parent: Affine,
         (dx, dy): (f64, f64),
         hint: &mut Option<String>,
     ) -> Option<Vec<Op>> {
-        let local = (
-            to_parent.a * dx + to_parent.c * dy,
-            to_parent.b * dx + to_parent.d * dy,
-        );
-        let relation = path_ends::end_relation(original, side);
-        // A free path: a plain drag moves its first or last node; attaching its start fixes its
-        // end where it is, so the path stretches between them from now on (research R-02).
+        // A free path: a plain drag moves its first or last node.
         if let Some(index) = free_end_node(original, side) {
-            match choice {
-                EndChoice::Point(_) if relation.is_none() => {
-                    let scene = self.document.scene(&self.current_scene)?;
-                    let at = (self.timeline.index(), self.timeline.ms());
-                    let stored = node_edit::current_shape(scene, original, at)?;
-                    let resolved = self.resolved_document();
-                    let frame = node_edit::shape_frame(&resolved, original.id(), &stored)?;
-                    let slide = node_edit::mapped(&stored, frame)?;
-                    let moved = node_edit::moved_nodes(&slide, &[index], kurbo::Vec2::new(dx, dy))?;
-                    let back = node_edit::mapped(&moved, frame.inverse())?;
-                    return self.shape_ops(original, &back, hint);
-                }
-                EndChoice::Attached(_) if side == ArrowSide::Start => {
-                    let resolved = self.resolved_document();
-                    let current = resolved.get(original.id())?;
-                    let ff2_core::ResolvedKind::Path {
-                        ends: Some(ends), ..
-                    } = &current.kind
-                    else {
-                        return None;
-                    };
-                    let (ex, ey) = current.transform.apply(ends.end.0, ends.end.1);
-                    let (px, py) = resolved.parent_transform(current).inverse()?.apply(ex, ey);
-                    let ElementKind::Path(path) = original.kind() else {
-                        return None;
-                    };
-                    let mut pinned = path.clone();
-                    pinned.set_end(Some(ff2_core::PathEnd::at(
-                        Coord::from_f64(px).ok()?,
-                        Coord::from_f64(py).ok()?,
-                    )));
-                    let placement = choice.placement(side, |p| to_parent.apply(p.0, p.1))?;
-                    return Some(vec![
-                        Op::SetElementKind {
-                            scene: self.current_scene.clone(),
-                            id: original.id().clone(),
-                            kind: ElementKind::Path(pinned),
-                        },
-                        Op::SetPlacement {
-                            scene: self.current_scene.clone(),
-                            id: original.id().clone(),
-                            placement,
-                        },
-                    ]);
-                }
-                _ => {}
-            }
+            let scene = self.document.scene(&self.current_scene)?;
+            let at = (self.timeline.index(), self.timeline.ms());
+            let stored = node_edit::current_shape(scene, original, at)?;
+            let resolved = self.resolved_document();
+            let frame = node_edit::shape_frame(&resolved, original.id(), &stored)?;
+            let slide = node_edit::mapped(&stored, frame)?;
+            let moved = node_edit::moved_nodes(&slide, &[index], kurbo::Vec2::new(dx, dy))?;
+            let back = node_edit::mapped(&moved, frame.inverse())?;
+            return self.shape_ops(original, &back, hint);
         }
         let (px, py) = match side {
             ArrowSide::Start => (Property::X, Property::Y),
@@ -1964,19 +1893,9 @@ impl Session {
         let at = (self.timeline.index(), self.timeline.ms());
         let animated =
             self.timeline.record || original.track(px).is_some() || original.track(py).is_some();
-        // The placement's two numbers: a fixed point, or a kept offset.
-        let numbers = match (choice, offset_kept, relation) {
-            (EndChoice::Point(_), true, Some(_)) => {
-                let slot = |p| {
-                    value_at(scene, original, p, at, &[])
-                        .as_number()
-                        .unwrap_or_default()
-                };
-                Some((slot(px) + local.0, slot(py) + local.1))
-            }
-            (EndChoice::Point(p), false, None) => Some(to_parent.apply(p.0, p.1)),
-            _ => None,
-        };
+        // The placement's two numbers: a fixed point.
+        let EndChoice::Point(p) = choice;
+        let numbers = Some(to_parent.apply(p.0, p.1));
         if animated && let Some((nx, ny)) = numbers {
             let edits = vec![
                 (
@@ -2002,15 +1921,14 @@ impl Session {
             *hint = edit.hint;
             return Some(edit.ops);
         }
-        let placement = match (choice, offset_kept, relation) {
-            (EndChoice::Point(_), true, Some(relation)) => Placement::Relative(Relative {
-                dx: Coord::from_f64(relation.dx.to_f64() + local.0).ok()?,
-                dy: Coord::from_f64(relation.dy.to_f64() + local.1).ok()?,
-                ..relation.clone()
-            }),
-            _ => choice.placement(side, |p| to_parent.apply(p.0, p.1))?,
-        };
-        path_ends::set_end_op(&self.current_scene, original, side, placement).map(|op| vec![op])
+        let (x, y) = numbers?;
+        path_ends::set_end_op(
+            &self.current_scene,
+            original,
+            side,
+            (Coord::from_f64(x).ok()?, Coord::from_f64(y).ok()?),
+        )
+        .map(|op| vec![op])
     }
 }
 
@@ -2019,29 +1937,59 @@ fn local_delta(item: &MoveItem, dx: f64, dy: f64) -> (f64, f64) {
     (matrix.a * dx + matrix.c * dy, matrix.b * dx + matrix.d * dy)
 }
 
-/// Where a dragged element goes: a related element keeps its relation and changes only its
-/// offset; the rest move to a new fixed position.
-fn moved_placement(item: &MoveItem, dx: f64, dy: f64) -> Option<Placement> {
-    let (local_dx, local_dy) = local_delta(item, dx, dy);
-    if let Some(relation) = &item.relation {
-        return Some(Placement::Relative(Relative {
-            dx: Coord::from_f64(relation.dx.to_f64() + local_dx).ok()?,
-            dy: Coord::from_f64(relation.dy.to_f64() + local_dy).ok()?,
-            ..relation.clone()
-        }));
-    }
-    Some(Placement::at(
-        Coord::from_f64(item.local.0 + local_dx).ok()?,
-        Coord::from_f64(item.local.1 + local_dy).ok()?,
-    ))
-}
-
-/// The echo of a committed move: every element moved by the same distance on the slide, and a
-/// related one keeps its relation, as `move` does.
+/// The echo of a committed move: every element moved by the same distance on the slide.
 fn move_echo(items: &[MoveItem], start: (f64, f64), end: (f64, f64)) -> String {
     let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
     let ids: Vec<ElementId> = items.iter().map(|item| item.id.clone()).collect();
     echo::move_elements(&ids, coord(end.0 - start.0), coord(end.1 - start.1))
+}
+
+impl Session {
+    /// The console command that attaches `side` of the arrow `id` to the element under `point`,
+    /// if there is one that is not the arrow, one of its ancestors or a group.
+    fn attach_command(&self, id: &ElementId, side: ArrowSide, point: (f64, f64)) -> Option<String> {
+        let scene = self.document.scene(&self.current_scene)?;
+        let resolved = self.resolved_document();
+        let mut found: Option<ElementId> = None;
+        scene.walk(&mut |e| {
+            if e.id() != id
+                && !matches!(e.kind(), ElementKind::Group(_))
+                && !scene.is_within(id, e.id())
+                && resolved.get(e.id()).is_some_and(|r| {
+                    r.alive
+                        && point.0 >= r.bounds.x
+                        && point.0 <= r.bounds.x + r.bounds.w
+                        && point.1 >= r.bounds.y
+                        && point.1 <= r.bounds.y + r.bounds.h
+                })
+            {
+                found = Some(e.id().clone());
+            }
+        });
+        let target = found?;
+        let arrow = scene.element(id)?;
+        let ElementKind::Path(path) = arrow.kind() else {
+            return None;
+        };
+        if path.shape().is_closed() {
+            return None;
+        }
+        let mine = path_ends::reference_path(scene, id);
+        let them = path_ends::reference_path(scene, &target);
+        let (this, other, other_key) = match side {
+            ArrowSide::Start => ("start", "end", ff2_core::PropKey::End),
+            ArrowSide::End => ("end", "start", ff2_core::PropKey::Pos),
+        };
+        // Toward the center of what the other end is attached to, else toward that end.
+        let toward = arrow
+            .expr(other_key)
+            .and_then(|e| e.text().split_once(".edge_toward("))
+            .map(|(whom, _)| format!("{whom}.center"))
+            .unwrap_or_else(|| format!("{mine}.{other}"));
+        Some(format!(
+            "{mine}.{this} = expr(\"{them}.edge_toward({toward}, 8)\")"
+        ))
+    }
 }
 
 /// The node a free open path's `side` is: its first or last. `None` for a pinned path, whose

@@ -1,20 +1,22 @@
-import { Fragment, type ReactNode } from "react";
+import { LinkSimpleIcon, LinkIcon } from "@phosphor-icons/react";
+import { Fragment, type ReactNode, useEffect } from "react";
+import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
-import type { PositionView } from "../connection/generated/PositionView";
 import type { PropertyRow } from "../connection/generated/PropertyRow";
-import type { RelationView } from "../connection/generated/RelationView";
+import { BoundField } from "./fields/BoundField";
 import { ColorField } from "./fields/ColorField";
 import { ChoiceField, DragLabel, NumberField, Switch, TextField } from "./fields/Field";
 import { formatNumber } from "./fields/format";
 import { LengthField } from "./fields/LengthField";
 import { Marker } from "./Marker";
-import { RelationPopover } from "./RelationPopover";
 import { panelEdit, useGesture } from "./usePanelEdit";
 
 const HEAD_STYLES = ["none", "triangle", "chevron", "dot"];
 
 /** The number a row's label drag starts from, if the row is a plain number. */
 function dragStart(row: PropertyRow): number | null {
+  // A bound row is changed through its expression, not by dragging its label.
+  if (row.binding) return null;
   if (row.value.type === "number") return row.value.value;
   if (row.value.type === "length" && !row.value.fill && !row.value.rel) return row.value.px;
   return null;
@@ -44,6 +46,28 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
   const editable = row.editable && !readOnly;
   const v = row.value;
   const hint = stateHint(row);
+  // A bound pair has one expression, shown at `x`; `y` shows its value and where it comes from.
+  if (row.binding?.key === "pos" && row.member === "y" && targets.length === 1 && v.type === "number") {
+    return (
+      <span data-testid="pos-follows-x" className="flex h-[24px] items-center gap-2 text-[12px] text-neutral-500">
+        <span className="text-neutral-300">{formatNumber(v.value)}</span>
+        <span>set together with x</span>
+      </span>
+    );
+  }
+  if (row.binding && targets.length === 1) {
+    const valueText =
+      v.type === "number"
+        ? formatNumber(v.value)
+        : v.type === "length"
+          ? formatNumber(v.px)
+          : v.type === "color"
+            ? v.value
+            : v.type === "pair"
+              ? `(${formatNumber(v.value[0])}, ${formatNumber(v.value[1])})`
+              : "";
+    return <BoundField targets={targets} binding={row.binding} valueText={valueText} editable={editable} />;
+  }
   if (row.units.length > 0 || v.type === "length")
     return <LengthField targets={targets} row={row} editable={editable} />;
   switch (v.type) {
@@ -143,121 +167,62 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
   }
 }
 
-/** Whether the relation popover of `id`'s `member` is open, kept in the store (research R-10). */
-function useRelationOpen(id: string, member: string): [boolean, (open: boolean) => void] {
-  const key = `${id}:${member}`;
-  const open = useEditor((s) => s.relationOpen === key);
-  const setOpen = (next: boolean) => {
-    const current = useEditor.getState().relationOpen;
-    if (next) useEditor.setState({ relationOpen: key });
-    else if (current === key) useEditor.setState({ relationOpen: null });
-  };
-  return [open, setOpen];
+/** An unbound x or y row of one element that can be edited. */
+function canBind(row: PropertyRow): boolean {
+  return (row.member === "x" || row.member === "y") && !row.binding && row.editable;
 }
 
-/** The `ƒ expression` row of a relation; clicking it opens the popover (FR-014). */
-function RelationRow({
-  id,
-  member,
-  label,
-  relation,
-  readOnly,
-}: {
-  id: string;
-  member: string;
-  label: string;
-  relation: RelationView;
-  readOnly: boolean;
-}) {
-  const [open, setOpen] = useRelationOpen(id, member);
-  const error = relation.error;
-  const tone = error
-    ? error.type === "cycle"
-      ? "border-danger text-danger"
-      : "border-warning text-warning"
-    : open
-      ? "border-accent bg-accent-900 text-accent-100"
-      : "border-divider text-neutral-200";
-  return (
-    <>
-      <Marker state={relation.offset_state} id={id} member={member === "end" ? "end" : "offset"} />
-      <span className="truncate text-neutral-400">{label}</span>
-      <RelationPopover
-        id={id}
-        relation={relation}
-        open={open}
-        onOpenChange={setOpen}
-        readOnly={readOnly}
-        trigger={
-          <button
-            type="button"
-            data-testid={`relation-${member}`}
-            title={relation.expression}
-            className={`flex h-[24px] min-w-0 items-center gap-1 rounded-sm border px-[6px] text-left font-mono text-[11px] ${tone}`}
-          >
-            <span className={error ? "" : "text-accent-300"}>{error ? "⚠" : "ƒ"}</span>
-            <span className="truncate">{relation.expression}</span>
-          </button>
-        }
-      />
-    </>
-  );
-}
-
-/** An absolute position row's menu: "→ make relative" opens the popover with Pick (FR-016). */
-function MakeRelative({ id, readOnly }: { id: string; readOnly: boolean }) {
-  // The same key as the relation row it becomes, so the popover stays open (FR-015).
-  const [open, setOpen] = useRelationOpen(id, "position");
-  if (readOnly) return null;
-  const empty: RelationView = {
-    own_anchor: "top_left",
-    reference: "",
-    reference_expression: "",
-    reference_id: null,
-    anchor: "center",
-    allowed_anchors: ["top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom", "bottom_right", "baseline"],
-    offset: [0, 0],
-    offset_state: "static",
-    expression: "",
-    error: null,
+/** Binds x or y to another element's edge: pick it on the canvas, keeping where this one is. */
+function BindButton({ id, member, wide }: { id: string; member: "x" | "y" | "pos"; wide?: boolean }) {
+  const stop = () => {
+    if (useEditor.getState().pick) {
+      useEditor.setState({ pick: null });
+      send({ type: "pick_mode", on: false });
+    }
+  };
+  useEffect(() => stop, []);
+  const start = () => {
+    useEditor.setState({
+      pick: {
+        onPick: (reference) => {
+          const target = reference === "slide" ? "slide" : reference.split(".")[0];
+          panelEdit([id], { type: "bind_to", member, to: target });
+        },
+      },
+    });
+    send({ type: "pick_mode", on: true });
   };
   return (
-    <RelationPopover
-      id={id}
-      relation={empty}
-      open={open}
-      onOpenChange={setOpen}
-      readOnly={readOnly}
-      startPicking
-      trigger={
-        <button
-          type="button"
-          data-testid="make-relative"
-          className="btn btn-ghost col-span-3 justify-self-start"
-          // `.btn` is outside Tailwind's layers, so its size is set here, as the lifetime buttons do.
-          style={{ height: 20, padding: "0 4px", fontSize: 11 }}
-        >
-          → make relative
-        </button>
+    <button
+      type="button"
+      data-testid={`bind-${member}`}
+      title={
+        member === "pos"
+          ? "Bind x and y to another element: click it on the canvas"
+          : `Bind ${member} to another element: click it on the canvas`
       }
-    />
+      aria-label={member === "pos" ? "bind position to another element" : `bind ${member} to another element`}
+      className={`flex h-[24px] shrink-0 items-center justify-center gap-1 text-neutral-500 hover:text-neutral-100 ${wide ? "px-2 text-[11px]" : "w-[18px]"}`}
+      onClick={start}
+    >
+      {member === "pos" ? <LinkIcon size={13} /> : <LinkSimpleIcon size={12} />}
+      {wide && "Bind position to…"}
+    </button>
   );
 }
 
 /**
  * The property grid (mock 8a): `12px | 52px | 1fr`, a marker, a label and the value, with a
- * divider between sections. A related position is one `ƒ` row instead of x and y.
+ * divider between sections.
  */
 export function PropertyGrid({
   targets,
   rows,
-  position,
   readOnly,
   extra,
 }: {
   targets: string[];
   rows: PropertyRow[];
-  position?: PositionView;
   readOnly: boolean;
   extra?: ReactNode;
 }) {
@@ -272,21 +237,6 @@ export function PropertyGrid({
       {rows.map((row) => {
         const divider = section !== "" && row.section !== section;
         section = row.section;
-        if (position?.relation && (row.member === "x" || row.member === "y")) {
-          if (row.member === "y" || !id) return null;
-          return (
-            <div key="position" className="contents" data-member="position">
-              <RelationRow id={id} member="position" label="pos" relation={position.relation} readOnly={readOnly} />
-            </div>
-          );
-        }
-        if (row.member === "end" && position?.end_relation && id) {
-          return (
-            <div key="end" className="contents" data-member="end">
-              <RelationRow id={id} member="end" label="end" relation={position.end_relation} readOnly={readOnly} />
-            </div>
-          );
-        }
         return (
           <Fragment key={row.member}>
             {divider && <div className="col-span-3 h-px bg-divider" />}
@@ -294,8 +244,9 @@ export function PropertyGrid({
               <span className="pt-[6px]">
                 <Marker state={row.state} id={id} member={row.member} />
               </span>
-              <span className="flex h-[24px] items-center truncate text-neutral-400">
+              <span className="flex h-[24px] items-center gap-[2px] truncate text-neutral-400">
                 <RowLabel targets={targets} row={row} readOnly={readOnly} />
+                {canBind(row) && id && <BindButton id={id} member={row.member as "x" | "y"} />}
               </span>
               {row.optional && id ? (
                 // The switch leads the value cell, so the 52 px label keeps its whole word.
@@ -316,8 +267,10 @@ export function PropertyGrid({
                 <Value targets={targets} row={row} readOnly={readOnly} />
               )}
             </div>
-            {row.member === "y" && position?.mode === "absolute" && id && (
-              <MakeRelative id={id} readOnly={readOnly} />
+            {canBind(row) && id && row.member === "y" && !readOnly && (
+              <div className="col-span-3 flex justify-end">
+                <BindButton id={id} member="pos" wide />
+              </div>
             )}
           </Fragment>
         );

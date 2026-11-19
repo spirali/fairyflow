@@ -10,7 +10,7 @@ def test_a_selection_aligns_every_element_in_one_undo_step(console):
     console.ok("Collection(c.children).select()")
     before = [console.value(f"c.children[{i}].x") for i in (0, 1)]
     console.ok("sel.align_to(x=1)")
-    right = [float(console.value(f"c.children[{i}].right.x")) for i in (0, 1)]
+    right = [float(console.value(f"c.children[{i}].right")) for i in (0, 1)]
     assert right[0] == right[1], "both are aligned right"
     console.ok("undo()")
     assert [console.value(f"c.children[{i}].x") for i in (0, 1)] == before

@@ -5,6 +5,7 @@ import type { LifetimeView } from "./LifetimeView";
 import type { PanelTab } from "./PanelTab";
 import type { PositionView } from "./PositionView";
 import type { PropertyRow } from "./PropertyRow";
+import type { VariableView } from "./VariableView";
 
 export type SingleView = { id: string, name: string | null, 
 /**
@@ -18,4 +19,8 @@ tabs: Array<PanelTab>,
 /**
  * A text or code element's source, shown in the Text tab until its editor opens.
  */
-source: string | null, rows: Array<PropertyRow>, position: PositionView, lifetime: LifetimeView, group: GroupView | null, child: ChildPlacement | null, };
+source: string | null, rows: Array<PropertyRow>, position: PositionView, lifetime: LifetimeView, group: GroupView | null, child: ChildPlacement | null, 
+/**
+ * A group's variables, in name order (feature 017).
+ */
+variables: Array<VariableView>, };

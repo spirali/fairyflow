@@ -6,7 +6,7 @@ icon: lucide/graduation-cap
 
 This tutorial builds a short talk of four slides, one per part:
 
-1. [A title slide](1-title-slide.md): text, shapes and a relation that keeps the subtitle under
+1. [A title slide](1-title-slide.md): text, shapes and an expression that keeps the subtitle under
    the title.
 2. [A list revealed point by point](2-reveal-list.md): a column of bullets and cues.
 3. [A code slide](3-code-slide.md): highlighted code, a highlight that appears on a click, and a

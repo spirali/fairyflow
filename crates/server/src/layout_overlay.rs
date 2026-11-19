@@ -57,7 +57,7 @@ pub fn layout_overlay(
     let gap = group.gap().to_f64();
     let label = format!(
         "{} {} · gap {}",
-        element.name().unwrap_or(run.as_str()),
+        element.name(),
         if row { "→" } else { "↓" },
         number(gap)
     );

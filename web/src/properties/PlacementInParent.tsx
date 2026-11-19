@@ -5,7 +5,7 @@ import type { ChildPlacement } from "../connection/generated/ChildPlacement";
 import { useEditor } from "../connection/store";
 import { INPUT } from "./fields/Field";
 import { DOTS, dotFor } from "./GroupSection";
-import { DotGrid } from "./RelationPopover";
+import { DotGrid } from "./DotGrid";
 import { panelEdit } from "./usePanelEdit";
 
 const CHOICES = ["start", "center", "end", "group"];

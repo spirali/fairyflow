@@ -1,6 +1,7 @@
 import { parseFrame } from "../canvas/frameDecoder";
 import type { ClientMessage } from "./generated/ClientMessage";
 import type { ServerMessage } from "./generated/ServerMessage";
+import { shortestReference } from "../elements/reference";
 import { promptControl } from "../console/promptControl";
 import { heartbeat } from "./heartbeat";
 import { type FrameGeometry, useEditor } from "./store";
@@ -326,7 +327,7 @@ function handleMessage(message: ServerMessage): void {
         send({ type: "pick_mode", on: false });
         break;
       }
-      if (message.id) promptControl.insert(message.id);
+      if (message.id) promptControl.insert(shortestReference(editor.tree, message.id));
       break;
     case "properties":
       useEditor.setState({ panel: message.view });
@@ -424,6 +425,9 @@ function handleMessage(message: ServerMessage): void {
       useEditor.setState({ sessionReplaced: true });
       stopHeartbeat();
       socket?.close();
+      break;
+    case "expression_checked":
+      useEditor.setState({ expressionCheck: { request: message.request, error: message.error } });
       break;
     case "pong":
       break;

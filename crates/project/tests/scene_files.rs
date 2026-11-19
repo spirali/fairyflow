@@ -7,14 +7,14 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-const MANIFEST: &str = "schema_version = 6\nresolution = [1920, 1080]\nscenes = [\"a\", \"b\"]\n";
+const MANIFEST: &str = "schema_version = 7\nresolution = [1920, 1080]\nscenes = [\"a\", \"b\"]\n";
 
 fn make(root: &Path) -> LoadedProject {
     fs::create_dir_all(root.join("scenes")).unwrap();
     fs::write(root.join("project.toml"), MANIFEST).unwrap();
     for name in ["a", "b"] {
         let text = format!(
-            "{{\n  \"schema_version\": 6,\n  \"id\": \"id{name}\",\n  \"elements\": []\n}}\n"
+            "{{\n  \"schema_version\": 7,\n  \"id\": \"id{name}\",\n  \"elements\": []\n}}\n"
         );
         fs::write(root.join(format!("scenes/{name}.json")), text).unwrap();
     }

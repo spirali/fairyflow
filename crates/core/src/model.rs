@@ -4,12 +4,13 @@
 use crate::color::{Color, ColorRef};
 use crate::coord::{Coord, Ratio};
 use crate::eval;
+use crate::expr::Expr;
 use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
 use crate::markup;
 use crate::op::OpError;
 use crate::path_end::{Head, PathEnd};
 use crate::shape::Shape;
-use crate::track::{self, Ease, Key, Property, Track};
+use crate::track::{self, Ease, Key, PropKey, Property, Track, Value, ValueType};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -200,6 +201,8 @@ pub struct Settings {
     pub fonts: FontSettings,
     /// The project colors (`[colors]`), in file order.
     pub colors: Vec<(String, Color)>,
+    /// The project constants (`[constants]`), in file order. Expressions read them by name.
+    pub constants: Vec<(String, ConstValue)>,
     /// The program for each file extension, lower case without the dot, as a
     /// program and its arguments. Extensions not listed use the defaults.
     pub editors: std::collections::BTreeMap<String, Vec<String>>,
@@ -212,7 +215,31 @@ impl Default for Settings {
             defaults: Defaults::default(),
             fonts: FontSettings::default(),
             colors: Vec::new(),
+            constants: Vec::new(),
             editors: Default::default(),
+        }
+    }
+}
+
+/// A value in `[constants]`: the type is inferred from how it is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConstValue {
+    Number(Ratio),
+    Color(Color),
+    Bool(bool),
+    Str(String),
+    Point(Coord, Coord),
+}
+
+impl ConstValue {
+    /// The same value as a keyable `Value`.
+    pub fn to_value(&self) -> Value {
+        match self {
+            ConstValue::Number(n) => Value::Number(*n),
+            ConstValue::Color(c) => Value::Color(ColorRef::Literal(*c)),
+            ConstValue::Bool(b) => Value::Bool(*b),
+            ConstValue::Str(s) => Value::Str(s.clone()),
+            ConstValue::Point(x, y) => Value::Point(*x, *y),
         }
     }
 }
@@ -259,118 +286,18 @@ fn check(valid: bool) -> Result<(), OpError> {
     }
 }
 
-/// A width or height: slide pixels, or a fraction of the parent's content box plus pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Length {
-    Px(Coord),
-    Rel { fraction: Ratio, offset: Coord },
-}
-
-impl Length {
-    /// The whole content box of the parent: `"fill"` in the console.
-    pub const FILL: Length = Length::Rel {
-        fraction: Ratio::ONE,
-        offset: Coord::ZERO,
-    };
-
-    /// The pixel value, or `None` for a relative length.
-    pub fn px(self) -> Option<Coord> {
-        match self {
-            Length::Px(value) => Some(value),
-            Length::Rel { .. } => None,
-        }
-    }
-
-    pub fn is_relative(self) -> bool {
-        matches!(self, Length::Rel { .. })
-    }
-
-    /// The length in pixels, given the size it is relative to.
-    pub fn resolve(self, parent: f64) -> f64 {
-        match self {
-            Length::Px(value) => value.to_f64(),
-            Length::Rel { fraction, offset } => fraction.to_f64() * parent + offset.to_f64(),
-        }
-    }
-
-    fn is_valid(self) -> bool {
-        match self {
-            Length::Px(value) => value > Coord::ZERO,
-            Length::Rel { .. } => true,
-        }
-    }
-}
-
-impl From<Coord> for Length {
-    fn from(value: Coord) -> Length {
-        Length::Px(value)
-    }
-}
-
-impl std::fmt::Display for Length {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Length::Px(value) => write!(f, "{value}"),
-            Length::Rel { fraction, offset } if *offset == Coord::ZERO => {
-                write!(
-                    f,
-                    "rel({})",
-                    serde_json::to_string(fraction).unwrap_or_default()
-                )
-            }
-            Length::Rel { fraction, offset } => write!(
-                f,
-                "rel({}, {offset})",
-                serde_json::to_string(fraction).unwrap_or_default()
-            ),
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(untagged)]
-enum LengthFile {
-    Px(Coord),
-    Rel {
-        rel: Ratio,
-        #[serde(default, skip_serializing_if = "is_zero_coord")]
-        offset: Coord,
-    },
-}
-
 fn is_zero_coord(value: &Coord) -> bool {
     *value == Coord::ZERO
 }
 
-impl Serialize for Length {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match *self {
-            Length::Px(value) => LengthFile::Px(value),
-            Length::Rel { fraction, offset } => LengthFile::Rel {
-                rel: fraction,
-                offset,
-            },
-        }
-        .serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Length {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Length, D::Error> {
-        Ok(match LengthFile::deserialize(deserializer)? {
-            LengthFile::Px(value) => Length::Px(value),
-            LengthFile::Rel { rel, offset } => Length::Rel {
-                fraction: rel,
-                offset,
-            },
-        })
-    }
+fn size_is_valid(value: Coord) -> bool {
+    value > Coord::ZERO
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rect {
-    pub(crate) w: Length,
-    pub(crate) h: Length,
+    pub(crate) w: Coord,
+    pub(crate) h: Coord,
     /// Absent means no fill, as for ellipses (feature 012, FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) fill: Option<ColorRef>,
@@ -380,8 +307,8 @@ pub struct Rect {
 }
 
 getters!(Rect {
-    w: Length,
-    h: Length,
+    w: Coord,
+    h: Coord,
     corner_radius: Coord
 });
 
@@ -396,14 +323,14 @@ impl Rect {
 
 impl Rect {
     pub fn new(
-        (w, h): (impl Into<Length>, impl Into<Length>),
+        (w, h): (Coord, Coord),
         fill: impl Into<Option<ColorRef>>,
         stroke: Option<Stroke>,
         corner_radius: Coord,
     ) -> Rect {
         Rect {
-            w: w.into(),
-            h: h.into(),
+            w,
+            h,
             fill: fill.into(),
             stroke,
             corner_radius,
@@ -412,8 +339,8 @@ impl Rect {
 
     pub(crate) fn validate(&self) -> Result<(), OpError> {
         check(
-            self.w.is_valid()
-                && self.h.is_valid()
+            size_is_valid(self.w)
+                && size_is_valid(self.h)
                 && self.corner_radius >= Coord::ZERO
                 && stroke_is_valid(self.stroke.as_ref()),
         )
@@ -422,28 +349,25 @@ impl Rect {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ellipse {
-    pub(crate) w: Length,
-    pub(crate) h: Length,
+    pub(crate) w: Coord,
+    pub(crate) h: Coord,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) fill: Option<ColorRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) stroke: Option<Stroke>,
 }
 
-getters!(Ellipse {
-    w: Length,
-    h: Length
-});
+getters!(Ellipse { w: Coord, h: Coord });
 
 impl Ellipse {
     pub fn new(
-        (w, h): (impl Into<Length>, impl Into<Length>),
+        (w, h): (Coord, Coord),
         fill: impl Into<Option<ColorRef>>,
         stroke: Option<Stroke>,
     ) -> Ellipse {
         Ellipse {
-            w: w.into(),
-            h: h.into(),
+            w,
+            h,
             fill: fill.into(),
             stroke,
         }
@@ -457,7 +381,9 @@ impl Ellipse {
     }
 
     fn validate(&self) -> Result<(), OpError> {
-        check(self.w.is_valid() && self.h.is_valid() && stroke_is_valid(self.stroke.as_ref()))
+        check(
+            size_is_valid(self.w) && size_is_valid(self.h) && stroke_is_valid(self.stroke.as_ref()),
+        )
     }
 }
 
@@ -644,27 +570,20 @@ impl Code {
 pub struct Image {
     pub(crate) path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) w: Option<Length>,
+    pub(crate) w: Option<Coord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) h: Option<Length>,
+    pub(crate) h: Option<Coord>,
 }
 
-getters!(Image { w: Option<Length>, h: Option<Length> });
+getters!(Image { w: Option<Coord>, h: Option<Coord> });
 
 impl Image {
     pub fn new(path: impl Into<String>, w: Option<Coord>, h: Option<Coord>) -> Image {
         Image {
             path: path.into(),
-            w: w.map(Length::Px),
-            h: h.map(Length::Px),
+            w,
+            h,
         }
-    }
-
-    /// The image with lengths that may be relative.
-    pub fn sized(mut self, w: Option<Length>, h: Option<Length>) -> Image {
-        self.w = w;
-        self.h = h;
-        self
     }
 
     pub fn path(&self) -> &str {
@@ -673,8 +592,8 @@ impl Image {
 
     fn validate(&self) -> Result<(), OpError> {
         check(
-            self.w.is_none_or(Length::is_valid)
-                && self.h.is_none_or(Length::is_valid)
+            self.w.is_none_or(size_is_valid)
+                && self.h.is_none_or(size_is_valid)
                 && !self.path.is_empty(),
         )
     }
@@ -721,9 +640,9 @@ pub struct Group {
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub(crate) reserve: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) w: Option<Length>,
+    pub(crate) w: Option<Coord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) h: Option<Length>,
+    pub(crate) h: Option<Coord>,
     #[serde(default, skip_serializing_if = "is_zero_coord")]
     pub(crate) padding: Coord,
 }
@@ -747,8 +666,8 @@ getters!(Group {
     align: (Ratio, Ratio),
     gap: Coord,
     reserve: bool,
-    w: Option<Length>,
-    h: Option<Length>,
+    w: Option<Coord>,
+    h: Option<Coord>,
     padding: Coord
 });
 
@@ -778,7 +697,7 @@ impl Group {
         self
     }
 
-    pub fn with_size(mut self, w: Option<Length>, h: Option<Length>) -> Group {
+    pub fn with_size(mut self, w: Option<Coord>, h: Option<Coord>) -> Group {
         self.w = w;
         self.h = h;
         self
@@ -801,10 +720,58 @@ impl Group {
         check(
             self.gap >= Coord::ZERO
                 && self.padding >= Coord::ZERO
-                && self.w.is_none_or(Length::is_valid)
-                && self.h.is_none_or(Length::is_valid),
+                && self.w.is_none_or(size_is_valid)
+                && self.h.is_none_or(size_is_valid),
         )
     }
+}
+
+/// The point of an element's box that `x` and `y` place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Origin {
+    /// Fractions of the box: `(0, 0)` is the top left, `(0.5, 0.5)` the center.
+    Fraction(Ratio, Ratio),
+    /// An open path's start node.
+    Start,
+}
+
+impl Origin {
+    pub const TOP_LEFT: Origin = Origin::Fraction(Ratio::ZERO, Ratio::ZERO);
+}
+
+impl Serialize for Origin {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Origin::Fraction(x, y) => (x, y).serialize(serializer),
+            Origin::Start => serializer.serialize_str("start"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Origin {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Origin, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Fraction(Ratio, Ratio),
+            Word(String),
+        }
+        match Wire::deserialize(deserializer)? {
+            Wire::Fraction(x, y) => Ok(Origin::Fraction(x, y)),
+            Wire::Word(word) if word == "start" => Ok(Origin::Start),
+            Wire::Word(word) => Err(serde::de::Error::custom(format!(
+                "origin must be [fx, fy] or \"start\", not \"{word}\""
+            ))),
+        }
+    }
+}
+
+fn half_pivot() -> (Ratio, Ratio) {
+    center_align()
+}
+
+fn is_half_pivot(pivot: &(Ratio, Ratio)) -> bool {
+    *pivot == half_pivot()
 }
 
 /// How an element is scaled, turned and faded.
@@ -815,13 +782,13 @@ pub struct Transform {
     /// In degrees, to two decimals.
     pub(crate) rotation: Coord,
     pub(crate) opacity: Ratio,
-    /// The point scale and rotation turn about, in the element's coordinates.
-    /// When absent, the center of its contents is used. Storing it keeps a
-    /// child's move from shifting everything else in a group.
+    /// What `x` and `y` place. `None` is the default for the kind: the start node of a path
+    /// with an end, the top left of anything else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) pivot_x: Option<Coord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) pivot_y: Option<Coord>,
+    pub(crate) origin: Option<Origin>,
+    /// The point scale and rotation turn about, as fractions of the element's box.
+    #[serde(default = "half_pivot", skip_serializing_if = "is_half_pivot")]
+    pub(crate) pivot: (Ratio, Ratio),
 }
 
 getters!(Transform {
@@ -844,25 +811,28 @@ impl Transform {
             scale_y,
             rotation,
             opacity,
-            pivot_x: None,
-            pivot_y: None,
+            origin: None,
+            pivot: half_pivot(),
         }
     }
 
-    pub fn with_pivot(mut self, x: Coord, y: Coord) -> Transform {
-        self.pivot_x = Some(x);
-        self.pivot_y = Some(y);
+    /// The pivot as fractions of the box; `(0.5, 0.5)` unless set.
+    pub fn pivot(&self) -> (Ratio, Ratio) {
+        self.pivot
+    }
+
+    pub fn with_pivot(mut self, pivot: (Ratio, Ratio)) -> Transform {
+        self.pivot = pivot;
         self
     }
 
-    pub fn pivot(&self) -> Option<(Coord, Coord)> {
-        self.pivot_x.zip(self.pivot_y)
+    /// What `x` and `y` place, if the element says; otherwise it is the kind's default.
+    pub fn origin(&self) -> Option<Origin> {
+        self.origin
     }
 
-    /// The transform with a stored pivot, or none (the contents' center).
-    pub fn with_pivot_option(mut self, pivot: Option<(Coord, Coord)>) -> Transform {
-        self.pivot_x = pivot.map(|p| p.0);
-        self.pivot_y = pivot.map(|p| p.1);
+    pub fn with_origin(mut self, origin: Option<Origin>) -> Transform {
+        self.origin = origin;
         self
     }
 
@@ -955,11 +925,6 @@ pub struct Path {
     pub(crate) end_head: Head,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) end: Option<PathEnd>,
-    #[serde(
-        default = "crate::path_end::default_gap",
-        skip_serializing_if = "crate::path_end::is_default_gap"
-    )]
-    pub(crate) start_gap: Coord,
 }
 
 impl Path {
@@ -971,7 +936,6 @@ impl Path {
             start_head: Head::none(),
             end_head: Head::none(),
             end: None,
-            start_gap: crate::path_end::DEFAULT_GAP,
         }
     }
 
@@ -1015,11 +979,6 @@ impl Path {
         self
     }
 
-    pub fn with_start_gap(mut self, gap: Coord) -> Path {
-        self.start_gap = gap;
-        self
-    }
-
     pub fn start_head(&self) -> Head {
         self.start_head
     }
@@ -1028,9 +987,6 @@ impl Path {
     }
     pub fn end(&self) -> Option<&PathEnd> {
         self.end.as_ref()
-    }
-    pub fn start_gap(&self) -> Coord {
-        self.start_gap
     }
     pub fn set_end(&mut self, end: Option<PathEnd>) {
         self.end = end;
@@ -1064,20 +1020,18 @@ impl Path {
         check(
             stroke_is_valid(self.stroke.as_ref())
                 && self.start_head.size > Coord::ZERO
-                && self.end_head.size > Coord::ZERO
-                && self.start_gap >= Coord::ZERO,
+                && self.end_head.size > Coord::ZERO,
         )?;
         let heads = self.start_head.is_shown() || self.end_head.is_shown();
         if heads && self.stroke.is_none() {
             return Err(OpError::HeadsNeedStroke);
         }
-        if let Some(end) = &self.end {
+        if self.end.is_some() {
             let nodes = self.shape.nodes();
             let (first, last) = (&nodes[0], &nodes[nodes.len() - 1]);
             if self.shape.is_closed() || (first.x(), first.y()) == (last.x(), last.y()) {
                 return Err(OpError::InvalidGeometry);
             }
-            end.validate()?;
         }
         Ok(())
     }
@@ -1181,152 +1135,6 @@ pub enum Part {
     Lines(u32, u32),
 }
 
-/// What a relation is measured from.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Reference {
-    Slide,
-    Element { id: ElementId, part: Option<Part> },
-}
-
-impl Reference {
-    pub fn element_id(&self) -> Option<&ElementId> {
-        match self {
-            Reference::Slide => None,
-            Reference::Element { id, .. } => Some(id),
-        }
-    }
-}
-
-const SLIDE_REFERENCE: &str = "$slide";
-
-/// A position defined by another element or by the slide.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "RelativeFile", into = "RelativeFile")]
-pub struct Relative {
-    pub own_anchor: Anchor,
-    pub reference: Reference,
-    pub anchor: Anchor,
-    pub dx: Coord,
-    pub dy: Coord,
-    /// Where the element stays while the tag it refers to is missing.
-    pub held: Option<(Coord, Coord)>,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-struct RelativeFile {
-    own_anchor: Anchor,
-    #[serde(rename = "ref")]
-    reference: ReferenceText,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    tag: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    lines: Option<(u32, u32)>,
-    anchor: Anchor,
-    #[serde(default)]
-    dx: Coord,
-    #[serde(default)]
-    dy: Coord,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    held: Option<(Coord, Coord)>,
-}
-
-/// The slide marker, or an element ID.
-#[derive(Clone)]
-struct ReferenceText(Option<ElementId>);
-
-impl Serialize for ReferenceText {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match &self.0 {
-            None => serializer.serialize_str(SLIDE_REFERENCE),
-            Some(id) => id.serialize(serializer),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for ReferenceText {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<ReferenceText, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        if text == SLIDE_REFERENCE {
-            return Ok(ReferenceText(None));
-        }
-        ElementId::parse(&text)
-            .map(|id| ReferenceText(Some(id)))
-            .map_err(serde::de::Error::custom)
-    }
-}
-
-impl From<RelativeFile> for Relative {
-    fn from(file: RelativeFile) -> Relative {
-        let part = match (file.tag, file.lines) {
-            (Some(tag), _) => Some(Part::Tag(tag)),
-            (None, Some((first, last))) => Some(Part::Lines(first, last)),
-            (None, None) => None,
-        };
-        Relative {
-            own_anchor: file.own_anchor,
-            reference: match file.reference.0 {
-                None => Reference::Slide,
-                Some(id) => Reference::Element { id, part },
-            },
-            anchor: file.anchor,
-            dx: file.dx,
-            dy: file.dy,
-            held: file.held,
-        }
-    }
-}
-
-impl From<Relative> for RelativeFile {
-    fn from(relative: Relative) -> RelativeFile {
-        let (reference, tag, lines) = match relative.reference {
-            Reference::Slide => (None, None, None),
-            Reference::Element { id, part } => match part {
-                None => (Some(id), None, None),
-                Some(Part::Tag(tag)) => (Some(id), Some(tag), None),
-                Some(Part::Lines(first, last)) => (Some(id), None, Some((first, last))),
-            },
-        };
-        RelativeFile {
-            own_anchor: relative.own_anchor,
-            reference: ReferenceText(reference),
-            tag,
-            lines,
-            anchor: relative.anchor,
-            dx: relative.dx,
-            dy: relative.dy,
-            held: relative.held,
-        }
-    }
-}
-
-impl Relative {
-    pub(crate) fn validate(&self) -> Result<(), OpError> {
-        let is_tag = matches!(
-            self.reference,
-            Reference::Element {
-                part: Some(Part::Tag(_)),
-                ..
-            }
-        );
-        if self.own_anchor == Anchor::Baseline || (self.anchor == Anchor::Baseline && !is_tag) {
-            return Err(OpError::InvalidRelation(
-                "only a tag has a baseline".to_string(),
-            ));
-        }
-        if let Reference::Element {
-            part: Some(Part::Lines(first, last)),
-            ..
-        } = &self.reference
-            && (*first == 0 || last < first)
-        {
-            return Err(OpError::InvalidRelation(format!(
-                "lines {first} to {last} is not a valid range"
-            )));
-        }
-        Ok(())
-    }
-}
-
 /// Where an element is, in its parent's coordinates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "PlacementFile", into = "PlacementFile")]
@@ -1335,7 +1143,6 @@ pub enum Placement {
         x: Coord,
         y: Coord,
     },
-    Relative(Relative),
     /// No position of its own: placed by the parent's alignment, or by its own alignment in the
     /// parent's content box. At the top level the slide is the parent box.
     Auto {
@@ -1351,24 +1158,12 @@ impl Placement {
     pub fn origin() -> Placement {
         Placement::at(Coord::ZERO, Coord::ZERO)
     }
-
-    pub fn is_relative(&self) -> bool {
-        matches!(self, Placement::Relative(_))
-    }
-
-    pub(crate) fn validate(&self) -> Result<(), OpError> {
-        match self {
-            Placement::Absolute { .. } | Placement::Auto { .. } => Ok(()),
-            Placement::Relative(relative) => relative.validate(),
-        }
-    }
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum PlacementFile {
     Absolute { x: Coord, y: Coord },
-    Relative { at: Relative },
     AutoAligned { align_self: (Ratio, Ratio) },
     // Matches anything, so it must stay last: no position keys means automatic.
     Auto {},
@@ -1378,7 +1173,6 @@ impl From<PlacementFile> for Placement {
     fn from(file: PlacementFile) -> Placement {
         match file {
             PlacementFile::Absolute { x, y } => Placement::Absolute { x, y },
-            PlacementFile::Relative { at } => Placement::Relative(at),
             PlacementFile::AutoAligned { align_self } => Placement::Auto {
                 align: Some(align_self),
             },
@@ -1391,7 +1185,6 @@ impl From<Placement> for PlacementFile {
     fn from(placement: Placement) -> PlacementFile {
         match placement {
             Placement::Absolute { x, y } => PlacementFile::Absolute { x, y },
-            Placement::Relative(at) => PlacementFile::Relative { at },
             Placement::Auto {
                 align: Some(align_self),
             } => PlacementFile::AutoAligned { align_self },
@@ -1403,12 +1196,17 @@ impl From<Placement> for PlacementFile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Element {
     pub(crate) id: ElementId,
-    pub(crate) name: Option<String>,
+    /// Unique among siblings. A new element is named after its ID.
+    pub(crate) name: String,
     pub(crate) placement: Placement,
     pub(crate) kind: ElementKind,
     pub(crate) transform: Transform,
     pub(crate) lifetime: Lifetime,
     pub(crate) tracks: BTreeMap<Property, Track>,
+    /// Properties bound to expressions. A property has keys or an expression, never both.
+    pub(crate) exprs: BTreeMap<PropKey, Expr>,
+    /// Groups only.
+    pub(crate) vars: BTreeMap<String, Variable>,
     pub(crate) children: Vec<Element>,
 }
 
@@ -1429,8 +1227,7 @@ enum KindFields<'a> {
 #[derive(Serialize)]
 struct ElementOut<'a> {
     id: &'a ElementId,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    name: Option<&'a str>,
+    name: &'a str,
     kind: &'static str,
     #[serde(flatten)]
     placement: PlacementFile,
@@ -1445,11 +1242,15 @@ struct ElementOut<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     opacity: Option<Ratio>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pivot_x: Option<Coord>,
+    origin: Option<Origin>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pivot_y: Option<Coord>,
+    pivot: Option<(Ratio, Ratio)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     life: Option<&'a Lifetime>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    exprs: &'a BTreeMap<PropKey, Expr>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    vars: &'a BTreeMap<String, Variable>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     tracks: &'a BTreeMap<Property, Track>,
     #[serde(skip_serializing_if = "<[Element]>::is_empty")]
@@ -1463,6 +1264,7 @@ fn ratio_one() -> Ratio {
 #[derive(Deserialize)]
 struct ElementIn {
     id: ElementId,
+    /// Schema 7 always writes it; the ID's text stands in when a test builds a file by hand.
     #[serde(default)]
     name: Option<String>,
     #[serde(flatten)]
@@ -1478,11 +1280,15 @@ struct ElementIn {
     #[serde(default = "ratio_one")]
     opacity: Ratio,
     #[serde(default)]
-    pivot_x: Option<Coord>,
-    #[serde(default)]
-    pivot_y: Option<Coord>,
+    origin: Option<Origin>,
+    #[serde(default = "half_pivot")]
+    pivot: (Ratio, Ratio),
     #[serde(default)]
     life: Lifetime,
+    #[serde(default)]
+    exprs: BTreeMap<PropKey, Expr>,
+    #[serde(default)]
+    vars: BTreeMap<String, Variable>,
     #[serde(default)]
     tracks: BTreeMap<Property, Track>,
     #[serde(default)]
@@ -1506,7 +1312,7 @@ impl Serialize for Element {
         let transform = self.transform;
         ElementOut {
             id: &self.id,
-            name: self.name.as_deref(),
+            name: &self.name,
             kind: self.kind.name(),
             placement: self.placement.clone().into(),
             fields,
@@ -1514,9 +1320,11 @@ impl Serialize for Element {
             scale_y: (always || transform.scale_y != Ratio::ONE).then_some(transform.scale_y),
             rotation: (always || transform.rotation != Coord::ZERO).then_some(transform.rotation),
             opacity: (always || transform.opacity != Ratio::ONE).then_some(transform.opacity),
-            pivot_x: transform.pivot_x,
-            pivot_y: transform.pivot_y,
+            origin: transform.origin,
+            pivot: (transform.pivot != half_pivot()).then_some(transform.pivot),
             life: (!self.lifetime.is_always()).then_some(&self.lifetime),
+            exprs: &self.exprs,
+            vars: &self.vars,
             tracks: &self.tracks,
             children: &self.children,
         }
@@ -1528,8 +1336,8 @@ impl<'de> Deserialize<'de> for Element {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Element, D::Error> {
         let file = ElementIn::deserialize(deserializer)?;
         Ok(Element {
+            name: file.name.unwrap_or_else(|| file.id.to_string()),
             id: file.id,
-            name: file.name,
             placement: file.placement.into(),
             kind: file.kind,
             transform: Transform {
@@ -1537,10 +1345,12 @@ impl<'de> Deserialize<'de> for Element {
                 scale_y: file.scale_y,
                 rotation: file.rotation,
                 opacity: file.opacity,
-                pivot_x: file.pivot_x,
-                pivot_y: file.pivot_y,
+                origin: file.origin,
+                pivot: file.pivot,
             },
             lifetime: file.life,
+            exprs: file.exprs,
+            vars: file.vars,
             tracks: file.tracks,
             children: file.children,
         })
@@ -1550,13 +1360,15 @@ impl<'de> Deserialize<'de> for Element {
 impl Element {
     pub fn new(id: ElementId, placement: Placement, kind: ElementKind) -> Element {
         Element {
+            name: id.to_string(),
             id,
-            name: None,
             placement,
             kind,
             transform: Transform::identity(),
             lifetime: Lifetime::default(),
             tracks: BTreeMap::new(),
+            exprs: BTreeMap::new(),
+            vars: BTreeMap::new(),
             children: Vec::new(),
         }
     }
@@ -1581,8 +1393,18 @@ impl Element {
         self
     }
 
-    pub fn with_name(mut self, name: Option<String>) -> Element {
-        self.name = name;
+    pub fn with_name(mut self, name: impl Into<String>) -> Element {
+        self.name = name.into();
+        self
+    }
+
+    pub fn with_expr(mut self, key: PropKey, expr: Expr) -> Element {
+        self.exprs.insert(key, expr);
+        self
+    }
+
+    pub fn with_var(mut self, name: impl Into<String>, variable: Variable) -> Element {
+        self.vars.insert(name.into(), variable);
         self
     }
 
@@ -1594,8 +1416,17 @@ impl Element {
     pub fn id(&self) -> &ElementId {
         &self.id
     }
-    pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn exprs(&self) -> &BTreeMap<PropKey, Expr> {
+        &self.exprs
+    }
+    pub fn expr(&self, key: PropKey) -> Option<&Expr> {
+        self.exprs.get(&key)
+    }
+    pub fn vars(&self) -> &BTreeMap<String, Variable> {
+        &self.vars
     }
     pub fn placement(&self) -> &Placement {
         &self.placement
@@ -1619,21 +1450,6 @@ impl Element {
         self.tracks.get(&property).map(Vec::as_slice)
     }
 
-    /// Every relation of this element: its placement's, and a pinned path end's.
-    pub fn relations(&self) -> Vec<&Relative> {
-        let mut found = Vec::new();
-        if let Placement::Relative(relative) = &self.placement {
-            found.push(relative);
-        }
-        if let ElementKind::Path(path) = &self.kind
-            && let Some(end) = &path.end
-            && let Placement::Relative(relative) = &end.placement
-        {
-            found.push(relative);
-        }
-        found
-    }
-
     /// This element and everything inside it, parents before children.
     pub fn walk(&self, visit: &mut impl FnMut(&Element)) {
         visit(self);
@@ -1647,23 +1463,21 @@ impl Element {
     }
 
     pub(crate) fn validate_own(&self) -> Result<(), OpError> {
-        if let Some(name) = &self.name
-            && !is_valid_element_name(name)
-        {
-            return Err(OpError::InvalidName(name.clone()));
+        if !is_valid_element_name(&self.name) {
+            return Err(OpError::InvalidName(self.name.clone()));
         }
         if !self.children.is_empty() && !self.kind.can_have_children() {
             return Err(OpError::CannotHaveChildren(self.kind.name().to_string()));
         }
 
-        if self.kind.lays_out() && self.children.iter().any(|c| c.placement.is_relative()) {
-            return Err(OpError::PlacementInStack);
-        }
         if self.kind.lays_out()
-            && self
-                .children
-                .iter()
-                .any(|c| c.tracks.contains_key(&Property::X) || c.tracks.contains_key(&Property::Y))
+            && self.children.iter().any(|c| {
+                c.tracks.contains_key(&Property::X)
+                    || c.tracks.contains_key(&Property::Y)
+                    || [PropKey::X, PropKey::Y, PropKey::Pos]
+                        .iter()
+                        .any(|k| c.exprs.contains_key(k))
+            })
         {
             return Err(OpError::PlacementInStack);
         }
@@ -1688,43 +1502,291 @@ impl Element {
                 self.kind.name().to_string(),
             ));
         }
-        check_own_anchor(&self.kind, &self.placement)?;
-        self.placement.validate()?;
+        self.validate_bindings()?;
         self.transform.validate()?;
         self.kind.validate()
     }
 }
 
-/// Checks that a relation places what an element of this kind has: an open
-/// path's start, or a box's anchor (research R-04).
-pub(crate) fn check_own_anchor(kind: &ElementKind, placement: &Placement) -> Result<(), OpError> {
-    let pinned = matches!(kind, ElementKind::Path(path) if path.is_pinned());
-    // A pinned path's start is its placement, so it cannot be left to its parent.
-    if pinned && matches!(placement, Placement::Auto { .. }) {
-        return Err(OpError::InvalidRelation(
-            "a pinned path's start needs a position".to_string(),
-        ));
+/// What a variable holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VarType {
+    Number,
+    Color,
+    Bool,
+    #[serde(rename = "string")]
+    Str,
+    Point,
+}
+
+impl VarType {
+    pub fn name(self) -> &'static str {
+        match self {
+            VarType::Number => "number",
+            VarType::Color => "color",
+            VarType::Bool => "bool",
+            VarType::Str => "string",
+            VarType::Point => "point",
+        }
     }
-    let Placement::Relative(relative) = placement else {
-        return Ok(());
-    };
-    let open_path = matches!(kind, ElementKind::Path(path) if !path.shape().is_closed());
-    let own = relative.own_anchor;
-    let ok = match own {
-        Anchor::End => false,
-        Anchor::Start => open_path,
-        _ => !pinned,
-    };
-    if ok {
-        return Ok(());
+
+    /// Whether `value` is a value of this type.
+    pub fn accepts(self, value: &Value) -> bool {
+        matches!(
+            (self, value),
+            (VarType::Number, Value::Number(_))
+                | (VarType::Color, Value::Color(_))
+                | (VarType::Bool, Value::Bool(_))
+                | (VarType::Str, Value::Str(_))
+                | (VarType::Point, Value::Point(..))
+        )
     }
-    Err(OpError::InvalidRelation(if pinned {
-        "a pinned path's relation must place its start".to_string()
-    } else if own == Anchor::End {
-        "a relation places a path's start; its end has its own relation".to_string()
-    } else {
-        "only an open path has a start and an end".to_string()
-    }))
+
+    /// The value a new variable of this type starts with.
+    pub fn zero(self) -> Value {
+        match self {
+            VarType::Number => Value::Number(Ratio::ZERO),
+            VarType::Color => Value::Color(ColorRef::Literal(Color::from_rgba8(0, 0, 0, 255))),
+            VarType::Bool => Value::Bool(false),
+            VarType::Str => Value::Str(String::new()),
+            VarType::Point => Value::Point(Coord::ZERO, Coord::ZERO),
+        }
+    }
+}
+
+/// Where a variable gets its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VarValue {
+    Const(Value),
+    Keys(Track),
+    Expr(Expr),
+}
+
+/// A named value on a group or the slide (feature 017).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Variable {
+    pub ty: VarType,
+    pub value: VarValue,
+}
+
+impl Variable {
+    pub fn constant(ty: VarType, value: Value) -> Variable {
+        Variable {
+            ty,
+            value: VarValue::Const(value),
+        }
+    }
+
+    pub(crate) fn validate(&self, order: &track::SegmentOrder<'_>) -> Result<(), OpError> {
+        match &self.value {
+            VarValue::Const(value) if self.ty.accepts(value) => Ok(()),
+            VarValue::Const(_) => Err(OpError::InvalidKey("variable".to_string())),
+            VarValue::Keys(keys) => {
+                let mut previous = None;
+                for key in keys {
+                    let Some(&index) = order.get(&key.seg) else {
+                        return Err(OpError::UnknownSegment(key.seg.to_string()));
+                    };
+                    if !self.ty.accepts(&key.v) {
+                        return Err(OpError::InvalidKey("variable".to_string()));
+                    }
+                    if previous.is_some_and(|p| p >= (index, key.at)) {
+                        return Err(OpError::KeysOutOfOrder("variable".to_string()));
+                    }
+                    previous = Some((index, key.at));
+                }
+                Ok(())
+            }
+            VarValue::Expr(expr) if self.ty.accepts(expr.fallback()) => Ok(()),
+            VarValue::Expr(_) => Err(OpError::InvalidKey("variable".to_string())),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct VariableOut<'a> {
+    #[serde(rename = "type")]
+    ty: VarType,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<&'a Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keys: Option<&'a Track>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expr: Option<&'a Expr>,
+}
+
+#[derive(Deserialize)]
+struct KeyIn {
+    seg: SegmentId,
+    at: u32,
+    v: serde_json::Value,
+    ease: Ease,
+}
+
+#[derive(Deserialize)]
+struct ExprIn {
+    #[serde(rename = "=")]
+    text: String,
+    fallback: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct VariableIn {
+    #[serde(rename = "type")]
+    ty: VarType,
+    #[serde(default)]
+    value: Option<serde_json::Value>,
+    #[serde(default)]
+    keys: Option<Vec<KeyIn>>,
+    #[serde(default)]
+    expr: Option<ExprIn>,
+}
+
+impl VarType {
+    /// Reads a stored value of this type. The type decides what a string means, so a string
+    /// variable can hold `"red"` without it becoming a color.
+    pub fn value_from_json(self, json: serde_json::Value) -> Result<Value, String> {
+        let wrong =
+            |json: &serde_json::Value| format!("a {} variable cannot hold {json}", self.name());
+        match self {
+            VarType::Str => match json {
+                serde_json::Value::String(text) => Ok(Value::Str(text)),
+                other => Err(wrong(&other)),
+            },
+            _ => {
+                let value: Value =
+                    serde_json::from_value(json.clone()).map_err(|_| wrong(&json))?;
+                if self.accepts(&value) {
+                    Ok(value)
+                } else {
+                    Err(wrong(&json))
+                }
+            }
+        }
+    }
+}
+
+impl Serialize for Variable {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut out = VariableOut {
+            ty: self.ty,
+            value: None,
+            keys: None,
+            expr: None,
+        };
+        match &self.value {
+            VarValue::Const(value) => out.value = Some(value),
+            VarValue::Keys(keys) => out.keys = Some(keys),
+            VarValue::Expr(expr) => out.expr = Some(expr),
+        }
+        out.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Variable {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Variable, D::Error> {
+        use serde::de::Error;
+        let file = VariableIn::deserialize(deserializer)?;
+        let ty = file.ty;
+        let value = match (file.value, file.keys, file.expr) {
+            (Some(value), None, None) => {
+                VarValue::Const(ty.value_from_json(value).map_err(D::Error::custom)?)
+            }
+            (None, Some(keys), None) => VarValue::Keys(
+                keys.into_iter()
+                    .map(|key| {
+                        Ok(Key {
+                            seg: key.seg,
+                            at: key.at,
+                            v: ty.value_from_json(key.v).map_err(D::Error::custom)?,
+                            ease: key.ease,
+                        })
+                    })
+                    .collect::<Result<Track, D::Error>>()?,
+            ),
+            (None, None, Some(expr)) => {
+                let fallback = ty
+                    .value_from_json(expr.fallback)
+                    .map_err(D::Error::custom)?;
+                VarValue::Expr(
+                    Expr::parse_for_variable(&expr.text, fallback)
+                        .map_err(|e| D::Error::custom(format!("expression `{}` {e}", expr.text)))?,
+                )
+            }
+            _ => {
+                return Err(D::Error::custom(
+                    "a variable has exactly one of `value`, `keys` or `expr`",
+                ));
+            }
+        };
+        Ok(Variable { ty, value })
+    }
+}
+
+impl Element {
+    /// Checks bindings against what the element is: keys or an expression but never both, each
+    /// key applies to the kind, pairs exclude their halves, and variables sit on groups only.
+    pub(crate) fn validate_bindings(&self) -> Result<(), OpError> {
+        let bad = |message: &str| Err(OpError::InvalidBinding(message.to_string()));
+        for (key, expr) in &self.exprs {
+            if !key.applies_to(&self.kind) {
+                return Err(OpError::PropertyNotOnKind(
+                    key.name().to_string(),
+                    self.kind.name().to_string(),
+                ));
+            }
+            let fits = match key.value_type() {
+                ValueType::Number => matches!(expr.fallback(), Value::Number(_)),
+                ValueType::Color => matches!(expr.fallback(), Value::Color(_)),
+                ValueType::Point => matches!(expr.fallback(), Value::Point(..)),
+            };
+            if !fits {
+                return bad(&format!(
+                    "the fallback of `{}` has the wrong type",
+                    key.name()
+                ));
+            }
+            if key
+                .as_property()
+                .is_some_and(|p| self.tracks.contains_key(&p))
+            {
+                return bad(&format!("`{}` has both keys and an expression", key.name()));
+            }
+        }
+        let bound = |keys: &[PropKey]| keys.iter().any(|k| self.exprs.contains_key(k));
+        let keyed = |props: &[Property]| props.iter().any(|p| self.tracks.contains_key(p));
+        if self.exprs.contains_key(&PropKey::Pos)
+            && (bound(&[PropKey::X, PropKey::Y]) || keyed(&[Property::X, Property::Y]))
+        {
+            return bad("`pos` excludes `x` and `y`");
+        }
+        if self.exprs.contains_key(&PropKey::End)
+            && (bound(&[PropKey::EndX, PropKey::EndY]) || keyed(&[Property::EndX, Property::EndY]))
+        {
+            return bad("`end` excludes `end_x` and `end_y`");
+        }
+        if !self.vars.is_empty() && !matches!(self.kind, ElementKind::Group(_)) {
+            return bad("only groups have variables");
+        }
+        for name in self.vars.keys() {
+            if !is_valid_element_name(name) || self.children.iter().any(|c| &c.name == name) {
+                return Err(OpError::InvalidName(name.clone()));
+            }
+        }
+        match (&self.transform.origin, &self.kind) {
+            (Some(Origin::Start), ElementKind::Path(path)) if !path.shape().is_closed() => {}
+            (Some(Origin::Start), _) => return bad("`start` is the origin of open paths only"),
+            _ => {}
+        }
+        if let ElementKind::Path(path) = &self.kind
+            && path.is_pinned()
+            && matches!(self.placement, Placement::Auto { .. })
+        {
+            return bad("a path with an end needs a position for its start");
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1735,6 +1797,8 @@ pub struct Scene {
     pub(crate) segments: Vec<Segment>,
     /// This scene's own background, or `None` for the project's.
     pub(crate) background: Option<ColorRef>,
+    /// Slide variables: the outermost scope for names.
+    pub(crate) vars: BTreeMap<String, Variable>,
 }
 
 /// The one segment of a scene that has no cues.
@@ -1809,7 +1873,17 @@ impl Scene {
             elements,
             segments: default_segments(),
             background: None,
+            vars: BTreeMap::new(),
         }
+    }
+
+    pub fn with_vars(mut self, vars: BTreeMap<String, Variable>) -> Scene {
+        self.vars = vars;
+        self
+    }
+
+    pub fn vars(&self) -> &BTreeMap<String, Variable> {
+        &self.vars
     }
 
     pub fn with_segments(mut self, segments: Vec<Segment>) -> Scene {
@@ -1852,10 +1926,25 @@ impl Scene {
             .iter()
             .map(|s| s.min_ms.unwrap_or(0))
             .collect();
-        self.walk(&mut |e| {
-            for key in e.tracks.values().flatten() {
+        let mut stretch = |keys: &[Key]| {
+            for key in keys {
                 if let Some(&index) = order.get(&key.seg) {
                     durations[index] = durations[index].max(key.at);
+                }
+            }
+        };
+        for var in self.vars.values() {
+            if let VarValue::Keys(keys) = &var.value {
+                stretch(keys);
+            }
+        }
+        self.walk(&mut |e| {
+            for keys in e.tracks.values() {
+                stretch(keys);
+            }
+            for var in e.vars.values() {
+                if let VarValue::Keys(keys) = &var.value {
+                    stretch(keys);
                 }
             }
         });
@@ -1989,115 +2078,62 @@ impl Scene {
         self.element(outer).is_some_and(|e| e.contains(inner))
     }
 
-    /// Whether `name` is an element ID, or the name of an element other than `except`.
-    pub(crate) fn name_taken(&self, name: &str, except: Option<&ElementId>) -> bool {
-        let mut taken = false;
-        self.walk(&mut |e| {
-            taken |=
-                e.id.as_str() == name || (Some(&e.id) != except && e.name.as_deref() == Some(name));
-        });
-        taken
+    /// The variables of a group, or of the slide when `owner` is `None`.
+    pub(crate) fn vars_mut(
+        &mut self,
+        owner: Option<&ElementId>,
+    ) -> Result<&mut BTreeMap<String, Variable>, OpError> {
+        match owner {
+            None => Ok(&mut self.vars),
+            Some(id) => {
+                let element = self.element_mut(id)?;
+                if matches!(element.kind, ElementKind::Group(_)) {
+                    Ok(&mut element.vars)
+                } else {
+                    Err(OpError::InvalidBinding("only groups have variables".into()))
+                }
+            }
+        }
     }
 
-    /// Checks that every relation has a target and that relations form no cycle.
-    pub(crate) fn validate_relations(&self) -> Result<(), OpError> {
-        let mut any_relation = false;
-        let mut missing = None;
-        let mut not_arrow = None;
-        let mut needs_size = None;
-        self.walk(&mut |e| {
-            for relative in e.relations() {
-                any_relation = true;
-                let Some(id) = relative.reference.element_id() else {
-                    continue;
-                };
-                match self.element(id) {
-                    None => missing = Some(id.clone()),
-                    Some(target) => {
-                        let arrow_point = matches!(relative.anchor, Anchor::Start | Anchor::End);
-                        let open_path = matches!(
-                            &target.kind,
-                            ElementKind::Path(path) if !path.shape().is_closed()
-                        );
-                        if arrow_point && !open_path {
-                            not_arrow = Some(id.clone());
-                        }
-                        // A group without a fixed size is made from its children, so none of
-                        // them can be placed relative to it.
-                        let not_sized = matches!(
-                            &target.kind,
-                            ElementKind::Group(group) if group.w.is_none() || group.h.is_none()
-                        );
-                        if not_sized && id != &e.id && target.contains(&e.id) {
-                            needs_size = Some(id.clone());
-                        }
-                    }
-                }
-            }
-        });
-        // A relative length along a row or column needs that run to have a fixed length: the run
-        // is measured by adding its children up (FR-021a).
-        self.walk(&mut |e| {
-            let ElementKind::Group(group) = &e.kind else {
-                return;
-            };
-            let Some(direction) = group.direction else {
-                return;
-            };
-            let row = direction == Direction::Row;
-            if (if row { group.w } else { group.h }).is_some() {
-                return;
-            }
-            let along = |kind: &ElementKind| -> Option<Length> {
-                match kind {
-                    ElementKind::Rect(r) => Some(if row { r.w } else { r.h }),
-                    ElementKind::Ellipse(el) => Some(if row { el.w } else { el.h }),
-                    ElementKind::Image(image) => {
-                        if row {
-                            image.w
-                        } else {
-                            image.h
-                        }
-                    }
-                    ElementKind::Group(g) => {
-                        if row {
-                            g.w
-                        } else {
-                            g.h
-                        }
-                    }
-                    _ => None,
-                }
-            };
-            if e.children
+    /// Checks that no variable of a scope shares a name with one of its children.
+    pub(crate) fn validate_scope_names(&self, owner: Option<&ElementId>) -> Result<(), OpError> {
+        let (siblings, vars) = match owner.and_then(|id| self.element(id)) {
+            Some(group) => (&group.children, &group.vars),
+            None => (&self.elements, &self.vars),
+        };
+        check_sibling_names(siblings, vars)
+    }
+
+    /// Whether a sibling of `parent`'s children (or a top-level element) other than `except`
+    /// is already called `name`, or a variable of that scope is.
+    pub(crate) fn name_taken(
+        &self,
+        parent: Option<&ElementId>,
+        name: &str,
+        except: Option<&ElementId>,
+    ) -> bool {
+        let (siblings, vars) = match parent.and_then(|id| self.element(id)) {
+            Some(group) => (&group.children, &group.vars),
+            None => (&self.elements, &self.vars),
+        };
+        vars.contains_key(name)
+            || siblings
                 .iter()
-                .any(|c| along(&c.kind).is_some_and(Length::is_relative))
-            {
-                needs_size = Some(e.id.clone());
-            }
-        });
-        if let Some(id) = needs_size {
-            return Err(OpError::NeedsFixedSize(id.to_string()));
-        }
-        if let Some(id) = missing {
-            return Err(OpError::UnknownElement(id.to_string()));
-        }
-        if let Some(id) = not_arrow {
-            return Err(OpError::InvalidRelation(format!(
-                "{id} is not an open path, so it has no start or end"
-            )));
-        }
-        if !any_relation {
+                .any(|e| e.name == name && Some(&e.id) != except)
+    }
+
+    /// Checks that the expressions form no cycle. A scene without expressions or variables
+    /// has nothing to check.
+    pub(crate) fn validate_relations(&self) -> Result<(), OpError> {
+        let mut any = !self.vars.is_empty();
+        self.walk(&mut |e| any |= !e.exprs.is_empty() || !e.vars.is_empty());
+        if !any {
             return Ok(());
         }
         match eval::find_cycle(self) {
             None => Ok(()),
-            Some(path) => Err(OpError::ReferenceCycle(
-                path.iter()
-                    .map(ElementId::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            )),
+            Some(path) => Err(OpError::ReferenceCycle(path)),
         }
     }
 
@@ -2158,11 +2194,17 @@ impl Scene {
 
     /// Checks everything a scene must satisfy, independent of the project.
     pub fn validate(&self) -> Result<(), OpError> {
+        self.validate_structure()?;
+        self.validate_relations()
+    }
+
+    /// Everything except the check for cycles among expressions. A file with a cycle still
+    /// loads: the cycle is a diagnostic and the fallbacks are used (FR-041).
+    pub fn validate_structure(&self) -> Result<(), OpError> {
         if !is_valid_scene_name(&self.name) {
             return Err(OpError::InvalidName(self.name.clone()));
         }
         let mut seen = HashSet::new();
-        let mut names = Vec::new();
         let mut problem = Ok(());
         self.walk(&mut |e| {
             if problem.is_err() {
@@ -2172,20 +2214,43 @@ impl Scene {
             if problem.is_ok() && !seen.insert(e.id.as_str().to_string()) {
                 problem = Err(OpError::NameCollision(e.id.to_string()));
             }
-            if let Some(name) = &e.name {
-                names.push(name.clone());
+            if problem.is_ok() {
+                problem = check_sibling_names(&e.children, &e.vars);
             }
         });
         problem?;
+        check_sibling_names(&self.elements, &self.vars)?;
         self.validate_segments()?;
         self.validate_timing()?;
-        for name in names {
-            if !seen.insert(name.clone()) {
-                return Err(OpError::NameCollision(name));
-            }
+        let order = self.segment_order();
+        for variable in self.vars.values() {
+            variable.validate(&order)?;
         }
-        self.validate_relations()
+        let mut problem = Ok(());
+        self.walk(&mut |e| {
+            for variable in e.vars.values() {
+                if problem.is_ok() {
+                    problem = variable.validate(&order);
+                }
+            }
+        });
+        problem?;
+        Ok(())
     }
+}
+
+/// Names among siblings, and against the variables of the same scope, must be unique.
+fn check_sibling_names(
+    siblings: &[Element],
+    vars: &BTreeMap<String, Variable>,
+) -> Result<(), OpError> {
+    let mut names = HashSet::new();
+    for sibling in siblings {
+        if !names.insert(sibling.name.as_str()) || vars.contains_key(&sibling.name) {
+            return Err(OpError::NameCollision(sibling.name.clone()));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2195,7 +2260,8 @@ pub struct Document {
 }
 
 impl Document {
-    /// Builds a document, checking every rule the op layer maintains.
+    /// Builds a document, checking every rule the op layer maintains except the one against
+    /// cycles among expressions, which a loaded file may break (FR-041).
     pub fn new(settings: Settings, scenes: Vec<Scene>) -> Result<Document, OpError> {
         if scenes.is_empty() {
             return Err(OpError::LastScene);
@@ -2203,7 +2269,7 @@ impl Document {
         let mut ids = HashSet::new();
         let mut names = HashSet::new();
         for scene in &scenes {
-            scene.validate()?;
+            scene.validate_structure()?;
             if !ids.insert(scene.id.clone()) {
                 return Err(OpError::DuplicateScene(scene.id.to_string()));
             }

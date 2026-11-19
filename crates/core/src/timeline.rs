@@ -4,15 +4,14 @@ use crate::color::Color;
 use crate::coord::{Coord, Ratio};
 use crate::eval::ResolvedScene;
 use crate::ids::{ElementId, SegmentId};
-use crate::markup;
 use crate::model::{
-    Defaults, Element, ElementKind, Ellipse, Length, Lifetime, Part, Path, Placement, Rect,
-    Reference, Scene, Segment, Stroke, Transform,
+    Defaults, Element, ElementKind, Ellipse, Lifetime, Path, Placement, Rect, Scene, Segment,
+    Stroke, Transform,
 };
 use crate::op::{Op, OpError, apply_element_op};
 use crate::shape::Shape;
 use crate::track::{Ease, Key, Property, Track, Value, sample};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// How the editor divides a second. Keyframe edits made in the timeline land on whole frames.
@@ -25,103 +24,6 @@ pub fn round_to_frame(ms: f64) -> u32 {
     }
     let frame = (ms * FRAMES_PER_SECOND / 1000.0).round();
     (frame * 1000.0 / FRAMES_PER_SECOND).round() as u32
-}
-
-fn tag_names(kind: &ElementKind) -> HashSet<String> {
-    let parsed = match kind {
-        ElementKind::Text(text) => markup::parse_text(text.markup()),
-        ElementKind::Code(code) => markup::parse_code(code.source()),
-        _ => return HashSet::new(),
-    };
-    parsed
-        .map(|p| p.tags.into_iter().map(|t| t.name).collect())
-        .unwrap_or_default()
-}
-
-/// The ops that store a held position on every relation to a tag that changing
-/// `id` to `new_kind` would remove, so those elements stay where they are.
-pub fn hold_lost_tags(
-    scene: &Scene,
-    resolved: &ResolvedScene,
-    id: &ElementId,
-    new_kind: &ElementKind,
-) -> Vec<Op> {
-    let Some(element) = scene.element(id) else {
-        return Vec::new();
-    };
-    let kept = tag_names(new_kind);
-    let lost: HashSet<String> = tag_names(element.kind())
-        .into_iter()
-        .filter(|t| !kept.contains(t))
-        .collect();
-    if lost.is_empty() {
-        return Vec::new();
-    }
-    let mut ops = Vec::new();
-    scene.walk(&mut |e| {
-        if let ElementKind::Path(arrow) = e.kind()
-            && let Some(path_end) = arrow.end()
-            && let Placement::Relative(relative) = &path_end.placement
-            && let Reference::Element {
-                id: target,
-                part: Some(Part::Tag(tag)),
-            } = &relative.reference
-            && target == id
-            && lost.contains(tag)
-            && let Some(current) = resolved.get(e.id())
-            && let crate::eval::ResolvedKind::Path {
-                ends: Some(ends), ..
-            } = &current.kind
-        {
-            let (wx, wy) = current.transform.apply(ends.end.0, ends.end.1);
-            let (px, py) = resolved
-                .parent_transform(current)
-                .inverse()
-                .map_or((wx, wy), |i| i.apply(wx, wy));
-            if let (Ok(x), Ok(y)) = (Coord::from_f64(px), Coord::from_f64(py)) {
-                let mut held = arrow.clone();
-                if let Some(end) = &mut held.end
-                    && let Placement::Relative(r) = &mut end.placement
-                {
-                    r.held = Some((x, y));
-                }
-                ops.push(Op::SetElementKind {
-                    scene: scene.id().clone(),
-                    id: e.id().clone(),
-                    kind: ElementKind::Path(held),
-                });
-            }
-        }
-        let Placement::Relative(relative) = e.placement() else {
-            return;
-        };
-        let Reference::Element {
-            id: target,
-            part: Some(Part::Tag(tag)),
-        } = &relative.reference
-        else {
-            return;
-        };
-        if target != id || !lost.contains(tag) {
-            return;
-        }
-        let Some(current) = resolved.get(e.id()) else {
-            return;
-        };
-        if let (Ok(x), Ok(y)) = (
-            Coord::from_f64(current.local.x),
-            Coord::from_f64(current.local.y),
-        ) {
-            let mut held = relative.clone();
-            held.held = Some((x, y));
-            ops.push(Op::SetPlacement {
-                scene: scene.id().clone(),
-                id: e.id().clone(),
-                placement: Placement::Relative(held),
-            });
-        }
-    });
-    ops
 }
 
 /// What adding a cue changes.
@@ -389,12 +291,11 @@ fn number(value: f64) -> Value {
 }
 
 /// A property's value when it has no keys. For a position, the numbers the
-/// placement stores: `x` and `y`, or a relation's offset.
+/// placement stores: `x` and `y`.
 pub fn static_value(element: &Element, property: Property) -> Value {
     let transform = element.transform();
     let placement = match element.placement() {
         Placement::Absolute { x, y } => (*x, *y),
-        Placement::Relative(relative) => (relative.dx, relative.dy),
         Placement::Auto { .. } => (Coord::ZERO, Coord::ZERO),
     };
     let transparent = Value::Color(Color::from_rgba8(0, 0, 0, 0).into());
@@ -430,7 +331,7 @@ pub fn static_value(element: &Element, property: Property) -> Value {
             } else {
                 group.h()
             };
-            number(length.and_then(Length::px).map_or(0.0, Coord::to_f64))
+            number(length.map_or(0.0, Coord::to_f64))
         }
         Property::AlignX | Property::AlignY => {
             let ElementKind::Group(group) = element.kind() else {
@@ -446,12 +347,14 @@ pub fn static_value(element: &Element, property: Property) -> Value {
             let Some(end) = path.end() else {
                 return number(0.0);
             };
-            let (x, y) = match &end.placement {
-                Placement::Absolute { x, y } => (*x, *y),
-                Placement::Relative(relative) => (relative.dx, relative.dy),
-                Placement::Auto { .. } => (Coord::ZERO, Coord::ZERO),
-            };
-            number(if property == Property::EndX { x } else { y }.to_f64())
+            number(
+                if property == Property::EndX {
+                    end.x
+                } else {
+                    end.y
+                }
+                .to_f64(),
+            )
         }
     }
 }
@@ -475,7 +378,7 @@ fn coord_of(value: &Value) -> Result<Coord, OpError> {
     Coord::from_f64(number).map_err(|_| OpError::InvalidGeometry)
 }
 
-fn static_op(
+pub(crate) fn static_op(
     scene: &Scene,
     element: &Element,
     property: Property,
@@ -514,7 +417,7 @@ fn static_op(
             let ElementKind::Group(group) = element.kind() else {
                 return not_on_kind(element.kind());
             };
-            let size = Some(Length::Px(coord_of(&value)?));
+            let size = Some(coord_of(&value)?);
             let (w, h) = if property == Property::W {
                 (size, group.h())
             } else {
@@ -559,21 +462,7 @@ fn static_op(
             let Some(end) = &mut arrow.end else {
                 return not_on_kind(element.kind());
             };
-            match &mut end.placement {
-                Placement::Absolute { x, y } => *(if is_x { x } else { y }) = number,
-                Placement::Auto { .. } => {
-                    return Err(OpError::InvalidRelation(
-                        "a path's end needs a position".to_string(),
-                    ));
-                }
-                Placement::Relative(relative) => {
-                    *(if is_x {
-                        &mut relative.dx
-                    } else {
-                        &mut relative.dy
-                    }) = number;
-                }
-            }
+            *(if is_x { &mut end.x } else { &mut end.y }) = number;
             set_kind(ElementKind::Path(arrow))
         }
         Property::X | Property::Y => {
@@ -585,14 +474,6 @@ fn static_op(
                     } else {
                         Placement::at(x, number)
                     }
-                }
-                Placement::Relative(mut relative) => {
-                    if property == Property::X {
-                        relative.dx = number;
-                    } else {
-                        relative.dy = number;
-                    }
-                    Placement::Relative(relative)
                 }
                 Placement::Auto { .. } => {
                     if property == Property::X {
@@ -763,7 +644,7 @@ pub fn edit_properties(
     let mut base = scene.clone();
     for (id, property, _) in edits {
         // A group's size can be keyed only in pixels: an unsized axis is first fixed at its size
-        // now, and a relative size cannot be animated (R-08).
+        // now.
         if !matches!(property, Property::W | Property::H) {
             continue;
         }
@@ -775,19 +656,13 @@ pub fn edit_properties(
         } else {
             group.h()
         };
-        if length.is_some_and(Length::is_relative) {
-            return Err(OpError::InvalidRelation(format!(
-                "{id} has a relative {}, which cannot be animated",
-                property.name()
-            )));
-        }
         if length.is_some() {
             continue;
         }
         let Some(shown) = context.resolved.and_then(|r| r.get(id)) else {
             continue;
         };
-        let now = |value: f64| Coord::from_f64(value).map(Length::Px).ok();
+        let now = |value: f64| Coord::from_f64(value).ok();
         let (w, h) = if *property == Property::W {
             (now(shown.local_bounds.w), group.h())
         } else {
@@ -1109,7 +984,7 @@ pub fn set_fade(
     defaults: &Defaults,
 ) -> Result<Vec<Op>, OpError> {
     if fade_state(scene, element, side) == FadeState::Custom {
-        return Err(OpError::InvalidRelation(
+        return Err(OpError::InvalidBinding(
             "opacity is animated otherwise; edit its keys".to_string(),
         ));
     }
@@ -1367,7 +1242,7 @@ pub fn unpin(
         .iter()
         .any(|p| element.tracks().contains_key(p))
     {
-        return Err(OpError::InvalidRelation(
+        return Err(OpError::InvalidBinding(
             "remove the path's shape and end keys before unpinning it".to_string(),
         ));
     }
@@ -1435,9 +1310,9 @@ pub fn move_pinned_nodes(
     let ElementKind::Path(path) = element.kind() else {
         return Err(OpError::InvalidGeometry);
     };
-    let Some(path_end) = path.end() else {
+    if path.end().is_none() {
         return Err(OpError::InvalidGeometry);
-    };
+    }
     if [
         Property::Shape,
         Property::EndX,
@@ -1448,7 +1323,7 @@ pub fn move_pinned_nodes(
     .iter()
     .any(|p| element.tracks().contains_key(p))
     {
-        return Err(OpError::InvalidRelation(
+        return Err(OpError::InvalidBinding(
             "an animated path's ends move with `start` and `end`".to_string(),
         ));
     }
@@ -1487,42 +1362,18 @@ pub fn move_pinned_nodes(
         // The origin moves with the start, in the parent's coordinates.
         let (ox, oy) = to_parent.apply(old_start.x, old_start.y);
         let (nx, ny) = to_parent.apply(new_start.x, new_start.y);
-        // An attached start keeps its relation and changes only its offset.
-        let placement = match element.placement() {
-            Placement::Relative(relative) => Placement::Relative(crate::model::Relative {
-                dx: coord(relative.dx.to_f64() + nx - ox)?,
-                dy: coord(relative.dy.to_f64() + ny - oy)?,
-                ..relative.clone()
-            }),
-            _ => Placement::at(
-                coord(current.local.x + nx - ox)?,
-                coord(current.local.y + ny - oy)?,
-            ),
-        };
         ops.push(Op::SetPlacement {
             scene: scene.id().clone(),
             id: element.id().clone(),
-            placement,
+            placement: Placement::at(
+                coord(current.local.x + nx - ox)?,
+                coord(current.local.y + ny - oy)?,
+            ),
         });
     }
     if moved(new_end, old_end) {
         let (x, y) = to_parent.apply(new_end.x, new_end.y);
-        // An attached end, likewise.
-        let placement = match &path_end.placement {
-            Placement::Relative(relative) => {
-                let (ox, oy) = to_parent.apply(old_end.x, old_end.y);
-                Placement::Relative(crate::model::Relative {
-                    dx: coord(relative.dx.to_f64() + x - ox)?,
-                    dy: coord(relative.dy.to_f64() + y - oy)?,
-                    ..relative.clone()
-                })
-            }
-            _ => Placement::at(coord(x)?, coord(y)?),
-        };
-        changed.set_end(Some(crate::path_end::PathEnd {
-            placement,
-            gap: path_end.gap,
-        }));
+        changed.set_end(Some(crate::path_end::PathEnd::at(coord(x)?, coord(y)?)));
     }
     let frame = crate::path_end::stored_frame(
         (point(&stored.nodes()[0]), point(&stored.nodes()[last])),

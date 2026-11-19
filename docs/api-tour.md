@@ -71,11 +71,11 @@ Anchors place one element relative to another, and keep it there:
 ```ff2
 box = Rect(x=300, y=360, w=420, h=260)
 label = Text("<text size='44'>stays to the right</text>")
-label.left = box.right + (30, 0)
+label.left = box.ref.right + 30
 box.move(200, -100)
 ```
 
-Reference: [Anchor](reference/anchor.md), [Relations guide](guides/relations.md).
+Reference: [Anchor](reference/anchor.md), [Expressions guide](guides/expressions.md).
 
 ## Layout commands
 

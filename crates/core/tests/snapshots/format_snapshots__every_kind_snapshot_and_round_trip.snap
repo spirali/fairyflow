@@ -3,11 +3,12 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "abc",
   "elements": [
     {
       "id": "ellipse1",
+      "name": "ellipse1",
       "kind": "ellipse",
       "x": 10,
       "y": 20,
@@ -17,6 +18,7 @@ expression: text
     },
     {
       "id": "line1",
+      "name": "line1",
       "kind": "path",
       "x": 0,
       "y": 0,
@@ -40,6 +42,7 @@ expression: text
     },
     {
       "id": "text1",
+      "name": "text1",
       "kind": "text",
       "x": 100,
       "y": 80,
@@ -52,6 +55,7 @@ expression: text
     },
     {
       "id": "code1",
+      "name": "code1",
       "kind": "code",
       "x": 100,
       "y": 200,
@@ -66,6 +70,7 @@ expression: text
     },
     {
       "id": "img1",
+      "name": "img1",
       "kind": "image",
       "x": 0,
       "y": 0,
@@ -74,6 +79,7 @@ expression: text
     },
     {
       "id": "group1",
+      "name": "group1",
       "kind": "group",
       "x": 0,
       "y": 0,
@@ -84,6 +90,7 @@ expression: text
       "children": [
         {
           "id": "rect1",
+          "name": "rect1",
           "kind": "rect",
           "x": 1,
           "y": 2,
@@ -96,6 +103,7 @@ expression: text
     },
     {
       "id": "column1",
+      "name": "column1",
       "kind": "group",
       "x": 100,
       "y": 100,

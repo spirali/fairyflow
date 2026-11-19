@@ -29,17 +29,12 @@ test("align top and distribute horizontally, one undo step each", async ({ page 
   await editor.stop();
 });
 
-test("center on slide with and without keeping relations", async ({ page }) => {
+test("center on slide moves the selection together", async ({ page }) => {
   const editor = await start(page);
   await three(page);
   await strip(page).getByTestId("strip-keep").uncheck();
   await strip(page).getByTestId("strip-center_on_slide").click();
   await expectEcho(page, 'scene.pick("rect1", "rect2", "rect3").center_on_slide()');
-  await expect(await value(page, "a.offset")).toHaveText("None");
-  await strip(page).getByTestId("strip-keep").check();
-  await strip(page).getByTestId("strip-center_on_slide").click();
-  await expectEcho(page, 'scene.pick("rect1", "rect2", "rect3").center_on_slide(keep=True)');
-  await expect(await value(page, "a.offset is not None")).toHaveText("True");
   await editor.stop();
 });
 

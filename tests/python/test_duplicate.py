@@ -61,26 +61,15 @@ def test_a_copy_in_a_column_takes_the_next_slot(console):
     assert console.value("len(col.children)") == "3"
 
 
-def test_a_copy_does_not_take_the_name_and_says_nothing_about_it(console):
+def test_a_copy_of_a_chosen_name_gets_the_next_free_one_and_says_so(console):
     console.ok("a = Rect(0, 0, 10, 10, name='title')")
     lines = console.ok("c = a.duplicate()")
-    assert console.value("c.name") == "None"
+    assert console.value("c.name") == "'title_2'"
     assert console.value("a.name") == "'title'"
-    assert not any(line["kind"] == "output" for line in lines)
-
-
-def test_relations_among_the_duplicated_elements_follow_the_copies(console):
-    console.ok("box = Rect(0, 0, 100, 50)")
-    console.ok("note = Text('hi'); note.left = box.right + (10, 0)")
-    console.ok("both = Collection([box, note]).duplicate()")
-    console.ok("both[0].move(0, 300)")
-    # The copied note still sits right of the copied box, not of the original.
-    assert console.value("round(both[1].left.x - both[0].right.x)") == "10"
-    assert console.value("round(note.left.x - box.right.x)") == "10"
-    # Duplicating the note alone keeps it attached to the box.
-    console.ok("alone = note.duplicate()")
-    console.ok("box.move(0, 100)")
-    assert console.value("round(alone.left.x - box.right.x)") == "10"
+    # The copy's name was taken, so the report says what it became.
+    assert [line["text"] for line in lines if line["kind"] == "output"] == [
+        'name "title" became "title_2" (taken)'
+    ]
 
 
 def test_the_drawings_argument_is_checked_and_nothing_changes(console):

@@ -152,54 +152,6 @@ fn a_column_cannot_be_dropped_into_itself_or_its_child() {
     assert_eq!(command(&mut s), None);
 }
 
-#[test]
-fn a_related_element_joining_shows_the_relation_notice() {
-    let (_dir, mut s) = project();
-    column(&mut s);
-    draw(&mut s, 600.0, 600.0);
-    draw(&mut s, 900.0, 600.0);
-    // rect2 placed relative to rect1.
-    let scene = s.current_scene().clone();
-    let element = s
-        .document()
-        .scene(&scene)
-        .unwrap()
-        .element(&ff2_core::ElementId::parse("rect2").unwrap())
-        .unwrap()
-        .clone();
-    let relation = ff2_core::Placement::Relative(ff2_core::Relative {
-        own_anchor: ff2_core::Anchor::TopLeft,
-        reference: ff2_core::Reference::Element {
-            id: ff2_core::ElementId::parse("rect1").unwrap(),
-            part: None,
-        },
-        anchor: ff2_core::Anchor::TopRight,
-        dx: ff2_core::Coord::from_pixels(200),
-        dy: ff2_core::Coord::ZERO,
-        held: None,
-    });
-    let _ = element;
-    s.commit_for_tests(vec![ff2_core::Op::SetPlacement {
-        scene,
-        id: ff2_core::ElementId::parse("rect2").unwrap(),
-        placement: relation,
-    }])
-    .unwrap();
-    select(&mut s, &["rect2"]);
-    drag_to(&mut s, (950.0, 650.0), (150.0, 145.0), false);
-    assert!(command(&mut s).is_some());
-    finish_ok(&mut s);
-    let notices: Vec<String> = s
-        .take_outbound()
-        .into_iter()
-        .filter_map(|m| match m {
-            ServerMessage::Notice { text, action, .. } if action.is_some() => Some(text),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(notices, ["relation removed"]);
-}
-
 fn finish_ok(s: &mut Session) {
     s.console_reply(ConsoleReply::Result(Box::new(
         ff2_server::console::CommandResult {

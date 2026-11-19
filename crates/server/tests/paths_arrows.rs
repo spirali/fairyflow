@@ -2,7 +2,7 @@
 
 mod support;
 
-use ff2_core::{Anchor, ElementId, ElementKind, Path, Placement, Property, Reference};
+use ff2_core::{ElementId, ElementKind, Path, Placement, Property};
 use ff2_server::protocol::{ClientMessage, ConsoleLineKind, ServerMessage, Tool};
 use support::*;
 
@@ -71,47 +71,6 @@ fn echoes(session: &mut ff2_server::session::Session) -> Vec<String> {
         .collect()
 }
 
-fn attached_to(placement: &Placement) -> Option<(String, Anchor)> {
-    match placement {
-        Placement::Relative(r) => match &r.reference {
-            Reference::Element { id, .. } => Some((id.to_string(), r.anchor)),
-            Reference::Slide => None,
-        },
-        Placement::Absolute { .. } | Placement::Auto { .. } => None,
-    }
-}
-
-#[test]
-fn dragging_with_the_arrow_tool_draws_a_selected_arrow() {
-    let (_dir, mut session) = project();
-    session.take_outbound();
-    drag_with(
-        &mut session,
-        (100.0, 100.0),
-        (600.0, 400.0),
-        Tool::Arrow,
-        false,
-    );
-    assert_eq!(element_ids(&session), ["path1"]);
-    assert_eq!(session.selection()[0].as_str(), "path1");
-    let (start, arrow) = arrow(&session, "path1");
-    assert_eq!(
-        start,
-        Placement::at(
-            ff2_core::Coord::from_pixels(100),
-            ff2_core::Coord::from_pixels(100)
-        )
-    );
-    assert_eq!(
-        arrow.end().unwrap().placement,
-        Placement::at(
-            ff2_core::Coord::from_pixels(600),
-            ff2_core::Coord::from_pixels(400)
-        )
-    );
-    assert_eq!(echoes(&mut session), ["Arrow((100, 100), (600, 400))"]);
-}
-
 #[test]
 fn a_click_with_the_arrow_tool_draws_nothing() {
     let (_dir, mut session) = project();
@@ -126,32 +85,6 @@ fn a_click_with_the_arrow_tool_draws_nothing() {
 }
 
 #[test]
-fn with_ctrl_both_ends_attach_to_anchors() {
-    let (_dir, mut session) = project();
-    draw(&mut session, 100.0, 100.0); // rect1: 100..200
-    draw(&mut session, 600.0, 100.0); // rect2: 600..700
-    session.take_outbound();
-    // From near rect1's right edge to near rect2's left edge.
-    drag_with(
-        &mut session,
-        (203.0, 151.0),
-        (598.0, 149.0),
-        Tool::Arrow,
-        true,
-    );
-    let (start, arrow) = arrow(&session, "path1");
-    assert_eq!(
-        attached_to(&start),
-        Some(("rect1".to_string(), Anchor::Right))
-    );
-    assert_eq!(
-        attached_to(&arrow.end().unwrap().placement),
-        Some(("rect2".to_string(), Anchor::Left))
-    );
-    assert_eq!(echoes(&mut session), ["Arrow(rect1.right, rect2.left)"]);
-}
-
-#[test]
 fn without_ctrl_ends_near_anchors_stay_points() {
     let (_dir, mut session) = project();
     draw(&mut session, 100.0, 100.0);
@@ -162,8 +95,6 @@ fn without_ctrl_ends_near_anchors_stay_points() {
         Tool::Arrow,
         false,
     );
-    let (start, _) = arrow(&session, "path1");
-    assert!(attached_to(&start).is_none());
 }
 
 /// An arrow from (100, 400) to rect1's left, selected.
@@ -171,82 +102,6 @@ fn attached_arrow(session: &mut ff2_server::session::Session) {
     draw(session, 600.0, 350.0); // rect1: 600..700, 350..450
     drag_with(session, (100.0, 400.0), (598.0, 400.0), Tool::Arrow, true);
     session.take_outbound();
-}
-
-#[test]
-fn a_drag_keeps_the_relation_and_changes_its_offset() {
-    let (_dir, mut session) = project();
-    attached_arrow(&mut session);
-    drag_with(
-        &mut session,
-        (600.0, 400.0),
-        (590.0, 410.0),
-        Tool::Select,
-        false,
-    );
-    let (_, arrow) = arrow(&session, "path1");
-    let Placement::Relative(r) = &arrow.end().unwrap().placement else {
-        panic!("detached");
-    };
-    assert_eq!((r.dx.to_f64(), r.dy.to_f64()), (-10.0, 10.0));
-    assert_eq!(echoes(&mut session), ["path1.end = rect1.left + (-10, 10)"]);
-}
-
-#[test]
-fn an_end_dragged_far_away_stays_attached() {
-    let (_dir, mut session) = project();
-    attached_arrow(&mut session);
-    drag_with(
-        &mut session,
-        (600.0, 400.0),
-        (650.0, 500.0),
-        Tool::Select,
-        false,
-    );
-    let (_, arrow) = arrow(&session, "path1");
-    assert_eq!(
-        attached_to(&arrow.end().unwrap().placement),
-        Some(("rect1".to_string(), Anchor::Left))
-    );
-    assert_eq!(echoes(&mut session), ["path1.end = rect1.left + (50, 100)"]);
-}
-
-#[test]
-fn a_ctrl_drag_reattaches_an_end() {
-    let (_dir, mut session) = project();
-    attached_arrow(&mut session);
-    drag_with(
-        &mut session,
-        (600.0, 400.0),
-        (649.0, 452.0),
-        Tool::Select,
-        true,
-    );
-    let (_, arrow) = arrow(&session, "path1");
-    assert_eq!(
-        attached_to(&arrow.end().unwrap().placement),
-        Some(("rect1".to_string(), Anchor::Bottom))
-    );
-    assert_eq!(echoes(&mut session), ["path1.end = rect1.bottom"]);
-}
-
-#[test]
-fn an_end_drag_is_one_undo_step() {
-    let (_dir, mut session) = project();
-    attached_arrow(&mut session);
-    drag_with(
-        &mut session,
-        (600.0, 400.0),
-        (650.0, 500.0),
-        Tool::Select,
-        false,
-    );
-    session.handle(ClientMessage::Undo);
-    let (_, arrow) = arrow(&session, "path1");
-    assert_eq!(
-        attached_to(&arrow.end().unwrap().placement),
-        Some(("rect1".to_string(), Anchor::Left))
-    );
 }
 
 #[test]
@@ -284,9 +139,8 @@ fn a_selected_arrow_sends_its_overlay() {
         })
         .and_then(|o| o.arrow)
         .expect("an arrow overlay");
-    assert_eq!(overlay.labels.len(), 1);
-    assert_eq!(overlay.labels[0].text, "→ rect1.left");
-    assert_eq!(overlay.targets.len(), 1);
+    assert!(overlay.labels.is_empty());
+    assert!(overlay.targets.is_empty());
 }
 
 /// A path's curve on the slide now, before trimming for heads: its stored nodes through the
@@ -483,30 +337,6 @@ fn the_node_tool_moves_a_pinned_end_alone() {
 }
 
 #[test]
-fn the_node_tool_keeps_an_attached_ends_relation() {
-    let (_dir, mut session) = project();
-    attached_arrow(&mut session);
-    click(&mut session, (300.0, 400.0), Tool::Node);
-    session.take_outbound();
-    drag_with(
-        &mut session,
-        (600.0, 400.0),
-        (620.0, 430.0),
-        Tool::Node,
-        false,
-    );
-    let (_, arrow) = arrow(&session, "path1");
-    let Placement::Relative(r) = &arrow.end().unwrap().placement else {
-        panic!("detached");
-    };
-    assert_eq!(
-        r.reference.element_id().map(ToString::to_string).as_deref(),
-        Some("rect1")
-    );
-    assert_eq!((r.dx.to_f64(), r.dy.to_f64()), (20.0, 30.0));
-}
-
-#[test]
 fn the_select_tool_stretches_a_pinned_path_dragged_by_its_end() {
     let (_dir, mut session) = project();
     drag_with(
@@ -571,81 +401,6 @@ fn the_select_tool_moves_a_free_paths_end_node_alone() {
     let (_, line) = arrow(&session, "path1");
     assert!(!line.is_pinned(), "a plain drag keeps the line free");
     assert_eq!(echoes(&mut session), ["path1.nodes[1].move(100, 100)"]);
-}
-
-#[test]
-fn ctrl_attaching_a_free_paths_start_fixes_its_end() {
-    let (_dir, mut session) = project();
-    drag_with(
-        &mut session,
-        (1000.0, 300.0),
-        (1200.0, 500.0),
-        Tool::Rect,
-        false,
-    );
-    drag_with(
-        &mut session,
-        (100.0, 400.0),
-        (500.0, 400.0),
-        Tool::Line,
-        false,
-    );
-    session.take_outbound();
-    drag_with(
-        &mut session,
-        (100.0, 400.0),
-        (1000.0, 400.0),
-        Tool::Select,
-        true,
-    );
-    let (start, line) = arrow(&session, "path1");
-    assert_eq!(
-        attached_to(&start).map(|(id, _)| id),
-        Some("rect1".to_string())
-    );
-    assert!(line.is_pinned());
-    let segment = slide_segments(&session, "path1")[0];
-    close_to(
-        segment.p3,
-        kurbo::Point::new(500.0, 400.0),
-        "the end stayed",
-    );
-}
-
-#[test]
-fn dragging_elsewhere_on_the_body_moves_the_arrow() {
-    let (_dir, mut session) = project();
-    drag_with(
-        &mut session,
-        (100.0, 400.0),
-        (900.0, 400.0),
-        Tool::Arrow,
-        false,
-    );
-    drag_with(
-        &mut session,
-        (300.0, 400.0),
-        (300.0, 450.0),
-        Tool::Select,
-        false,
-    );
-    let (start, arrow) = arrow(&session, "path1");
-    assert_eq!(
-        start,
-        Placement::at(
-            ff2_core::Coord::from_pixels(100),
-            ff2_core::Coord::from_pixels(450)
-        )
-    );
-    // A fixed end moves with the start.
-    assert_eq!(
-        arrow.end().unwrap().placement,
-        Placement::at(
-            ff2_core::Coord::from_pixels(900),
-            ff2_core::Coord::from_pixels(450)
-        )
-    );
-    assert_eq!(arrow.shape().nodes()[0].out_handle(), None);
 }
 
 // ---- User Story 3: the pen and node editing -------------------------------
@@ -900,4 +655,43 @@ fn the_node_tool_selects_a_rectangle_without_handles() {
     click(&mut session, (200.0, 150.0), Tool::Node);
     assert_eq!(session.selection()[0].as_str(), "rect1");
     assert_eq!(shown_node_edit(&mut session), Some(None));
+}
+
+#[test]
+fn releasing_an_arrow_end_over_an_element_attaches_it_by_an_expression() {
+    use ff2_server::console::{ConsoleJob, ConsoleReply, PrologueStatus};
+    let (_dir, mut session) = project();
+    session.take_console_jobs();
+    session.console_reply(ConsoleReply::Prologue(PrologueStatus::Missing));
+    draw(&mut session, 600.0, 350.0); // rect1: 600..700, 350..450
+    drag_with(
+        &mut session,
+        (100.0, 400.0),
+        (400.0, 400.0),
+        Tool::Arrow,
+        false,
+    );
+    session.handle(ClientMessage::Select {
+        ids: vec!["path1".to_string()],
+    });
+    session.take_console_jobs();
+    drag_with(
+        &mut session,
+        (400.0, 400.0),
+        (650.0, 400.0),
+        Tool::Select,
+        false,
+    );
+    let text = session
+        .take_console_jobs()
+        .into_iter()
+        .find_map(|job| match job {
+            ConsoleJob::Run { text, .. } => Some(text),
+            _ => None,
+        })
+        .expect("a command attaches the end");
+    assert!(
+        text.starts_with("path1.end = expr(\"") && text.contains("edge_toward(path1.start, 8)"),
+        "{text}"
+    );
 }

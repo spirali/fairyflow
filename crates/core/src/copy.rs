@@ -1,38 +1,26 @@
 //! Copies of elements, for duplicate, copy and paste (feature 016).
 //!
 //! [`snapshot`] captures selected subtrees together with what is needed to place them in another
-//! scene. [`instantiate`] turns a [`Clip`] into ready elements with fresh IDs, remapped relations,
-//! mapped segments and a [`CopyReport`] of what had to change. The callers insert the elements
+//! scene. [`instantiate`] turns a [`Clip`] into ready elements with fresh IDs, names that fit
+//! their new siblings, mapped segments and a [`CopyReport`] of what had to change. The callers insert the elements
 //! with `Op::InsertElement`, so there is no new op. Pure data work, no I/O, so it stays
 //! WASM-compatible.
 
 use crate::coord::Coord;
-use crate::eval::{ResolvedKind, ResolvedScene};
+use crate::eval::ResolvedScene;
 use crate::ids::{ElementId, SceneId, SegmentId};
-use crate::model::{Element, ElementKind, Placement, Reference, Relative, Scene};
+use crate::model::{Element, ElementKind, Placement, Scene};
 use crate::op::OpError;
-use crate::track::Property;
+use crate::track::{PropKey, Property};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-/// Which relation of an element a value belongs to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RelationSlot {
-    /// The element's own placement.
-    Placement,
-    /// A pinned path's end.
-    PathEnd,
-}
-
-/// Where relations currently resolve to, supplied by whoever has an evaluated scene. Points are
-/// in the coordinates of the element's parent, as `Placement::Absolute` takes them.
+/// Where elements currently are, supplied by whoever has an evaluated scene. Points are in the
+/// coordinates of the element's parent, as `Placement::Absolute` takes them.
 pub trait ResolvedPositions {
     /// The `Absolute` placement that would keep the element where it is now.
     fn placement_point(&self, id: &ElementId) -> Option<(f64, f64)>;
-    /// The `Absolute` end that would keep a pinned path's end where it is now.
-    fn end_point(&self, id: &ElementId) -> Option<(f64, f64)>;
     /// Where the origin of the element's parent is on the slide; `(0, 0)` at the top level.
     fn parent_origin(&self, id: &ElementId) -> (f64, f64);
 }
@@ -42,34 +30,10 @@ impl ResolvedPositions for ResolvedScene {
         self.get(id).map(|e| (e.local.x, e.local.y))
     }
 
-    fn end_point(&self, id: &ElementId) -> Option<(f64, f64)> {
-        let element = self.get(id)?;
-        let ResolvedKind::Path {
-            ends: Some(ends), ..
-        } = &element.kind
-        else {
-            return None;
-        };
-        let slide = element.transform.apply(ends.end.0, ends.end.1);
-        Some(
-            self.parent_transform(element)
-                .inverse()
-                .map_or(slide, |inverse| inverse.apply(slide.0, slide.1)),
-        )
-    }
-
     fn parent_origin(&self, id: &ElementId) -> (f64, f64) {
         self.get(id)
             .map_or((0.0, 0.0), |e| self.parent_transform(e).apply(0.0, 0.0))
     }
-}
-
-/// The point a relation resolved to when the snapshot was made.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct FixedPoint {
-    pub element: ElementId,
-    pub slot: RelationSlot,
-    pub point: (Coord, Coord),
 }
 
 /// One copied subtree.
@@ -85,8 +49,6 @@ pub struct ClipRoot {
     pub parent: Option<ElementId>,
     /// Whether that parent is a row or column.
     pub parent_lays_out: bool,
-    /// Relations in the subtree whose target is outside the clip.
-    pub fixed: Vec<FixedPoint>,
 }
 
 /// A snapshot of copied elements. Immutable once made.
@@ -140,10 +102,12 @@ impl CopyOptions {
 /// What was changed to make a copy fit.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CopyReport {
-    pub relations_fixed: u32,
-    pub names_dropped: Vec<String>,
+    /// Chosen names that were taken among their new siblings, with the name each became.
+    pub names_changed: Vec<(String, String)>,
     pub keys_dropped: u32,
     pub position_tracks_dropped: u32,
+    /// Position expressions dropped because the row or column places the copy.
+    pub position_bindings_dropped: u32,
 }
 
 impl CopyReport {
@@ -162,21 +126,14 @@ impl fmt::Display for CopyReport {
                 many.to_string()
             }
         };
-        if self.relations_fixed > 0 {
-            parts.push(format!(
-                "{} {} fixed in place",
-                self.relations_fixed,
-                plural(self.relations_fixed, "relation", "relations")
-            ));
-        }
-        match self.names_dropped.as_slice() {
+        match self.names_changed.as_slice() {
             [] => {}
-            [name] => parts.push(format!("name \"{name}\" dropped (taken)")),
+            [(from, to)] => parts.push(format!("name \"{from}\" became \"{to}\" (taken)")),
             names => parts.push(format!(
-                "names {} dropped (taken)",
+                "names {} changed (taken)",
                 names
                     .iter()
-                    .map(|n| format!("\"{n}\""))
+                    .map(|(from, to)| format!("\"{from}\" to \"{to}\""))
                     .collect::<Vec<_>>()
                     .join(", ")
             )),
@@ -186,6 +143,13 @@ impl fmt::Display for CopyReport {
                 "{} {} dropped (scene has fewer segments)",
                 self.keys_dropped,
                 plural(self.keys_dropped, "key", "keys")
+            ));
+        }
+        if self.position_bindings_dropped > 0 {
+            parts.push(format!(
+                "{} position {} dropped (the row or column places it)",
+                self.position_bindings_dropped,
+                plural(self.position_bindings_dropped, "binding", "bindings")
             ));
         }
         if self.position_tracks_dropped > 0 {
@@ -235,31 +199,6 @@ fn walk_mut(element: &mut Element, visit: &mut impl FnMut(&mut Element)) {
     }
 }
 
-/// The relations of an element with their slots.
-fn relations_of(element: &Element) -> Vec<(RelationSlot, &Relative)> {
-    let mut found = Vec::new();
-    if let Placement::Relative(relative) = &element.placement {
-        found.push((RelationSlot::Placement, relative));
-    }
-    if let ElementKind::Path(path) = &element.kind
-        && let Some(end) = &path.end
-        && let Placement::Relative(relative) = &end.placement
-    {
-        found.push((RelationSlot::PathEnd, relative));
-    }
-    found
-}
-
-fn relation_mut(element: &mut Element, slot: RelationSlot) -> Option<&mut Placement> {
-    match slot {
-        RelationSlot::Placement => Some(&mut element.placement),
-        RelationSlot::PathEnd => match &mut element.kind {
-            ElementKind::Path(path) => path.end.as_mut().map(|end| &mut end.placement),
-            _ => None,
-        },
-    }
-}
-
 /// Captures `roots` of `scene`. Roots inside another root are dropped, and the rest are kept in
 /// tree order.
 pub fn snapshot(
@@ -288,39 +227,10 @@ pub fn snapshot(
     });
     let kept: Vec<&Element> = kept_ids.iter().filter_map(|id| scene.element(id)).collect();
 
-    let mut inside = HashSet::new();
-    for root in &kept {
-        root.walk(&mut |e| {
-            inside.insert(e.id().clone());
-        });
-    }
-
     let mut clip_roots = Vec::new();
     let mut has_drawings = false;
     for root in kept {
-        let mut fixed = Vec::new();
-        root.walk(&mut |e| {
-            has_drawings |= is_drawing(e);
-            for (slot, relative) in relations_of(e) {
-                let Reference::Element { id, .. } = &relative.reference else {
-                    continue;
-                };
-                if inside.contains(id) {
-                    continue;
-                }
-                let point = match slot {
-                    RelationSlot::Placement => resolved.placement_point(e.id()),
-                    RelationSlot::PathEnd => resolved.end_point(e.id()),
-                };
-                if let Some((x, y)) = point {
-                    fixed.push(FixedPoint {
-                        element: e.id().clone(),
-                        slot,
-                        point: (coord(x), coord(y)),
-                    });
-                }
-            }
-        });
+        root.walk(&mut |e| has_drawings |= is_drawing(e));
         let (parent, _) = scene
             .locate(root.id())
             .ok_or_else(|| OpError::UnknownElement(root.id().to_string()))?;
@@ -331,7 +241,6 @@ pub fn snapshot(
             origin: resolved.parent_origin(root.id()),
             parent: parent.map(|p| p.id().clone()),
             parent_lays_out: parent.is_some_and(|p| p.kind().lays_out()),
-            fixed,
         });
     }
     Ok(Clip {
@@ -355,15 +264,11 @@ pub fn instantiate(
     }
     let same_scene = clip.source_scene == options.target_scene;
     let in_place = options.in_place && same_scene;
-    // Where each root lands: its parent, whether that lays out, and the elements a copy there
-    // must not be related to. A child cannot be placed relative to a container without a fixed
-    // size, so a relation to the parent or one of its ancestors, or to anything that depends on
-    // them, is fixed in place instead of kept.
+    // Where each root lands: its parent, and whether that lays out.
     struct Landing {
         parent: Option<ElementId>,
         origin: (f64, f64),
         stack: bool,
-        tainted: HashSet<ElementId>,
     }
     let mut landings: HashMap<Option<ElementId>, Landing> = HashMap::new();
     let landing_parent = |clip_root: &ClipRoot| -> Option<ElementId> {
@@ -375,46 +280,29 @@ pub fn instantiate(
     };
     for clip_root in &clip.roots {
         let parent = landing_parent(clip_root);
-        landings.entry(parent.clone()).or_insert_with(|| {
-            let stack = parent
+        landings.entry(parent.clone()).or_insert_with(|| Landing {
+            origin: if in_place {
+                clip_root.origin
+            } else {
+                options.parent_origin
+            },
+            stack: parent
                 .as_ref()
                 .and_then(|p| target.element(p))
-                .is_some_and(|e| e.kind().lays_out());
-            let mut blocked: HashSet<ElementId> = HashSet::new();
-            let mut cursor = parent.clone();
-            while let Some(current) = cursor {
-                if let Some(element) = target.element(&current)
-                    && let ElementKind::Group(group) = element.kind()
-                    && (group.w.is_none() || group.h.is_none())
-                {
-                    blocked.insert(current.clone());
-                }
-                cursor = target
-                    .locate(&current)
-                    .and_then(|(up, _)| up.map(|p| p.id().clone()));
-            }
-            Landing {
-                origin: if in_place {
-                    clip_root.origin
-                } else {
-                    options.parent_origin
-                },
-                stack,
-                tainted: depends_on(target, &blocked),
-                parent: parent.clone(),
-            }
+                .is_some_and(|e| e.kind().lays_out()),
+            parent: parent.clone(),
         });
     }
     let mut report = CopyReport::default();
     let mut id_map: HashMap<ElementId, ElementId> = HashMap::new();
-    let mut origin_of: HashMap<ElementId, ElementId> = HashMap::new();
-    let mut used_names: HashSet<String> = HashSet::new();
+    let mut used_names: HashMap<Option<ElementId>, HashSet<String>> = HashMap::new();
     let mut roots: Vec<Element> = Vec::new();
 
     // IDs and names.
     for clip_root in &clip.roots {
         let mut copy = clip_root.element.clone();
         let mut failure = None;
+        // Automatic names follow the new ID. A chosen name is kept where it is free.
         walk_mut(&mut copy, &mut |e| {
             if failure.is_some() {
                 return;
@@ -427,22 +315,31 @@ pub fn instantiate(
                 }
             };
             id_map.insert(e.id.clone(), fresh.clone());
-            origin_of.insert(fresh.clone(), e.id.clone());
-            e.id = fresh;
-            if let Some(name) = e.name.take() {
-                if !options.keep_names {
-                    return;
-                }
-                if target.name_taken(&name, None) || !used_names.insert(name.clone()) {
-                    report.names_dropped.push(name);
-                } else {
-                    e.name = Some(name);
-                }
+            if e.name == e.id.to_string() {
+                e.name = fresh.to_string();
             }
+            e.id = fresh;
         });
         if let Some(error) = failure {
             return Err(error);
         }
+        let parent = landing_parent(clip_root);
+        let taken = used_names.entry(parent.clone()).or_default();
+        let wanted = copy.name.clone();
+        let mut name = wanted.clone();
+        let mut n = 2;
+        while taken.contains(&name) || target.name_taken(parent.as_ref(), &name, None) {
+            name = format!("{wanted}_{n}");
+            n += 1;
+        }
+        taken.insert(name.clone());
+        if name != wanted {
+            // Expressions inside the copy that spelled the old name read the copy (R-10).
+            rewrite_own_name(&mut copy, &wanted, &name);
+            report.names_changed.push((wanted, name.clone()));
+        }
+        copy.name = name;
+        make_names_unique(&mut copy);
         roots.push(copy);
     }
 
@@ -458,17 +355,6 @@ pub fn instantiate(
             delta,
             landing.stack,
             same_scene && clip_root.parent == landing.parent && !clip_root.parent_lays_out,
-            &mut report,
-        );
-        fix_relations(
-            root,
-            clip_root,
-            delta,
-            same_scene,
-            target,
-            &landing.tainted,
-            &id_map,
-            &origin_of,
             &mut report,
         );
         if !same_scene {
@@ -494,41 +380,6 @@ pub fn instantiate(
         drawing_paths,
         report,
     })
-}
-
-/// The elements of `scene` that depend on one of `containers`: through relations, and through
-/// groups, which are sized by their children. A copy placed inside a container cannot be related to
-/// any of them without making a cycle.
-fn depends_on(scene: &Scene, containers: &HashSet<ElementId>) -> HashSet<ElementId> {
-    if containers.is_empty() {
-        return HashSet::new();
-    }
-    let mut edges: HashMap<ElementId, Vec<ElementId>> = HashMap::new();
-    scene.walk(&mut |e| {
-        let out = edges.entry(e.id().clone()).or_default();
-        out.extend(e.children().iter().map(|c| c.id().clone()));
-        for relative in e.relations() {
-            if let Some(target) = relative.reference.element_id() {
-                out.push(target.clone());
-            }
-        }
-    });
-    let mut found = HashSet::new();
-    for start in edges.keys() {
-        let mut seen = HashSet::new();
-        let mut stack = vec![start.clone()];
-        while let Some(current) = stack.pop() {
-            if !seen.insert(current.clone()) {
-                continue;
-            }
-            if containers.contains(&current) {
-                found.insert(start.clone());
-                break;
-            }
-            stack.extend(edges.get(&current).into_iter().flatten().cloned());
-        }
-    }
-    found
 }
 
 /// Replaces the `.kra` paths of the drawings in `roots`, in the order [`Instantiated::drawing_paths`]
@@ -564,6 +415,11 @@ fn place_root(
                 report.position_tracks_dropped += 1;
             }
         }
+        for key in [PropKey::X, PropKey::Y, PropKey::Pos] {
+            if root.exprs.remove(&key).is_some() {
+                report.position_bindings_dropped += 1;
+            }
+        }
         root.placement = if pinned {
             match &root.placement {
                 Placement::Absolute { x, y } => {
@@ -594,64 +450,65 @@ fn place_root(
     if delta != (0.0, 0.0)
         && let ElementKind::Path(path) = &mut root.kind
         && let Some(end) = &mut path.end
-        && let Placement::Absolute { x, y } = &end.placement
     {
-        let (x, y) = shifted((*x, *y), delta);
-        end.placement = Placement::Absolute { x, y };
+        let (x, y) = shifted((end.x, end.y), delta);
+        *end = crate::path_end::PathEnd::at(x, y);
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn fix_relations(
-    root: &mut Element,
-    clip_root: &ClipRoot,
-    delta: (f64, f64),
-    same_scene: bool,
-    target: &Scene,
-    tainted: &HashSet<ElementId>,
-    id_map: &HashMap<ElementId, ElementId>,
-    origin_of: &HashMap<ElementId, ElementId>,
-    report: &mut CopyReport,
-) {
-    let root_id = root.id.clone();
-    walk_mut(root, &mut |e| {
-        let slots: Vec<RelationSlot> = relations_of(e).into_iter().map(|(s, _)| s).collect();
-        for slot in slots {
-            let Some(placement) = relation_mut(e, slot) else {
-                continue;
-            };
-            let Placement::Relative(relative) = placement else {
-                continue;
-            };
-            let Reference::Element { id, .. } = &mut relative.reference else {
-                continue;
-            };
-            if let Some(fresh) = id_map.get(id) {
-                *id = fresh.clone();
-                continue;
+/// Rewrites references that start with `old.` to start with `new.` in the expressions of
+/// `element`'s descendants, keeping each fallback.
+fn rewrite_own_name(element: &mut Element, old: &str, new: &str) {
+    fn replaced(text: &str, old: &str, new: &str) -> String {
+        let bytes = text.as_bytes();
+        let mut out = String::new();
+        let mut i = 0;
+        while i < text.len() {
+            let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+            if text[i..].starts_with(old)
+                && bytes.get(i + old.len()) == Some(&b'.')
+                && (i == 0 || (!word(bytes[i - 1]) && bytes[i - 1] != b'.'))
+            {
+                out.push_str(new);
+                i += old.len();
+            } else {
+                let ch = text[i..].chars().next().unwrap();
+                out.push(ch);
+                i += ch.len_utf8();
             }
-            if same_scene && target.element(id).is_some() && !tainted.contains(id) {
-                continue;
+        }
+        out
+    }
+    walk_mut(element, &mut |e| {
+        let keys: Vec<_> = e.exprs.keys().copied().collect();
+        for key in keys {
+            let expr = &e.exprs[&key];
+            let text = replaced(expr.text(), old, new);
+            if text != expr.text()
+                && let Ok(parsed) = crate::expr::Expr::parse(&text, key)
+            {
+                let fallback = expr.fallback().clone();
+                e.exprs.insert(key, parsed.with_fallback(fallback));
             }
-            let source = origin_of.get(&e.id).cloned();
-            let point = source.and_then(|source| {
-                clip_root
-                    .fixed
-                    .iter()
-                    .find(|f| f.element == source && f.slot == slot)
-                    .map(|f| f.point)
-            });
-            let mut point = point.unwrap_or((Coord::ZERO, Coord::ZERO));
-            // The point is in the coordinates of the source parent; a root's parent changes.
-            if e.id == root_id {
-                point = shifted(point, delta);
-            }
-            if let Some(placement) = relation_mut(e, slot) {
-                *placement = Placement::at(point.0, point.1);
-            }
-            report.relations_fixed += 1;
         }
     });
+}
+
+/// Makes the names of an element's children unique, below `element` and at every level, by
+/// suffixing the later one. Only needed when an automatic name met a chosen one.
+fn make_names_unique(element: &mut Element) {
+    let mut seen: HashSet<String> = element.vars.keys().cloned().collect();
+    for child in &mut element.children {
+        let wanted = child.name.clone();
+        let mut name = wanted.clone();
+        let mut n = 2;
+        while !seen.insert(name.clone()) {
+            name = format!("{wanted}_{n}");
+            n += 1;
+        }
+        child.name = name;
+        make_names_unique(child);
+    }
 }
 
 /// Maps lifetimes and keys onto the segments of another scene by index (research R-05).

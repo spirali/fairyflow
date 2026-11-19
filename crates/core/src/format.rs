@@ -2,12 +2,13 @@
 
 use crate::color::ColorRef;
 use crate::ids::SceneId;
-use crate::model::{Element, Scene, Segment, default_segments};
+use crate::model::{Element, Scene, Segment, Variable, default_segments};
 use crate::op::OpError;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 #[derive(Debug, Error)]
 pub enum FormatError {
@@ -25,6 +26,8 @@ struct SceneFileOut<'a> {
     segments: Option<&'a [Segment]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<&'a ColorRef>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    vars: &'a BTreeMap<String, Variable>,
     elements: &'a [Element],
 }
 
@@ -35,6 +38,8 @@ struct SceneFileIn {
     segments: Option<Vec<Segment>>,
     #[serde(default)]
     background: Option<ColorRef>,
+    #[serde(default)]
+    vars: BTreeMap<String, Variable>,
     elements: Vec<Element>,
 }
 
@@ -45,6 +50,7 @@ pub fn write_scene(scene: &Scene) -> String {
         id: scene.id(),
         segments: (scene.segments() != default_segments()).then_some(scene.segments()),
         background: scene.background(),
+        vars: scene.vars(),
         elements: scene.elements(),
     };
     let mut text = serde_json::to_string_pretty(&file).expect("scenes always serialize");
@@ -55,12 +61,13 @@ pub fn write_scene(scene: &Scene) -> String {
 /// Parses a current-version scene document. `name` is the file stem.
 pub fn scene_from_value(name: &str, value: serde_json::Value) -> Result<Scene, FormatError> {
     let file: SceneFileIn = serde_json::from_value(value)?;
-    let mut scene =
-        Scene::new(file.id, name.to_string(), file.elements).with_background(file.background);
+    let mut scene = Scene::new(file.id, name.to_string(), file.elements)
+        .with_background(file.background)
+        .with_vars(file.vars);
     if let Some(segments) = file.segments {
         scene = scene.with_segments(segments);
     }
-    scene.validate()?;
+    scene.validate_structure()?;
     Ok(scene)
 }
 

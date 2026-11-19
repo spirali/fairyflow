@@ -19,6 +19,7 @@ import { tags } from "@lezer/highlight";
 import { CircleNotchIcon, PlayIcon, StopIcon } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 import { requestCompletions, requestHistory, send } from "../connection/client";
+import { setCtrlPickFromFocus } from "../app/useCtrlPick";
 import { useEditor } from "../connection/store";
 import { promptControl } from "./promptControl";
 
@@ -185,6 +186,11 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
           readOnly.current.of(EditorState.readOnly.of(false)),
           EditorView.lineWrapping,
           theme,
+          // The slide shows a crosshair while Ctrl is held with the prompt focused.
+          EditorView.domEventHandlers({
+            focus: () => setCtrlPickFromFocus(true),
+            blur: () => setCtrlPickFromFocus(false),
+          }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) return;
             window.clearTimeout(previewTimer);
@@ -202,6 +208,8 @@ export function ConsolePrompt({ openHistory }: { openHistory: () => void }) {
       const target = view.current;
       return !!target && target.hasFocus && target.state.doc.length > 0 && !busy();
     };
+    promptControl.focused = () => !!view.current && view.current.hasFocus && !busy();
+    promptControl.blur = () => view.current?.contentDOM.blur();
     promptControl.insert = (text) => {
       editor().dispatch(editor().state.replaceSelection(text));
       editor().focus();

@@ -28,7 +28,7 @@ def test_a_tag_does_not_change_the_measured_size(console):
 
 def test_a_tagged_token_has_geometry(console):
     console.ok('c = Code("fn «f:main»() {}", language="rust", x=100, y=100)')
-    assert 100 < float(console.value("c.tag('f').x")) < float(console.value("c.right.x"))
+    assert 100 < float(console.value("c.tag('f').x")) < float(console.value("c.right"))
 
 
 def test_lines_are_addressable_without_tags(console):

@@ -7,6 +7,7 @@ members = [
     "crates/server",
     "crates/pyext",
     "crates/bench",
+    "crates/wasm-bits",
 ]
 resolver = "3"
 
@@ -21,6 +22,7 @@ ff2-raster = { path = "crates/raster", default-features = false }
 ff2-assets = { path = "crates/assets" }
 ff2-project = { path = "crates/project" }
 ff2-server = { path = "crates/server" }
+libm = "0.2"
 
 # One usvg version across the workspace: krilla-svg 0.8 requires 0.47.
 tiny-skia = "0.12"

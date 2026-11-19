@@ -14,7 +14,6 @@ CLASSES = {
     "Element": api.Element,
     "Collection": api.Collection,
     "Part": api.Part,
-    "Anchor": api.Anchor,
     "Segment": api.Segment,
     "Segments": api.Segments,
     "Playhead": api.Playhead,
@@ -25,7 +24,7 @@ CLASSES = {
     "NodeList": api.NodeList,
 }
 DUNDERS = {"__getitem__", "__add__", "__len__", "__iter__"}
-TOP_LEVEL = {"Node()", "cue()", "paste()", "undo()", "redo()", "reload_prologue()", "rel()"}
+TOP_LEVEL = {"Node()", "cue()", "paste()", "undo()", "redo()", "reload_prologue()", "expr()", "rel()"}
 
 
 def public_members() -> set[str]:

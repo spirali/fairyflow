@@ -1,15 +1,14 @@
 //! The copy engine (feature 016): snapshots, instances, relations, names, segments and drawings.
 
 use ff2_core::copy::{
-    Clip, CopyOptions, CopyReport, DrawingsChoice, RelationSlot, ResolvedPositions, instantiate,
-    rewrite_drawing_paths, snapshot,
+    Clip, CopyOptions, DrawingsChoice, ResolvedPositions, instantiate, rewrite_drawing_paths,
+    snapshot,
 };
-use ff2_core::path_end::{Head, PathEnd, straight_body};
+use ff2_core::expr::Expr;
 use ff2_core::{
-    Anchor, Color, Coord, Direction, Document, Ease, Element, ElementId, ElementKind, Group,
-    IdAllocator, Image, Key, Lifetime, Op, OpError, Part, Path, Placement, Property, Ratio, Rect,
-    Reference, Relative, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text, TextStyle,
-    Value,
+    Color, Coord, Direction, Document, Ease, Element, ElementId, ElementKind, Group, IdAllocator,
+    Image, Key, Lifetime, Op, OpError, Placement, PropKey, Property, Ratio, Rect, Scene, SceneId,
+    Segment, SegmentId, Settings, Text, TextStyle, Value,
 };
 use proptest::prelude::*;
 use std::collections::HashMap;
@@ -76,46 +75,6 @@ fn auto() -> Placement {
     Placement::Auto { align: None }
 }
 
-fn relation(own: Anchor, target: &str, anchor: Anchor, part: Option<Part>) -> Relative {
-    Relative {
-        own_anchor: own,
-        reference: Reference::Element {
-            id: id(target),
-            part,
-        },
-        anchor,
-        dx: c(4.0),
-        dy: c(6.0),
-        held: None,
-    }
-}
-
-fn below(target: &str) -> Placement {
-    Placement::Relative(relation(Anchor::TopLeft, target, Anchor::BottomLeft, None))
-}
-
-fn arrow(n: u64, end_target: &str, part: Option<Part>) -> Element {
-    let stroke = Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255).into(),
-        width: c(2.0),
-    };
-    let end = PathEnd {
-        placement: Placement::Relative(relation(Anchor::End, end_target, Anchor::Center, part)),
-        gap: c(8.0),
-    };
-    Element::new(
-        ElementId::new("path", n),
-        Placement::at(c(5.0), c(5.0)),
-        ElementKind::Path(Path::arrow(
-            end,
-            straight_body(),
-            stroke,
-            Head::none(),
-            Head::triangle(),
-        )),
-    )
-}
-
 fn drawing(n: u64, path: &str) -> Element {
     Element::new(
         ElementId::new("img", n),
@@ -138,16 +97,12 @@ fn scene(name: &str, count: u64, elements: Vec<Element>) -> Scene {
 #[derive(Default)]
 struct Stub {
     placement: HashMap<String, (f64, f64)>,
-    end: HashMap<String, (f64, f64)>,
     origin: HashMap<String, (f64, f64)>,
 }
 
 impl ResolvedPositions for Stub {
     fn placement_point(&self, id: &ElementId) -> Option<(f64, f64)> {
         self.placement.get(id.as_str()).copied()
-    }
-    fn end_point(&self, id: &ElementId) -> Option<(f64, f64)> {
-        self.end.get(id.as_str()).copied()
     }
     fn parent_origin(&self, id: &ElementId) -> (f64, f64) {
         self.origin.get(id.as_str()).copied().unwrap_or((0.0, 0.0))
@@ -200,98 +155,6 @@ fn every_copied_element_gets_a_fresh_id_with_its_prefix() {
 }
 
 #[test]
-fn relations_inside_the_clip_point_at_the_copies() {
-    let a = scene(
-        "a",
-        1,
-        vec![
-            rect(1, 0.0, 0.0),
-            arrow(1, "rect1", Some(Part::Tag("t".to_string()))),
-            text(1, below("rect1")),
-        ],
-    );
-    let clip = snap(&a, &["rect1", "path1", "text1"]);
-    let made = copy_into(&clip, &a, &options("a")).unwrap();
-    let copies: Vec<&Element> = made.roots.iter().collect();
-    assert_eq!(copies.len(), 3);
-    let rect_copy = copies[0].id().clone();
-    let ElementKind::Path(path) = copies[1].kind() else {
-        panic!("a path");
-    };
-    let Placement::Relative(end) = &path.end().unwrap().placement else {
-        panic!("an attached end");
-    };
-    assert_eq!(
-        end.reference,
-        Reference::Element {
-            id: rect_copy.clone(),
-            part: Some(Part::Tag("t".to_string())),
-        }
-    );
-    let Placement::Relative(placed) = copies[2].placement() else {
-        panic!("a relation");
-    };
-    assert_eq!(placed.reference.element_id(), Some(&rect_copy));
-    assert_eq!(made.report.relations_fixed, 0);
-}
-
-#[test]
-fn a_relation_outside_the_clip_is_kept_in_the_same_scene() {
-    let a = scene("a", 1, vec![rect(1, 0.0, 0.0), text(1, below("rect1"))]);
-    let clip = snap(&a, &["text1"]);
-    let made = copy_into(&clip, &a, &options("a")).unwrap();
-    let Placement::Relative(placed) = made.roots[0].placement() else {
-        panic!("a relation");
-    };
-    assert_eq!(placed.reference.element_id(), Some(&id("rect1")));
-    assert_eq!(made.report.relations_fixed, 0);
-}
-
-#[test]
-fn a_relation_outside_the_clip_is_fixed_in_another_scene() {
-    let a = scene("a", 1, vec![rect(1, 0.0, 0.0), text(1, below("rect1"))]);
-    let b = scene("b", 1, vec![rect(1, 300.0, 300.0)]);
-    let mut stub = Stub::default();
-    stub.placement.insert("text1".to_string(), (12.0, 34.0));
-    let clip = snapshot(&a, &[id("text1")], &stub).unwrap();
-    let made = copy_into(&clip, &b, &options("b")).unwrap();
-    assert_eq!(*made.roots[0].placement(), Placement::at(c(12.0), c(34.0)));
-    assert_eq!(made.report.relations_fixed, 1);
-}
-
-#[test]
-fn a_relation_to_a_deleted_target_is_fixed_in_place() {
-    let a = scene("a", 1, vec![rect(1, 0.0, 0.0), text(1, below("rect1"))]);
-    let mut stub = Stub::default();
-    stub.placement.insert("text1".to_string(), (7.0, 8.0));
-    let clip = snapshot(&a, &[id("text1")], &stub).unwrap();
-    // The scene after rect1 was deleted: same scene, target gone.
-    let after = scene("a", 1, vec![rect(2, 0.0, 0.0)]);
-    let made = copy_into(&clip, &after, &options("a")).unwrap();
-    assert_eq!(*made.roots[0].placement(), Placement::at(c(7.0), c(8.0)));
-    assert_eq!(made.report.relations_fixed, 1);
-}
-
-#[test]
-fn a_pinned_end_outside_the_clip_becomes_a_fixed_point() {
-    let a = scene("a", 1, vec![rect(1, 0.0, 0.0), arrow(1, "rect1", None)]);
-    let b = scene("b", 1, vec![]);
-    let mut stub = Stub::default();
-    stub.end.insert("path1".to_string(), (90.0, 80.0));
-    let clip = snapshot(&a, &[id("path1")], &stub).unwrap();
-    let made = copy_into(&clip, &b, &options("b")).unwrap();
-    let ElementKind::Path(path) = made.roots[0].kind() else {
-        panic!("a path");
-    };
-    assert_eq!(
-        path.end().unwrap().placement,
-        Placement::at(c(90.0), c(80.0))
-    );
-    assert_eq!(made.report.relations_fixed, 1);
-    assert_eq!(clip.roots[0].fixed[0].slot, RelationSlot::PathEnd);
-}
-
-#[test]
 fn an_automatic_child_becomes_absolute_at_the_top_level() {
     let a = scene(
         "a",
@@ -321,117 +184,6 @@ fn a_duplicate_in_a_column_stays_automatic() {
     opts.parent = Some(id("column1"));
     let made = copy_into(&clip, &a, &opts).unwrap();
     assert_eq!(*made.roots[0].placement(), auto());
-}
-
-#[test]
-fn a_copy_into_a_row_loses_its_relation_and_position_tracks() {
-    let key = |at: u32| Key {
-        seg: SegmentId::new(1),
-        at,
-        v: Value::Number(Ratio::from_f64(5.0).unwrap()),
-        ease: Ease::Linear,
-    };
-    let moved = rect(2, 0.0, 0.0)
-        .with_track(Property::X, vec![key(0), key(100)])
-        .with_track(Property::Y, vec![key(0)]);
-    let moved = moved.with_placement(below("rect1"));
-    let a = scene(
-        "a",
-        1,
-        vec![rect(1, 0.0, 0.0), moved, run(1, Direction::Row, vec![])],
-    );
-    let clip = snap(&a, &["rect2"]);
-    let mut opts = options("a");
-    opts.parent = Some(id("row1"));
-    let made = copy_into(&clip, &a, &opts).unwrap();
-    assert_eq!(*made.roots[0].placement(), auto());
-    assert!(made.roots[0].tracks().is_empty());
-    assert_eq!(made.report.position_tracks_dropped, 2);
-    assert_eq!(made.report.relations_fixed, 0);
-    // The result is accepted by a row.
-    let mut doc = Document::new(Settings::default(), vec![a]).unwrap();
-    doc.apply(Op::InsertElement {
-        scene: scene_id("a"),
-        parent: Some(id("row1")),
-        index: 0,
-        element: made.roots[0].clone(),
-    })
-    .unwrap();
-}
-
-#[test]
-fn names_are_kept_only_where_free() {
-    let named = |n: u64, name: &str| rect(n, 0.0, 0.0).with_name(Some(name.to_string()));
-    let a = scene("a", 1, vec![named(1, "title"), named(2, "other")]);
-    let free = scene("b", 1, vec![]);
-    let taken = scene("c", 1, vec![named(7, "title")]);
-    let clip = snap(&a, &["rect1", "rect2"]);
-
-    let made = copy_into(&clip, &free, &options("b")).unwrap();
-    assert_eq!(made.roots[0].name(), Some("title"));
-    assert_eq!(made.roots[1].name(), Some("other"));
-    assert!(made.report.names_dropped.is_empty());
-
-    let made = copy_into(&clip, &taken, &options("c")).unwrap();
-    assert_eq!(made.roots[0].name(), None);
-    assert_eq!(made.roots[1].name(), Some("other"));
-    assert_eq!(made.report.names_dropped, vec!["title".to_string()]);
-
-    // Two copies with one name in a clip: the first keeps it.
-    let twin = scene("t", 1, vec![named(1, "same"), named(2, "same")]);
-    let clip = snap(&twin, &["rect1", "rect2"]);
-    let made = copy_into(&clip, &free, &options("b")).unwrap();
-    assert_eq!(made.roots[0].name(), Some("same"));
-    assert_eq!(made.roots[1].name(), None);
-    assert_eq!(made.report.names_dropped, vec!["same".to_string()]);
-}
-
-#[test]
-fn a_duplicate_of_a_selection_remaps_relations_among_its_members_in_each_parent() {
-    let a = scene(
-        "a",
-        1,
-        vec![
-            group(1, vec![rect(1, 0.0, 0.0), text(1, below("rect1"))]),
-            rect(5, 0.0, 0.0),
-            arrow(1, "rect5", None),
-            run(1, Direction::Column, vec![text(2, auto())]),
-        ],
-    );
-    let clip = snap(&a, &["rect5", "path1", "text1", "text2"]);
-    let mut opts = options("a");
-    opts.in_place = true;
-    let made = copy_into(&clip, &a, &opts).unwrap();
-    assert_eq!(made.report.relations_fixed, 0);
-    let rect_copy = made.roots[1].id().clone();
-    let ElementKind::Path(path) = made.roots[2].kind() else {
-        panic!("a path");
-    };
-    let Placement::Relative(end) = &path.end().unwrap().placement else {
-        panic!("an attached end");
-    };
-    assert_eq!(end.reference.element_id(), Some(&rect_copy));
-    // text1 relates to rect1, which is not in the clip: kept. text2 stays automatic in its column.
-    let Placement::Relative(placed) = made.roots[0].placement() else {
-        panic!("a relation");
-    };
-    assert_eq!(placed.reference.element_id(), Some(&id("rect1")));
-    assert_eq!(*made.roots[3].placement(), auto());
-}
-
-#[test]
-fn a_duplicate_drops_names_without_a_report() {
-    let a = scene(
-        "a",
-        1,
-        vec![rect(1, 0.0, 0.0).with_name(Some("title".to_string()))],
-    );
-    let clip = snap(&a, &["rect1"]);
-    let mut opts = options("a");
-    opts.keep_names = false;
-    let made = copy_into(&clip, &a, &opts).unwrap();
-    assert_eq!(made.roots[0].name(), None);
-    assert!(made.report.is_empty());
 }
 
 fn key(segment: u64, at: u32) -> Key {
@@ -551,31 +303,74 @@ fn a_group_and_its_child_make_one_root() {
 }
 
 #[test]
-fn the_report_reads_as_one_line() {
-    let report = CopyReport {
-        relations_fixed: 2,
-        names_dropped: vec!["title".to_string()],
-        keys_dropped: 3,
-        position_tracks_dropped: 0,
-    };
+fn automatic_names_follow_the_new_id_and_chosen_names_get_a_suffix_when_taken() {
+    let a = scene(
+        "a",
+        1,
+        vec![rect(1, 0.0, 0.0).with_name("box"), rect(2, 0.0, 0.0)],
+    );
+    let clip = snap(&a, &["rect1", "rect2"]);
+
+    // Next to the originals, "box" is taken and the automatic name follows the new ID.
+    let made = copy_into(&clip, &a, &options("a")).unwrap();
+    assert_eq!(made.roots[0].name(), "box_2");
+    assert_eq!(made.roots[1].name(), made.roots[1].id().as_str());
+    assert_ne!(made.roots[1].name(), "rect2");
     assert_eq!(
-        report.to_string(),
-        "2 relations fixed in place; name \"title\" dropped (taken); 3 keys dropped (scene has fewer segments)"
+        made.report.names_changed,
+        vec![("box".to_string(), "box_2".to_string())]
     );
     assert_eq!(
-        CopyReport {
-            relations_fixed: 1,
-            ..CopyReport::default()
-        }
-        .to_string(),
-        "1 relation fixed in place"
+        made.report.to_string(),
+        "name \"box\" became \"box_2\" (taken)"
     );
-    assert!(CopyReport::default().is_empty());
+
+    // A scene where "box" is free keeps it.
+    let b = scene("b", 1, vec![]);
+    let made = copy_into(&clip, &b, &options("b")).unwrap();
+    assert_eq!(made.roots[0].name(), "box");
+    assert!(made.report.is_empty());
+}
+
+#[test]
+fn a_name_only_clashes_among_siblings() {
+    let a = scene(
+        "a",
+        1,
+        vec![
+            group(1, vec![rect(1, 0.0, 0.0).with_name("box")]),
+            group(2, vec![]),
+        ],
+    );
+    let clip = snap(&a, &["rect1"]);
+    let mut into_other_group = options("a");
+    into_other_group.parent = Some(id("group2"));
+    let made = copy_into(&clip, &a, &into_other_group).unwrap();
+    assert_eq!(made.roots[0].name(), "box");
+    let mut beside = options("a");
+    beside.parent = Some(id("group1"));
+    let made = copy_into(&clip, &a, &beside).unwrap();
+    assert_eq!(made.roots[0].name(), "box_2");
+}
+
+#[test]
+fn a_copy_into_a_row_loses_its_position_bindings() {
+    use ff2_core::expr::Expr;
+    let bound = rect(1, 0.0, 0.0)
+        .with_expr(PropKey::X, Expr::parse("10", PropKey::X).unwrap())
+        .with_expr(PropKey::Pos, Expr::parse("(1, 2)", PropKey::Pos).unwrap());
+    let a = scene("a", 1, vec![bound, run(1, Direction::Row, vec![])]);
+    let clip = snap(&a, &["rect1"]);
+    let mut opts = options("a");
+    opts.parent = Some(id("row1"));
+    let made = copy_into(&clip, &a, &opts).unwrap();
+    assert!(made.roots[0].exprs().is_empty());
+    assert_eq!(made.report.position_bindings_dropped, 2);
 }
 
 // ---- Property test: any copy inserts into a valid scene ----
 
-/// A random scene of up to six top-level elements. Relations point at earlier elements only, so
+/// A random scene of up to six top-level elements. Expressions read earlier elements only, so
 /// there are no cycles.
 fn random_scene(
     name: &'static str,
@@ -585,24 +380,19 @@ fn random_scene(
     let mut elements: Vec<Element> = Vec::new();
     for (index, (kind, target, from, key_at)) in spec.iter().enumerate() {
         let n = index as u64 + 1;
-        let relative = target
+        let bound = target
             .filter(|t| *t < index)
-            .map(|t| below(elements[t].id().as_str()));
+            .map(|t| format!("{}.y + 5", elements[t].name()));
         let mut element = match kind % 4 {
             0 => rect(n, 10.0 * n as f64, 5.0),
-            1 => text(
-                n,
-                relative
-                    .clone()
-                    .unwrap_or_else(|| Placement::at(c(1.0), c(2.0))),
-            ),
+            1 => text(n, Placement::at(c(1.0), c(2.0))),
             2 => group(n, vec![rect(n * 10, 0.0, 0.0), rect(n * 10 + 1, 5.0, 5.0)]),
             _ => run(n, Direction::Column, vec![text(n * 10, auto())]),
         };
-        if kind % 4 == 0
-            && let Some(relative) = relative
+        if matches!(kind % 4, 0 | 1)
+            && let Some(text) = bound
         {
-            element = element.with_placement(relative);
+            element = element.with_expr(PropKey::Y, Expr::parse(&text, PropKey::Y).unwrap());
         }
         let first = u64::from(*from) % segment_count + 1;
         element = element
@@ -641,7 +431,6 @@ proptest! {
 
         let target = if other_scene { &other } else { &source };
         let mut opts = CopyOptions::new(target.id().clone());
-        opts.keep_names = false;
         // Into the top level, a free group or a column of the target, when it has one.
         let mut parent = None;
         target.walk(&mut |e| {
@@ -674,16 +463,8 @@ proptest! {
             inverses.push(inverse.unwrap());
         }
 
-        // Every relation of the target scene names an element of it.
         let updated = document.scene(target.id()).unwrap().clone();
         prop_assert!(updated.validate().is_ok());
-        updated.walk(&mut |e| {
-            for relative in e.relations() {
-                if let Reference::Element { id, .. } = &relative.reference {
-                    assert!(updated.element(id).is_some(), "{id} is missing");
-                }
-            }
-        });
         // Copies share no ID with their sources.
         let mut ids = std::collections::HashSet::new();
         updated.walk(&mut |e| assert!(ids.insert(e.id().clone()), "{} twice", e.id()));

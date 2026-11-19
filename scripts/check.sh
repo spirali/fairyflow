@@ -8,6 +8,10 @@ uvx ruff check docs-tools tests/docs
 cargo clippy --workspace -- -D warnings
 cargo test --workspace
 cargo check -p ff2-core -p ff2-raster -p ff2-assets --target wasm32-unknown-unknown --no-default-features
+# The native test writes target/bit_cases.json; the wasm32 build must give the same bits.
+cargo test -p ff2-core --test expr writes_bit_cases
+cargo build -p wasm-bits --release --target wasm32-unknown-unknown
+node scripts/wasm-bits.mjs
 PROPTEST_CASES=10000 cargo test -p ff2-core op_roundtrip
 npm --prefix web test
 # Tests marked `timing` assert on wall-clock time, so they run alone after the parallel run.

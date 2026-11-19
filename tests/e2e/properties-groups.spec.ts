@@ -41,13 +41,13 @@ test("direction, gap, size, padding and alignment, one undo step each", async ({
   await editor.stop();
 });
 
-test("turning a direction on over related children offers Undo", async ({ page }) => {
+test("turning a direction on over bound children offers Undo", async ({ page }) => {
   const editor = await start(page);
-  await run(page, "a = Rect(100, 100, 50, 50)\nb = Rect(0, 0, 50, 50)\nb.left = a.right + (20, 0)\ng = Group(a, b)");
+  await run(page, "a = Rect(100, 100, 50, 50)\nb = Rect(0, 0, 50, 50)\nb.x = a.ref.right + 20\ng = Group(a, b)");
   await selectInTree(page, "group1");
   await showTab(page, "layout");
   await section(page).getByTestId("group-direction").getByText("column").click();
-  await expect(page.getByText(/removed the relation of 1 element/)).toBeVisible();
+  await expect(page.getByText(/removed the binding of 1 element/)).toBeVisible();
   await editor.stop();
 });
 
@@ -75,20 +75,12 @@ test("a child of a row or column shows how it is placed and aligns across", asyn
   await editor.stop();
 });
 
-test("a width in a sized group switches to fill and to a fraction", async ({ page }) => {
+test("a width in a sized group can be an expression of the room it has", async ({ page }) => {
   const editor = await start(page);
   await run(page, "g = Group(Rect(w=100, h=50), w=600, h=300, x=0, y=0)");
   await selectInTree(page, "rect1");
-  await panelRow(page, "w").getByTestId("unit-w").selectOption("fill");
-  await expectEcho(page, 'rect1.w = "fill"');
-  // fill is rel(1), so choosing relative only shows the fraction, starting at 1.
-  await panelRow(page, "w").getByTestId("unit-w").selectOption("relative");
-  const fraction = panelRow(page, "w").getByTestId("field-w-fraction");
-  await fraction.click();
-  await fraction.press("Control+a");
-  await fraction.pressSequentially("0.5");
-  await fraction.press("Enter");
-  await expectEcho(page, "rect1.w = rel(0.5)");
-  await expect(await value(page, "g.children[0].right.x - g.children[0].left.x")).toHaveText("300");
+  await typeInRow(page, "w", "=fill / 2");
+  await expectEcho(page, 'rect1.w = expr("fill / 2")');
+  await expect(await value(page, "g.children[0].right - g.children[0].left")).toHaveText("300");
   await editor.stop();
 });

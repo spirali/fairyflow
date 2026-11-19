@@ -46,7 +46,6 @@ test("every control is one echo and one undo step", async ({ page }) => {
       "s = Rect(x=500, y=100)",
       "t = Rect(x=900, y=300)",
       "label = Text('Hi')",
-      "label.left = r.right + (10, 0)",
       "a = Arrow((100, 700), (400, 700))",
       "col = Column(Rect(w=100, h=40), Rect(w=60, h=40), Rect(w=80, h=40), x=1400, y=500)",
       "g = Group(Rect(w=100, h=50), w=600, h=300, x=600, y=600)",
@@ -60,7 +59,6 @@ test("every control is one echo and one undo step", async ({ page }) => {
   const steps: [string, string[], () => Promise<void>][] = [
     ["number", ["rect2"], () => type(page, field(page, "w"), "250")],
     ["color", ["rect2"], () => type(page, field(page, "fill"), "#00ff00")],
-    ["length unit", ["rect7"], async () => (await showing(page, panelRow(page, "w").getByTestId("unit-w"))).selectOption("fill")],
     ["switch", ["rect2"], async () => (await showing(page, panelRow(page, "stroke").getByTestId("switch-stroke"))).click()],
     ["choice", ["path1"], async () => (await showing(page, field(page, "start_head"))).selectOption("dot")],
     [
@@ -71,14 +69,7 @@ test("every control is one echo and one undo step", async ({ page }) => {
         await page.getByTestId("clear-track-y").click();
       },
     ],
-    [
-      "relation anchor",
-      ["text1"],
-      async () => (await popover(page)).locator('[data-anchor="bottom"]').click(),
-    ],
-    ["relation offset", ["text1"], async () => type(page, (await popover(page)).getByTestId("relation-offset-dx"), "30")],
-    ["expression", ["text1"], async () => type(page, (await popover(page)).getByTestId("relation-expression"), "rect2.left")],
-    ["bake", ["text1"], async () => (await popover(page)).getByTestId("relation-bake").click()],
+    ["expression", ["text1"], () => type(page, field(page, "y"), "=rect1.y + 5")],
     ["lifetime menu", ["rect3"], async () => (await showing(page, page.getByTestId("lifetime-born"))).selectOption("1")],
     ["born here", ["rect3"], async () => (await showing(page, page.getByTestId("born-here"))).click()],
     ["dies here", ["rect3"], async () => (await showing(page, page.getByTestId("dies-here"))).click()],

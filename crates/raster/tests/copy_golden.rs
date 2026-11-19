@@ -1,16 +1,17 @@
 //! A copied group looks the same wherever it is pasted (feature 016, SC-002): 20 elements with
-//! relations and keyframes, copied into another scene, are pixel-identical at every cue.
+//! expressions and keyframes, copied into another scene, are pixel-identical at every cue.
 
 #[path = "support/golden.rs"]
 #[allow(dead_code)]
 mod golden;
 
 use ff2_core::copy::{CopyOptions, instantiate, snapshot};
+use ff2_core::expr::Expr;
 use ff2_core::path_end::{Head, PathEnd, straight_body};
 use ff2_core::{
-    Anchor, Color, Coord, Direction, Ease, Element, ElementId, ElementKind, Group, IdAllocator,
-    Key, Lifetime, Op, Part, Path, Placement, Property, Ratio, Rect, Reference, Relative, Scene,
-    SceneId, Segment, SegmentId, Settings, Stroke, Text, Value, evaluate,
+    Color, Coord, Direction, Ease, Element, ElementId, ElementKind, Group, IdAllocator, Key,
+    Lifetime, Op, Path, Placement, PropKey, Property, Ratio, Rect, Scene, SceneId, Segment,
+    SegmentId, Settings, Stroke, Text, Value, evaluate,
 };
 use ff2_raster::render;
 use golden::{assert_golden, test_context};
@@ -40,22 +41,17 @@ fn number(at: u32, segment: u64, value: f64) -> Key {
     }
 }
 
-fn relation(own: Anchor, target: &ElementId, anchor: Anchor, part: Option<Part>) -> Relative {
-    Relative {
-        own_anchor: own,
-        reference: Reference::Element {
-            id: target.clone(),
-            part,
-        },
-        anchor,
-        dx: c(12),
-        dy: c(0),
-        held: None,
-    }
+/// Binds `key` to `text`, with a fallback that is never used in these scenes.
+fn bound(element: Element, key: PropKey, text: &str) -> Element {
+    let fallback = match key.value_type() {
+        ff2_core::ValueType::Point => Value::Point(Coord::ZERO, Coord::ZERO),
+        _ => Value::Number(Ratio::ZERO),
+    };
+    element.with_expr(key, Expr::parse(text, key).unwrap().with_fallback(fallback))
 }
 
 /// A free group of 20 elements: boxes with keyframed opacity, texts with a tag, a text placed
-/// by a relation, an arrow pinned to a text's tag and to a box, and a column of texts. Some are
+/// by an expression, an arrow pinned to a text's tag and to a box, and a column of texts. Some are
 /// born in the second segment.
 fn group() -> Element {
     let mut children = Vec::new();
@@ -92,17 +88,16 @@ fn group() -> Element {
         };
         children.push(text);
     }
-    // Four texts placed by a relation to the box above them.
+    // Four texts placed by an expression that reads the box above them.
     for n in 7..=10u64 {
-        children.push(Element::new(
-            id("text", n),
-            Placement::Relative(relation(
-                Anchor::TopLeft,
-                &id("rect", n - 6),
-                Anchor::BottomLeft,
-                None,
-            )),
-            ElementKind::Text(Text::new(format!("Note {n}"), text_style())),
+        children.push(bound(
+            Element::new(
+                id("text", n),
+                Placement::at(c(0), c(0)),
+                ElementKind::Text(Text::new(format!("Note {n}"), text_style())),
+            ),
+            PropKey::Pos,
+            &format!("rect{}.bottom_left + (12, 0)", n - 6),
         ));
     }
     // Two arrows pinned between a text's tag and a box.
@@ -111,30 +106,26 @@ fn group() -> Element {
             color: Color::from_rgba8(231, 229, 254, 255).into(),
             width: c(3),
         };
-        let end = PathEnd {
-            placement: Placement::Relative(relation(
-                Anchor::End,
-                &id("rect", n + 2),
-                Anchor::Bottom,
-                None,
-            )),
-            gap: c(8),
-        };
-        children.push(Element::new(
+        let arrow = Element::new(
             id("path", n),
-            Placement::Relative(relation(
-                Anchor::Start,
-                &id("text", n),
-                Anchor::Bottom,
-                Some(Part::Tag("t".to_string())),
-            )),
+            Placement::at(c(0), c(0)),
             ElementKind::Path(Path::arrow(
-                end,
+                PathEnd::at(c(0), c(0)),
                 straight_body(),
                 stroke,
                 Head::none(),
                 Head::triangle(),
             )),
+        );
+        let arrow = bound(
+            arrow,
+            PropKey::Pos,
+            &format!("text{n}.tag(\"t\").bottom_center + (12, 0)"),
+        );
+        children.push(bound(
+            arrow,
+            PropKey::End,
+            &format!("rect{}.bottom_center + (12, 0)", n + 2),
         ));
     }
     // A column of two texts.

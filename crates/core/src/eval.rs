@@ -6,11 +6,13 @@
 
 use crate::color::Color;
 use crate::coord::Coord;
+use crate::expr::{EvalValue, Problem};
 use crate::ids::ElementId;
 use crate::model::{
-    Anchor, Code, Direction, Element, ElementKind, Group, Length, Part, Placement, Reference,
-    Relative, Scene, Settings, Stroke, Text,
+    Anchor, Code, Direction, Element, ElementKind, Group, Part, Placement, Scene, Settings, Stroke,
+    Text,
 };
+use crate::track::PropKey;
 
 /// A stroke with its color resolved, as the renderer draws it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,6 +26,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
+mod bindings;
+pub use bindings::{evaluate_binding, evaluate_variable};
+
 /// The size a missing image takes when the element does not set one.
 const MISSING_IMAGE_SIZE: (f64, f64) = (400.0, 300.0);
 /// A line can be picked up this far from its center, in logical pixels.
@@ -34,8 +39,6 @@ const MAX_DEPTH: usize = 300;
 pub const MAX_CHANGED_RECTS: usize = 8;
 /// With more changes than this, a single rectangle is close enough, and cheaper to find.
 const MAX_RECTS_BEFORE_JOINING: usize = 64;
-/// How far a relation to a dead element may follow others to another moment.
-const MAX_MOMENT_DEPTH: usize = 4;
 
 /// A rectangle in logical slide pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -242,13 +245,16 @@ pub enum Diagnostic {
     MissingLines {
         element: ElementId,
     },
-    DeadReference {
-        element: ElementId,
-        target: ElementId,
-    },
-    /// A relative size worked out to nothing.
+    /// A size worked out to nothing.
     EmptySize {
         element: ElementId,
+    },
+    /// An expression could not be evaluated, so its fallback was used. `property` is the
+    /// property's name, `vars.name` for a variable, or `text` for a substitution.
+    Expression {
+        element: Option<ElementId>,
+        property: String,
+        problem: Problem,
     },
 }
 
@@ -258,9 +264,12 @@ impl Diagnostic {
         match self {
             Diagnostic::MissingTag { element, .. }
             | Diagnostic::MissingLines { element }
-            | Diagnostic::DeadReference { element, .. }
             | Diagnostic::EmptySize { element }
             | Diagnostic::UnknownColor { element, .. }
+            | Diagnostic::Expression {
+                element: Some(element),
+                ..
+            }
             | Diagnostic::MissingFont {
                 element: Some(element),
                 ..
@@ -297,14 +306,20 @@ impl fmt::Display for Diagnostic {
             Diagnostic::MissingLines { element } => {
                 write!(f, "{element} does not have those lines.")
             }
-            Diagnostic::DeadReference { element, target } => write!(
-                f,
-                "{element} refers to {target}, which is not alive here, so it holds the last known position."
-            ),
             Diagnostic::EmptySize { element } => write!(
                 f,
-                "{element} has a relative size that works out to nothing, so it is not shown."
+                "{element} has a size that works out to nothing, so it is not shown."
             ),
+            Diagnostic::Expression {
+                element: Some(element),
+                property,
+                problem,
+            } => write!(f, "{element}.{property}: {problem}"),
+            Diagnostic::Expression {
+                element: None,
+                property,
+                problem,
+            } => write!(f, "{property}: {problem}"),
         }
     }
 }
@@ -449,6 +464,8 @@ pub struct ResolvedScene {
     pub text_metrics: HashMap<ElementId, Arc<TextMetrics>>,
     /// The scene's own background, or `None` for the project's.
     pub background: Option<Color>,
+    /// Every variable's value at this moment, by owner (`None` for the slide) and name.
+    pub variables: Vec<(Option<ElementId>, String, crate::Value)>,
 }
 
 fn point_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -843,6 +860,9 @@ struct Animated {
     scale_y: f64,
     rotation: f64,
     opacity: f64,
+    /// The pivot as fractions of the box, or a point in the element's own coordinates when an
+    /// expression binds it.
+    pivot_fraction: (f64, f64),
     pivot: Option<(f64, f64)>,
     needs_size: bool,
     end_x: Option<f64>,
@@ -877,11 +897,16 @@ impl Animated {
         let color =
             |property| value(property).and_then(|v| v.as_color().map(|c| settings.resolve(c)));
         let transform = element.transform();
-        let pivot = transform.pivot().map(|(x, y)| (x.to_f64(), y.to_f64()));
+        let (pivot_x, pivot_y) = transform.pivot();
+        let pivot_fraction = (pivot_x.to_f64(), pivot_y.to_f64());
+        let bound_pivot = element.expr(PropKey::Pivot).is_some();
         let turns = !transform.is_unscaled_and_unrotated()
             || [Property::ScaleX, Property::ScaleY, Property::Rotation]
                 .iter()
-                .any(|p| element.tracks().contains_key(p));
+                .any(|p| element.tracks().contains_key(p))
+            || [PropKey::ScaleX, PropKey::ScaleY, PropKey::Rotation]
+                .iter()
+                .any(|k| element.exprs().contains_key(k));
         Animated {
             x: value(Property::X).and_then(|v| v.as_number()),
             y: value(Property::Y).and_then(|v| v.as_number()),
@@ -889,10 +914,11 @@ impl Animated {
             scale_y: number(Property::ScaleY, transform.scale_y().to_f64()),
             rotation: number(Property::Rotation, transform.rotation().to_f64()),
             opacity: number(Property::Opacity, transform.opacity().to_f64()),
-            pivot,
+            pivot_fraction,
+            pivot: None,
             // A pinned path turns about its start, so it never needs its size here.
             needs_size: turns
-                && pivot.is_none()
+                && !bound_pivot
                 && !matches!(element.kind(), ElementKind::Path(path) if path.is_pinned()),
             end_x: value(Property::EndX).and_then(|v| v.as_number()),
             end_y: value(Property::EndY).and_then(|v| v.as_number()),
@@ -923,7 +949,10 @@ impl Animated {
     }
 
     fn pivot_for(&self, size: Bounds) -> (f64, f64) {
-        self.pivot.unwrap_or_else(|| size.center())
+        self.pivot.unwrap_or((
+            size.x + self.pivot_fraction.0 * size.w,
+            size.y + self.pivot_fraction.1 * size.h,
+        ))
     }
 
     /// The transform of an element about its pivot, placed at `(x, y)`.
@@ -944,9 +973,6 @@ impl Animated {
 /// Each laid-out child of a stack, and its position in the stack.
 type ChildPositions = Vec<(usize, (f64, f64))>;
 
-/// A segment, a time's bits, and the scene resolved at that moment.
-type OtherMoment<'a, M> = (usize, u64, Resolver<'a, M>);
-
 struct Resolver<'a, M: Measurer> {
     scene: &'a Scene,
     nodes: Vec<Node<'a>>,
@@ -954,14 +980,33 @@ struct Resolver<'a, M: Measurer> {
     settings: &'a Settings,
     measurer: &'a M,
     moment: Moment,
-    moment_depth: usize,
+    order: SegmentOrder<'a>,
     animated: Vec<Animated>,
+    /// Lazily evaluated bound properties, one slot per (element, property).
+    values: HashMap<(usize, PropKey), Slot<EvalValue>>,
+    /// Lazily evaluated variables, per owning group (`None` for the slide) and name.
+    var_values: HashMap<(Option<usize>, String), Slot<EvalValue>>,
+    /// Children by name per group (`None` for the top level), built when first needed.
+    names: HashMap<Option<usize>, Arc<HashMap<&'a str, usize>>>,
+    /// How many times an element's size, position or transform was asked for while it was
+    /// being computed.
+    cycle_hits: u32,
+    /// Text and code with their substitutions made, for the nodes that have any.
+    shown: HashMap<usize, Arc<bindings::Shown>>,
+    shown_done: Vec<bool>,
+    shown_busy: HashSet<usize>,
+    /// Bound properties and variables being computed, innermost last.
+    eval_stack: Vec<bindings::Entry>,
+    /// Entries known to be part of a cycle; they take their fallbacks when they finish.
+    cyclic: HashSet<bindings::Entry>,
+    /// Treat elements outside their lifetime as alive, so every dependency is seen.
+    see_dead: bool,
+    /// The properties that closed a cycle, as `element.property`.
+    expr_cycles: Vec<String>,
     /// Each node's sampled `shape` track, when it has one.
     shapes: Vec<Option<Arc<crate::shape::Shape>>>,
     arrows: Vec<Option<Arc<ArrowGeometry>>>,
     alive: Vec<bool>,
-    durations: Vec<u32>,
-    other_moments: Vec<OtherMoment<'a, M>>,
     size: Vec<Slot<Bounds>>,
     local: Vec<Slot<(f64, f64)>>,
     world: Vec<Slot<Affine>>,
@@ -969,8 +1014,6 @@ struct Resolver<'a, M: Measurer> {
     stack_positions: HashMap<usize, ChildPositions>,
     /// Each free group's content box: what its automatically placed children align in.
     content: HashMap<usize, Bounds>,
-    /// The room each group gives children with relative sizes.
-    rooms: HashMap<usize, (f64, f64)>,
     diagnostics: Vec<Diagnostic>,
     stack: Vec<usize>,
     cycle: Option<Vec<ElementId>>,
@@ -982,7 +1025,6 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         settings: &'a Settings,
         measurer: &'a M,
         moment: Moment,
-        moment_depth: usize,
     ) -> Resolver<'a, M> {
         fn add<'a>(
             nodes: &mut Vec<Node<'a>>,
@@ -1043,92 +1085,36 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             settings,
             measurer,
             moment,
-            moment_depth,
+            order,
             animated,
+            values: HashMap::new(),
+            var_values: HashMap::new(),
+            names: HashMap::new(),
+            cycle_hits: 0,
+            eval_stack: Vec::new(),
+            shown: HashMap::new(),
+            shown_done: vec![false; count],
+            shown_busy: HashSet::new(),
+            cyclic: HashSet::new(),
+            see_dead: false,
+            expr_cycles: Vec::new(),
             shapes,
             arrows: vec![None; count],
             alive,
-            durations: scene.durations(),
-            other_moments: Vec::new(),
             size: (0..count).map(|_| Slot::Empty).collect(),
             local: (0..count).map(|_| Slot::Empty).collect(),
             world: (0..count).map(|_| Slot::Empty).collect(),
             metrics: vec![None; count],
             stack_positions: HashMap::new(),
             content: HashMap::new(),
-            rooms: HashMap::new(),
             diagnostics: Vec::new(),
             stack: Vec::new(),
             cycle: None,
         }
     }
 
-    /// The moment nearest to this one at which `node` and its ancestors are alive.
-    fn nearest_alive_moment(&self, node: usize) -> Option<Moment> {
-        let mut first = 0;
-        let mut last = self.scene.segments().len() - 1;
-        let mut current = Some(node);
-        while let Some(index) = current {
-            let (from, to) = self
-                .scene
-                .lifetime_range(self.nodes[index].element.lifetime());
-            first = first.max(from);
-            last = last.min(to);
-            current = self.nodes[index].parent;
-        }
-        if first > last {
-            return None;
-        }
-        Some(if self.moment.segment < first {
-            Moment {
-                segment: first,
-                t: 0.0,
-            }
-        } else {
-            Moment {
-                segment: last,
-                t: f64::from(self.durations[last]),
-            }
-        })
-    }
-
-    /// A target's area and baseline on the slide at another moment.
-    fn elsewhere(
-        &mut self,
-        moment: Moment,
-        target: usize,
-        part: Option<&Part>,
-    ) -> (Bounds, Option<(f64, f64)>) {
-        let key = (moment.segment, moment.t.to_bits());
-        let position = self
-            .other_moments
-            .iter()
-            .position(|(segment, t, _)| (*segment, *t) == key)
-            .unwrap_or_else(|| {
-                self.other_moments.push((
-                    key.0,
-                    key.1,
-                    Resolver::new(
-                        self.scene,
-                        self.settings,
-                        self.measurer,
-                        moment,
-                        self.moment_depth + 1,
-                    ),
-                ));
-                self.other_moments.len() - 1
-            });
-        let other = &mut self.other_moments[position].2;
-        let size = other.size(target);
-        let (rect, baseline, _) = other.part_of(target, part, size);
-        let world = other.world(target);
-        (
-            world.apply_bounds(rect),
-            baseline.map(|b| world.apply(rect.x, b)),
-        )
-    }
-
     fn report_cycle(&mut self, node: usize) {
+        self.cycle_hits += 1;
         if self.cycle.is_some() {
             return;
         }
@@ -1161,13 +1147,16 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             return Some(found.clone());
         }
         let element = self.nodes[node].element;
-        let (measured, own_font, color) = match element.kind() {
-            ElementKind::Text(text) => (
+        let shown = self.shown(node);
+        let (measured, own_font, color) = match (element.kind(), shown.as_deref()) {
+            (ElementKind::Text(_), Some(bindings::Shown::Text(text)))
+            | (ElementKind::Text(text), _) => (
                 self.measurer.text(text, self.settings),
                 text.font(),
                 text.color(),
             ),
-            ElementKind::Code(code) => (
+            (ElementKind::Code(_), Some(bindings::Shown::Code(code)))
+            | (ElementKind::Code(code), _) => (
                 self.measurer.code(code, self.settings),
                 code.font(),
                 code.color(),
@@ -1207,16 +1196,11 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let native = self.measurer.image_size(image.path());
         let (nw, nh) = *native.as_ref().unwrap_or(&MISSING_IMAGE_SIZE);
         let aspect = nh / nw;
-        let (pw, ph) = if image.w().is_some_and(Length::is_relative)
-            || image.h().is_some_and(Length::is_relative)
-        {
-            self.room(node)
-        } else {
-            self.slide_size()
-        };
+        let stored_w = image.w().map(Coord::to_f64);
+        let stored_h = image.h().map(Coord::to_f64);
         let (w, h) = match (
-            image.w().map(|v| v.resolve(pw)),
-            image.h().map(|v| v.resolve(ph)),
+            self.dim(node, PropKey::W, stored_w),
+            self.dim(node, PropKey::H, stored_h),
         ) {
             (Some(w), Some(h)) => (w, h),
             (Some(w), None) => (w, w * aspect),
@@ -1268,7 +1252,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             ElementKind::Group(group) => {
                 // Sized axes come from the group; the others from its content plus padding.
                 let (w, h) = self.group_dims(node, group);
-                let padding = group.padding().to_f64();
+                let padding = self.padding_of(node, group);
                 let content = self.content_box(node);
                 let (x, w) = match w {
                     Some(w) => (0.0, w),
@@ -1304,13 +1288,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 
     /// A width and height in pixels.
-    fn lengths(&mut self, node: usize, w: Length, h: Length) -> (f64, f64) {
-        let (pw, ph) = if w.is_relative() || h.is_relative() {
-            self.room(node)
-        } else {
-            (0.0, 0.0)
-        };
-        let (w, h) = (w.resolve(pw), h.resolve(ph));
+    fn lengths(&mut self, node: usize, w: Coord, h: Coord) -> (f64, f64) {
+        let w = self.dim(node, PropKey::W, Some(w.to_f64())).unwrap_or(0.0);
+        let h = self.dim(node, PropKey::H, Some(h.to_f64())).unwrap_or(0.0);
         if w <= 0.0 || h <= 0.0 {
             self.diagnostics.push(Diagnostic::EmptySize {
                 element: self.nodes[node].element.id().clone(),
@@ -1320,93 +1300,41 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         (w, h)
     }
 
-    /// Whether an element's width or height is relative to its parent.
-    fn is_relative_sized(&self, node: usize) -> bool {
-        let both = |w: Option<Length>, h: Option<Length>| {
-            w.is_some_and(Length::is_relative) || h.is_some_and(Length::is_relative)
-        };
-        match self.nodes[node].element.kind() {
-            ElementKind::Rect(r) => both(Some(r.w()), Some(r.h())),
-            ElementKind::Ellipse(e) => both(Some(e.w()), Some(e.h())),
-            ElementKind::Image(image) => both(image.w(), image.h()),
-            ElementKind::Group(group) => both(group.w(), group.h()),
-            _ => false,
-        }
-    }
-
-    /// The room relative sizes of `node` are measured against: its parent's content box, or
-    /// the slide at the top level.
-    fn room(&mut self, node: usize) -> (f64, f64) {
-        match self.nodes[node].parent {
-            None => self.slide_size(),
-            Some(parent) => self.content_room(parent),
-        }
-    }
-
-    /// The room a group gives children with relative sizes, measured without them (R-05).
-    fn content_room(&mut self, node: usize) -> (f64, f64) {
-        if let Some(found) = self.rooms.get(&node) {
-            return *found;
-        }
-        let ElementKind::Group(group) = self.nodes[node].element.kind() else {
-            return (0.0, 0.0);
-        };
-        let value = match group.direction() {
-            None => {
-                let content = self.content_box(node);
-                (content.w, content.h)
-            }
-            Some(direction) => {
-                let (w, h) = self.group_dims(node, group);
-                let padding = group.padding().to_f64();
-                let row = direction == Direction::Row;
-                let children = self.nodes[node].children.clone();
-                let mut widest = 0.0f64;
-                for child in children {
-                    if self.is_relative_sized(child) {
-                        continue;
-                    }
-                    let size = self.size(child);
-                    let visual = self.animated[child]
-                        .placed(0.0, 0.0, size)
-                        .apply_bounds(size);
-                    widest = widest.max(if row { visual.h } else { visual.w });
-                }
-                let inner = |size: Option<f64>| size.map(|s| s - 2.0 * padding);
-                if row {
-                    (inner(w).unwrap_or(0.0), inner(h).unwrap_or(widest))
-                } else {
-                    (inner(w).unwrap_or(widest), inner(h).unwrap_or(0.0))
-                }
-            }
-        };
-        self.rooms.insert(node, value);
-        value
-    }
-
     /// A group's fixed width and height in pixels, where it has them.
     fn group_dims(&mut self, node: usize, group: &Group) -> (Option<f64>, Option<f64>) {
-        let relative = group.w().is_some_and(Length::is_relative)
-            || group.h().is_some_and(Length::is_relative);
-        let (pw, ph) = if relative {
-            self.room(node)
-        } else {
-            (0.0, 0.0)
-        };
-        let animated = self.animated[node];
         (
-            animated.w.or_else(|| group.w().map(|w| w.resolve(pw))),
-            animated.h.or_else(|| group.h().map(|h| h.resolve(ph))),
+            self.dim(node, PropKey::W, group.w().map(Coord::to_f64)),
+            self.dim(node, PropKey::H, group.h().map(Coord::to_f64)),
         )
     }
 
+    /// A group's gap and padding, which expressions may bind.
+    fn gap_of(&mut self, node: usize, group: &Group) -> f64 {
+        self.bound_number(node, PropKey::Gap)
+            .unwrap_or_else(|| group.gap().to_f64())
+    }
+
+    fn padding_of(&mut self, node: usize, group: &Group) -> f64 {
+        self.bound_number(node, PropKey::Padding)
+            .unwrap_or_else(|| group.padding().to_f64())
+    }
+
+    /// An element's box as its parent sees it: placed at the origin, turned and scaled.
+    fn visual(&mut self, node: usize, size: Bounds) -> Bounds {
+        self.geom(node).placed(0.0, 0.0, size).apply_bounds(size)
+    }
+
     /// A group's alignment fractions at this moment.
-    fn group_align(&self, node: usize, group: &Group) -> (f64, f64) {
+    fn group_align(&mut self, node: usize, group: &Group) -> (f64, f64) {
         let animated = self.animated[node];
         let (fx, fy) = group.align();
         (
-            animated.align_x.unwrap_or_else(|| fx.to_f64()),
-            animated.align_y.unwrap_or_else(|| fy.to_f64()),
+            self.bound_number(node, PropKey::AlignX)
+                .or(animated.align_x)
+                .unwrap_or_else(|| fx.to_f64()),
+            self.bound_number(node, PropKey::AlignY)
+                .or(animated.align_y)
+                .unwrap_or_else(|| fy.to_f64()),
         )
     }
 
@@ -1417,17 +1345,13 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             .children
             .clone()
             .into_iter()
-            .filter(|child| {
-                stack.reserve() || self.alive[*child] || self.moment_depth > MAX_MOMENT_DEPTH
-            })
+            .filter(|child| stack.reserve() || self.alive[*child] || self.see_dead)
             .collect();
         let boxes: Vec<Bounds> = laid_out
             .iter()
             .map(|child| {
                 let size = self.size(*child);
-                self.animated[*child]
-                    .placed(0.0, 0.0, size)
-                    .apply_bounds(size)
+                self.visual(*child, size)
             })
             .collect();
         let row = stack.direction() == Some(Direction::Row);
@@ -1435,8 +1359,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let group_fraction = if row { align.1 } else { align.0 };
         let main = |b: &Bounds| if row { b.w } else { b.h };
         let cross = |b: &Bounds| if row { b.h } else { b.w };
-        let gap = stack.gap().to_f64();
-        let padding = stack.padding().to_f64();
+        let gap = self.gap_of(node, stack);
+        let padding = self.padding_of(node, stack);
         let (w, h) = self.group_dims(node, stack);
         let (main_size, cross_size) = if row { (w, h) } else { (h, w) };
         let length: f64 =
@@ -1484,7 +1408,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     fn in_parent(&mut self, node: usize) -> Bounds {
         let (x, y) = self.local(node);
         let size = self.size(node);
-        self.animated[node].placed(x, y, size).apply_bounds(size)
+        self.geom(node).placed(x, y, size).apply_bounds(size)
     }
 
     /// An element's position in its parent's coordinates.
@@ -1519,30 +1443,18 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 .and_then(|l| l.iter().find(|(child, _)| *child == node))
                 .map_or((0.0, 0.0), |(_, position)| *position);
         }
-        let animated = self.animated[node];
+        // What keys or expressions say about the origin's position, per axis.
+        let (set_x, set_y) = self.position_override(node);
+        let (ox, oy) = if set_x.is_some() || set_y.is_some() || self.has_stored_position(node) {
+            self.origin_offset(node)
+        } else {
+            (0.0, 0.0)
+        };
         match self.nodes[node].element.placement() {
             Placement::Absolute { x, y } => (
-                animated.x.unwrap_or_else(|| x.to_f64()),
-                animated.y.unwrap_or_else(|| y.to_f64()),
+                set_x.unwrap_or_else(|| x.to_f64()) - ox,
+                set_y.unwrap_or_else(|| y.to_f64()) - oy,
             ),
-            Placement::Relative(relative) => {
-                let Some((tx, ty)) = self.target_point(node, relative) else {
-                    let (x, y) = relative.held.unwrap_or_default();
-                    return (x.to_f64(), y.to_f64());
-                };
-                // An open path's start is its first node, so it needs no size.
-                let (ox, oy) = if relative.own_anchor == Anchor::Start {
-                    self.first_node(node)
-                } else {
-                    let size = self.size(node);
-                    let visual = animated.placed(0.0, 0.0, size).apply_bounds(size);
-                    visual.anchor(relative.own_anchor)
-                };
-                (
-                    tx + animated.x.unwrap_or_else(|| relative.dx.to_f64()) - ox,
-                    ty + animated.y.unwrap_or_else(|| relative.dy.to_f64()) - oy,
-                )
-            }
             Placement::Auto { align } => {
                 let own = *align;
                 let (area, group_align) = match parent {
@@ -1552,7 +1464,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     }
                     Some(p) => {
                         let ElementKind::Group(group) = self.nodes[p].element.kind() else {
-                            return (animated.x.unwrap_or(0.0), animated.y.unwrap_or(0.0));
+                            return (set_x.map_or(0.0, |x| x - ox), set_y.map_or(0.0, |y| y - oy));
                         };
                         let group_align = self.group_align(p, group);
                         (self.content_box(p), group_align)
@@ -1560,10 +1472,10 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 };
                 let (fx, fy) = own.map_or(group_align, |(fx, fy)| (fx.to_f64(), fy.to_f64()));
                 let size = self.size(node);
-                let visual = animated.placed(0.0, 0.0, size).apply_bounds(size);
+                let visual = self.visual(node, size);
                 let x = area.x + fx * (area.w - visual.w) - visual.x;
                 let y = area.y + fy * (area.h - visual.h) - visual.y;
-                (animated.x.unwrap_or(x), animated.y.unwrap_or(y))
+                (set_x.map_or(x, |v| v - ox), set_y.map_or(y, |v| v - oy))
             }
         }
     }
@@ -1577,7 +1489,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let (w, h, padding) = match self.nodes[node].element.kind() {
             ElementKind::Group(group) => {
                 let (w, h) = self.group_dims(node, group);
-                (w, h, group.padding().to_f64())
+                (w, h, self.padding_of(node, group))
             }
             _ => (None, None, 0.0),
         };
@@ -1604,11 +1516,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let mut area: Option<Bounds> = None;
         let (mut widest, mut tallest, mut any_auto) = (0.0f64, 0.0f64, false);
         for child in children {
-            if !self.alive[child] && self.moment_depth <= MAX_MOMENT_DEPTH {
-                continue;
-            }
-            // Children sized relative to the group are stretched to what the others measure.
-            if self.is_relative_sized(child) {
+            if !self.alive[child] && !self.see_dead {
                 continue;
             }
             if matches!(
@@ -1616,9 +1524,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 Placement::Auto { .. }
             ) {
                 let size = self.size(child);
-                let visual = self.animated[child]
-                    .placed(0.0, 0.0, size)
-                    .apply_bounds(size);
+                let visual = self.visual(child, size);
                 widest = widest.max(visual.w);
                 tallest = tallest.max(visual.h);
                 any_auto = true;
@@ -1635,119 +1541,6 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         }
     }
 
-    /// The point a relation refers to, in the coordinates of `node`'s parent.
-    /// `None` means it refers to a tag that is gone and a position is held for it.
-    fn target_point(&mut self, node: usize, relative: &Relative) -> Option<(f64, f64)> {
-        let parent = self.nodes[node].parent;
-        let (id, part) = match &relative.reference {
-            Reference::Slide => {
-                let (w, h) = self.settings.resolution;
-                let point =
-                    Bounds::new(0.0, 0.0, f64::from(w), f64::from(h)).anchor(relative.anchor);
-                return Some(self.world_to_parent(parent, point));
-            }
-            Reference::Element { id, part } => (id, part),
-        };
-        let Some(&target) = self.by_id.get(id) else {
-            return Some((0.0, 0.0));
-        };
-        // Nothing may be taken from a dead element's current moment: it is read
-        // where it was last alive, so the answer depends only on the document.
-        if !self.alive[target]
-            && self.moment_depth < MAX_MOMENT_DEPTH
-            && let Some(moment) = self.nearest_alive_moment(target)
-        {
-            self.diagnostics.push(Diagnostic::DeadReference {
-                element: self.nodes[node].element.id().clone(),
-                target: id.clone(),
-            });
-            let (rect, baseline) = self.elsewhere(moment, target, part.as_ref());
-            let point = match (relative.anchor, baseline) {
-                (Anchor::Baseline, Some(point)) => point,
-                _ => rect.anchor(relative.anchor),
-            };
-            return Some(self.world_to_parent(parent, point));
-        }
-        let size = self.size(target);
-        let (rect, baseline, found) = self.part_of(target, part.as_ref(), size);
-        if !found && relative.held.is_some() {
-            return None;
-        }
-        let (x, y) = self.local(target);
-        let local = self.animated[target].placed(x, y, size);
-        let sibling = self.nodes[target].parent == parent;
-        let to_space = if sibling {
-            local
-        } else {
-            let above = self.parent_world(target);
-            above.then_inner(local)
-        };
-        let arrow_point = match relative.anchor {
-            Anchor::Start | Anchor::End => self.path_ends(target).map(|(start, end)| {
-                if relative.anchor == Anchor::Start {
-                    start
-                } else {
-                    end
-                }
-            }),
-            _ => None,
-        };
-        let point = match (relative.anchor, baseline, arrow_point) {
-            (_, _, Some(p)) => to_space.apply(p.x, p.y),
-            (Anchor::Baseline, Some(baseline), _) => to_space.apply(rect.x, baseline),
-            _ => to_space.apply_bounds(rect).anchor(relative.anchor),
-        };
-        Some(if sibling {
-            point
-        } else {
-            self.world_to_parent(parent, point)
-        })
-    }
-
-    /// The outline a center-attached end is clipped at: the target's box (or
-    /// ellipse, or tag's box) and the transform from the target's coordinates
-    /// to those of `node`'s parent. `None` when the end is not clipped.
-    fn target_outline(
-        &mut self,
-        node: usize,
-        relative: &Relative,
-    ) -> Option<(Bounds, bool, Affine)> {
-        if relative.anchor != Anchor::Center {
-            return None;
-        }
-        let Reference::Element { id, part } = &relative.reference else {
-            return None;
-        };
-        let &target = self.by_id.get(id)?;
-        if !self.alive[target] && self.moment_depth < MAX_MOMENT_DEPTH {
-            return None;
-        }
-        let size = self.size(target);
-        let (rect, _, found) = self.part_of(target, part.as_ref(), size);
-        if !found {
-            return None;
-        }
-        let ellipse =
-            part.is_none() && matches!(self.nodes[target].element.kind(), ElementKind::Ellipse(_));
-        let (x, y) = self.local(target);
-        let local = self.animated[target].placed(x, y, size);
-        let parent = self.nodes[node].parent;
-        let to_parent = if self.nodes[target].parent == parent {
-            local
-        } else {
-            let above = self.parent_world(target);
-            let world = above.then_inner(local);
-            match parent {
-                None => world,
-                Some(p) => {
-                    let parent_world = self.world(p);
-                    parent_world.inverse()?.then_inner(world)
-                }
-            }
-        };
-        Some((rect, ellipse, to_parent))
-    }
-
     /// The first node of a path's current shape, in its own coordinates.
     fn first_node(&self, node: usize) -> (f64, f64) {
         let ElementKind::Path(path) = self.nodes[node].element.kind() else {
@@ -1759,159 +1552,64 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         (first.x().to_f64(), first.y().to_f64())
     }
 
-    /// The resolved start and end of an open path, in its own coordinates.
-    fn path_ends(&mut self, node: usize) -> Option<(kurbo::Point, kurbo::Point)> {
-        let ElementKind::Path(path) = self.nodes[node].element.kind() else {
-            return None;
-        };
-        if path.shape().is_closed() {
-            return None;
-        }
-        if uses_geometry(path) {
-            // Through `size`, whose slot notices a cycle of ends before it recurses.
-            self.size(node);
-            let geometry = self.arrows[node].clone()?;
-            return Some((geometry.start, geometry.end));
-        }
-        let shape = self.shapes[node].clone();
-        let shape = shape.as_deref().unwrap_or(path.shape());
-        let nodes = shape.nodes();
-        let point = |n: &crate::shape::Node| kurbo::Point::new(n.x().to_f64(), n.y().to_f64());
-        Some((point(&nodes[0]), point(&nodes[nodes.len() - 1])))
-    }
-
     /// A pinned path or one with heads, resolved in its own coordinates, computed once per
     /// moment (research R-02).
     fn path_geometry(&mut self, node: usize, arrow: &crate::model::Path) -> Arc<ArrowGeometry> {
         if let Some(found) = &self.arrows[node] {
             return found.clone();
         }
-        let animated = self.animated[node];
-        let element = self.nodes[node].element;
+        let animated = self.geom(node);
         let (x, y) = self.local(node);
-        // Ends are found in the parent's coordinates and brought into the
-        // arrow's own, which turn about its start.
+        // The end is found in the parent's coordinates and brought into the arrow's own,
+        // which turn about its start.
         let own = animated.placed(x, y, Bounds::default());
         let to_local = own.inverse().unwrap_or(Affine::IDENTITY);
-        let kurbo_affine = |a: Affine| kurbo::Affine::new([a.a, a.b, a.c, a.d, a.e, a.f]);
-        let outline_of = |found: Option<(Bounds, bool, Affine)>| {
-            found.map(|(rect, ellipse, to_parent)| {
-                Outline::of_box(
-                    rect.x,
-                    rect.y,
-                    rect.w,
-                    rect.h,
-                    ellipse,
-                    kurbo_affine(to_local.then_inner(to_parent)),
-                )
-            })
-        };
-        let start_outline = match element.placement() {
-            Placement::Relative(relative) => {
-                let found = self.target_outline(node, relative);
-                outline_of(found)
-            }
-            Placement::Absolute { .. } | Placement::Auto { .. } => None,
-        };
         let body = self.shapes[node].clone();
         let body = body.as_deref().unwrap_or(arrow.shape());
         let point = |n: &crate::shape::Node| kurbo::Point::new(n.x().to_f64(), n.y().to_f64());
         let first = point(&body.nodes()[0]);
         let last = point(&body.nodes()[body.nodes().len() - 1]);
-        let Some(end) = arrow.end() else {
+        let stroke = animated.stroke(arrow.stroke(), self.settings);
+        let stroke_width = stroke.map_or(0.0, |s| s.width.to_f64());
+        let aim_end = match arrow.end() {
             // A free path with heads: its ends are its first and last nodes.
-            let stroke = animated.stroke(arrow.stroke(), self.settings);
-            let geometry = Arc::new(crate::path_end::geometry(
-                body,
-                &EndInput {
-                    aim: first,
-                    outline: None,
-                    gap: arrow.start_gap().to_f64(),
-                    head: arrow.start_head(),
-                },
-                &EndInput {
-                    aim: last,
-                    outline: None,
-                    gap: crate::path_end::DEFAULT_GAP.to_f64(),
-                    head: arrow.end_head(),
-                },
-                stroke.map_or(0.0, |s| s.width.to_f64()),
-            ));
-            self.arrows[node] = Some(geometry.clone());
-            return geometry;
-        };
-        let (end_parent, end_outline) = match &end.placement {
-            Placement::Auto { .. } => ((0.0, 0.0), None),
-            Placement::Absolute { x: ex, y: ey } => (
-                (
-                    animated.end_x.unwrap_or_else(|| ex.to_f64()),
-                    animated.end_y.unwrap_or_else(|| ey.to_f64()),
-                ),
-                None,
-            ),
-            Placement::Relative(relative) => {
-                let point = match self.target_point(node, relative) {
-                    Some((tx, ty)) => (
-                        tx + animated.end_x.unwrap_or_else(|| relative.dx.to_f64()),
-                        ty + animated.end_y.unwrap_or_else(|| relative.dy.to_f64()),
-                    ),
-                    None => {
-                        let (hx, hy) = relative.held.unwrap_or_default();
-                        (hx.to_f64(), hy.to_f64())
-                    }
-                };
-                let found = self.target_outline(node, relative);
-                (point, outline_of(found))
+            None => last,
+            Some(end) => {
+                let (ex, ey) = self.end_point(node, end);
+                let local = to_local.apply(ex, ey);
+                kurbo::Point::new(local.0, local.1)
             }
         };
-        let end_local = to_local.apply(end_parent.0, end_parent.1);
-        let stroke = animated.stroke(arrow.stroke(), self.settings);
         let geometry = Arc::new(crate::path_end::geometry(
             body,
             &EndInput {
                 aim: first,
-                outline: start_outline,
-                gap: arrow.start_gap().to_f64(),
                 head: arrow.start_head(),
             },
             &EndInput {
-                aim: kurbo::Point::new(end_local.0, end_local.1),
-                outline: end_outline,
-                gap: end.gap.to_f64(),
+                aim: aim_end,
                 head: arrow.end_head(),
             },
-            stroke.map_or(0.0, |s| s.width.to_f64()),
+            stroke_width,
         ));
         self.arrows[node] = Some(geometry.clone());
         geometry
     }
 
-    fn part_of(
-        &mut self,
-        target: usize,
-        part: Option<&Part>,
-        whole: Bounds,
-    ) -> (Bounds, Option<f64>, bool) {
-        let Some(part) = part else {
-            return (whole, None, true);
-        };
-        let found = self
-            .text_metrics(target)
-            .and_then(|metrics| part_rect(&metrics, part));
-        match found {
-            Some((rect, baseline)) => (rect, baseline, true),
-            None => {
-                let element = self.nodes[target].element.id().clone();
-                self.diagnostics.push(match part {
-                    Part::Tag(tag) => Diagnostic::MissingTag {
-                        element,
-                        tag: tag.clone(),
-                    },
-                    Part::Lines(..) => Diagnostic::MissingLines { element },
-                });
-                (whole, None, false)
-            }
+    /// Where a path with an end ends, in its parent's coordinates.
+    fn end_point(&mut self, node: usize, stored: &crate::path_end::PathEnd) -> (f64, f64) {
+        if let Some(EvalValue::Point(x, y)) = self.expr_value(node, PropKey::End) {
+            return (x, y);
         }
+        let animated = self.animated[node];
+        (
+            self.bound_number(node, PropKey::EndX)
+                .or(animated.end_x)
+                .unwrap_or_else(|| stored.x.to_f64()),
+            self.bound_number(node, PropKey::EndY)
+                .or(animated.end_y)
+                .unwrap_or_else(|| stored.y.to_f64()),
+        )
     }
 
     fn parent_world(&mut self, node: usize) -> Affine {
@@ -1919,16 +1617,6 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             None => Affine::IDENTITY,
             Some(parent) => self.world(parent),
         }
-    }
-
-    fn world_to_parent(&mut self, parent: Option<usize>, point: (f64, f64)) -> (f64, f64) {
-        let Some(parent) = parent else {
-            return point;
-        };
-        let world = self.world(parent);
-        world
-            .inverse()
-            .map_or(point, |inverse| inverse.apply(point.0, point.1))
     }
 
     /// The transform from an element's own coordinates to the slide.
@@ -1947,7 +1635,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         self.world[node] = Slot::InProgress;
         let above = self.parent_world(node);
         let (x, y) = self.local(node);
-        let animated = self.animated[node];
+        let animated = self.geom(node);
         let size = if animated.needs_size {
             self.size(node)
         } else {
@@ -1960,7 +1648,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 
     fn resolve_kind(&mut self, node: usize) -> ResolvedKind {
-        let animated = self.animated[node];
+        let animated = self.paint(node);
         match self.nodes[node].element.kind() {
             ElementKind::Rect(rect) => ResolvedKind::Rect {
                 fill: animated
@@ -1975,8 +1663,18 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     .or_else(|| ellipse.fill().map(|c| self.settings.resolve(c))),
                 stroke: animated.stroke(ellipse.stroke(), self.settings),
             },
-            ElementKind::Text(text) => ResolvedKind::Text { text: text.clone() },
-            ElementKind::Code(code) => ResolvedKind::Code { code: code.clone() },
+            ElementKind::Text(text) => ResolvedKind::Text {
+                text: match self.shown(node).as_deref() {
+                    Some(bindings::Shown::Text(shown)) => shown.clone(),
+                    _ => text.clone(),
+                },
+            },
+            ElementKind::Code(code) => ResolvedKind::Code {
+                code: match self.shown(node).as_deref() {
+                    Some(bindings::Shown::Code(shown)) => shown.clone(),
+                    _ => code.clone(),
+                },
+            },
             ElementKind::Image(image) => ResolvedKind::Image {
                 path: image.path().to_string(),
                 found: self.image_size(node, image).2.is_none(),
@@ -2038,7 +1736,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 
     fn painted_margin(&mut self, node: usize) -> f64 {
-        let animated = self.animated[node];
+        let animated = self.paint(node);
         let settings = self.settings;
         let half = |stroke: Option<ResolvedStroke>| stroke.map_or(0.0, |s| s.width.to_f64() / 2.0);
         match self.nodes[node].element.kind() {
@@ -2066,7 +1764,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let (x, y) = self.local(node);
         let local_bounds = self.size(node);
         let transform = self.world(node);
-        let animated = self.animated[node];
+        let animated = self.full(node);
         let (own_opacity, scale_x, scale_y, rotation) = (
             animated.opacity,
             animated.scale_x,
@@ -2122,7 +1820,7 @@ pub fn evaluate<M: Measurer>(
         segment: segment.min(scene.segments().len() - 1),
         t,
     };
-    let mut resolver = Resolver::new(scene, settings, measurer, moment, 0);
+    let mut resolver = Resolver::new(scene, settings, measurer, moment);
     let mut out = ResolvedScene {
         at: (moment.segment, moment.t),
         background: scene.background().map(|c| settings.resolve(c)),
@@ -2135,41 +1833,49 @@ pub fn evaluate<M: Measurer>(
         let outermost = resolver.nodes[root].element.id().clone();
         resolver.emit(root, None, &outermost, 1.0, &mut out);
     }
+    let owners: Vec<Option<usize>> = std::iter::once(None)
+        .chain(
+            (0..resolver.nodes.len())
+                .filter(|n| !resolver.nodes[*n].element.vars().is_empty())
+                .map(Some),
+        )
+        .collect();
+    for owner in owners {
+        let names: Vec<String> = match owner {
+            Some(node) => resolver.nodes[node]
+                .element
+                .vars()
+                .keys()
+                .cloned()
+                .collect(),
+            None => scene.vars().keys().cloned().collect(),
+        };
+        for name in names {
+            if let Some(value) = bindings::to_value(resolver.var_value(owner, &name)) {
+                let id = owner.map(|n| resolver.nodes[n].element.id().clone());
+                out.variables.push((id, name, value));
+            }
+        }
+    }
     let mut seen = HashSet::new();
-    let from_other_moments = resolver
-        .other_moments
-        .iter()
-        .flat_map(|(_, _, other)| other.diagnostics.iter().cloned())
-        .collect::<Vec<_>>();
     out.diagnostics = resolver
         .diagnostics
         .into_iter()
-        .chain(from_other_moments)
         .filter(|d| seen.insert(d.clone()))
         .collect();
     out
 }
 
-/// The elements of a relation cycle, if the scene has one.
-pub(crate) fn find_cycle(scene: &Scene) -> Option<Vec<ElementId>> {
+/// The expressions or elements that depend on themselves, if the scene has such a cycle,
+/// as a list of `element.property` names. Reads every element's size and position and every
+/// bound property and variable, so it needs no particular time.
+pub(crate) fn find_cycle(scene: &Scene) -> Option<String> {
     let settings = Settings::default();
-    // Beyond the limit, a dead element counts as alive, so every dependency is seen.
     let moment = Moment { segment: 0, t: 0.0 };
-    let mut resolver = Resolver::new(
-        scene,
-        &settings,
-        &NullMeasurer,
-        moment,
-        MAX_MOMENT_DEPTH + 1,
-    );
-    for node in 0..resolver.nodes.len() {
-        resolver.world(node);
-        resolver.size(node);
-        if resolver.cycle.is_some() {
-            break;
-        }
-    }
-    resolver.cycle
+    let mut resolver = Resolver::new(scene, &settings, &NullMeasurer, moment);
+    resolver.see_dead = true;
+    resolver.force_everything();
+    resolver.cycle_report()
 }
 
 /// How far a mitered join may reach past a stroke's edge, in half stroke widths: the renderer's

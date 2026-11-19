@@ -1,15 +1,14 @@
 //! The operation layer: every document change is an `Op` with a computed inverse.
 
 use crate::color::ColorRef;
-use crate::coord::Coord;
-use crate::coord::Ratio;
-use crate::eval::ResolvedScene;
+use crate::expr::Expr;
 use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
 use crate::markup::MarkupError;
 use crate::model::{
     Document, Element, ElementKind, Lifetime, Placement, Scene, Segment, Settings, Transform,
+    VarValue, Variable,
 };
-use crate::track::{Key, Property, Track, Value};
+use crate::track::{PropKey, Property, Track};
 use thiserror::Error;
 
 // Ops are short-lived and few, so a large variant costs nothing worth boxing for.
@@ -41,7 +40,30 @@ pub enum Op {
     RenameElement {
         scene: SceneId,
         id: ElementId,
-        name: Option<String>,
+        name: String,
+    },
+    /// Binds a property to an expression, or unbinds it with `None`. The caller removes the
+    /// property's keys first (in the same transaction): a property has keys or an expression.
+    SetExpression {
+        scene: SceneId,
+        element: ElementId,
+        key: PropKey,
+        expr: Option<Expr>,
+    },
+    /// Sets, replaces or removes (`None`) a variable. `owner` is a group, or `None` for the
+    /// slide.
+    SetVariable {
+        scene: SceneId,
+        owner: Option<ElementId>,
+        name: String,
+        var: Option<Variable>,
+    },
+    /// Replaces the keys of a keyed variable, as `SetTrack` does for a property.
+    SetVariableTrack {
+        scene: SceneId,
+        owner: Option<ElementId>,
+        name: String,
+        track: Track,
     },
     SetElementKind {
         scene: SceneId,
@@ -134,20 +156,18 @@ pub enum OpError {
     HeadsNeedStroke,
     #[error("a scene with ID {0} already exists")]
     DuplicateScene(String),
-    #[error("elements depend on each other in a cycle: {0}")]
+    #[error("expressions depend on each other in a cycle: {0}")]
     ReferenceCycle(String),
-    #[error("give {0} a fixed size (w and h) to place, align or size its children by it")]
-    NeedsFixedSize(String),
     #[error("{0}")]
     InvalidMarkup(MarkupError),
+    #[error("no variable called \"{0}\"")]
+    UnknownVariable(String),
     #[error("{0}")]
-    InvalidRelation(String),
+    InvalidBinding(String),
     #[error("a {0} cannot contain other elements")]
     CannotHaveChildren(String),
     #[error("a row or column positions its children, so a child cannot be placed")]
     PlacementInStack,
-    #[error("{0} is still used by the relation of {1}")]
-    StillReferenced(String, String),
     #[error("an element cannot be moved inside itself")]
     IntoItself,
     #[error("a cue cannot go at the start of a segment with animation")]
@@ -198,6 +218,9 @@ impl Op {
             | Op::ReparentElement { scene, .. }
             | Op::SetPlacement { scene, .. }
             | Op::RenameElement { scene, .. }
+            | Op::SetExpression { scene, .. }
+            | Op::SetVariable { scene, .. }
+            | Op::SetVariableTrack { scene, .. }
             | Op::SetElementKind { scene, .. }
             | Op::SetTransform { scene, .. }
             | Op::SetLifetime { scene, .. }
@@ -224,6 +247,9 @@ impl Op {
                 | Op::ReparentElement { .. }
                 | Op::SetPlacement { .. }
                 | Op::RenameElement { .. }
+                | Op::SetExpression { .. }
+                | Op::SetVariable { .. }
+                | Op::SetVariableTrack { .. }
                 | Op::SetElementKind { .. }
                 | Op::SetTransform { .. }
                 | Op::SetLifetime { .. }
@@ -250,28 +276,6 @@ fn in_stack(scene: &Scene, parent: Option<&ElementId>) -> bool {
     parent
         .and_then(|id| scene.element(id))
         .is_some_and(|p| p.kind.lays_out())
-}
-
-/// Refuses removing `id` while something outside it still relates to it.
-fn check_not_referenced(scene: &Scene, id: &ElementId) -> Result<(), OpError> {
-    let mut user = None;
-    scene.walk(&mut |e| {
-        for relative in e.relations() {
-            if let Some(target) = relative.reference.element_id()
-                && scene.is_within(target, id)
-                && !scene.is_within(&e.id, id)
-            {
-                user = Some((target.clone(), e.id.clone()));
-            }
-        }
-    });
-    match user {
-        Some((target, user)) => Err(OpError::StillReferenced(
-            target.to_string(),
-            user.to_string(),
-        )),
-        None => Ok(()),
-    }
 }
 
 fn element_using_segment(scene: &Scene, id: &SegmentId) -> Option<ElementId> {
@@ -311,7 +315,6 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
         }
         Op::RemoveElement { id, .. } => {
             let (parent, index) = position_of(scene, &id)?;
-            check_not_referenced(scene, &id)?;
             let element = scene.children_mut(parent.as_ref())?.remove(index);
             Ok(Op::InsertElement {
                 scene: scene_id,
@@ -346,24 +349,14 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
             })
         }
         Op::SetPlacement { id, placement, .. } => {
-            let (parent, _) = position_of(scene, &id)?;
-            // A row or column places its children, so a relation there would be ignored. A stored
-            // position or an own alignment is kept for when the child leaves, or used across.
-            if in_stack(scene, parent.as_ref()) && placement.is_relative() {
-                return Err(OpError::PlacementInStack);
-            }
-            placement.validate()?;
-            crate::model::check_own_anchor(
-                &scene
-                    .element(&id)
-                    .ok_or_else(|| OpError::UnknownElement(id.to_string()))?
-                    .kind,
-                &placement,
-            )?;
             let mut previous = std::mem::replace(&mut scene.element_mut(&id)?.placement, placement);
-            // Not only relations: an automatic placement makes a position depend on the
-            // element's size, which can close a cycle through relations inside it.
-            if let Err(error) = scene.validate_relations() {
+            // An automatic placement makes a position depend on the element's size, which can
+            // close a cycle through expressions inside it.
+            let checked = scene
+                .element_mut(&id)?
+                .validate_own()
+                .and_then(|()| scene.validate_relations());
+            if let Err(error) = checked {
                 std::mem::swap(&mut scene.element_mut(&id)?.placement, &mut previous);
                 return Err(error);
             }
@@ -375,19 +368,113 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
         }
         Op::RenameElement { id, name, .. } => {
             scene.element_mut(&id)?;
-            if let Some(new_name) = &name {
-                if !is_valid_element_name(new_name) {
-                    return Err(OpError::InvalidName(new_name.clone()));
-                }
-                if scene.name_taken(new_name, Some(&id)) {
-                    return Err(OpError::NameCollision(new_name.clone()));
-                }
+            if !is_valid_element_name(&name) {
+                return Err(OpError::InvalidName(name));
+            }
+            let (parent, _) = position_of(scene, &id)?;
+            if scene.name_taken(parent.as_ref(), &name, Some(&id)) {
+                return Err(OpError::NameCollision(name));
             }
             let previous = std::mem::replace(&mut scene.element_mut(&id)?.name, name);
             Ok(Op::RenameElement {
                 scene: scene_id,
                 id,
                 name: previous,
+            })
+        }
+        Op::SetExpression {
+            element, key, expr, ..
+        } => {
+            let (parent, _) = position_of(scene, &element)?;
+            if expr.is_some()
+                && matches!(key, PropKey::X | PropKey::Y | PropKey::Pos)
+                && in_stack(scene, parent.as_ref())
+            {
+                return Err(OpError::PlacementInStack);
+            }
+            let mut previous = {
+                let target = scene.element_mut(&element)?;
+                match expr {
+                    Some(expr) => target.exprs.insert(key, expr),
+                    None => target.exprs.remove(&key),
+                }
+            };
+            let checked = scene
+                .element_mut(&element)?
+                .validate_own()
+                .and_then(|()| scene.validate_relations());
+            if let Err(error) = checked {
+                let target = scene.element_mut(&element)?;
+                match previous.take() {
+                    Some(old) => target.exprs.insert(key, old),
+                    None => target.exprs.remove(&key),
+                };
+                return Err(error);
+            }
+            Ok(Op::SetExpression {
+                scene: scene_id,
+                element,
+                key,
+                expr: previous,
+            })
+        }
+        Op::SetVariable {
+            owner, name, var, ..
+        } => {
+            if !is_valid_element_name(&name) {
+                return Err(OpError::InvalidName(name));
+            }
+            let mut previous = {
+                let vars = scene.vars_mut(owner.as_ref())?;
+                match var {
+                    Some(var) => vars.insert(name.clone(), var),
+                    None => vars.remove(&name),
+                }
+            };
+            let mut checked = scene.validate_scope_names(owner.as_ref());
+            if checked.is_ok() {
+                checked = scene.validate();
+            }
+            if let Err(error) = checked {
+                let vars = scene.vars_mut(owner.as_ref())?;
+                match previous.take() {
+                    Some(old) => vars.insert(name, old),
+                    None => vars.remove(&name),
+                };
+                return Err(error);
+            }
+            Ok(Op::SetVariable {
+                scene: scene_id,
+                owner,
+                name,
+                var: previous,
+            })
+        }
+        Op::SetVariableTrack {
+            owner, name, track, ..
+        } => {
+            let vars = scene.vars_mut(owner.as_ref())?;
+            let Some(variable) = vars.get_mut(&name) else {
+                return Err(OpError::UnknownVariable(name));
+            };
+            let previous = match &variable.value {
+                VarValue::Keys(keys) => keys.clone(),
+                _ => return Err(OpError::InvalidBinding(format!("{name} has no keys"))),
+            };
+            variable.value = VarValue::Keys(track);
+            if let Err(error) = scene.validate() {
+                if let Ok(vars) = scene.vars_mut(owner.as_ref())
+                    && let Some(variable) = vars.get_mut(&name)
+                {
+                    variable.value = VarValue::Keys(previous);
+                }
+                return Err(error);
+            }
+            Ok(Op::SetVariableTrack {
+                scene: scene_id,
+                owner,
+                name,
+                track: previous,
             })
         }
         Op::SetElementKind { id, kind, .. } => {
@@ -550,136 +637,6 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
     }
 }
 
-/// The ops that give every element relating to one of `removed` a fixed
-/// position, where it is now, so the removal leaves no broken relation.
-pub fn bake_dependents(scene: &Scene, resolved: &ResolvedScene, removed: &[ElementId]) -> Vec<Op> {
-    let inside = |id: &ElementId| removed.iter().any(|r| scene.is_within(id, r));
-    let mut ops = Vec::new();
-    scene.walk(&mut |e| {
-        if let Some(op) = bake_arrow_end(scene, resolved, e, &inside) {
-            ops.extend(op);
-        }
-        let Placement::Relative(relative) = &e.placement else {
-            return;
-        };
-        if inside(&e.id) || !relative.reference.element_id().is_some_and(inside) {
-            return;
-        }
-        let Some(current) = resolved.get(&e.id) else {
-            return;
-        };
-        if let (Ok(x), Ok(y)) = (
-            Coord::from_f64(current.local.x),
-            Coord::from_f64(current.local.y),
-        ) {
-            ops.push(Op::SetPlacement {
-                scene: scene.id.clone(),
-                id: e.id.clone(),
-                placement: Placement::at(x, y),
-            });
-            // A relation's position tracks hold its offset, so keep the motion.
-            let slot = |property| {
-                crate::timeline::value_at(scene, e, property, resolved.at, &[])
-                    .as_number()
-                    .unwrap_or_default()
-            };
-            let shift_x = x.to_f64() - slot(Property::X);
-            let shift_y = y.to_f64() - slot(Property::Y);
-            for (property, shift) in [(Property::X, shift_x), (Property::Y, shift_y)] {
-                let Some(track) = e.tracks.get(&property) else {
-                    continue;
-                };
-                let moved = track
-                    .iter()
-                    .map(|key| {
-                        let value = key.v.as_number().unwrap_or_default() + shift;
-                        Key {
-                            v: Value::Number(Ratio::from_f64(value).unwrap_or(Ratio::ZERO)),
-                            ..key.clone()
-                        }
-                    })
-                    .collect();
-                ops.push(Op::SetTrack {
-                    scene: scene.id.clone(),
-                    id: e.id.clone(),
-                    property,
-                    track: moved,
-                });
-            }
-        }
-    });
-    ops
-}
-
-/// The ops fixing a pinned path's end where it is now, when its target goes.
-fn bake_arrow_end(
-    scene: &Scene,
-    resolved: &ResolvedScene,
-    e: &Element,
-    inside: &dyn Fn(&ElementId) -> bool,
-) -> Option<Vec<Op>> {
-    let ElementKind::Path(path) = &e.kind else {
-        return None;
-    };
-    let Placement::Relative(relative) = &path.end.as_ref()?.placement else {
-        return None;
-    };
-    if inside(&e.id) || !relative.reference.element_id().is_some_and(inside) {
-        return None;
-    }
-    let current = resolved.get(&e.id)?;
-    let crate::eval::ResolvedKind::Path {
-        ends: Some(ends), ..
-    } = &current.kind
-    else {
-        return None;
-    };
-    let (wx, wy) = current.transform.apply(ends.end.0, ends.end.1);
-    let (px, py) = resolved
-        .parent_transform(current)
-        .inverse()
-        .map_or((wx, wy), |i| i.apply(wx, wy));
-    let (x, y) = (Coord::from_f64(px).ok()?, Coord::from_f64(py).ok()?);
-    let mut fixed = path.clone();
-    if let Some(end) = &mut fixed.end {
-        end.placement = Placement::at(x, y);
-    }
-    let mut ops = vec![Op::SetElementKind {
-        scene: scene.id.clone(),
-        id: e.id.clone(),
-        kind: ElementKind::Path(fixed),
-    }];
-    // The end's tracks held offsets from the target, so keep the motion.
-    let slot = |property| {
-        crate::timeline::value_at(scene, e, property, resolved.at, &[])
-            .as_number()
-            .unwrap_or_default()
-    };
-    for (property, now) in [(Property::EndX, px), (Property::EndY, py)] {
-        let Some(track) = e.tracks.get(&property) else {
-            continue;
-        };
-        let shift = now - slot(property);
-        let moved = track
-            .iter()
-            .map(|key| Key {
-                v: Value::Number(
-                    Ratio::from_f64(key.v.as_number().unwrap_or_default() + shift)
-                        .unwrap_or(Ratio::ZERO),
-                ),
-                ..key.clone()
-            })
-            .collect();
-        ops.push(Op::SetTrack {
-            scene: scene.id.clone(),
-            id: e.id.clone(),
-            property,
-            track: moved,
-        });
-    }
-    Some(ops)
-}
-
 impl Document {
     /// Applies `op` and returns its inverse. On error the document is unchanged.
     ///
@@ -717,6 +674,9 @@ impl Document {
             | Op::ReparentElement { .. }
             | Op::SetPlacement { .. }
             | Op::RenameElement { .. }
+            | Op::SetExpression { .. }
+            | Op::SetVariable { .. }
+            | Op::SetVariableTrack { .. }
             | Op::SetElementKind { .. }
             | Op::SetTransform { .. }
             | Op::SetLifetime { .. }

@@ -4,12 +4,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const SCENE: &str = r##"{
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "aaaa",
   "elements": []
 }
 "##;
-const MANIFEST: &str = "schema_version = 6\nresolution = [1920, 1080]\nscenes = [\"one\"]\n";
+const MANIFEST: &str = "schema_version = 7\nresolution = [1920, 1080]\nscenes = [\"one\"]\n";
 
 fn project(manifest: &str, scenes: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -101,18 +101,18 @@ fn invalid_manifest_is_named() {
 
 #[test]
 fn missing_fields_are_invalid() {
-    assert_invalid(&project("schema_version = 6\n", &[]), "project.toml");
+    assert_invalid(&project("schema_version = 7\n", &[]), "project.toml");
 }
 
 #[test]
 fn empty_scene_list_is_invalid() {
-    let manifest = "schema_version = 6\nresolution = [1, 1]\nscenes = []\n";
+    let manifest = "schema_version = 7\nresolution = [1, 1]\nscenes = []\n";
     assert_invalid(&project(manifest, &[]), "project.toml");
 }
 
 #[test]
 fn listing_a_name_twice_is_invalid() {
-    let manifest = "schema_version = 6\nresolution = [1, 1]\nscenes = [\"one\", \"one\"]\n";
+    let manifest = "schema_version = 7\nresolution = [1, 1]\nscenes = [\"one\", \"one\"]\n";
     assert_invalid(&project(manifest, &[("one", SCENE)]), "project.toml");
 }
 
@@ -128,7 +128,7 @@ fn unreadable_scene_is_named() {
 
 #[test]
 fn shared_scene_id_is_invalid() {
-    let manifest = "schema_version = 6\nresolution = [1, 1]\nscenes = [\"one\", \"two\"]\n";
+    let manifest = "schema_version = 7\nresolution = [1, 1]\nscenes = [\"one\", \"two\"]\n";
     assert_invalid(
         &project(manifest, &[("one", SCENE), ("two", SCENE)]),
         "scenes/two.json",
@@ -163,9 +163,9 @@ fn other_manifest_versions_are_refused_without_changes() {
 
 #[test]
 fn other_scene_versions_are_refused_without_changes() {
-    for version in [5, 7] {
+    for version in [5, 6, 8] {
         let scene = SCENE.replace(
-            "\"schema_version\": 6",
+            "\"schema_version\": 7",
             &format!("\"schema_version\": {version}"),
         );
         let dir = project(MANIFEST, &[("one", &scene)]);
@@ -180,7 +180,7 @@ fn other_scene_versions_are_refused_without_changes() {
 
 #[test]
 fn transition_defaults_are_read_from_the_manifest() {
-    let manifest = "schema_version = 6\nresolution = [1, 1]\nscenes = [\"one\"]\n\n[defaults]\ntransition_ms = 250\ntransition_ease = \"step\"\n";
+    let manifest = "schema_version = 7\nresolution = [1, 1]\nscenes = [\"one\"]\n\n[defaults]\ntransition_ms = 250\ntransition_ease = \"step\"\n";
     let dir = project(manifest, &[("one", SCENE)]);
     let project = open_or_create(dir.path()).ok().unwrap();
     let defaults = &project.document.settings().defaults;

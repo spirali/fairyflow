@@ -81,6 +81,14 @@ export function buildRows(
     }
     for (const child of node.children) walk(child, depth + 1);
   };
+  // The slide's own keyed variables come first (feature 017).
+  const slideTracks = byElement.get("slide0") ?? [];
+  if (slideTracks.length > 0) {
+    const slide = { id: "slide0", name: "slide", kind: "group", children: [] } as unknown as TreeRow;
+    const folded = tracksFolded.has("slide0");
+    rows.push(header(slide, 0, slideTracks, folded, false));
+    if (!folded) for (const row of slideTracks) rows.push({ kind: "track", row, depth: 1 });
+  }
   for (const node of tree) walk(node, 0);
   return rows;
 }

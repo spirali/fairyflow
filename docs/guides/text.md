@@ -63,7 +63,7 @@ at, placed against and highlighted:
 ```ff2
 quote = Text("<text size='64'>Simple is better than «key:complex».</text>", x=160, y=300)
 note = Text("<text size='40' color='#f5c542'>↑ this word</text>")
-note.top = quote.tag("key").bottom + (0, 20)
+note.top = quote.ref.tag("key").bottom + 20
 ```
 
 A tag also has a `baseline` anchor, for lining things up with the letters.

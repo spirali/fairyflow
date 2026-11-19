@@ -19,7 +19,9 @@ something. `element.kind` reads `"path"` for all of them.
 ```ff2
 box = Rect(x=1200, y=360, w=420, h=260, fill="#56b6c2")
 code1 = Code("def f():\n    «ret:return» 42", "python", x=160, y=420, size=48)
-Arrow(code1.tag("ret").right + (12, 0), box.center, stroke_width=4)
+Arrow((0, 0), (10, 10), stroke_width=4, name="note")
+note.start = code1.ref.tag("ret").right_center + (12, 0)
+note.end = box.ref.center
 ```
 
 `Arrow(start, end)` takes a point `(x, y)` or an anchor for each end. An end attached at a

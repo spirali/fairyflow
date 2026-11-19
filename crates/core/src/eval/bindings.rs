@@ -1,0 +1,1108 @@
+//! Bound properties and variables inside the resolver (feature 017).
+//!
+//! An expression is evaluated the first time something asks for its property, and the answer
+//! is kept for the rest of the moment. A property that is asked for while it is being
+//! computed is a cycle: it takes its fallback and adds a diagnostic. Properties without
+//! expressions take the fast path and cost what they always did.
+
+use super::{
+    Affine, Animated, Bounds, Diagnostic, Measurer, Resolver, Slot, TextMetrics, part_rect,
+};
+use crate::color::Color;
+use crate::expr::interp;
+use crate::expr::types::SHORT_FORM_MESSAGE;
+use crate::expr::{Env, EvalValue, Expr, Problem, eval};
+use crate::model::{ElementKind, Origin, Part, Variable};
+use crate::track::{PropKey, Value, ValueType, sample};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+/// A text or code element as it is drawn: with its substitutions made.
+pub(super) enum Shown {
+    Text(crate::model::Text),
+    Code(crate::model::Code),
+}
+
+/// Stands for the slide wherever an element index is expected.
+pub(super) const SLIDE: usize = usize::MAX;
+
+/// The anchor points of a box, as fractions of its width and height.
+const ANCHORS: [(&str, f64, f64); 9] = [
+    ("top_left", 0.0, 0.0),
+    ("top_center", 0.5, 0.0),
+    ("top_right", 1.0, 0.0),
+    ("left_center", 0.0, 0.5),
+    ("center", 0.5, 0.5),
+    ("right_center", 1.0, 0.5),
+    ("bottom_left", 0.0, 1.0),
+    ("bottom_center", 0.5, 1.0),
+    ("bottom_right", 1.0, 1.0),
+];
+
+/// A bound property or a variable that is being computed.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) enum Entry {
+    Prop(usize, PropKey),
+    Var(Option<usize>, String),
+}
+
+/// Where an expression is read from.
+#[derive(Clone, Copy)]
+struct Context {
+    /// What `self` means: the owner of the property, or the group that owns a variable.
+    me: Option<usize>,
+    /// The group whose names resolve first; `None` is the slide.
+    scope: Option<usize>,
+    /// The coordinates geometry is converted into; `None` is the slide.
+    space: Option<usize>,
+    /// The property being evaluated, for `fill` and `rel`.
+    key: Option<PropKey>,
+}
+
+/// A box in some element's own coordinates, or the slide's.
+struct Region {
+    rect: Bounds,
+    /// Whose coordinates `rect` is in; `None` is the slide.
+    node: Option<usize>,
+    baseline: Option<f64>,
+}
+
+fn node_of(index: usize) -> Option<usize> {
+    (index != SLIDE).then_some(index)
+}
+
+fn index_of(node: Option<usize>) -> usize {
+    node.unwrap_or(SLIDE)
+}
+
+impl<'a, M: Measurer> Resolver<'a, M> {
+    // ----- Bound properties -----
+
+    /// The value of a bound property, or `None` when the element does not bind it. A failing
+    /// expression gives its fallback.
+    pub(super) fn expr_value(&mut self, node: usize, key: PropKey) -> Option<EvalValue> {
+        let element = self.nodes[node].element;
+        let expr: &'a Expr = element.expr(key)?;
+        match self.values.get(&(node, key)) {
+            Some(Slot::Done(value)) => return Some(value.clone()),
+            Some(Slot::InProgress) => {
+                self.mark_cycle(&Entry::Prop(node, key));
+                return Some(self.fallback_value(expr.fallback()));
+            }
+            _ => {}
+        }
+        self.values.insert((node, key), Slot::InProgress);
+        let entry = Entry::Prop(node, key);
+        self.eval_stack.push(entry.clone());
+        let hits = self.cycle_hits;
+        let context = Context {
+            me: Some(node),
+            scope: self.nodes[node].parent,
+            // A pivot is measured in the element's own coordinates (FR-027).
+            space: if key == PropKey::Pivot {
+                Some(node)
+            } else {
+                self.nodes[node].parent
+            },
+            key: Some(key),
+        };
+        let mut outcome = self.run(expr, context).and_then(|v| check_type(key, v));
+        self.eval_stack.pop();
+        if self.cyclic.remove(&entry) || self.cycle_hits != hits {
+            outcome = Err(Problem::Cycle);
+        }
+        let value = match outcome {
+            Ok(value) => {
+                let (value, clamped) = clamp(key, value);
+                if clamped {
+                    self.report(node, key.name(), Problem::Clamped);
+                }
+                value
+            }
+            Err(problem) => {
+                if problem == Problem::Cycle {
+                    self.note_cycle(node, key);
+                }
+                self.report(node, key.name(), problem);
+                self.fallback_value(expr.fallback())
+            }
+        };
+        self.values.insert((node, key), Slot::Done(value.clone()));
+        Some(value)
+    }
+
+    /// A bound number, or `None` if the property is not bound to a number.
+    pub(super) fn bound_number(&mut self, node: usize, key: PropKey) -> Option<f64> {
+        if self.nodes[node].element.exprs().is_empty() {
+            return None;
+        }
+        match self.expr_value(node, key)? {
+            EvalValue::Number(n) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// A size along one axis: an expression, else its keys, else what is stored.
+    pub(super) fn dim(&mut self, node: usize, key: PropKey, stored: Option<f64>) -> Option<f64> {
+        let animated = self.animated[node];
+        let keyed = match key {
+            PropKey::W => animated.w,
+            PropKey::H => animated.h,
+            _ => None,
+        };
+        self.bound_number(node, key).or(keyed).or(stored)
+    }
+
+    /// The transform values, with expressions applied: what geometry needs.
+    pub(super) fn geom(&mut self, node: usize) -> Animated {
+        let mut animated = self.animated[node];
+        if self.nodes[node].element.exprs().is_empty() {
+            return animated;
+        }
+        if let Some(v) = self.bound_number(node, PropKey::ScaleX) {
+            animated.scale_x = v;
+        }
+        if let Some(v) = self.bound_number(node, PropKey::ScaleY) {
+            animated.scale_y = v;
+        }
+        if let Some(v) = self.bound_number(node, PropKey::Rotation) {
+            animated.rotation = v;
+        }
+        if let Some(EvalValue::Point(x, y)) = self.expr_value(node, PropKey::Pivot) {
+            animated.pivot = Some((x, y));
+        }
+        animated
+    }
+
+    /// The painting values, with expressions applied.
+    pub(super) fn paint(&mut self, node: usize) -> Animated {
+        let mut animated = self.animated[node];
+        if self.nodes[node].element.exprs().is_empty() {
+            return animated;
+        }
+        if let Some(v) = self.bound_number(node, PropKey::Opacity) {
+            animated.opacity = v;
+        }
+        if let Some(v) = self.bound_number(node, PropKey::StrokeWidth) {
+            animated.stroke_width = Some(v);
+        }
+        if let Some(EvalValue::Color(c)) = self.expr_value(node, PropKey::Fill) {
+            animated.fill = Some(c);
+        }
+        if let Some(EvalValue::Color(c)) = self.expr_value(node, PropKey::StrokeColor) {
+            animated.stroke_color = Some(c);
+        }
+        animated
+    }
+
+    /// Both, for emitting an element.
+    pub(super) fn full(&mut self, node: usize) -> Animated {
+        let mut animated = self.geom(node);
+        let painted = self.paint(node);
+        animated.opacity = painted.opacity;
+        animated.stroke_width = painted.stroke_width;
+        animated.fill = painted.fill;
+        animated.stroke_color = painted.stroke_color;
+        animated
+    }
+
+    /// What keys or expressions say about the position of the origin, per axis.
+    pub(super) fn position_override(&mut self, node: usize) -> (Option<f64>, Option<f64>) {
+        let animated = self.animated[node];
+        if self.nodes[node].element.exprs().is_empty() {
+            return (animated.x, animated.y);
+        }
+        if let Some(EvalValue::Point(x, y)) = self.expr_value(node, PropKey::Pos) {
+            return (Some(x), Some(y));
+        }
+        (
+            self.bound_number(node, PropKey::X).or(animated.x),
+            self.bound_number(node, PropKey::Y).or(animated.y),
+        )
+    }
+
+    pub(super) fn has_stored_position(&self, node: usize) -> bool {
+        matches!(
+            self.nodes[node].element.placement(),
+            crate::model::Placement::Absolute { .. }
+        )
+    }
+
+    /// The point of the element's own box that `x` and `y` place, in its own coordinates.
+    /// Without an origin that is the coordinate origin, so no size is needed.
+    pub(super) fn origin_offset(&mut self, node: usize) -> (f64, f64) {
+        match self.nodes[node].element.transform().origin() {
+            None => (0.0, 0.0),
+            Some(Origin::Fraction(fx, fy)) => {
+                let size = self.size(node);
+                (size.x + fx.to_f64() * size.w, size.y + fy.to_f64() * size.h)
+            }
+            Some(Origin::Start) => self.first_node(node),
+        }
+    }
+
+    fn fallback_value(&self, value: &Value) -> EvalValue {
+        self.to_eval(value)
+    }
+
+    pub(super) fn to_eval(&self, value: &Value) -> EvalValue {
+        match value {
+            Value::Number(n) => EvalValue::Number(n.to_f64()),
+            Value::Color(c) => EvalValue::Color(self.settings.resolve(c)),
+            Value::Point(x, y) => EvalValue::Point(x.to_f64(), y.to_f64()),
+            Value::Bool(b) => EvalValue::Bool(*b),
+            Value::Str(s) => EvalValue::Str(s.clone()),
+            Value::Shape(_) => EvalValue::Number(0.0),
+        }
+    }
+
+    fn report(&mut self, node: usize, property: &str, problem: Problem) {
+        self.diagnostics.push(Diagnostic::Expression {
+            element: Some(self.nodes[node].element.id().clone()),
+            property: property.to_string(),
+            problem,
+        });
+    }
+
+    /// `entry` was asked for while it was being computed: it and everything computed since
+    /// are part of a cycle.
+    fn mark_cycle(&mut self, entry: &Entry) {
+        let from = self.eval_stack.iter().position(|e| e == entry).unwrap_or(0);
+        let members: Vec<Entry> = self.eval_stack[from..].to_vec();
+        for member in members {
+            self.cyclic.insert(member);
+        }
+        match entry {
+            Entry::Prop(node, key) => self.note_cycle(*node, *key),
+            Entry::Var(owner, name) => {
+                let label = self.var_label(*owner, name);
+                if !self.expr_cycles.contains(&label) {
+                    self.expr_cycles.push(label);
+                }
+            }
+        }
+    }
+
+    fn note_cycle(&mut self, node: usize, key: PropKey) {
+        let name = format!("{}.{}", self.nodes[node].element.name(), key.name());
+        if !self.expr_cycles.contains(&name) {
+            self.expr_cycles.push(name);
+        }
+    }
+
+    fn run(&mut self, expr: &'a Expr, context: Context) -> Result<EvalValue, Problem> {
+        let mut env = ResolverEnv {
+            resolver: self,
+            context,
+        };
+        eval(expr.ast(), &mut env).map_err(|e| e.problem)
+    }
+
+    // ----- Text substitutions -----
+
+    /// The text or code of an element with its `{expression}` groups replaced by their values,
+    /// or `None` when it has none to replace.
+    pub(super) fn shown(&mut self, node: usize) -> Option<Arc<Shown>> {
+        if self.shown_done[node] {
+            return self.shown.get(&node).cloned();
+        }
+        let element = self.nodes[node].element;
+        let (source, is_text) = match element.kind() {
+            ElementKind::Text(text) => (text.markup(), true),
+            ElementKind::Code(code) => (code.source(), false),
+            _ => return None,
+        };
+        if !source.contains('{') {
+            self.shown_done[node] = true;
+            return None;
+        }
+        // Reading its own size from a substitution asks for the text being made: no answer.
+        if self.shown_busy.contains(&node) {
+            self.cycle_hits += 1;
+            return None;
+        }
+        self.shown_busy.insert(node);
+        let context = Context {
+            me: Some(node),
+            scope: self.nodes[node].parent,
+            space: self.nodes[node].parent,
+            key: None,
+        };
+        let replaced = crate::markup::substitute(source, is_text, &mut |expression, format| {
+            let ast = match crate::expr::parse_ast(expression) {
+                Ok(ast) => ast,
+                // Braces that are not an expression are just text, as in code.
+                Err(_) => return None,
+            };
+            let outcome = {
+                let mut env = ResolverEnv {
+                    resolver: &mut *self,
+                    context,
+                };
+                eval(&ast, &mut env).map_err(|e| e.problem)
+            };
+            let formatted = outcome.and_then(|value| interp::format(&value, format));
+            match formatted {
+                Ok(text) => Some(text),
+                Err(problem) => {
+                    // Code is full of braces: only a name that is meant gets reported.
+                    if is_text || !matches!(problem, Problem::Unresolved(_)) {
+                        self.report(node, "text", problem);
+                    }
+                    None
+                }
+            }
+        });
+        self.shown_busy.remove(&node);
+        self.shown_done[node] = true;
+        if replaced == source {
+            return None;
+        }
+        let shown = Arc::new(match element.kind() {
+            ElementKind::Text(text) => Shown::Text(text.with_markup(replaced)),
+            ElementKind::Code(code) => {
+                let mut code = code.clone();
+                code.source = replaced;
+                Shown::Code(code)
+            }
+            _ => return None,
+        });
+        self.shown.insert(node, shown.clone());
+        Some(shown)
+    }
+
+    // ----- Variables -----
+
+    fn vars_of(&self, owner: Option<usize>) -> &'a BTreeMap<String, Variable> {
+        match owner {
+            Some(node) => self.nodes[node].element.vars(),
+            None => self.scene.vars(),
+        }
+    }
+
+    /// The value of a variable at this moment. The variable must exist.
+    pub(super) fn var_value(&mut self, owner: Option<usize>, name: &str) -> EvalValue {
+        let key = (owner, name.to_string());
+        match self.var_values.get(&key) {
+            Some(Slot::Done(value)) => return value.clone(),
+            Some(Slot::InProgress) => {
+                self.mark_cycle(&Entry::Var(owner, name.to_string()));
+                return self.var_fallback(owner, name);
+            }
+            _ => {}
+        }
+        let Some(variable) = self.vars_of(owner).get(name) else {
+            return EvalValue::Number(0.0);
+        };
+        self.var_values.insert(key.clone(), Slot::InProgress);
+        let entry = Entry::Var(owner, name.to_string());
+        self.eval_stack.push(entry.clone());
+        let value = match &variable.value {
+            crate::model::VarValue::Const(value) => self.to_eval(value),
+            crate::model::VarValue::Keys(track) => sample(
+                track,
+                &self.order,
+                self.moment.segment,
+                self.moment.t,
+                &self.settings.colors,
+            )
+            .map_or_else(|| self.to_eval(&variable.ty.zero()), |v| self.to_eval(&v)),
+            crate::model::VarValue::Expr(expr) => {
+                let expr: &'a Expr = expr;
+                let hits = self.cycle_hits;
+                let context = Context {
+                    me: owner,
+                    scope: owner,
+                    space: owner,
+                    key: None,
+                };
+                let mut outcome = self.run(expr, context).and_then(|v| {
+                    let fits = matches!(
+                        (variable.ty, &v),
+                        (crate::model::VarType::Number, EvalValue::Number(_))
+                            | (crate::model::VarType::Color, EvalValue::Color(_))
+                            | (crate::model::VarType::Bool, EvalValue::Bool(_))
+                            | (crate::model::VarType::Str, EvalValue::Str(_))
+                            | (crate::model::VarType::Point, EvalValue::Point(..))
+                    );
+                    if fits {
+                        Ok(v)
+                    } else {
+                        Err(Problem::Type(format!(
+                            "{} is a {}, but this is a {}",
+                            name,
+                            variable.ty.name(),
+                            v.type_name()
+                        )))
+                    }
+                });
+                if self.cyclic.remove(&entry) || self.cycle_hits != hits {
+                    outcome = Err(Problem::Cycle);
+                }
+                match outcome {
+                    Ok(value) => value,
+                    Err(problem) => {
+                        if problem == Problem::Cycle {
+                            let label = self.var_label(owner, name);
+                            if !self.expr_cycles.contains(&label) {
+                                self.expr_cycles.push(label);
+                            }
+                        }
+                        self.diagnostics.push(Diagnostic::Expression {
+                            element: owner.map(|n| self.nodes[n].element.id().clone()),
+                            property: format!("vars.{name}"),
+                            problem,
+                        });
+                        self.to_eval(expr.fallback())
+                    }
+                }
+            }
+        };
+        self.eval_stack.pop();
+        self.var_values.insert(key, Slot::Done(value.clone()));
+        value
+    }
+
+    fn var_fallback(&self, owner: Option<usize>, name: &str) -> EvalValue {
+        match self.vars_of(owner).get(name).map(|v| &v.value) {
+            Some(crate::model::VarValue::Expr(expr)) => self.to_eval(expr.fallback()),
+            _ => EvalValue::Number(0.0),
+        }
+    }
+
+    fn var_label(&self, owner: Option<usize>, name: &str) -> String {
+        match owner {
+            Some(node) => format!("{}.vars.{name}", self.nodes[node].element.name()),
+            None => format!("slide.vars.{name}"),
+        }
+    }
+
+    // ----- Names -----
+
+    /// The children of a group by name; `None` is the top level.
+    fn children_named(&mut self, group: Option<usize>) -> Arc<HashMap<&'a str, usize>> {
+        if let Some(found) = self.names.get(&group) {
+            return found.clone();
+        }
+        let children: Vec<usize> = match group {
+            Some(node) => self.nodes[node].children.clone(),
+            None => (0..self.nodes.len())
+                .filter(|n| self.nodes[*n].parent.is_none())
+                .collect(),
+        };
+        let map: HashMap<&'a str, usize> = children
+            .into_iter()
+            .map(|child| (self.nodes[child].element.name(), child))
+            .collect();
+        let map = Arc::new(map);
+        self.names.insert(group, map.clone());
+        map
+    }
+
+    // ----- Reading everything, for cycle detection -----
+
+    /// Asks for everything that can depend on something else.
+    pub(super) fn force_everything(&mut self) {
+        for node in 0..self.nodes.len() {
+            self.world(node);
+            self.size(node);
+            let keys: Vec<PropKey> = self.nodes[node].element.exprs().keys().copied().collect();
+            for key in keys {
+                self.expr_value(node, key);
+            }
+            let names: Vec<String> = self.nodes[node].element.vars().keys().cloned().collect();
+            for name in names {
+                self.var_value(Some(node), &name);
+            }
+        }
+        let names: Vec<String> = self.scene.vars().keys().cloned().collect();
+        for name in names {
+            self.var_value(None, &name);
+        }
+    }
+
+    /// The names of what closed a cycle, if anything did.
+    pub(super) fn cycle_report(&self) -> Option<String> {
+        if !self.expr_cycles.is_empty() {
+            return Some(self.expr_cycles.join(", "));
+        }
+        self.cycle.as_ref().map(|ids| {
+            ids.iter()
+                .map(|id| {
+                    self.by_id
+                        .get(id)
+                        .map_or_else(|| id.to_string(), |n| self.nodes[*n].element.name().into())
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+    }
+
+    // ----- Geometry readers -----
+
+    /// Whether `node` is the transform's parent: then its own transform is the whole way.
+    fn placed_in_parent(&mut self, node: usize) -> Affine {
+        let (x, y) = self.local(node);
+        let animated = self.geom(node);
+        let size = if animated.needs_size {
+            self.size(node)
+        } else {
+            Bounds::default()
+        };
+        animated.placed(x, y, size)
+    }
+
+    /// The transform from `from`'s own coordinates into `to`'s; `None` is the slide.
+    fn space_transform(&mut self, from: Option<usize>, to: Option<usize>) -> Affine {
+        if from == to {
+            return Affine::IDENTITY;
+        }
+        if let Some(node) = from
+            && self.nodes[node].parent == to
+        {
+            return self.placed_in_parent(node);
+        }
+        let from_world = from.map_or(Affine::IDENTITY, |n| self.world(n));
+        match to {
+            None => from_world,
+            Some(target) => {
+                let world = self.world(target);
+                world
+                    .inverse()
+                    .map_or(from_world, |inverse| inverse.then_inner(from_world))
+            }
+        }
+    }
+
+    fn slide_rect(&self) -> Bounds {
+        let (w, h) = self.slide_size();
+        Bounds::new(0.0, 0.0, w, h)
+    }
+
+    /// A group's content box (its box without padding) in its own coordinates.
+    fn content_rect(&mut self, node: usize) -> Bounds {
+        let ElementKind::Group(group) = self.nodes[node].element.kind() else {
+            return self.size(node);
+        };
+        if group.direction().is_none() {
+            return self.content_box(node);
+        }
+        let padding = self.padding_of(node, group);
+        let (w, h) = self.group_dims(node, group);
+        match (w, h) {
+            (Some(w), Some(h)) => {
+                Bounds::new(padding, padding, w - 2.0 * padding, h - 2.0 * padding)
+            }
+            _ => {
+                let size = self.size(node);
+                Bounds::new(
+                    padding,
+                    padding,
+                    w.unwrap_or(size.w) - 2.0 * padding,
+                    h.unwrap_or(size.h) - 2.0 * padding,
+                )
+            }
+        }
+    }
+
+    fn region(&mut self, base: &EvalValue) -> Result<Region, Problem> {
+        match base {
+            EvalValue::Element(index) => match node_of(*index) {
+                Some(node) => Ok(Region {
+                    rect: self.size(node),
+                    node: Some(node),
+                    baseline: None,
+                }),
+                None => Ok(Region {
+                    rect: self.slide_rect(),
+                    node: None,
+                    baseline: None,
+                }),
+            },
+            EvalValue::Content(index) => match node_of(*index) {
+                Some(node) => Ok(Region {
+                    rect: self.content_rect(node),
+                    node: Some(node),
+                    baseline: None,
+                }),
+                None => Ok(Region {
+                    rect: self.slide_rect(),
+                    node: None,
+                    baseline: None,
+                }),
+            },
+            EvalValue::Part(node, part) => {
+                let whole = self.size(*node);
+                let found: Option<(Bounds, Option<f64>)> = self
+                    .text_metrics(*node)
+                    .and_then(|metrics: Arc<TextMetrics>| part_rect(&metrics, part));
+                match found {
+                    Some((rect, baseline)) => Ok(Region {
+                        rect,
+                        node: Some(*node),
+                        baseline,
+                    }),
+                    None => {
+                        let what = match part {
+                            Part::Tag(tag) => format!("no tag \"{tag}\""),
+                            Part::Lines(..) => "not those lines".to_string(),
+                        };
+                        let _ = whole;
+                        Err(Problem::Domain(format!(
+                            "{} has {what}",
+                            self.nodes[*node].element.name()
+                        )))
+                    }
+                }
+            }
+            other => Err(Problem::Type(format!(
+                "a {} has no position or size",
+                other.type_name()
+            ))),
+        }
+    }
+
+    /// The start and end of an open path in its own coordinates, as drawn.
+    fn path_ends(&mut self, node: usize) -> ((f64, f64), (f64, f64)) {
+        let ElementKind::Path(path) = self.nodes[node].element.kind() else {
+            return ((0.0, 0.0), (0.0, 0.0));
+        };
+        if super::uses_geometry(path) {
+            // Through `size`, whose slot notices a cycle of ends before it recurses.
+            self.size(node);
+            if let Some(geometry) = self.arrows[node].clone() {
+                return (
+                    (geometry.start.x, geometry.start.y),
+                    (geometry.end.x, geometry.end.y),
+                );
+            }
+        }
+        let shape = self.shapes[node].clone();
+        let shape = shape.as_deref().unwrap_or(path.shape());
+        let nodes = shape.nodes();
+        let point = |n: &crate::shape::Node| (n.x().to_f64(), n.y().to_f64());
+        (point(&nodes[0]), point(&nodes[nodes.len() - 1]))
+    }
+
+    /// The position of an element's origin, in its parent's coordinates.
+    fn origin_position(&mut self, node: usize) -> (f64, f64) {
+        let (set_x, set_y) = self.position_override(node);
+        if let (Some(x), Some(y)) = (set_x, set_y) {
+            return (x, y);
+        }
+        let (x, y) = self.local(node);
+        let (ox, oy) = if self.nodes[node].element.transform().origin().is_some() {
+            self.origin_offset(node)
+        } else {
+            (0.0, 0.0)
+        };
+        (set_x.unwrap_or(x + ox), set_y.unwrap_or(y + oy))
+    }
+
+    fn stored_fill(&self, node: usize) -> Option<Color> {
+        let settings = self.settings;
+        match self.nodes[node].element.kind() {
+            ElementKind::Rect(r) => r.fill().map(|c| settings.resolve(c)),
+            ElementKind::Ellipse(e) => e.fill().map(|c| settings.resolve(c)),
+            ElementKind::Path(p) => p.fill().map(|c| settings.resolve(c)),
+            _ => None,
+        }
+    }
+
+    fn element_member(
+        &mut self,
+        context: Context,
+        node: usize,
+        name: &str,
+        args: &[EvalValue],
+    ) -> Result<EvalValue, Problem> {
+        let element = self.nodes[node].element;
+        let none = args.is_empty();
+        match (name, none) {
+            ("content", true) => return Ok(EvalValue::Content(node)),
+            ("vars", true) => return Ok(EvalValue::Vars(node)),
+            ("tag", false) => {
+                return match args {
+                    [EvalValue::Str(tag)] => Ok(EvalValue::Part(node, Part::Tag(tag.clone()))),
+                    _ => Err(Problem::Type("`tag` takes a name".to_string())),
+                };
+            }
+            ("lines", false) => {
+                return match args {
+                    [EvalValue::Number(a), EvalValue::Number(b)] => {
+                        Ok(EvalValue::Part(node, Part::Lines(*a as u32, *b as u32)))
+                    }
+                    _ => Err(Problem::Type("`lines` takes two numbers".to_string())),
+                };
+            }
+            ("rotation" | "scale_x" | "scale_y" | "opacity" | "stroke_width", true) => {
+                let animated = self.full(node);
+                return Ok(EvalValue::Number(match name {
+                    "rotation" => animated.rotation,
+                    "scale_x" => animated.scale_x,
+                    "scale_y" => animated.scale_y,
+                    "opacity" => animated.opacity,
+                    _ => animated
+                        .stroke_width
+                        .unwrap_or_else(|| stroke_width_of(element.kind())),
+                }));
+            }
+            ("fill" | "stroke_color", true) => {
+                let animated = self.full(node);
+                let color = if name == "fill" {
+                    animated.fill.or_else(|| self.stored_fill(node))
+                } else {
+                    animated.stroke_color.or_else(|| {
+                        stroke_of(element.kind()).map(|s| self.settings.resolve(&s.color))
+                    })
+                };
+                return Ok(EvalValue::Color(
+                    color.unwrap_or(Color::from_rgba8(0, 0, 0, 0)),
+                ));
+            }
+            ("x" | "y" | "pos", true) => {
+                let (x, y) = self.origin_position(node);
+                let (x, y) = if self.nodes[node].parent == context.space {
+                    (x, y)
+                } else {
+                    let to = self.space_transform(self.nodes[node].parent, context.space);
+                    to.apply(x, y)
+                };
+                return Ok(match name {
+                    "x" => EvalValue::Number(x),
+                    "y" => EvalValue::Number(y),
+                    _ => EvalValue::Point(x, y),
+                });
+            }
+            _ => {}
+        }
+        if let ElementKind::Path(path) = element.kind()
+            && !path.shape().is_closed()
+            && none
+            && matches!(name, "start" | "end")
+        {
+            let (start, end) = self.path_ends(node);
+            let (x, y) = if name == "start" { start } else { end };
+            let (x, y) = self.space_transform(Some(node), context.space).apply(x, y);
+            return Ok(EvalValue::Point(x, y));
+        }
+        if let ElementKind::Path(path) = element.kind()
+            && !path.shape().is_closed()
+            && matches!(name, "at" | "tangent")
+        {
+            let [EvalValue::Number(t)] = args else {
+                return Err(Problem::Type(format!("{name} takes one number, 0 to 1")));
+            };
+            let shape = self.shapes[node].clone();
+            let segments = shape.as_deref().unwrap_or(path.shape()).segments();
+            let (point, direction) = crate::path_end::point_along(&segments, *t)
+                .ok_or_else(|| Problem::Domain("the path has no length".to_string()))?;
+            let to = self.space_transform(Some(node), context.space);
+            let (x, y) = to.apply(point.x, point.y);
+            if name == "at" {
+                return Ok(EvalValue::Point(x, y));
+            }
+            let (ox, oy) = to.apply(0.0, 0.0);
+            let (dx, dy) = to.apply(direction.x, direction.y);
+            let (dx, dy) = (dx - ox, dy - oy);
+            let length = dx.hypot(dy);
+            return if length > 0.0 {
+                Ok(EvalValue::Point(dx / length, dy / length))
+            } else {
+                Err(Problem::Domain(
+                    "the path has no direction here".to_string(),
+                ))
+            };
+        }
+        // A child of a group, when the name is not a member.
+        if let ElementKind::Group(_) = element.kind()
+            && none
+            && let Some(&child) = self.children_named(Some(node)).get(name)
+        {
+            return Ok(EvalValue::Element(child));
+        }
+        self.box_member(context, &EvalValue::Element(node), name, args)
+    }
+
+    /// Members that read a box: sizes, edges, anchors, `point`.
+    fn box_member(
+        &mut self,
+        context: Context,
+        base: &EvalValue,
+        name: &str,
+        args: &[EvalValue],
+    ) -> Result<EvalValue, Problem> {
+        let region = self.region(base)?;
+        let (w, h) = (region.rect.w, region.rect.h);
+        match (name, args.len()) {
+            ("w", 0) => return Ok(EvalValue::Number(w)),
+            ("h", 0) => return Ok(EvalValue::Number(h)),
+            _ => {}
+        }
+        let to = self.space_transform(region.node, context.space);
+        let rect = region.rect;
+        let corner = |fx: f64, fy: f64| to.apply(rect.x + fx * rect.w, rect.y + fy * rect.h);
+        let point = |(x, y): (f64, f64)| EvalValue::Point(x, y);
+        match (name, args) {
+            ("x", []) => Ok(EvalValue::Number(to.apply_bounds(rect).x)),
+            ("y", []) => Ok(EvalValue::Number(to.apply_bounds(rect).y)),
+            ("pos", []) => Ok(point(corner(0.0, 0.0))),
+            ("left", []) => Ok(EvalValue::Number(to.apply_bounds(rect).x)),
+            ("top", []) => Ok(EvalValue::Number(to.apply_bounds(rect).y)),
+            ("right", []) => {
+                let b = to.apply_bounds(rect);
+                Ok(EvalValue::Number(b.x + b.w))
+            }
+            ("bottom", []) => {
+                let b = to.apply_bounds(rect);
+                Ok(EvalValue::Number(b.y + b.h))
+            }
+            ("center_x", []) => {
+                let b = to.apply_bounds(rect);
+                Ok(EvalValue::Number(b.x + b.w / 2.0))
+            }
+            ("center_y", []) => {
+                let b = to.apply_bounds(rect);
+                Ok(EvalValue::Number(b.y + b.h / 2.0))
+            }
+            ("point", [EvalValue::Number(fx), EvalValue::Number(fy)]) => {
+                Ok(point(corner(*fx, *fy)))
+            }
+            ("edge_toward", [EvalValue::Point(fx, fy), EvalValue::Number(gap)]) => {
+                let ellipse = matches!(
+                    base,
+                    EvalValue::Element(i)
+                        if node_of(*i).is_some_and(|n| matches!(
+                            self.nodes[n].element.kind(),
+                            ElementKind::Ellipse(_)
+                        ))
+                );
+                let into = kurbo::Affine::new([to.a, to.b, to.c, to.d, to.e, to.f]);
+                let outline =
+                    crate::path_end::Outline::of_box(rect.x, rect.y, rect.w, rect.h, ellipse, into);
+                let center = into * kurbo::Point::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+                crate::path_end::clip_toward(&outline, center, kurbo::Point::new(*fx, *fy), *gap)
+                    .map(|p| EvalValue::Point(p.x, p.y))
+                    .ok_or_else(|| {
+                        Problem::Domain("edge_toward needs a point outside the shape".to_string())
+                    })
+            }
+            ("baseline", []) => match region.baseline {
+                Some(baseline) => Ok(EvalValue::Number(to.apply(rect.x, baseline).1)),
+                None => Err(Problem::Domain("only a tag has a baseline".to_string())),
+            },
+            (anchor, []) => ANCHORS
+                .iter()
+                .find(|(n, _, _)| *n == anchor)
+                .map(|(_, fx, fy)| point(corner(*fx, *fy)))
+                .ok_or_else(|| Problem::Unresolved(anchor.to_string())),
+            (other, _) => Err(Problem::Unresolved(other.to_string())),
+        }
+    }
+}
+
+fn stroke_of(kind: &ElementKind) -> Option<&crate::model::Stroke> {
+    match kind {
+        ElementKind::Rect(r) => r.stroke(),
+        ElementKind::Ellipse(e) => e.stroke(),
+        ElementKind::Path(p) => p.stroke(),
+        _ => None,
+    }
+}
+
+fn stroke_width_of(kind: &ElementKind) -> f64 {
+    stroke_of(kind).map_or(0.0, |s| s.width.to_f64())
+}
+
+/// A bound value must be what its property holds.
+fn check_type(key: PropKey, value: EvalValue) -> Result<EvalValue, Problem> {
+    let (want, fits) = match key.value_type() {
+        ValueType::Number => ("number", matches!(value, EvalValue::Number(_))),
+        ValueType::Color => ("color", matches!(value, EvalValue::Color(_))),
+        ValueType::Point => ("point", matches!(value, EvalValue::Point(..))),
+    };
+    if fits {
+        Ok(value)
+    } else {
+        Err(Problem::Type(format!(
+            "{} is a {want}, but this is a {}",
+            key.name(),
+            value.type_name()
+        )))
+    }
+}
+
+/// Keeps a result in the range its property accepts; the second value says it was out of range.
+fn clamp(key: PropKey, value: EvalValue) -> (EvalValue, bool) {
+    let EvalValue::Number(n) = value else {
+        return (value, false);
+    };
+    let clamped = match key {
+        PropKey::Opacity | PropKey::AlignX | PropKey::AlignY => n.clamp(0.0, 1.0),
+        PropKey::ScaleX | PropKey::ScaleY => n.max(0.0001),
+        PropKey::StrokeWidth | PropKey::Gap | PropKey::Padding => n.max(0.0),
+        _ => n,
+    };
+    (EvalValue::Number(clamped), clamped != n)
+}
+
+struct ResolverEnv<'r, 'a, M: Measurer> {
+    resolver: &'r mut Resolver<'a, M>,
+    context: Context,
+}
+
+impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
+    fn name(&mut self, name: &str) -> Result<EvalValue, Problem> {
+        let context = self.context;
+        let r = &mut *self.resolver;
+        match name {
+            "self" => return Ok(EvalValue::Element(index_of(context.me))),
+            "parent" => {
+                let parent = context.me.and_then(|n| r.nodes[n].parent);
+                return Ok(EvalValue::Element(index_of(parent)));
+            }
+            "slide" => return Ok(EvalValue::Element(SLIDE)),
+            "fill" => {
+                let axis = match context.key {
+                    Some(PropKey::W) => "w",
+                    Some(PropKey::H) => "h",
+                    _ => return Err(Problem::Type(SHORT_FORM_MESSAGE.to_string())),
+                };
+                let room = EvalValue::Content(index_of(context.me.and_then(|n| r.nodes[n].parent)));
+                return r.box_member(context, &room, axis, &[]);
+            }
+            _ => {}
+        }
+        // Variables, then children, of each enclosing group, outward to the slide.
+        let mut scope = context.scope;
+        loop {
+            if r.vars_of(scope).contains_key(name) {
+                return Ok(r.var_value(scope, name));
+            }
+            if let Some(&child) = r.children_named(scope).get(name) {
+                return Ok(EvalValue::Element(child));
+            }
+            match scope {
+                None => break,
+                Some(group) => scope = r.nodes[group].parent,
+            }
+        }
+        if let Some((_, constant)) = r.settings.constants.iter().find(|(n, _)| n == name) {
+            return Ok(r.to_eval(&constant.to_value()));
+        }
+        if let Some((_, color)) = r.settings.colors.iter().find(|(n, _)| n == name) {
+            return Ok(EvalValue::Color(*color));
+        }
+        Err(Problem::Unresolved(name.to_string()))
+    }
+
+    fn member(
+        &mut self,
+        base: &EvalValue,
+        member: &str,
+        args: &[EvalValue],
+    ) -> Result<EvalValue, Problem> {
+        let context = self.context;
+        let r = &mut *self.resolver;
+        match base {
+            EvalValue::Element(index) => match node_of(*index) {
+                Some(node) => r.element_member(context, node, member, args),
+                None => match (member, args.is_empty()) {
+                    ("vars", true) => Ok(EvalValue::Vars(SLIDE)),
+                    ("content", true) => Ok(EvalValue::Content(SLIDE)),
+                    _ => {
+                        if args.is_empty()
+                            && let Some(&child) = r.children_named(None).get(member)
+                        {
+                            return Ok(EvalValue::Element(child));
+                        }
+                        r.box_member(context, base, member, args)
+                    }
+                },
+            },
+            EvalValue::Vars(index) => {
+                let owner = node_of(*index);
+                if args.is_empty() && r.vars_of(owner).contains_key(member) {
+                    Ok(r.var_value(owner, member))
+                } else {
+                    Err(Problem::Unresolved(member.to_string()))
+                }
+            }
+            EvalValue::Content(_) | EvalValue::Part(..) => {
+                r.box_member(context, base, member, args)
+            }
+            other => Err(Problem::Type(format!(
+                "a {} has no `{member}`",
+                other.type_name()
+            ))),
+        }
+    }
+}
+
+/// The value of a bound property at a moment: what its expression gives, or its fallback when
+/// it fails. `None` when the element does not bind `key`. Used to write fallbacks (R-11).
+pub fn evaluate_binding<M: Measurer>(
+    scene: &crate::model::Scene,
+    settings: &crate::model::Settings,
+    segment: usize,
+    t: f64,
+    measurer: &M,
+    id: &crate::ids::ElementId,
+    key: PropKey,
+) -> Option<Value> {
+    let moment = super::Moment {
+        segment: segment.min(scene.segments().len() - 1),
+        t,
+    };
+    let mut resolver = Resolver::new(scene, settings, measurer, moment);
+    let node = *resolver.by_id.get(id)?;
+    let value = resolver.expr_value(node, key)?;
+    Some(match value {
+        EvalValue::Number(n) => Value::Number(crate::coord::Ratio::from_f64(n).ok()?),
+        EvalValue::Color(c) => Value::Color(crate::color::ColorRef::Literal(c)),
+        EvalValue::Point(x, y) => Value::Point(
+            crate::coord::Coord::from_f64(x).ok()?,
+            crate::coord::Coord::from_f64(y).ok()?,
+        ),
+        _ => return None,
+    })
+}
+
+/// The value of a variable at a moment; `owner` is the group that holds it, `None` the slide.
+pub fn evaluate_variable<M: Measurer>(
+    scene: &crate::model::Scene,
+    settings: &crate::model::Settings,
+    segment: usize,
+    t: f64,
+    measurer: &M,
+    owner: Option<&crate::ids::ElementId>,
+    name: &str,
+) -> Option<Value> {
+    let moment = super::Moment {
+        segment: segment.min(scene.segments().len() - 1),
+        t,
+    };
+    let mut resolver = Resolver::new(scene, settings, measurer, moment);
+    let owner = match owner {
+        Some(id) => Some(*resolver.by_id.get(id)?),
+        None => None,
+    };
+    if !resolver.vars_of(owner).contains_key(name) {
+        return None;
+    }
+    to_value(resolver.var_value(owner, name))
+}
+
+pub(super) fn to_value(value: EvalValue) -> Option<Value> {
+    Some(match value {
+        EvalValue::Number(n) => Value::Number(crate::coord::Ratio::from_f64(n).ok()?),
+        EvalValue::Color(c) => Value::Color(crate::color::ColorRef::Literal(c)),
+        EvalValue::Point(x, y) => Value::Point(
+            crate::coord::Coord::from_f64(x).ok()?,
+            crate::coord::Coord::from_f64(y).ok()?,
+        ),
+        EvalValue::Bool(b) => Value::Bool(b),
+        EvalValue::Str(s) => Value::Str(s),
+        _ => return None,
+    })
+}

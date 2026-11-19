@@ -2,8 +2,8 @@
 
 use ff2_core::eval::NullMeasurer;
 use ff2_core::{
-    Color, Coord, Direction, Element, ElementId, ElementKind, Group, Length, Placement, Ratio,
-    Rect, Scene, SceneId, Settings, evaluate,
+    Color, Coord, Direction, Element, ElementId, ElementKind, Group, Placement, PropKey, Ratio,
+    Rect, Scene, SceneId, Settings, Value, evaluate,
 };
 use std::time::Instant;
 
@@ -11,8 +11,9 @@ fn px(v: i32) -> Coord {
     Coord::from_pixels(v)
 }
 
-fn rect(n: u64, placement: Placement, w: Length, h: Length) -> Element {
-    Element::new(
+/// A rectangle; with `fill` its size follows the parent's content box (an expression).
+fn rect(n: u64, placement: Placement, w: Coord, h: Coord, fill: bool) -> Element {
+    let element = Element::new(
         ElementId::new("rect", n),
         placement,
         ElementKind::Rect(Rect::new(
@@ -21,7 +22,18 @@ fn rect(n: u64, placement: Placement, w: Length, h: Length) -> Element {
             None,
             Coord::ZERO,
         )),
-    )
+    );
+    if !fill {
+        return element;
+    }
+    let bound = |key: PropKey| {
+        ff2_core::expr::Expr::parse("fill", key)
+            .expect("fill parses")
+            .with_fallback(Value::Number(Ratio::from_ten_thousandths(100_000)))
+    };
+    element
+        .with_expr(PropKey::W, bound(PropKey::W))
+        .with_expr(PropKey::H, bound(PropKey::H))
 }
 
 /// 50 groups nested inside each other, each holding one rectangle: plain groups with absolute
@@ -35,18 +47,20 @@ fn nested(layout: bool) -> Vec<Element> {
             children.push(rect(
                 i * 2,
                 Placement::Auto { align: None },
-                Length::FILL,
-                Length::FILL,
+                px(10),
+                px(10),
+                true,
             ));
             children.push(rect(
                 i * 2 + 1,
                 Placement::Auto { align: None },
-                px(20).into(),
-                px(10).into(),
+                px(20),
+                px(10),
+                false,
             ));
             let size = px(1000 - i as i32 * 10);
             let base = Group::default()
-                .with_size(Some(size.into()), Some(size.into()))
+                .with_size(Some(size), Some(size))
                 .with_padding(px(4));
             if i % 5 == 0 {
                 Group::run(
@@ -55,7 +69,7 @@ fn nested(layout: bool) -> Vec<Element> {
                     px(2),
                     true,
                 )
-                .with_size(Some(size.into()), Some(size.into()))
+                .with_size(Some(size), Some(size))
                 .with_padding(px(4))
             } else {
                 base
@@ -64,8 +78,9 @@ fn nested(layout: bool) -> Vec<Element> {
             children.push(rect(
                 i * 2,
                 Placement::at(px(1), px(1)),
-                px(20).into(),
-                px(10).into(),
+                px(20),
+                px(10),
+                false,
             ));
             Group::default()
         };

@@ -35,8 +35,8 @@ below. While you type, the elements a command would affect glow on the canvas.*
 - **Cues and segments:** cues split a scene into segments, and playback pauses at each one.
   Elements appear and disappear on segment boundaries, and keyframes animate within a segment.
 - **Code slides:** highlighted code with tags you can point at, attach notes to and reveal.
-- **Relations:** place an element relative to another one (`label.left = box.right + (10, 0)`),
-  and it follows when the other one moves.
+- **Expressions and variables:** bind a property to another element or to a group variable
+  (`label.left = box.ref.right + 10`), and it follows when they change.
 - **Arrows and paths:** arrows whose ends attach to elements, tags and code lines and follow them,
   with heads and curves, and Bézier paths drawn with the pen and animated node by node.
 - **Krita for drawing:** new drawings open in Krita, and the slide updates every time you save.

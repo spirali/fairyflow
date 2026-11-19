@@ -50,7 +50,7 @@ Every command starts with these names:
 | `scene` | The current scene |
 | `sel` | The canvas selection |
 | `project` | The open project |
-| `slide` | The slide's own box, for relations |
+| `slide` | The slide's own box, for expressions |
 | `playhead` | Where the current scene is shown |
 | `cue()`, `grid()` | Add a cue, copy an element into a grid |
 | `Collection(…)` | Several elements as one, to set a member on all of them |
@@ -80,8 +80,9 @@ press Shift+Enter.
 ## Echo
 
 Edits you make with the mouse appear in the log as the equivalent command, marked with `#`, such as
-`# rect3.move(42, -10)`. Copy them into a loop or a helper. Clicking an element on the canvas while
-typing inserts its ID at the cursor.
+`# rect3.move(42, -10)`. Copy them into a loop or a helper. Clicking an element on the canvas selects it, even while
+you are typing. Hold Ctrl and click to insert its ID at the cursor instead; the cursor becomes a
+crosshair while Ctrl is held with the prompt focused.
 
 ## Selection both ways
 

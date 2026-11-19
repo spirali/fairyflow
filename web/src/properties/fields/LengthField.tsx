@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { PropertyRow } from "../../connection/generated/PropertyRow";
 import { panelEdit, useField } from "../usePanelEdit";
 import { FieldNote, INPUT, inputBorder, NumberField, useTextCommit } from "./Field";
+import { expressionOf, isExpressionText } from "./expression";
 import { formatNumber, lengthUnit, parseNumber } from "./format";
 
 type Unit = "px" | "fill" | "relative";
@@ -130,6 +131,7 @@ function TypedLength({
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
     targets,
     (typed) => {
+      if (isExpressionText(typed)) return { type: "expression", own: member, text: expressionOf(typed) };
       const unit = lengthUnit(typed);
       if (typed.trim() === "") return { type: "set", member, value: null };
       if (unit === "px") return { type: "set", member, value: parseNumber(typed) };

@@ -11,7 +11,6 @@ import builtins
 import sys
 import time
 
-from .api import Anchor
 
 TIME_LIMIT = 0.1
 MAX_RANGE = 100_000
@@ -207,9 +206,6 @@ def _bounded(result):
 
 
 def _guard_add(a, b):
-    if isinstance(a, Anchor) and isinstance(b, tuple) and len(b) == 2:
-        _numeric(b[0]), _numeric(b[1])
-        return a + b
     _numeric(a), _numeric(b)
     return _bounded(a + b)
 

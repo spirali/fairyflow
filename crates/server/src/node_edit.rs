@@ -443,7 +443,7 @@ impl Session {
         let result = match command {
             "delete" => self.delete_nodes(&editing),
             "toggle_smooth" => self.toggle_nodes(&editing),
-            other => Err(OpError::InvalidRelation(format!(
+            other => Err(OpError::InvalidBinding(format!(
                 "unknown node command {other}"
             ))),
         };
@@ -650,8 +650,8 @@ impl Session {
         let (element, slide, _) = self.editing_shape_in(resolved)?;
         let ends = match element.kind() {
             ElementKind::Path(path) if path.is_pinned() => [
-                (true, element.placement().is_relative()),
-                (true, path.end().is_some_and(|e| e.is_attached())),
+                (true, element.expr(ff2_core::PropKey::Pos).is_some()),
+                (true, element.expr(ff2_core::PropKey::End).is_some()),
             ],
             _ => [(false, false), (false, false)],
         };

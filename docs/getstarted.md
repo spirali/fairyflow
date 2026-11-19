@@ -81,5 +81,5 @@ box.w = 900
 ## Next steps
 
 - [Tutorial](tutorial/index.md): build a small talk with cues, code and a drawing.
-- [Concepts](concepts.md): scenes, segments, lifetimes and relations.
+- [Concepts](concepts.md): scenes, segments, lifetimes, expressions and variables.
 - [The console](guides/console.md): everything the console does besides running commands.

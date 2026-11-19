@@ -373,3 +373,117 @@ pub fn parse_code(source: &str) -> Result<Parsed, MarkupError> {
     parser.code()?;
     Ok(parser.out)
 }
+
+/// Replaces `{expression}` and `{expression:format}` in text by what `resolve` gives for the
+/// part between the braces (the expression, then the format). With `unescape`, `{{` and `}}`
+/// stand for the braces themselves. A group that `resolve` cannot answer stays as written, so
+/// braces in code survive (feature 017, FR-043).
+pub fn substitute(
+    source: &str,
+    unescape: bool,
+    resolve: &mut dyn FnMut(&str, Option<&str>) -> Option<String>,
+) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(at) = rest.find(['{', '}']) {
+        out.push_str(&rest[..at]);
+        let here = &rest[at..];
+        let brace = here.as_bytes()[0];
+        if unescape && here.len() > 1 && here.as_bytes()[1] == brace {
+            out.push(char::from(brace));
+            rest = &here[2..];
+            continue;
+        }
+        if brace == b'}' {
+            out.push('}');
+            rest = &here[1..];
+            continue;
+        }
+        let Some(close) = here.find('}') else {
+            out.push_str(here);
+            return out;
+        };
+        let inner = &here[1..close];
+        let answer = if inner.contains(['\n', '{']) || inner.trim().is_empty() {
+            None
+        } else {
+            let (expression, format) = split_format(inner);
+            resolve(expression, format)
+        };
+        match answer {
+            Some(text) => {
+                out.push_str(&text);
+                rest = &here[close + 1..];
+            }
+            // Not a substitution: the brace is text, and what follows is looked at again.
+            None => {
+                out.push('{');
+                rest = &here[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Splits `hours:02` into the expression and its format: the part after the last `:` when it
+/// looks like one (`.2f`, `02`, `d`) and is not inside a string.
+fn split_format(inner: &str) -> (&str, Option<&str>) {
+    let Some(colon) = inner.rfind(':') else {
+        return (inner, None);
+    };
+    let (expression, format) = (&inner[..colon], &inner[colon + 1..]);
+    let quotes = expression.matches('"').count();
+    let looks_like_format = !format.is_empty()
+        && format.len() <= 6
+        && format
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == 'f' || c == 'd');
+    if quotes % 2 == 0 && looks_like_format && !expression.trim().is_empty() {
+        (expression, Some(format))
+    } else {
+        (inner, None)
+    }
+}
+
+#[cfg(test)]
+mod substitute_tests {
+    use super::*;
+
+    fn run(source: &str, unescape: bool) -> String {
+        substitute(
+            source,
+            unescape,
+            &mut |expression, format| match expression.trim() {
+                "name" => Some("Ada".to_string()),
+                "n" => Some(format.map_or("3".to_string(), |f| format!("3 in {f}"))),
+                _ => None,
+            },
+        )
+    }
+
+    #[test]
+    fn expressions_and_formats_are_replaced() {
+        assert_eq!(
+            run("Hi {name}, {n} and {n:02}", true),
+            "Hi Ada, 3 and 3 in 02"
+        );
+        assert_eq!(run("{n:.2f}", true), "3 in .2f");
+    }
+
+    #[test]
+    fn doubled_braces_are_literal_in_text_only() {
+        assert_eq!(run("{{name}} {name}", true), "{name} Ada");
+        // In code a brace is text, and a group inside braces is still looked at.
+        assert_eq!(run("{ {name} }", false), "{ Ada }");
+    }
+
+    #[test]
+    fn what_does_not_resolve_stays_as_written() {
+        assert_eq!(
+            run("fn main() {} {other} {", false),
+            "fn main() {} {other} {"
+        );
+        assert_eq!(run("a } b", true), "a } b");
+    }
+}

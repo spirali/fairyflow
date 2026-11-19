@@ -3,12 +3,13 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "s6demo",
   "background": "muted",
   "elements": [
     {
       "id": "text1",
+      "name": "text1",
       "kind": "text",
       "x": 100,
       "y": 100,
@@ -21,6 +22,7 @@ expression: text
     },
     {
       "id": "code1",
+      "name": "code1",
       "kind": "code",
       "x": 100,
       "y": 300,
@@ -35,6 +37,7 @@ expression: text
     },
     {
       "id": "rect1",
+      "name": "rect1",
       "kind": "rect",
       "x": 600,
       "y": 100,

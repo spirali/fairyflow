@@ -3,4 +3,4 @@
 /**
  * A tab of the Properties panel (feature 012, research R-11).
  */
-export type PanelTab = "text" | "position" | "style" | "layout" | "image" | "lifetime";
+export type PanelTab = "text" | "position" | "style" | "layout" | "variables" | "image" | "lifetime";

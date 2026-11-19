@@ -10,7 +10,7 @@ and place its content by alignment.
 
 ## Groups
 
-A group's box is the box around its children, and it can be used in relations like any element.
+A group's box is the box around its children, and it can be read in expressions like any element.
 
 ```ff2
 a = Rect(x=300, y=360, w=240, h=240)
@@ -56,7 +56,7 @@ Row(*[Rect(w=160, h=120 + 60 * i) for i in range(4)], align="end", gap=24)
 ```
 
 Turning `direction` off leaves the children where they are; turning it on lays them out, starting
-where they were, and removes relations on their positions.
+where they were, and removes expressions on their positions.
 
 ## Alignment and automatic placement
 
@@ -108,13 +108,15 @@ panel = Group(Rect(w=rel(1), h=80, fill="#e0a050"),
               w=1200, h=400, padding=40)
 ```
 
-In a group without a fixed size, relatively sized children are left out when the group is measured,
-then stretched to it. A background that hugs a label is a `"fill"` rectangle next to the content.
-Since relative sizes leave the padding out, put the padding on an inner group:
+In a group without a fixed size, a child sized by `"fill"` or `rel()` would depend on a size that
+is made from its children, so the command fails with a cycle error. Give the group a size, or
+size the background from the content: `bg.w = label.ref.w + 48`. Relative sizes leave the padding
+out, so put the padding on an inner group:
 
 ```ff2
 Group(Rect(w="fill", h="fill", fill="#2a2b3d"),
-      Group(Text("<text size='56'>A label with padding</text>"), padding=24))
+      Group(Text("<text size='56'>A label with padding</text>"), padding=24),
+      w=800, h=200)
 ```
 
 A relative width in a row (or height in a column) needs the row to have a fixed width, since a row

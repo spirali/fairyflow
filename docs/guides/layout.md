@@ -6,7 +6,7 @@ icon: lucide/align-horizontal-distribute-center
 
 One-shot commands that arrange elements once and write ordinary positions. To change the result,
 move things or run the command again. For layouts that keep themselves up to date, see
-[Groups, rows and columns](groups.md) and [Relations](relations.md).
+[Groups, rows and columns](groups.md) and [Expressions](expressions.md).
 
 ## Align
 
@@ -36,9 +36,9 @@ title = Text("<text size='96' weight='bold'>Centered</text>")
 title.center_on_slide()
 ```
 
-`center_on_slide(keep=True)` places the element by a relation to `slide.center` instead, so it
+`center_on_slide(keep=True)` binds the element to `slide.center` instead, so it
 stays centered when its content changes. For other positions, such as the right third of the
-slide, use [`align_to()`](relations.md#aligning-inside-something): `title.align_to(x=0.75)`.
+slide, use [`align_to()`](expressions.md): `title.align_to(x=0.75)`.
 
 ## Grids
 
@@ -88,7 +88,7 @@ segment after it (adding a cue if needed); for text and code it opens the editor
   first one's slot); elements from different parents are taken out into a new column on the
   slide.
 
-Joining a row or column, or being placed by a grid, removes a relation on the element's position;
+Joining a row or column, or being placed by a grid, removes an expression on the element's position;
 a notice offers Undo.
 
 ## Stagger births

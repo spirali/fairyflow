@@ -7,7 +7,7 @@ use crate::session::Session;
 use ff2_core::model::{Element, ElementKind, Group};
 use ff2_core::timeline::{EditContext, edit_properties, value_at};
 use ff2_core::track::{Property, Value};
-use ff2_core::{Coord, ElementId, Length, Op, Ratio, ResolvedScene, Scene};
+use ff2_core::{Coord, ElementId, Op, Ratio, ResolvedScene, Scene};
 
 /// A live preview of one property from the panel.
 pub struct PanelGesture {
@@ -122,7 +122,7 @@ fn track_edits(
 fn changed_kind(element: &Element, member: &str, value: &EditValue) -> Option<ElementKind> {
     let v = number_of(value)?;
     let coord = Coord::from_f64(v).ok()?;
-    let px = Length::Px(Coord::from_f64(v.max(0.01)).ok()?);
+    let px = Coord::from_f64(v.max(0.01)).ok()?;
     Some(match (element.kind(), member) {
         (ElementKind::Rect(r), "w") => ElementKind::Rect(ff2_core::Rect::new(
             (px, r.h()),
@@ -182,6 +182,35 @@ impl Session {
     }
 
     pub(crate) fn panel_edit(&mut self, request: u32, targets: &[String], change: &Change) {
+        // The slide's own variables: the target is `slide`.
+        if let (
+            [target],
+            Change::Variable {
+                action,
+                name,
+                ty,
+                text,
+            },
+        ) = (targets, change)
+            && target == "slide"
+        {
+            return match panel::variable_command(
+                "slide",
+                action,
+                name,
+                ty.as_deref(),
+                text.as_deref(),
+            ) {
+                Ok(command) => {
+                    let busy = self.console_stuck();
+                    self.console_run_panel(command, request);
+                    if !busy {
+                        self.publish_console_state_for_panel();
+                    }
+                }
+                Err(text) => self.property_error(request, text),
+            };
+        }
         let targets = match ids(targets) {
             Ok(targets) => targets,
             Err(text) => return self.property_error(request, text),

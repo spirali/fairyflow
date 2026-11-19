@@ -151,7 +151,15 @@ def optional_color(member: str, argument: str | None, value):
     return None if value is None else color(member, argument, value)
 
 
+def _plain(value):
+    """A `Point` as the tuple it stands for."""
+    if hasattr(value, "x") and hasattr(value, "y") and type(value).__name__ == "Point":
+        return (value.x, value.y)
+    return value
+
+
 def point(member: str, argument: str | None, value) -> tuple[float, float]:
+    value = _plain(value)
     if (
         not isinstance(value, (tuple, list))
         or len(value) != 2
@@ -162,6 +170,7 @@ def point(member: str, argument: str | None, value) -> tuple[float, float]:
 
 
 def pair(member: str, argument: str | None, value, what: str = "a pair (dx, dy)"):
+    value = _plain(value)
     if (
         not isinstance(value, (tuple, list))
         or len(value) != 2
@@ -169,18 +178,6 @@ def pair(member: str, argument: str | None, value, what: str = "a pair (dx, dy)"
     ):
         raise wrong_type(member, argument, what, value)
     return (value[0], value[1])
-
-
-def anchor_or_point(member: str, argument: str | None, value, anchor_type):
-    if isinstance(value, anchor_type):
-        return value
-    if (
-        isinstance(value, (tuple, list))
-        and len(value) == 2
-        and all(is_number(v) for v in value)
-    ):
-        return (value[0], value[1])
-    raise wrong_type(member, argument, "a point (x, y) or an anchor such as box.right", value)
 
 
 def element_of(member: str, argument: str | None, value, element_type, kinds=None):

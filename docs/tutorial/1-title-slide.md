@@ -17,7 +17,7 @@ title.center_on_slide(keep=True)
 ```
 
 `name="title"` gives the element a name, so the console knows it as `title` from now on, not just
-by its automatic ID `text1`. `center_on_slide(keep=True)` places it by a *relation* to the middle
+by its automatic ID `text1`. `center_on_slide(keep=True)` binds it to the middle
 of the slide, so it stays centered if you later change the words.
 
 ## A subtitle that follows the title
@@ -29,7 +29,7 @@ title = Text("<text size='110' weight='bold'>Animated slides</text>", name="titl
 title.center_on_slide(keep=True)
 
 subtitle = Text("<text size='48' color='#a8a4c8'>without writing a script</text>", name="subtitle")
-subtitle.top = title.bottom + (0, 30)
+subtitle.top = title.ref.bottom + 30
 ```
 
 `title.bottom` is an *anchor*, the middle of the title's bottom edge. Assigning it to
@@ -45,10 +45,10 @@ title = Text("<text size='110' weight='bold'>Animated slides</text>", name="titl
 title.center_on_slide(keep=True)
 
 subtitle = Text("<text size='48' color='#a8a4c8'>without writing a script</text>", name="subtitle")
-subtitle.top = title.bottom + (0, 30)
+subtitle.top = title.ref.bottom + 30
 
 rule = Rect(w=240, h=6, fill="#f5c542", corner_radius=3, name="rule")
-rule.top = subtitle.bottom + (0, 40)
+rule.top = subtitle.ref.bottom + 40
 ```
 
 That is the whole title slide. Every command so far is also one undo step, so Ctrl+Z steps back

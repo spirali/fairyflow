@@ -2,6 +2,7 @@
 
 pub mod assets;
 mod autosave;
+mod binding_overlay;
 mod clipboard;
 pub mod console;
 pub mod drawing;
@@ -30,7 +31,6 @@ pub mod present_protocol;
 pub mod project_files;
 pub mod properties;
 pub mod protocol;
-mod relation_overlay;
 pub mod render_worker;
 mod scene_commands;
 pub mod session;

@@ -1,13 +1,15 @@
 //! Any sequence of ops, followed by its inverses, restores the document exactly.
 //! Set `PROPTEST_CASES=10000` for the full SC-002 run.
 
+use ff2_core::expr::Expr;
 use ff2_core::format::write_scene;
 use ff2_core::model::Defaults;
 use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
 use ff2_core::{
-    Anchor, Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group,
-    History, Image, Key, Lifetime, Op, Part, Placement, Property, Ratio, Rect, Reference, Relative,
-    Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text, Transaction, Transform, Value,
+    Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group, History,
+    Image, Key, Lifetime, Op, Placement, PropKey, Property, Ratio, Rect, Scene, SceneId, Segment,
+    SegmentId, Settings, Stroke, Text, Transaction, Transform, Value, ValueType, VarType, VarValue,
+    Variable,
 };
 use ff2_core::{Node, Path, Shape};
 use proptest::prelude::*;
@@ -63,23 +65,17 @@ fn path_kind(bend: i32, closed: bool) -> ElementKind {
     ))
 }
 
-fn arrow_kind(end: Placement, bend: i32, head: HeadStyle, gap: i32) -> ElementKind {
-    ElementKind::Path(
-        Path::arrow(
-            PathEnd {
-                placement: end,
-                gap: Coord::from_hundredths(gap),
-            },
-            shape(bend),
-            stroke(),
-            Head::none(),
-            Head {
-                style: head,
-                size: Coord::from_pixels(20),
-            },
-        )
-        .with_start_gap(Coord::from_hundredths(gap)),
-    )
+fn arrow_kind(end: (i32, i32), bend: i32, head: HeadStyle) -> ElementKind {
+    ElementKind::Path(Path::arrow(
+        PathEnd::at(Coord::from_hundredths(end.0), Coord::from_hundredths(end.1)),
+        shape(bend),
+        stroke(),
+        Head::none(),
+        Head {
+            style: head,
+            size: Coord::from_pixels(20),
+        },
+    ))
 }
 
 /// Any path with every combination of heads, pinned end, start gap, stroke and closing,
@@ -100,14 +96,10 @@ fn any_path() -> impl Strategy<Value = ElementKind> {
         });
     let end = prop_oneof![
         Just(None),
-        (any::<i16>(), any::<i16>()).prop_map(|(x, y)| Some(PathEnd {
-            placement: at(i32::from(x), i32::from(y)),
-            gap: Coord::from_pixels(8),
-        })),
-        (any_element_id(), -100i32..1600).prop_map(|(id, gap)| Some(PathEnd {
-            placement: end_at(id),
-            gap: Coord::from_hundredths(gap),
-        })),
+        (any::<i16>(), any::<i16>()).prop_map(|(x, y)| Some(PathEnd::at(
+            Coord::from_hundredths(i32::from(x)),
+            Coord::from_hundredths(i32::from(y))
+        ))),
     ];
     (
         -5000i32..5000,
@@ -116,9 +108,8 @@ fn any_path() -> impl Strategy<Value = ElementKind> {
         head.clone(),
         head,
         end,
-        prop_oneof![Just(800i32), Just(-5), Just(0)],
     )
-        .prop_map(|(bend, closed, stroked, start, end_head, end, gap)| {
+        .prop_map(|(bend, closed, stroked, start, end_head, end)| {
             let shape = shape(bend);
             ElementKind::Path(
                 Path::new(
@@ -127,24 +118,9 @@ fn any_path() -> impl Strategy<Value = ElementKind> {
                     stroked.then(stroke),
                 )
                 .with_heads(start, end_head)
-                .with_end(end)
-                .with_start_gap(Coord::from_hundredths(gap)),
+                .with_end(end),
             )
         })
-}
-
-fn end_at(target: ElementId) -> Placement {
-    Placement::Relative(Relative {
-        own_anchor: Anchor::End,
-        reference: Reference::Element {
-            id: target,
-            part: None,
-        },
-        anchor: Anchor::Center,
-        dx: Coord::ZERO,
-        dy: Coord::ZERO,
-        held: None,
-    })
 }
 
 fn group_kind() -> ElementKind {
@@ -177,12 +153,7 @@ fn nested_elements() -> Vec<Element> {
     elements.push(Element::new(
         ElementId::new("arrow", 1),
         at(0, 0),
-        arrow_kind(
-            end_at(ElementId::new("rect", 1)),
-            0,
-            HeadStyle::Triangle,
-            800,
-        ),
+        arrow_kind((10_000, 5_000), 0, HeadStyle::Triangle),
     ));
     elements.push(Element::new(
         ElementId::new("path", 1),
@@ -213,25 +184,6 @@ fn any_parent() -> impl Strategy<Value = Option<ElementId>> {
 }
 
 fn any_placement() -> impl Strategy<Value = Placement> {
-    let reference = prop_oneof![
-        Just(Reference::Slide),
-        any_element_id().prop_map(|id| Reference::Element { id, part: None }),
-        any_element_id().prop_map(|id| Reference::Element {
-            id,
-            part: Some(Part::Tag("t".to_string())),
-        }),
-        (any_element_id(), 0u32..3, 0u32..3).prop_map(|(id, first, last)| Reference::Element {
-            id,
-            part: Some(Part::Lines(first, last)),
-        }),
-    ];
-    let anchor = prop_oneof![
-        Just(Anchor::Center),
-        Just(Anchor::TopRight),
-        Just(Anchor::Baseline),
-        Just(Anchor::End),
-    ];
-    let own = prop_oneof![Just(Anchor::Left), Just(Anchor::Start)];
     prop_oneof![
         (any::<i32>(), any::<i32>()).prop_map(|(x, y)| at(x, y)),
         Just(Placement::Auto { align: None }),
@@ -240,16 +192,6 @@ fn any_placement() -> impl Strategy<Value = Placement> {
                 Ratio::from_ten_thousandths(x),
                 Ratio::from_ten_thousandths(i32::from(y)),
             )),
-        }),
-        (reference, anchor, own, any::<i16>()).prop_map(|(reference, anchor, own_anchor, dx)| {
-            Placement::Relative(Relative {
-                own_anchor,
-                reference,
-                anchor,
-                dx: Coord::from_hundredths(i32::from(dx)),
-                dy: Coord::ZERO,
-                held: None,
-            })
         }),
     ]
 }
@@ -332,18 +274,6 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
         Just(group_kind()),
         Just(column_kind()),
         any_group(),
-        (-2i32..20000, -500i32..500).prop_map(|(f, offset)| ElementKind::Rect(Rect::new(
-            (
-                ff2_core::Length::Rel {
-                    fraction: Ratio::from_ten_thousandths(f),
-                    offset: Coord::from_hundredths(offset),
-                },
-                Coord::from_pixels(5),
-            ),
-            Color::from_rgba8(1, 2, 3, 255),
-            None,
-            Coord::ZERO,
-        ))),
         (-5000i32..5000, any::<bool>()).prop_map(|(bend, closed)| path_kind(bend, closed)),
         any_path(),
         Just(ElementKind::Rect(Rect::new(
@@ -360,13 +290,13 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
                 Just(HeadStyle::Chevron),
                 Just(HeadStyle::Dot)
             ],
-            -100i32..1600,
-            prop_oneof![
-                (any::<i16>(), any::<i16>()).prop_map(|(x, y)| at(i32::from(x), i32::from(y))),
-                any_element_id().prop_map(end_at),
-            ],
+            (any::<i16>(), any::<i16>()),
         )
-            .prop_map(|(bend, head, gap, end)| arrow_kind(end, bend, head, gap)),
+            .prop_map(|(bend, head, (x, y))| arrow_kind(
+                (i32::from(x), i32::from(y)),
+                bend,
+                head
+            )),
     ]
 }
 
@@ -379,11 +309,7 @@ fn any_group() -> impl Strategy<Value = ElementKind> {
     ];
     let length = prop_oneof![
         Just(None),
-        (-100i32..90000).prop_map(|v| Some(ff2_core::Length::Px(Coord::from_hundredths(v)))),
-        (0i32..10000).prop_map(|f| Some(ff2_core::Length::Rel {
-            fraction: Ratio::from_ten_thousandths(f),
-            offset: Coord::ZERO,
-        })),
+        (-100i32..90000).prop_map(|v| Some(Coord::from_hundredths(v))),
     ];
     (
         direction,
@@ -492,14 +418,159 @@ fn base_document() -> Document {
     Document::new(settings, scenes).unwrap()
 }
 
+const PROP_KEYS: [PropKey; 20] = [
+    PropKey::X,
+    PropKey::Y,
+    PropKey::ScaleX,
+    PropKey::ScaleY,
+    PropKey::Rotation,
+    PropKey::Opacity,
+    PropKey::Fill,
+    PropKey::StrokeColor,
+    PropKey::StrokeWidth,
+    PropKey::EndX,
+    PropKey::EndY,
+    PropKey::W,
+    PropKey::H,
+    PropKey::AlignX,
+    PropKey::AlignY,
+    PropKey::Gap,
+    PropKey::Padding,
+    PropKey::Pos,
+    PropKey::End,
+    PropKey::Pivot,
+];
+
+/// Expressions that parse for a key of the given type. Some read each other, so a few
+/// combinations close a cycle and are refused, which the property must survive too.
+fn any_expression(key: PropKey) -> BoxedStrategy<Expr> {
+    let (texts, fallback): (Vec<&'static str>, Value) = match key.value_type() {
+        ValueType::Number => (
+            vec![
+                "10",
+                "rect1.x + 10",
+                "rect2.w / 2",
+                "group1.w * 0.5",
+                "rect3.x + rect3.y",
+                "rect1.y",
+                "rect2.x",
+                "if(rect1.x > 5, 1, 2)",
+            ],
+            Value::Number(Ratio::from_ten_thousandths(120_000)),
+        ),
+        ValueType::Color => (
+            vec!["#f80", "mix(#000000, #ffffff, 0.5)", "rect1.fill", "accent"],
+            Value::Color(Color::from_rgba8(1, 2, 3, 255).into()),
+        ),
+        ValueType::Point => (
+            vec![
+                "(10, 20)",
+                "rect1.center",
+                "rect1.top_left + (5, 5)",
+                "rect2.pos",
+            ],
+            Value::Point(Coord::from_pixels(3), Coord::from_pixels(4)),
+        ),
+    };
+    proptest::sample::select(texts)
+        .prop_map(move |text| {
+            Expr::parse(text, key)
+                .expect("the listed expressions parse")
+                .with_fallback(fallback.clone())
+        })
+        .boxed()
+}
+
+fn any_set_expression(
+    scene: impl Strategy<Value = SceneId> + Clone + 'static,
+) -> impl Strategy<Value = Op> {
+    (
+        scene,
+        any_element_id(),
+        0usize..PROP_KEYS.len(),
+        any::<bool>(),
+    )
+        .prop_flat_map(|(scene, element, index, bound)| {
+            let key = PROP_KEYS[index];
+            let expr: BoxedStrategy<Option<Expr>> = if bound {
+                any_expression(key).prop_map(Some).boxed()
+            } else {
+                Just(None).boxed()
+            };
+            expr.prop_map(move |expr| Op::SetExpression {
+                scene: scene.clone(),
+                element: element.clone(),
+                key,
+                expr,
+            })
+        })
+}
+
+fn number_keys() -> impl Strategy<Value = Vec<Key>> {
+    prop::collection::vec((1u64..3, 0u32..2000, 0i32..100_000), 0..4).prop_map(|keys| {
+        keys.into_iter()
+            .map(|(segment, at, v)| Key {
+                seg: SegmentId::new(segment),
+                at,
+                v: Value::Number(Ratio::from_ten_thousandths(v)),
+                ease: Ease::Linear,
+            })
+            .collect()
+    })
+}
+
+fn any_variable() -> impl Strategy<Value = Option<Variable>> {
+    let number = Value::Number(Ratio::from_ten_thousandths(30_000));
+    prop_oneof![
+        Just(None),
+        Just(Some(Variable::constant(VarType::Number, number.clone()))),
+        Just(Some(Variable::constant(
+            VarType::Point,
+            Value::Point(Coord::from_pixels(1), Coord::from_pixels(2)),
+        ))),
+        Just(Some(Variable::constant(VarType::Bool, Value::Bool(true)))),
+        Just(Some(Variable::constant(
+            VarType::Str,
+            Value::Str("hello".to_string())
+        ))),
+        number_keys().prop_map(|keys| Some(Variable {
+            ty: VarType::Number,
+            value: VarValue::Keys(keys),
+        })),
+        proptest::sample::select(vec!["rect1.x * 2", "speed + 1", "group1.w", "v / 2"]).prop_map(
+            move |text| {
+                Some(Variable {
+                    ty: VarType::Number,
+                    value: VarValue::Expr(
+                        Expr::parse_for_variable(text, number.clone()).expect("parses"),
+                    ),
+                })
+            }
+        ),
+    ]
+}
+
+fn any_var_owner() -> impl Strategy<Value = Option<ElementId>> {
+    prop_oneof![
+        Just(None),
+        Just(Some(ElementId::new("group", 1))),
+        Just(Some(ElementId::new("group", 2))),
+        Just(Some(ElementId::new("rect", 1))),
+    ]
+}
+
+fn any_var_name() -> impl Strategy<Value = String> {
+    proptest::sample::select(vec!["v", "speed", "rect1", "x"]).prop_map(str::to_string)
+}
+
 fn any_op() -> impl Strategy<Value = Op> {
     let scene = any::<u8>().prop_map(scene_id);
     let element = any_element_id();
     let name = prop_oneof![
-        Just(None),
-        Just(Some("title".to_string())),
-        Just(Some("rect1".to_string())),
-        Just(Some("class".to_string())),
+        Just("title".to_string()),
+        Just("rect1".to_string()),
+        Just("class".to_string()),
+        Just("x".to_string()),
     ];
     let scene_name = prop_oneof![
         Just("name0".to_string()),
@@ -593,6 +664,31 @@ fn any_op() -> impl Strategy<Value = Op> {
             id,
             name
         }),
+        any_set_expression(scene.clone()),
+        (
+            scene.clone(),
+            any_var_owner(),
+            any_var_name(),
+            any_variable()
+        )
+            .prop_map(|(scene, owner, name, var)| Op::SetVariable {
+                scene,
+                owner,
+                name,
+                var,
+            }),
+        (
+            scene.clone(),
+            any_var_owner(),
+            any_var_name(),
+            number_keys()
+        )
+            .prop_map(|(scene, owner, name, track)| Op::SetVariableTrack {
+                scene,
+                owner,
+                name,
+                track,
+            }),
         (0usize..5, any::<u8>()).prop_map(|(index, n)| Op::InsertScene {
             index,
             scene: Scene::new(
@@ -627,6 +723,9 @@ fn any_op() -> impl Strategy<Value = Op> {
                 },
                 // Dropping a color still in use is refused, which the inverse must survive.
                 colors: palette().into_iter().take(kept).collect(),
+                constants: (0..e)
+                    .map(|i| (format!("const{i}"), ff2_core::ConstValue::Bool(i == 0)))
+                    .collect(),
                 editors: (0..e)
                     .map(|i| (format!("ext{i}"), vec![format!("program{w}")]))
                     .collect(),
@@ -759,7 +858,7 @@ proptest! {
                 let (id, property) = &tracks[*track];
                 let keys = scene.element(id)?.track(*property)?;
                 let key = keys.get(index % keys.len())?;
-                Some(KeyPick { element: id.clone(), property: *property, segment: key.seg.clone(), at: key.at })
+                Some(KeyPick { element: id.clone(), property: *property, variable: None, segment: key.seg.clone(), at: key.at })
             })
             .collect();
         let Ok(result) = ff2_core::key_edit::apply(&scene, &[], &picks, &edit) else {

@@ -7,8 +7,8 @@
 use crate::echo;
 use crate::panel::{number, quoted};
 use crate::protocol::LayoutAction;
-use ff2_core::model::{ElementKind, Placement};
-use ff2_core::{ElementId, ResolvedScene, Scene};
+use ff2_core::model::ElementKind;
+use ff2_core::{ElementId, PropKey, ResolvedScene, Scene};
 
 fn parse_ids(texts: &[String]) -> Result<Vec<ElementId>, String> {
     texts
@@ -70,13 +70,15 @@ pub fn wrap_order(resolved: &ResolvedScene, ids: &[ElementId], row: bool) -> (Ve
     )
 }
 
-/// Whether any of these elements has a relation on its position, which joining a row or
+/// Whether any of these elements has an expression on its position, which joining a row or
 /// column or being placed by a grid removes (FR-017).
 pub fn relation_notice_targets(scene: &Scene, ids: &[ElementId]) -> bool {
     ids.iter().any(|id| {
-        scene
-            .element(id)
-            .is_some_and(|e| matches!(e.placement(), Placement::Relative(_)))
+        scene.element(id).is_some_and(|e| {
+            [PropKey::X, PropKey::Y, PropKey::Pos]
+                .iter()
+                .any(|key| e.expr(*key).is_some())
+        })
     })
 }
 
@@ -236,4 +238,46 @@ pub fn extra_rows(action: &LayoutAction) -> u32 {
 /// Echo of a single element target, for the drop and reorder commands.
 pub fn target(id: &ElementId) -> String {
     echo::target(std::slice::from_ref(id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ff2_core::expr::Expr;
+    use ff2_core::{Color, Coord, Element, ElementKind, Placement, Rect, SceneId, Value};
+
+    #[test]
+    fn a_position_binding_is_what_joining_a_row_removes() {
+        let rect = |n: u64| {
+            Element::new(
+                ElementId::new("rect", n),
+                Placement::at(Coord::ZERO, Coord::ZERO),
+                ElementKind::Rect(Rect::new(
+                    (Coord::from_pixels(10), Coord::from_pixels(10)),
+                    Color::from_rgba8(1, 2, 3, 255),
+                    None,
+                    Coord::ZERO,
+                )),
+            )
+        };
+        let bound = rect(2).with_expr(
+            PropKey::Pos,
+            Expr::parse("rect1.center", PropKey::Pos)
+                .unwrap()
+                .with_fallback(Value::Point(Coord::ZERO, Coord::ZERO)),
+        );
+        let scene = Scene::new(
+            SceneId::parse("s").unwrap(),
+            "s".to_string(),
+            vec![rect(1), bound],
+        );
+        assert!(!relation_notice_targets(
+            &scene,
+            &[ElementId::new("rect", 1)]
+        ));
+        assert!(relation_notice_targets(
+            &scene,
+            &[ElementId::new("rect", 2)]
+        ));
+    }
 }

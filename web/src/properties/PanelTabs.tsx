@@ -7,6 +7,7 @@ const LABELS: Record<PanelTab, string> = {
   position: "Position",
   style: "Style",
   layout: "Layout",
+  variables: "Variables",
   image: "Image",
   lifetime: "Lifetime",
 };

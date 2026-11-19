@@ -1,0 +1,45 @@
+---
+icon: lucide/variable
+---
+
+# Variables
+
+A group can hold named values, **variables**, that expressions inside it read by name. A variable
+is a number, a color, a bool, a string or a point, and it can be constant, keyed in the timeline or
+bound to an expression of its own.
+
+```ff2
+clock = Group(Rect(w=300, h=300, x=0, y=0, name="face"),
+              Text("<text size='40'>{hours:.0f}:00</text>", name="readout"),
+              name="clock", x=200, y=200)
+clock.vars.hours = 3
+```
+
+## Creating and changing
+
+- `clock.vars.hours = 3` makes a number; the type comes from the value. `True`, `"text"`,
+  `(10, 20)` and `ff2.color("#f80")` make a bool, a string, a point and a color.
+- `clock.vars.hours.key(6, ease="ease_in_out")` keys it at the playhead, like `el.key(...)`.
+- `clock.vars.double = clock.ref.vars.hours * 2` binds it.
+- `list(clock.vars)`, `"hours" in clock.vars`, `del clock.vars.hours`.
+- `clock.vars.hours.rename("hrs")` renames it and rewrites its readers.
+- `slide.vars.title = "Intro"` holds a value for the whole slide; `project.constants` are the
+  read-only `[constants]` of `project.toml`.
+
+In the editor, the **Variables** tab of a group, row or column adds, edits (type `=` for an
+expression), renames (double-click the name) and removes variables. With nothing selected, the panel
+shows the slide's variables. A keyed variable has a row in the timeline, where its keys are added,
+moved, eased and deleted like any other.
+
+## Reading them
+
+Inside the group, a variable is just a name: `hand.rotation = hours * 30`. From outside, go
+through the group: `clock.ref.vars.hours`. A variable cannot share a name with a child.
+
+## In text
+
+`{expression}` in a text or code element shows its value, and `{expression:.0f}` or `{n:02}`
+formats it. Write `{{` and `}}` for literal braces in text. Braces in code that are not an
+expression stay as they are.
+
+When a variable is deleted, what read it keeps the value it had just before, so nothing jumps.

@@ -30,12 +30,12 @@ def test_align_to_the_low_edges(three, edge, member, expected):
 
 def test_align_right(three):
     three.ok(f'{PICK}.align("right")')
-    assert [three.value(f"{name}.right.x") for name in "abc"] == ["1100"] * 3
+    assert [three.value(f"{name}.right") for name in "abc"] == ["1100"] * 3
 
 
 def test_align_bottom(three):
     three.ok(f'{PICK}.align("bottom")')
-    assert [three.value(f"{name}.bottom.y") for name in "abc"] == ["350"] * 3
+    assert [three.value(f"{name}.bottom") for name in "abc"] == ["350"] * 3
 
 
 def test_align_center(three):
@@ -63,8 +63,8 @@ def test_distribute_keeps_the_ends_and_equalizes_gaps(three):
     three.ok(f"{PICK}.distribute_h()")
     assert three.value("a.x") == "100"
     assert three.value("c.x") == "900"
-    left_gap = float(three.value("b.x")) - float(three.value("a.right.x"))
-    right_gap = float(three.value("c.x")) - float(three.value("b.right.x"))
+    left_gap = float(three.value("b.x")) - float(three.value("a.right"))
+    right_gap = float(three.value("c.x")) - float(three.value("b.right"))
     assert left_gap == right_gap
 
 
@@ -86,12 +86,6 @@ def test_center_on_the_slide(three):
     assert three.value("a.x") == "910"
     three.ok("a.w = 200")
     assert three.value("a.x") == "910"
-
-
-def test_center_on_the_slide_and_keep_it(three):
-    three.ok("a.center_on_slide(keep=True)")
-    three.ok("a.w = 200")
-    assert three.value("a.x") == "860"
 
 
 def test_grid_copies_a_template(console, editor):

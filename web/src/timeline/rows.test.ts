@@ -69,3 +69,18 @@ describe("buildRows", () => {
     expect(coveredPicks(summary, "s1")).toHaveLength(5);
   });
 });
+
+describe("variable rows", () => {
+  it("lists a group's keyed variable under the group and the slide's first", () => {
+    const rows = buildRows(
+      [track("group1", "vars.hours", [0, 1000], 0), track("slide0", "vars.progress", [0, 1000], 0)],
+      tree,
+      new Set(),
+      new Set(),
+    );
+    expect(rows[0]).toMatchObject({ kind: "header", element: "slide0", label: "slide" });
+    expect(rows[1]).toMatchObject({ kind: "track" });
+    const group = rows.findIndex((r) => r.kind === "header" && r.element === "group1");
+    expect(rows[group + 1]).toMatchObject({ kind: "track" });
+  });
+});

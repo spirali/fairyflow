@@ -105,7 +105,7 @@ impl Session {
         SERVER_REQUESTS.wrapping_add(self.next_server_request)
     }
 
-    /// The "relation removed" notice a wrap or a grid of a selection shows (FR-017).
+    /// The "position binding removed" notice a wrap or a grid of a selection shows (FR-017).
     fn layout_notice(&self, scene: &Scene, action: &LayoutAction) -> Option<String> {
         let ids: Vec<ElementId> = match action {
             LayoutAction::Wrap { ids, .. } => ids,
@@ -117,7 +117,8 @@ impl Session {
         .iter()
         .filter_map(|text| ElementId::parse(text).ok())
         .collect();
-        layout_actions::relation_notice_targets(scene, &ids).then(|| "relation removed".to_string())
+        layout_actions::relation_notice_targets(scene, &ids)
+            .then(|| "position binding removed".to_string())
     }
 
     pub(crate) fn dry_run(&mut self, seq: u32, action: &LayoutAction) {

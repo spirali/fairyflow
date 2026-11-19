@@ -60,7 +60,20 @@ export function FrameView() {
   const gestures = usePointerGestures();
   // The node tool's cursor: `move` over a node, `grab` over a segment (design addendum).
   const hover = useEditor((s) => s.geometry?.overlay?.hover ?? null);
-  const cursor = hover ? (hover.node ? "move" : "grab") : undefined;
+  const picking = useEditor((s) => s.pick !== null);
+  const ctrlPick = useEditor((s) => s.ctrlPick);
+  const cursor = picking || ctrlPick ? "crosshair" : hover ? (hover.node ? "move" : "grab") : undefined;
+  // Escape leaves picking without choosing anything.
+  useEffect(() => {
+    if (!picking) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      useEditor.setState({ pick: null });
+      send({ type: "pick_mode", on: false });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [picking]);
 
   const onDragOver = (event: DragEvent) => {
     if (!hasFiles(event)) return;
@@ -170,9 +183,17 @@ export function FrameView() {
           </span>
         </div>
       )}
+      {picking && (
+        <div
+          data-testid="pick-banner"
+          className="pointer-events-none absolute left-1/2 top-[10px] z-10 -translate-x-1/2 rounded-full bg-accent-900 px-3 py-1 text-[12px] text-accent-100 shadow-md"
+        >
+          Click an element to pick it · Esc to cancel
+        </div>
+      )}
       <div
         ref={slideRef}
-        className="relative"
+        className={picking ? "relative outline outline-2 outline-accent-400" : "relative"}
         data-testid="slide"
         style={{
           width: slide.width,
@@ -180,7 +201,10 @@ export function FrameView() {
           boxShadow: "var(--shadow-md)",
           cursor,
         }}
-        onPointerDownCapture={() => setFocusArea("canvas")}
+        // Picking a reference leaves the focus where it was, on the element being bound.
+        onPointerDownCapture={() => {
+          if (!useEditor.getState().pick) setFocusArea("canvas");
+        }}
         {...gestures}
       >
         <canvas

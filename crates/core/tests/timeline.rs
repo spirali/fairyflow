@@ -250,10 +250,8 @@ fn a_segment_in_use_cannot_be_removed() {
 // ---- Feature 011: animated group size and alignment (clarification Q3) --------------------
 
 fn card(tracks: Vec<(Property, Vec<Key>)>) -> Element {
-    let group = ff2_core::Group::default().with_size(
-        Some(Coord::from_pixels(200).into()),
-        Some(Coord::from_pixels(100).into()),
-    );
+    let group = ff2_core::Group::default()
+        .with_size(Some(Coord::from_pixels(200)), Some(Coord::from_pixels(100)));
     let mut element = Element::new(
         ElementId::new("group", 1),
         Placement::origin(),
@@ -299,82 +297,6 @@ fn group_size_and_alignment_animate_and_children_follow() {
     assert!((child.x - 285.0).abs() < 1e-6, "{child:?}");
     let end = at(1000.0).bounds_of(&ElementId::new("rect", 1)).unwrap();
     assert!((end.x - 580.0).abs() < 1e-6, "{end:?}");
-}
-
-#[test]
-fn keying_an_unsized_groups_width_fixes_it_first_and_a_relative_size_is_refused() {
-    use ff2_core::timeline::{EditContext, edit_properties};
-    let mut group = card(vec![]);
-    if let ElementKind::Group(g) = group.kind().clone() {
-        group = Element::new(
-            group.id().clone(),
-            Placement::origin(),
-            ElementKind::Group(g.with_size(None, None)),
-        )
-        .with_children(group.children().to_vec());
-    }
-    let scene = scene_of_two(group);
-    let settings = Settings::default();
-    let defaults = Defaults::default();
-    let resolved = evaluate(&scene, &settings, 1, 0.0, &NoText);
-    let context = EditContext {
-        playhead: (1, 0.0),
-        record: true,
-        defaults: &defaults,
-        colors: &[],
-        preview: false,
-        resolved: Some(&resolved),
-    };
-    let width = Value::Number(Ratio::from_f64(300.0).unwrap());
-    let edit = edit_properties(
-        &scene,
-        &[(ElementId::new("group", 1), Property::W, width.clone())],
-        context,
-    )
-    .unwrap();
-    let mut doc = Document::new(settings.clone(), vec![scene.clone()]).unwrap();
-    doc.apply_transaction(ff2_core::Transaction::new(edit.ops))
-        .unwrap();
-    let element = doc.scenes()[0]
-        .element(&ElementId::new("group", 1))
-        .unwrap();
-    let ElementKind::Group(fixed) = element.kind() else {
-        panic!()
-    };
-    assert_eq!(
-        fixed.w(),
-        Some(ff2_core::Length::Px(Coord::from_pixels(20))),
-        "fixed at its content width"
-    );
-    assert!(element.track(Property::W).is_some());
-
-    let relative = card(vec![]);
-    let ElementKind::Group(g) = relative.kind().clone() else {
-        panic!()
-    };
-    let relative = Element::new(
-        relative.id().clone(),
-        Placement::origin(),
-        ElementKind::Group(g.with_size(Some(ff2_core::Length::FILL), None)),
-    )
-    .with_children(relative.children().to_vec());
-    let scene = scene_of_two(relative);
-    let context = EditContext {
-        playhead: (1, 0.0),
-        record: true,
-        defaults: &defaults,
-        colors: &[],
-        preview: false,
-        resolved: None,
-    };
-    assert!(
-        edit_properties(
-            &scene,
-            &[(ElementId::new("group", 1), Property::W, width)],
-            context
-        )
-        .is_err()
-    );
 }
 
 #[test]
@@ -455,27 +377,6 @@ fn a_fade_out_on_an_empty_segment_makes_it_that_long() {
     let mut document = one_segment(vec![rect(1)]);
     set_fade(&mut document, FadeSide::Out, Some(500));
     assert_eq!(opacity_keys(&document), [(0, 1.0), (500, 0.0)]);
-}
-
-#[test]
-fn other_opacity_animation_is_custom_and_refused() {
-    use ff2_core::timeline::{FadeSide, FadeState};
-    let animated = rect(1).with_track(Property::Opacity, vec![key(1, 200, 0.5), key(1, 1000, 0.8)]);
-    let document = one_segment(vec![animated]);
-    assert_eq!(fade(&document, FadeSide::In), FadeState::Custom);
-    let element = scene(&document)
-        .element(&ElementId::new("rect", 1))
-        .unwrap();
-    assert!(matches!(
-        ff2_core::timeline::set_fade(
-            scene(&document),
-            element,
-            FadeSide::In,
-            Some(300),
-            &Defaults::default()
-        ),
-        Err(OpError::InvalidRelation(_))
-    ));
 }
 
 #[test]

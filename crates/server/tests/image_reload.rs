@@ -27,7 +27,7 @@ fn project(elements: &str) -> (tempfile::TempDir, PathBuf, Session) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("talk");
     let id = session_at(&root).current_scene().to_string();
-    let scene = format!(r#"{{ "schema_version": 6, "id": "{id}", "elements": [{elements}] }}"#);
+    let scene = format!(r#"{{ "schema_version": 7, "id": "{id}", "elements": [{elements}] }}"#);
     fs::write(root.join("scenes/scene-1.json"), scene).unwrap();
     let session = session_at(&root);
     (dir, root, session)
@@ -392,7 +392,7 @@ fn a_reload_waits_for_playback() {
         let root = dir.path().join("talk");
         let id = session_at(&root).current_scene().to_string();
         let scene = format!(
-            r##"{{ "schema_version": 6, "id": "{id}",
+            r##"{{ "schema_version": 7, "id": "{id}",
   "elements": [ {{ "id": "img1", "kind": "image", "x": 0, "y": 0, "path": "a.png",
      "tracks": {{ "opacity": [
         {{ "seg": "s1", "at": 0, "v": 0, "ease": "linear" }},
@@ -416,11 +416,11 @@ fn a_reload_waits_for_playback() {
 }
 
 #[test]
-fn an_image_with_no_size_takes_the_new_size_and_related_elements_follow() {
+fn an_image_with_no_size_takes_the_new_size_and_bound_elements_follow() {
     let elements = format!(
         r##"{}, {{ "id": "rect1", "kind": "rect",
-            "at": {{ "own_anchor": "left", "ref": "img1", "anchor": "right", "dx": 0, "dy": 0 }},
-            "w": 10, "h": 10, "fill": "#112233ff", "corner_radius": 0 }}"##,
+            "x": 0, "y": 0, "w": 10, "h": 10, "fill": "#112233ff", "corner_radius": 0,
+            "exprs": {{ "x": {{ "=": "img1.right", "fallback": 8 }} }} }}"##,
         image_json("img1", "a.png", 0, None)
     );
     let (_dir, root, mut session) = project(&elements);

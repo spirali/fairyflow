@@ -27,23 +27,6 @@ async function endHandle(page: Page) {
   };
 }
 
-test("an arrow drawn with Ctrl onto an anchor follows its target", async ({ page }) => {
-  const editor = await launch(tempProject());
-  await open(page, editor);
-  await run(page, "box = Rect(x=1000, y=400, w=200, h=100)");
-  await page.getByTitle("Arrow (A)").click();
-  await page.keyboard.down("Control");
-  await drag(page, [300, 450], [996, 451]);
-  await page.keyboard.up("Control");
-  await expect(log(page)).toContainText("Arrow((300, 450), rect1.left)");
-  await expect(page.locator('[data-relation-label="end"]')).toHaveText("→ rect1.left");
-  expect(await endHandle(page)).toEqual({ x: 1000, y: 450 });
-
-  await run(page, "box.move(0, 100)");
-  await expect.poll(async () => (await endHandle(page)).y).toBe(550);
-  await expect(await value(page, "path1.end.y")).toHaveText("550");
-});
-
 test("the A key picks the arrow tool and a click draws nothing", async ({ page }) => {
   const editor = await launch(tempProject());
   await open(page, editor);

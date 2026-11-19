@@ -349,14 +349,13 @@ test("Tab offers completions and accepts one", async ({ page }) => {
   await editor.stop();
 });
 
-test("clicking while typing inserts an ID without selecting", async ({ page }) => {
+test("Ctrl+click while typing inserts an ID without selecting", async ({ page }) => {
   const editor = await launch();
   await open(page, editor);
   await makeRects(page);
   await prompt(page).click();
   await page.keyboard.type("x = ");
-  const at = await screen(page, 150, 150);
-  await page.mouse.click(at.x, at.y);
+  await click(page, 150, 150, ["Control"]);
   await expect(prompt(page)).toHaveText("x = rect1");
   await expect(overlay(page, "rect1")).toHaveCount(0);
 
@@ -382,11 +381,11 @@ test("prologue.py asks first, then helpers work", async ({ page }) => {
   mkdirSync(join(project, "scenes"), { recursive: true });
   writeFileSync(
     join(project, "project.toml"),
-    'schema_version = 6\nresolution = [1920, 1080]\nscenes = ["a"]\n',
+    'schema_version = 7\nresolution = [1920, 1080]\nscenes = ["a"]\n',
   );
   writeFileSync(
     join(project, "scenes/a.json"),
-    '{\n  "schema_version": 6,\n  "id": "aaaa",\n  "elements": []\n}\n',
+    '{\n  "schema_version": 7,\n  "id": "aaaa",\n  "elements": []\n}\n',
   );
   writeFileSync(join(project, "prologue.py"), "def helper():\n    return 42\n");
   const editor = await launch(project, { XDG_DATA_HOME: join(project, "..", "data") });
@@ -406,11 +405,11 @@ async function historyProject(entries: string[]) {
   mkdirSync(join(project, ".history"), { recursive: true });
   writeFileSync(
     join(project, "project.toml"),
-    'schema_version = 6\nresolution = [1920, 1080]\nscenes = ["a"]\n',
+    'schema_version = 7\nresolution = [1920, 1080]\nscenes = ["a"]\n',
   );
   writeFileSync(
     join(project, "scenes/a.json"),
-    '{\n  "schema_version": 6,\n  "id": "aaaa",\n  "elements": []\n}\n',
+    '{\n  "schema_version": 7,\n  "id": "aaaa",\n  "elements": []\n}\n',
   );
   writeFileSync(
     join(project, ".history/aaaa.jsonl"),

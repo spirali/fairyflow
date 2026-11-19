@@ -7,13 +7,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 
 const PLAIN: &str = r#"# Talk for the conference
-schema_version = 6
+schema_version = 7
 resolution = [1920, 1080] # full HD
 scenes = ["intro"]
 "#;
 
 fn scene() -> String {
-    "{\n  \"schema_version\": 6,\n  \"id\": \"intro\",\n  \"elements\": []\n}\n".to_string()
+    "{\n  \"schema_version\": 7,\n  \"id\": \"intro\",\n  \"elements\": []\n}\n".to_string()
 }
 
 fn project_with(manifest: &str) -> (tempfile::TempDir, ff2_project::LoadedProject) {
@@ -111,7 +111,7 @@ fn a_project_without_editors_saves_byte_identically() {
 // Feature 015: `[defaults.text]`, `[defaults.code]`, `[defaults.fonts]` and `[colors]`.
 
 const STYLED: &str = r##"# Talk for the conference
-schema_version = 6
+schema_version = 7
 resolution = [1920, 1080]
 scenes = ["intro"]
 
@@ -262,4 +262,30 @@ fn a_styled_manifest_saves_byte_identically_and_rewrites_only_what_changed() {
     assert!(written.contains("font = \"JetBrains Mono\" # for slides\n"));
     let (_, reread) = parse(&written).unwrap();
     assert_eq!(&reread.settings, project.document.settings());
+}
+
+#[test]
+fn constants_are_read_typed_and_written_back_without_disturbing_the_file() {
+    use ff2_core::ConstValue;
+    let text = "schema_version = 7\nresolution = [1920, 1080]\nscenes = [\"a\"]\n\n[colors]\naccent = \"#ff8800\"\n\n[constants]\n# spacing\nmargin = 40\nbrand = \"#3b82f6\"\nshow_notes = false\ntitle = \"Q3 review\"\nspot = [960, 540]\naccent = 1\nclass = 2\n";
+    let (_, data) = ff2_project::manifest::parse(text).unwrap_or_else(|e| panic!("{e}"));
+    let constants = &data.settings.constants;
+    let get = |name: &str| {
+        constants
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, c)| c.clone())
+    };
+    assert!(matches!(get("margin"), Some(ConstValue::Number(_))));
+    assert!(matches!(get("brand"), Some(ConstValue::Color(_))));
+    assert_eq!(get("show_notes"), Some(ConstValue::Bool(false)));
+    assert_eq!(get("title"), Some(ConstValue::Str("Q3 review".to_string())));
+    assert!(matches!(get("spot"), Some(ConstValue::Point(..))));
+    // A name equal to a color is refused, with a problem.
+    assert!(get("accent").is_none());
+    assert!(
+        data.problems.iter().any(|p| p.contains("accent")),
+        "{:?}",
+        data.problems
+    );
 }

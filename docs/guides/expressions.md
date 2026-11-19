@@ -1,0 +1,89 @@
+---
+icon: lucide/link
+---
+
+# Expressions
+
+A property can follow something else. Bind it to an **expression** and it is worked out again
+whenever anything it reads changes: another element's position, a size, a variable, the playhead.
+
+```ff2
+box = Rect(x=300, y=360, w=420, h=260, name="box")
+label = Text("<text size='48'>label</text>", name="label")
+label.left = box.ref.right + 30
+pin = Ellipse(w=40, h=40, fill="#f5c542", name="pin")
+pin.pos = box.ref.top_right
+pin.origin = "center"
+```
+
+## Binding from the console
+
+Read an element as `.ref` to build an expression. Everything you do to a `.ref` is recorded, not
+calculated, and assigning the result binds the property:
+
+```python
+label.y = title.ref.y + 50       # stored as: title.y + 50
+badge.pos = box.ref.top_right + (8, -8)
+```
+
+Without `.ref`, `title.y + 50` is a plain number and stores a constant. `expr("title.y + 50")`
+binds from text, and an error is reported with its position before anything changes.
+`el.definition("y")` tells how a property gets its value, and `el.unbind("y")` (or the
+**Unbind** button) replaces the expression by the value it gives now.
+
+Expressions can use `+ - * / %`, comparisons, `and`, `or`, `not`, `if(c, a, b)`, points such as
+`(10, 20)`, and functions: `sin`, `cos`, `sqrt`, `min`, `max`, `clamp`, `lerp`, `mix`,
+`polar(r, a)`, `rotate`, `distance` and more. They give the same result everywhere, in the editor,
+exports and the player.
+
+## Binding in the panel
+
+Type `=` and an expression in a number, length or color field: `=title.bottom + 24`. The field
+shows what is wrong while you type. A bound row shows the expression, its value and **Unbind**.
+
+Next to the labels **x** and **y** there is a link button, and a **Bind position to…** button below
+them. Click one, then click another element on the canvas: the property is bound to the nearest
+edge or corner of that element, and the element stays where it is. Press Esc to cancel.
+
+## What an expression can read
+
+- Elements by name, and children through their group: `card.title.y`. A bare name is looked up in
+  the enclosing groups and then the scene.
+- Members of a box: `x y w h left right top bottom center_x center_y`, and the anchors `center`,
+  `top_left`, `top_right`, `bottom_left`, `bottom_right`, `left_center`, `right_center`,
+  `top_center`, `bottom_center`. They are in the reader's own coordinates.
+- `point(fx, fy)` by fractions of the box, `edge_toward(p, gap)` for where a line toward `p`
+  leaves the outline, a tag's or line's box: `code1.tag("ret").right`, `code1.line(3).bottom`.
+- Open paths: `start`, `end`, `at(t)` and `tangent(t)` for a point `t` of the way along.
+- `slide`, `parent`, `self`, the project's constants and the group variables ([Variables](variables.md)).
+
+## Sizes: `fill` and `rel`
+
+For `w` and `h`, `fill` is the whole content box of the parent, `rel(0.5)` is a fraction of it and
+`fill - 40` an offset. `rect.w = "fill"` and `rect.w = rel(0.5)` work as written.
+
+## Dragging a bound element
+
+Dragging changes the number at the end of the expression: `title.y + 50` dragged down 30 becomes
+`title.y + 80`; a plain reference such as `box.right` gets an offset. A property that is a formula
+(`cx + r * cos(a)`) cannot move that way, so it stays put and the editor says it is driven.
+
+## Cycles and missing names
+
+A command that would make properties depend on each other fails and changes nothing. A name that
+stops resolving (a deleted element) keeps the value the property had, and the panel shows why.
+Renaming an element or variable rewrites every expression that names it.
+
+## Arrows
+
+An arrow end is bound like anything else, and `edge_toward` keeps it clear of both outlines:
+
+```ff2
+box = Rect(x=200, y=400, w=240, h=140, name="box")
+disc = Ellipse(x=900, y=360, w=220, h=220, fill="#f5c542", name="disc")
+link = Arrow((0, 0), (10, 10), name="link")
+link.start = box.ref.edge_toward(disc.ref.center, 8)
+link.end = disc.ref.edge_toward(box.ref.center, 8)
+```
+
+On the canvas, release an arrow end over an element to attach it this way.

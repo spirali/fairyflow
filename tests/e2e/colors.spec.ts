@@ -13,11 +13,11 @@ function projectWithColors(): string {
   mkdirSync(join(root, "scenes"), { recursive: true });
   writeFileSync(
     join(root, "scenes/a.json"),
-    JSON.stringify({ schema_version: 6, id: "aaaa", elements: [] }),
+    JSON.stringify({ schema_version: 7, id: "aaaa", elements: [] }),
   );
   writeFileSync(
     join(root, "project.toml"),
-    'schema_version = 6\nresolution = [1920, 1080]\nscenes = ["a"]\n\n[colors]\naccent = "orange"\nmuted = "#a8a4c8"\n',
+    'schema_version = 7\nresolution = [1920, 1080]\nscenes = ["a"]\n\n[colors]\naccent = "orange"\nmuted = "#a8a4c8"\n',
   );
   return root;
 }

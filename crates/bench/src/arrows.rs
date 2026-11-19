@@ -1,10 +1,11 @@
-//! How much 50 attached arrows add to evaluating a scene (feature 008).
+//! How much 50 arrows bound to boxes add to evaluating a scene (feature 008).
 
 use ff2_core::eval::NullMeasurer;
+use ff2_core::expr::Expr;
 use ff2_core::path_end::{Head, PathEnd, straight_body};
 use ff2_core::{
-    Anchor, Color, Coord, Element, ElementId, ElementKind, Path, Placement, Rect, Reference,
-    Relative, Scene, SceneId, Settings, Stroke, evaluate,
+    Color, Coord, Element, ElementId, ElementKind, Path, Placement, PropKey, Rect, Scene, SceneId,
+    Settings, Stroke, Value, evaluate,
 };
 use std::time::Instant;
 
@@ -33,35 +34,19 @@ fn boxes() -> Vec<Element> {
         .collect()
 }
 
-/// An arrow from each box's right to the next box's center, clipped at it.
+/// An arrow from each box's right to the next box's center, clipped at it (feature 017
+/// expressions: `edge_toward` does what attachments did).
 fn arrows() -> Vec<Element> {
     (0..50u64)
         .map(|i| {
-            let relation = |own, target: u64, anchor| Relative {
-                own_anchor: own,
-                reference: Reference::Element {
-                    id: ElementId::new("rect", target),
-                    part: None,
-                },
-                anchor,
-                dx: Coord::ZERO,
-                dy: Coord::ZERO,
-                held: None,
-            };
             let mut body = straight_body();
             body = body.subdivide(0, 0.5).unwrap();
-            Element::new(
+            let next = (i + 1) % 50 + 1;
+            let arrow = Element::new(
                 ElementId::new("arrow", i + 1),
-                Placement::Relative(relation(Anchor::Start, i + 1, Anchor::Right)),
+                Placement::at(px(0.0), px(0.0)),
                 ElementKind::Path(Path::arrow(
-                    PathEnd {
-                        placement: Placement::Relative(relation(
-                            Anchor::End,
-                            (i + 1) % 50 + 1,
-                            Anchor::Center,
-                        )),
-                        gap: px(8.0),
-                    },
+                    PathEnd::at(px(0.0), px(0.0)),
                     body,
                     Stroke {
                         color: Color::from_rgba8(255, 255, 255, 255).into(),
@@ -70,7 +55,19 @@ fn arrows() -> Vec<Element> {
                     Head::none(),
                     Head::triangle(),
                 )),
-            )
+            );
+            let bound = |key: PropKey, text: String| {
+                let expr = Expr::parse(&text, key)
+                    .expect("the benchmark expressions parse")
+                    .with_fallback(Value::Point(Coord::ZERO, Coord::ZERO));
+                (key, expr)
+            };
+            let (k1, e1) = bound(PropKey::Pos, format!("rect{}.right_center", i + 1));
+            let (k2, e2) = bound(
+                PropKey::End,
+                format!("rect{next}.edge_toward(rect{}.right_center, 8)", i + 1),
+            );
+            arrow.with_expr(k1, e1).with_expr(k2, e2)
         })
         .collect()
 }

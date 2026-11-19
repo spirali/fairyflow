@@ -130,7 +130,7 @@ def test_moving_200_elements_is_on_screen_within_500_ms(tmp_path):
     fixture = os.path.join(repo, "tests/fixtures/scene_200.json")
     (project / "scenes/many.json").write_bytes(open(fixture, "rb").read())
     (project / "project.toml").write_text(
-        'schema_version = 6\nresolution = [1920, 1080]\nscenes = ["many"]\n'
+        'schema_version = 7\nresolution = [1920, 1080]\nscenes = ["many"]\n'
     )
     editor = start_editor(project, tmp_path / "data")
     console = ConsoleClient(editor)

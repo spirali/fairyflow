@@ -80,16 +80,17 @@ box.key(x=1400, rotation=90, at=1.5, ease="ease-in-out")
 
 Animations do not cross cues: a segment's keyframes finish before its closing cue.
 
-## Relations
+## Expressions
 
-A property can be defined relative to another element instead of as a fixed number. Anchors
-name points on an element's box: `center`, `left`, `right`, `top`, `bottom` and the four corners.
+A property can be defined by an expression instead of as a fixed number: it reads other elements
+or group variables and is worked out again when they change. Anchors name points on an element's
+box: `center`, `left`, `right`, `top`, `bottom` and the four corners.
 
 ```ff2
 box = Rect(x=300, y=360, w=420, h=260, name="box")
 label = Text("<text size='48'>follows the box</text>", name="label")
-label.left = box.right + (30, 0)
+label.left = box.ref.right + 30
 ```
 
-When `box` moves, `label` moves with it. Relations are stored in the document as data, and form a
-dependency graph that the editor resolves for every frame. See [Relations](guides/relations.md).
+When `box` moves, `label` moves with it. Expressions are stored in the document as text, and
+form a dependency graph that the editor resolves for every frame. See [Expressions](guides/expressions.md).

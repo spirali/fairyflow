@@ -2,9 +2,8 @@
 
 use ff2_core::layout::direction_ops;
 use ff2_core::{
-    Anchor, Color, Coord, Direction, Document, Element, ElementId, ElementKind, Group, Key,
-    OpError, Placement, Property, Ratio, Rect, Reference, Relative, Scene, SceneId, SegmentId,
-    Settings, Transaction, Value, evaluate,
+    Color, Coord, Direction, Document, Element, ElementId, ElementKind, Group, OpError, Placement,
+    Ratio, Rect, Scene, SceneId, Settings, Transaction, evaluate,
 };
 
 fn px(v: i32) -> Coord {
@@ -74,42 +73,4 @@ fn turning_a_direction_off_keeps_the_children_where_they_are() {
     assert_eq!((bounds(&doc, "rect1"), bounds(&doc, "rect2")), before);
     let child = doc.scenes()[0].element(&id("rect2")).unwrap();
     assert_eq!(child.placement(), &Placement::at(px(0), px(25)));
-}
-
-#[test]
-fn turning_a_direction_on_drops_relations_and_refuses_position_keys() {
-    let relation = Placement::Relative(Relative {
-        own_anchor: Anchor::Left,
-        reference: Reference::Element {
-            id: id("rect1"),
-            part: None,
-        },
-        anchor: Anchor::Right,
-        dx: Coord::ZERO,
-        dy: Coord::ZERO,
-        held: None,
-    });
-    let mut doc = document(
-        Group::default(),
-        vec![rect(1, Placement::origin()), rect(2, relation)],
-    );
-    assert_eq!(apply(&mut doc, Some(Direction::Row)).unwrap(), 1);
-    assert_eq!(bounds(&doc, "rect2"), (110.0, 10.0));
-    assert!(matches!(
-        doc.scenes()[0].element(&id("rect2")).unwrap().placement(),
-        Placement::Auto { .. }
-    ));
-
-    let key = Key {
-        seg: SegmentId::new(1),
-        at: 0,
-        v: Value::Number(Ratio::from_f64(5.0).unwrap()),
-        ease: ff2_core::Ease::Linear,
-    };
-    let keyed = rect(1, Placement::origin()).with_track(Property::X, vec![key]);
-    let mut doc = document(Group::default(), vec![keyed]);
-    assert_eq!(
-        apply(&mut doc, Some(Direction::Column)),
-        Err(OpError::PlacementInStack)
-    );
 }

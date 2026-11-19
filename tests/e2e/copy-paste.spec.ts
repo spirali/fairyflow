@@ -22,7 +22,7 @@ test("a box and its arrow are pasted into another scene, still attached to each 
 }) => {
   const editor = await launch();
   await open(page, editor);
-  await run(page, "box = Rect(x=100, y=100, w=200, h=100); Arrow((100, 500), box.right)");
+  await run(page, "box = Rect(x=100, y=100, w=200, h=100); a = Arrow((100, 500), (300, 150)); a.end = box.ref.right_center");
   await selectInTree(page, "rect1", "path1");
   await focusCanvas(page);
   await page.keyboard.press("Control+c");
@@ -36,8 +36,8 @@ test("a box and its arrow are pasted into another scene, still attached to each 
   await expect.poll(() => treeIds(page)).toEqual(["rect1", "path1"]);
   // The pasted arrow follows the pasted box.
   await run(page, "rect1.move(0, 300)");
-  await expect(await value(page, "round(path1.end.x - rect1.right.x)")).toHaveText("0");
-  await expect(await value(page, "round(path1.end.y - rect1.right.y)")).toHaveText("0");
+  await expect(await value(page, "round(path1.end.x - rect1.right)")).toHaveText("0");
+  await expect(await value(page, "round(path1.end.y - rect1.center_y)")).toHaveText("0");
 
   // One undo removes the paste, and the move before it is its own step.
   await undo(page);

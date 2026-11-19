@@ -4,6 +4,7 @@ import type { Change } from "../../connection/generated/Change";
 import type { EditValue } from "../../connection/generated/EditValue";
 import { useEditor } from "../../connection/store";
 import { panelEdit, useField, useGesture } from "../usePanelEdit";
+import { expressionOf, describeError, isExpressionText, useExpressionCheck } from "./expression";
 import { parseNumber, stepped } from "./format";
 
 /** The line under a field: the console's error, or a hint. */
@@ -105,6 +106,7 @@ export function NumberField({
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
     targets,
     (typed) => {
+      if (isExpressionText(typed)) return { type: "expression", own: target, text: expressionOf(typed) };
       const number = parseNumber(typed);
       return { type: "set", member: target, value: number === null ? typed : toValue(number) };
     },
@@ -115,6 +117,9 @@ export function NumberField({
   const focused = useRef(false);
   const preview = useRef<ReturnType<typeof setTimeout> | null>(null);
   const current = () => parseNumber(text) ?? value ?? 0;
+  const typing = isExpressionText(text) ? expressionOf(text) : null;
+  const checked = useExpressionCheck(targets.length === 1 ? targets[0] : null, target, typing);
+  const problem = state.error ?? (checked ? describeError(checked) : null);
 
   const step = (count: number) => {
     const next = stepped(current(), member, count);
@@ -143,7 +148,7 @@ export function NumberField({
           aria-label={member}
           placeholder={placeholder}
           value={text}
-          className={`${INPUT} ${inputBorder(state.error, rowState)} ${editable ? "" : "text-neutral-400"}`}
+          className={`${INPUT} ${inputBorder(problem, rowState)} ${editable ? "" : "text-neutral-400"} ${typing !== null ? "font-mono" : ""}`}
           onFocus={() => (focused.current = true)}
           onChange={(event) => {
             dispatch({ type: "type", text: event.target.value });
@@ -171,7 +176,7 @@ export function NumberField({
           }}
         />
       </div>
-      <FieldNote error={state.error} hint={focused.current && editHint ? editHint : (hint ?? null)} />
+      <FieldNote error={problem} hint={focused.current && editHint ? editHint : (hint ?? null)} />
     </div>
   );
 }

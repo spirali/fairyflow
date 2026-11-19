@@ -40,10 +40,15 @@ ELSEWHERE = {
     "gap": "group section",
     "reserve": "group section",
     "start": "position rows (an arrow's start is its x, y)",
+    "pos": "position rows (x and y; a bound pair is one row)",
 }
 
-# Anchors are not values: assigning one makes a relation, which the relation popover does.
-ANCHORS = {"left", "right", "top", "bottom", "center", "top_left", "top_right", "bottom_left", "bottom_right"}
+# Anchors set the origin and bind a position: the console does that (feature 017).
+ANCHORS = {
+    "left", "right", "top", "bottom", "center", "top_left", "top_right", "bottom_left",
+    "bottom_right", "center_x", "center_y", "top_center", "left_center", "right_center",
+    "bottom_center",
+}
 
 OUT_OF_SCOPE = {
     # Nodes and an arrow's bend are edited on the canvas (feature 008; clarification 1).

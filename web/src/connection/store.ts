@@ -1,5 +1,6 @@
 import { send } from "./client";
 import { create } from "zustand";
+import type { ExpressionError } from "./generated/ExpressionError";
 import type { ConsoleLineKind } from "./generated/ConsoleLineKind";
 import type { ConsoleStateName } from "./generated/ConsoleStateName";
 import type { ConfirmOrigin } from "./generated/ConfirmOrigin";
@@ -219,6 +220,8 @@ export interface EditorState {
   timeAmount: number;
   thumbnails: Record<string, string>;
   editHint: string | null;
+  /** The latest answer to a `check_expression` request (feature 017). */
+  expressionCheck: { request: number; error: ExpressionError | null } | null;
   /** The rename made in the interface that the server has not refused. */
   pendingRename: PendingRename | null;
   /** A refused rename made in the interface, shown at the item being renamed. */
@@ -235,6 +238,8 @@ export interface EditorState {
   panel: PanelView | null;
   /** The Properties panel's open tab (feature 012); kept across selections when it applies. */
   panelTab: PanelTab | null;
+  /** Palette requests to the Variables section: add a variable, or rename or remove one (counter so repeats count). */
+  variablesRequest: { action: "add" | "rename" | "remove"; name: string | null; n: number } | null;
   /**
    * The relation popover that is open, as `id:member` (feature 012, research R-10). Kept here so
    * it stays open when "make relative" turns the row into a relation row.
@@ -246,6 +251,8 @@ export interface EditorState {
   panelOutcomes: Record<number, PanelOutcome>;
   /** Set while a relation popover picks its reference. */
   pick: PickRequest | null;
+  /** True while Ctrl is held and the console prompt has focus: a slide click inserts a name. */
+  ctrlPick: boolean;
   appendConsoleLine(kind: ConsoleLineKind, text: string): void;
   /** Chooses a tool. The active tool's key again, or `lock`, locks it; `select` never locks. */
   setTool(tool: Tool, options?: { lock?: boolean }): void;
@@ -350,6 +357,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   timeAmount: 0.5,
   thumbnails: {},
   editHint: null,
+  expressionCheck: null,
   pendingRename: null,
   renameError: null,
   files: {},
@@ -360,10 +368,12 @@ export const useEditor = create<EditorState>((set, get) => ({
   newDrawing: null,
   panel: null,
   panelTab: null,
+  variablesRequest: null,
   relationOpen: null,
   projectFile: null,
   panelOutcomes: {},
   pick: null,
+  ctrlPick: false,
   appendConsoleLine: (kind, text) =>
     set({ consoleLog: [...get().consoleLog, { id: nextLine++, kind, text }].slice(-MAX_LOG) }),
   setTool: (tool, options) =>

@@ -3,11 +3,12 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "abc",
   "elements": [
     {
       "id": "path1",
+      "name": "path1",
       "kind": "path",
       "x": 400,
       "y": 300,
@@ -123,6 +124,7 @@ expression: text
     },
     {
       "id": "arrow1",
+      "name": "arrow1",
       "kind": "path",
       "x": 100,
       "y": 100,
@@ -147,21 +149,17 @@ expression: text
         "style": "triangle",
         "size": 20
       },
-      "end": {
-        "x": 900,
-        "y": 100
-      }
+      "end": [
+        900,
+        100
+      ]
     },
     {
       "id": "arrow2",
+      "name": "arrow2",
       "kind": "path",
-      "at": {
-        "own_anchor": "start",
-        "ref": "path1",
-        "anchor": "right",
-        "dx": 10,
-        "dy": 0
-      },
+      "x": 100,
+      "y": 300,
       "shape": {
         "closed": false,
         "nodes": [
@@ -187,13 +185,17 @@ expression: text
         "style": "chevron",
         "size": 30
       },
-      "end": {
-        "at": {
-          "own_anchor": "end",
-          "ref": "arrow1",
-          "anchor": "end",
-          "dx": 0,
-          "dy": 20
+      "end": [
+        900,
+        320
+      ],
+      "exprs": {
+        "end": {
+          "=": "arrow1.end + (0, 20)",
+          "fallback": [
+            900,
+            120
+          ]
         }
       }
     }

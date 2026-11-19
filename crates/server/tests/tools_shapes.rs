@@ -54,7 +54,7 @@ fn size(kind: &ElementKind) -> (f64, f64) {
         ElementKind::Rect(r) => (r.w(), r.h()),
         _ => panic!("no box"),
     };
-    (w.px().unwrap().to_f64(), h.px().unwrap().to_f64())
+    (w.to_f64(), h.to_f64())
 }
 
 #[test]

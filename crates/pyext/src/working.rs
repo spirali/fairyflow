@@ -1,18 +1,19 @@
 //! The document as the console language sees it: a private working copy.
 
+use ff2_core::PropKey;
 use ff2_core::ids::is_available_for_new_name;
 use ff2_core::timeline::{
-    EditContext, add_cue, born_here, delete_cue, edit_properties, hold_lost_tags, put_key, value_at,
+    EditContext, add_cue, born_here, delete_cue, edit_properties, put_key, value_at,
 };
 use ff2_core::track::Value as TrackValue;
 use ff2_core::{
-    Document, Ease, Element, ElementId, ElementKind, IdAllocator, Key, Length, Lifetime, Op,
-    OpError, Part, Placement, Property, Ratio, ResolvedScene, Scene, SceneId, SegmentId, Track,
-    Transform, WorkingDocument, bake_dependents, evaluate,
+    Document, Ease, Element, ElementId, ElementKind, IdAllocator, Key, Lifetime, Op, OpError, Part,
+    Placement, Property, Ratio, ResolvedScene, Scene, SceneId, SegmentId, Track, Transform,
+    WorkingDocument, evaluate,
 };
 use ff2_project::random::new_scene_id;
 use ff2_raster::RenderContext;
-use pyo3::exceptions::{PyLookupError, PyValueError};
+use pyo3::exceptions::{PyLookupError, PySyntaxError, PyValueError};
 use pyo3::prelude::*;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -21,6 +22,8 @@ use std::sync::{Arc, Mutex};
 #[pyclass]
 pub struct ConsoleDocument {
     working: WorkingDocument,
+    /// The document as the command started, to keep fallbacks honest when it ends.
+    before: Document,
     current: SceneId,
     selection: Vec<ElementId>,
     copy_history: Vec<(SceneId, SceneId)>,
@@ -79,6 +82,27 @@ fn check_new_name(name: Option<&str>) -> PyResult<()> {
         }
         _ => Ok(()),
     }
+}
+
+fn prop_key(name: &str) -> PyResult<PropKey> {
+    PropKey::ALL
+        .into_iter()
+        .find(|k| k.name() == name)
+        .ok_or_else(|| PyValueError::new_err(format!("unknown property {name}")))
+}
+
+/// A refused expression as the error the console shows: a `SyntaxError` with the position for
+/// text that does not parse, otherwise a `ValueError` naming the problem.
+fn check_error(text: &str, error: ff2_core::expr::scope::CheckError) -> PyErr {
+    let message = format!("{} (at position {})", error.message, error.start);
+    if error.unknown_name || error.message.contains("cannot be") || error.message.contains("is a ")
+    {
+        return PyValueError::new_err(message);
+    }
+    PySyntaxError::new_err((
+        message,
+        ("<expression>", 1, error.start + 1, text.to_string()),
+    ))
 }
 
 fn property(name: &str) -> PyResult<Property> {
@@ -165,6 +189,7 @@ impl ConsoleDocument {
         record: bool,
     ) -> ConsoleDocument {
         ConsoleDocument {
+            before: document.clone(),
             working: WorkingDocument::new(document, allocator),
             current,
             selection,
@@ -242,25 +267,6 @@ impl ConsoleDocument {
         Ok(())
     }
 
-    /// Where a relation's offset lives: the element's own placement and X/Y, or an arrow end's.
-    fn offset_slots<'e>(
-        element: &'e Element,
-        side: &str,
-    ) -> PyResult<(&'e Placement, [Property; 2])> {
-        match (element.kind(), side) {
-            (_, "element" | "start") => Ok((element.placement(), [Property::X, Property::Y])),
-            (ff2_core::model::ElementKind::Path(path), "end") if path.end().is_some() => Ok((
-                &path.end().expect("checked above").placement,
-                [Property::EndX, Property::EndY],
-            )),
-            (_, "end") => Err(PyValueError::new_err(format!(
-                "{} has no pinned end",
-                element.id()
-            ))),
-            _ => Err(PyValueError::new_err(format!("unknown side {side}"))),
-        }
-    }
-
     /// A row or column places its children, so moving one is refused with the reason.
     fn refuse_in_run(&self, scene: &SceneId, id: &ElementId) -> PyResult<()> {
         let in_run = self
@@ -296,12 +302,6 @@ impl ConsoleDocument {
         } else {
             group.h()
         };
-        if length.is_some_and(Length::is_relative) {
-            return Err(PyValueError::new_err(format!(
-                "{id} has a relative {}, which cannot be animated",
-                property.name()
-            )));
-        }
         if length.is_some() {
             return Ok(());
         }
@@ -314,7 +314,7 @@ impl ConsoleDocument {
         } else {
             shown.local_bounds.h
         };
-        let now = Some(Length::Px(coord(size)?));
+        let now = Some(coord(size)?);
         let (w, h) = if property == Property::W {
             (now, group.h())
         } else {
@@ -375,8 +375,36 @@ impl ConsoleDocument {
         }
     }
 
+    /// An expression that this command broke keeps the value it had (R-11).
+    fn refresh_fallbacks(&mut self) {
+        // Only scenes the command changed can have broken an expression.
+        let mut scenes: Vec<SceneId> = Vec::new();
+        for op in self.working.ops() {
+            if let Some(scene) = op.scene()
+                && !scenes.contains(scene)
+            {
+                scenes.push(scene.clone());
+            }
+        }
+        for scene in scenes {
+            let at = self.at_for(&scene);
+            let ops = ff2_core::expr::edit::refresh_fallbacks(
+                &self.before,
+                self.working.document(),
+                &scene,
+                at,
+                &*self.context,
+            );
+            for op in ops {
+                let _ = self.working.apply(op);
+            }
+        }
+        self.evaluated.lock().unwrap().clear();
+    }
+
     /// The collected ops, allocator state and history copies.
     pub fn finish(&mut self) -> (Vec<Op>, IdAllocator, Vec<(SceneId, SceneId)>) {
+        self.refresh_fallbacks();
         let placeholder =
             WorkingDocument::new(self.working.document().clone(), IdAllocator::default());
         let working = std::mem::replace(&mut self.working, placeholder);
@@ -670,11 +698,73 @@ impl ConsoleDocument {
     fn element_names(&self, scene: &str) -> PyResult<Vec<(String, String)>> {
         let mut names = Vec::new();
         self.scene(&scene_id(scene)?)?.walk(&mut |e| {
-            if let Some(name) = e.name() {
-                names.push((name.to_string(), e.id().to_string()));
-            }
+            names.push((e.name().to_string(), e.id().to_string()));
         });
         Ok(names)
+    }
+
+    /// The element at a dotted path of names from the top level, such as `card.box`.
+    fn element_by_path(&self, scene: &str, path: &str) -> PyResult<Option<String>> {
+        let scene = self.scene(&scene_id(scene)?)?;
+        let mut level = scene.elements();
+        let mut found = None;
+        for name in path.split('.') {
+            let Some(next) = level.iter().find(|e| e.name() == name) else {
+                return Ok(None);
+            };
+            level = next.children();
+            found = Some(next);
+        }
+        Ok(found.map(|e| e.id().to_string()))
+    }
+
+    /// Every element called `name` anywhere in the scene, with its path, in tree order.
+    fn elements_named(&self, scene: &str, name: &str) -> PyResult<Vec<(String, String)>> {
+        let scene = self.scene(&scene_id(scene)?)?;
+        let mut found = Vec::new();
+        let mut path = Vec::new();
+        fn visit(
+            elements: &[Element],
+            name: &str,
+            path: &mut Vec<String>,
+            found: &mut Vec<(String, String)>,
+        ) {
+            for element in elements {
+                path.push(element.name().to_string());
+                if element.name() == name {
+                    found.push((element.id().to_string(), path.join(".")));
+                }
+                visit(element.children(), name, path, found);
+                path.pop();
+            }
+        }
+        visit(scene.elements(), name, &mut path, &mut found);
+        Ok(found)
+    }
+
+    /// The path of names from the top level to an element.
+    fn path_of(&self, scene: &str, id: &str) -> PyResult<String> {
+        let scene = self.scene(&scene_id(scene)?)?;
+        let target = element_id(id)?;
+        if scene.element(&target).is_none() {
+            return Err(PyLookupError::new_err(format!("no element with ID {id}")));
+        }
+        let mut names = Vec::new();
+        let mut cursor = target;
+        while let Some((parent, _)) = scene.locate(&cursor) {
+            names.push(
+                scene
+                    .element(&cursor)
+                    .map(|e| e.name().to_string())
+                    .unwrap_or_default(),
+            );
+            match parent {
+                Some(p) => cursor = p.id().clone(),
+                None => break,
+            }
+        }
+        names.reverse();
+        Ok(names.join("."))
     }
 
     /// An element's own fields as JSON, without its children.
@@ -718,16 +808,6 @@ impl ConsoleDocument {
         }
         let kind: ElementKind =
             serde_json::from_value(Value::Object(fields)).map_err(value_error)?;
-        let scene_value = scene_id(scene)?;
-        let resolved = self.resolved(&scene_value)?;
-        for op in hold_lost_tags(
-            self.scene(&scene_value)?,
-            &resolved,
-            &element_id(id)?,
-            &kind,
-        ) {
-            self.apply(op)?;
-        }
         self.apply(Op::SetElementKind {
             scene: scene_id(scene)?,
             id: element_id(id)?,
@@ -795,7 +875,7 @@ impl ConsoleDocument {
             serde_json::from_value(Value::Object(object)).map_err(value_error)?;
         let parent = parent.as_deref().map(element_id).transpose()?;
         self.insert_at(&scene, parent, index, element)?;
-        if name.is_some() {
+        if let Some(name) = name {
             self.apply(Op::RenameElement {
                 scene,
                 id: id.clone(),
@@ -1407,6 +1487,23 @@ impl ConsoleDocument {
             return Err(PyValueError::new_err("that segment does not exist"));
         }
         let ms = ms.unwrap_or(playhead_ms);
+        let wanted = property(name)?;
+        let element = self.find(scene, id)?;
+        // A bound property has the value its expression gives.
+        if let Some(key) = wanted.as_prop_key()
+            && element.expr(key).is_some()
+            && let Some(bound) = ff2_core::eval::evaluate_binding(
+                target,
+                self.working.document().settings(),
+                index,
+                ms,
+                &*self.context,
+                element.id(),
+                key,
+            )
+        {
+            return serde_json::to_string(&bound).map_err(value_error);
+        }
         let value = value_at(
             target,
             self.find(scene, id)?,
@@ -1556,6 +1653,7 @@ impl ConsoleDocument {
             picks.extend(chosen.into_iter().map(|at| KeyPick {
                 element: id_value.clone(),
                 property,
+                variable: None,
                 segment: segment.clone(),
                 at,
             }));
@@ -1788,68 +1886,6 @@ impl ConsoleDocument {
         })
     }
 
-    /// A position relation's offset at the playhead: the element's (`side` = "element"), or an
-    /// arrow end's ("start" or "end"). `None` when that position is not a relation.
-    fn relation_offset(&self, scene: &str, id: &str, side: &str) -> PyResult<Option<(f64, f64)>> {
-        let scene_value = scene_id(scene)?;
-        let element = self.find(scene, id)?;
-        let (placement, properties) = Self::offset_slots(element, side)?;
-        if !matches!(placement, Placement::Relative(_)) {
-            return Ok(None);
-        }
-        let at = self.at_for(&scene_value);
-        let target = self.scene(&scene_value)?;
-        let value = |p| {
-            value_at(
-                target,
-                element,
-                p,
-                at,
-                &self.working.document().settings().colors,
-            )
-            .as_number()
-            .unwrap_or_default()
-        };
-        Ok(Some((value(properties[0]), value(properties[1]))))
-    }
-
-    /// Sets a relation's offset under the editing rules, as any position edit (G5).
-    fn set_relation_offset(
-        &mut self,
-        scene: &str,
-        id: &str,
-        side: &str,
-        dx: f64,
-        dy: f64,
-    ) -> PyResult<()> {
-        let scene_value = scene_id(scene)?;
-        let id_value = element_id(id)?;
-        let element = self.find(scene, id)?;
-        let (placement, properties) = Self::offset_slots(element, side)?;
-        if !matches!(placement, Placement::Relative(_)) {
-            let what = if side == "element" {
-                id.to_string()
-            } else {
-                format!("{id}'s {side}")
-            };
-            return Err(PyValueError::new_err(format!(
-                "{what} has no relation; use place()"
-            )));
-        }
-        let number = |value: f64| {
-            Ratio::from_f64(value)
-                .map(TrackValue::Number)
-                .map_err(value_error)
-        };
-        self.edit_values(
-            &scene_value,
-            vec![
-                (id_value.clone(), properties[0], number(dx)?),
-                (id_value, properties[1], number(dy)?),
-            ],
-        )
-    }
-
     /// A fade-in or fade-out as `("none", 0)`, `("ms", length)` or `("custom", 0)`.
     fn fade(&self, scene: &str, id: &str, side: &str) -> PyResult<(String, u32)> {
         use ff2_core::timeline::{FadeState, fade_state};
@@ -1875,28 +1911,31 @@ impl ConsoleDocument {
             &self.working.document().settings().defaults,
         )
         .map_err(|error| match error {
-            OpError::InvalidRelation(text) => PyValueError::new_err(text),
+            OpError::InvalidBinding(text) => PyValueError::new_err(text),
             other => py_error(other),
         })?;
         self.apply_all(ops)
     }
 
-    /// The stored pivot on the slide, or `None` when the element turns about its center.
+    /// The pivot on the slide: the fractions of the element's box.
     fn pivot_on_slide(&self, scene: &str, id: &str) -> PyResult<Option<(f64, f64)>> {
         let scene_value = scene_id(scene)?;
         let element = self.find(scene, id)?;
-        let Some((x, y)) = element.transform().pivot() else {
-            return Ok(None);
-        };
+        let (fx, fy) = element.transform().pivot();
         let resolved = self.resolved(&scene_value)?;
         let current = resolved
             .get(&element_id(id)?)
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
-        Ok(Some(current.transform.apply(x.to_f64(), y.to_f64())))
+        let b = current.local_bounds;
+        Ok(Some(
+            current
+                .transform
+                .apply(b.x + fx.to_f64() * b.w, b.y + fy.to_f64() * b.h),
+        ))
     }
 
-    /// Stores a pivot given on the slide (or none, for the center), moving the element's own
-    /// position so it stays where it is at the playhead (contracts/console-api.md `pivot`).
+    /// Stores a pivot given on the slide (or none, for the center) as fractions of the box,
+    /// moving the element's own position so it stays where it is at the playhead.
     #[pyo3(signature = (scene, id, pivot=None))]
     fn set_pivot(&mut self, scene: &str, id: &str, pivot: Option<(f64, f64)>) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
@@ -1917,18 +1956,21 @@ impl ConsoleDocument {
             .get(&id_value)
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
         let local = current.local;
-        let center = current.local_bounds.center();
-        let old = element
-            .transform()
-            .pivot()
-            .map_or(center, |(x, y)| (x.to_f64(), y.to_f64()));
+        let b = current.local_bounds;
+        if b.w <= 0.0 || b.h <= 0.0 {
+            return Err(PyValueError::new_err(format!(
+                "{id} has no size to turn about"
+            )));
+        }
+        let (ofx, ofy) = element.transform().pivot();
+        let old = (b.x + ofx.to_f64() * b.w, b.y + ofy.to_f64() * b.h);
         let new = match pivot {
             Some((x, y)) => current
                 .transform
                 .inverse()
                 .ok_or_else(|| PyValueError::new_err(format!("{id} has no size to turn about")))?
                 .apply(x, y),
-            None => center,
+            None => b.center(),
         };
         // M(v) = pos + c + RS(v − c), so keeping M with a new pivot q needs
         // pos' = pos + (I − RS)(c − q).
@@ -1937,10 +1979,11 @@ impl ConsoleDocument {
         let (sin, cos) = local.rotation.to_radians().sin_cos();
         let (rx, ry) = (sx * cos - sy * sin, sx * sin + sy * cos);
         let placement = Placement::at(coord(local.x + dx - rx)?, coord(local.y + dy - ry)?);
-        let stored = match pivot {
-            Some(_) => Some((coord(new.0)?, coord(new.1)?)),
-            None => None,
-        };
+        let fraction = |v: f64| Ratio::from_f64(v).map_err(value_error);
+        let fractions = (
+            fraction((new.0 - b.x) / b.w)?,
+            fraction((new.1 - b.y) / b.h)?,
+        );
         self.apply(Op::SetPlacement {
             scene: scene_value.clone(),
             id: id_value.clone(),
@@ -1949,11 +1992,11 @@ impl ConsoleDocument {
         self.apply(Op::SetTransform {
             scene: scene_value,
             id: id_value,
-            transform: element.transform().with_pivot_option(stored),
+            transform: element.transform().with_pivot(fractions),
         })
     }
 
-    /// Moves by a distance on the slide. A relation keeps itself and changes its offset.
+    /// Moves by a distance on the slide.
     fn move_by(&mut self, scene: &str, id: &str, dx: f64, dy: f64) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
         let id_value = element_id(id)?;
@@ -1966,11 +2009,6 @@ impl ConsoleDocument {
         let placement = match self.find(scene, id)?.placement().clone() {
             Placement::Absolute { x, y } => {
                 Placement::at(coord(x.to_f64() + local_dx)?, coord(y.to_f64() + local_dy)?)
-            }
-            Placement::Relative(mut relative) => {
-                relative.dx = coord(relative.dx.to_f64() + local_dx)?;
-                relative.dy = coord(relative.dy.to_f64() + local_dy)?;
-                Placement::Relative(relative)
             }
             // An automatically placed element stays where it is now, plus the move.
             Placement::Auto { .. } => {
@@ -1986,19 +2024,10 @@ impl ConsoleDocument {
         })
     }
 
-    /// Removes an element, fixing anything that related to it where it is now.
+    /// Removes an element. Expressions that read it use their fallbacks.
     fn remove_element(&mut self, scene: &str, id: &str) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
         let id_value = element_id(id)?;
-        let resolved = self.resolved(&scene_value)?;
-        let ops = bake_dependents(
-            self.scene(&scene_value)?,
-            &resolved,
-            std::slice::from_ref(&id_value),
-        );
-        for op in ops {
-            self.apply(op)?;
-        }
         self.apply(Op::RemoveElement {
             scene: scene_value,
             id: id_value,
@@ -2048,14 +2077,535 @@ impl ConsoleDocument {
         Ok(())
     }
 
+    /// Checks expression text for a property without storing it. `None` when it is fine,
+    /// otherwise `(start, end, message, unknown_name)` for the field to point at.
+    fn check_expression(
+        &self,
+        scene: &str,
+        id: &str,
+        key: &str,
+        text: &str,
+    ) -> PyResult<Option<(usize, usize, String, bool)>> {
+        let scene_value = scene_id(scene)?;
+        let element = element_id(id)?;
+        let key = prop_key(key)?;
+        let document = self.working.document();
+        let target = self.scene(&scene_value)?;
+        let text = match ff2_core::expr::scope::relativize(target, &element, text) {
+            Ok(text) => text,
+            Err(message) => return Err(PyValueError::new_err(message)),
+        };
+        Ok(
+            ff2_core::expr::scope::check(target, document.settings(), &element, key, &text)
+                .err()
+                .map(|e| (e.start, e.end, e.message, e.unknown_name)),
+        )
+    }
+
+    /// The names an element or variable cannot have.
+    #[staticmethod]
+    fn reserved_names() -> Vec<String> {
+        ff2_core::ids::RESERVED
+            .iter()
+            .map(|n| n.to_string())
+            .collect()
+    }
+
+    /// The elements an element's expressions read, as `(property, element ID)`.
+    fn references(&self, scene: &str, id: &str) -> PyResult<Vec<(String, String)>> {
+        let target = self.scene(&scene_id(scene)?)?;
+        Ok(ff2_core::expr::scope::references(target, &element_id(id)?)
+            .into_iter()
+            .map(|(key, to)| (key.name().to_string(), to.to_string()))
+            .collect())
+    }
+
+    // ----- Variables (feature 017) -----
+
+    /// The variables of a group (`owner` an element ID) or of the slide (`None`), as
+    /// `(name, type, kind)` where kind is `const`, `keys` or `expr`.
+    #[pyo3(signature = (scene, owner=None))]
+    fn variables(
+        &self,
+        scene: &str,
+        owner: Option<&str>,
+    ) -> PyResult<Vec<(String, String, String)>> {
+        let target = self.scene(&scene_id(scene)?)?;
+        let vars = match owner {
+            None => target.vars(),
+            Some(id) => self.find(scene, id)?.vars(),
+        };
+        Ok(vars
+            .iter()
+            .map(|(name, var)| {
+                let kind = match &var.value {
+                    ff2_core::VarValue::Const(_) => "const",
+                    ff2_core::VarValue::Keys(_) => "keys",
+                    ff2_core::VarValue::Expr(_) => "expr",
+                };
+                (name.clone(), var.ty.name().to_string(), kind.to_string())
+            })
+            .collect())
+    }
+
+    /// One variable as the JSON a scene file holds, or `None`.
+    #[pyo3(signature = (scene, name, owner=None))]
+    fn variable(&self, scene: &str, name: &str, owner: Option<&str>) -> PyResult<Option<String>> {
+        let target = self.scene(&scene_id(scene)?)?;
+        let vars = match owner {
+            None => target.vars(),
+            Some(id) => self.find(scene, id)?.vars(),
+        };
+        vars.get(name)
+            .map(|v| serde_json::to_string(v).map_err(value_error))
+            .transpose()
+    }
+
+    /// Sets or replaces a variable from its file JSON.
+    #[pyo3(signature = (scene, name, json, owner=None))]
+    fn set_variable(
+        &mut self,
+        scene: &str,
+        name: &str,
+        json: &str,
+        owner: Option<&str>,
+    ) -> PyResult<()> {
+        let var: ff2_core::Variable = serde_json::from_str(json).map_err(value_error)?;
+        self.apply(Op::SetVariable {
+            scene: scene_id(scene)?,
+            owner: owner.map(element_id).transpose()?,
+            name: name.to_string(),
+            var: Some(var),
+        })
+    }
+
+    #[pyo3(signature = (scene, name, owner=None))]
+    fn remove_variable(&mut self, scene: &str, name: &str, owner: Option<&str>) -> PyResult<()> {
+        self.apply(Op::SetVariable {
+            scene: scene_id(scene)?,
+            owner: owner.map(element_id).transpose()?,
+            name: name.to_string(),
+            var: None,
+        })
+    }
+
+    /// The value of a variable at the playhead, as JSON.
+    #[pyo3(signature = (scene, name, owner=None))]
+    fn variable_value(&self, scene: &str, name: &str, owner: Option<&str>) -> PyResult<String> {
+        let scene_value = scene_id(scene)?;
+        let owner = owner.map(element_id).transpose()?;
+        let (segment, ms) = self.at_for(&scene_value);
+        let value = ff2_core::eval::evaluate_variable(
+            self.scene(&scene_value)?,
+            self.working.document().settings(),
+            segment,
+            ms,
+            &*self.context,
+            owner.as_ref(),
+            name,
+        )
+        .ok_or_else(|| PyLookupError::new_err(format!("no variable called {name}")))?;
+        serde_json::to_string(&value).map_err(value_error)
+    }
+
+    /// Binds a variable to expression text. The expression is checked, and its fallback is the
+    /// value it gives now.
+    #[pyo3(signature = (scene, name, text, owner=None))]
+    fn set_variable_expression(
+        &mut self,
+        scene: &str,
+        name: &str,
+        text: &str,
+        owner: Option<&str>,
+    ) -> PyResult<String> {
+        let scene_value = scene_id(scene)?;
+        let owner_id = owner.map(element_id).transpose()?;
+        let target = self.scene(&scene_value)?;
+        let vars = match &owner_id {
+            None => target.vars(),
+            Some(id) => target
+                .element(id)
+                .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?
+                .vars(),
+        };
+        let check = |ty| {
+            ff2_core::expr::scope::check_variable(
+                target,
+                self.working.document().settings(),
+                owner_id.as_ref(),
+                ty,
+                text,
+            )
+        };
+        // A new variable takes the type the expression has.
+        let (ty, expr) = match vars.get(name) {
+            Some(existing) => (
+                existing.ty,
+                check(existing.ty).map_err(|e| check_error(text, e))?,
+            ),
+            None => {
+                use ff2_core::VarType::*;
+                let mut found = None;
+                let mut first_error = None;
+                for ty in [Number, Point, Bool, Str, Color] {
+                    match check(ty) {
+                        Ok(expr) => {
+                            found = Some((ty, expr));
+                            break;
+                        }
+                        Err(e) => {
+                            first_error.get_or_insert(e);
+                        }
+                    }
+                }
+                match (found, first_error) {
+                    (Some(found), _) => found,
+                    (None, Some(e)) => return Err(check_error(text, e)),
+                    (None, None) => unreachable!(),
+                }
+            }
+        };
+        let first = ff2_core::Variable {
+            ty,
+            value: ff2_core::VarValue::Expr(expr.clone()),
+        };
+        let op = |var: ff2_core::Variable| Op::SetVariable {
+            scene: scene_value.clone(),
+            owner: owner_id.clone(),
+            name: name.to_string(),
+            var: Some(var),
+        };
+        let preview = self
+            .working
+            .document()
+            .preview_scene(&scene_value, &[op(first.clone())])
+            .map_err(py_error)?;
+        let (segment, ms) = self.at_for(&scene_value);
+        let value = ff2_core::eval::evaluate_variable(
+            &preview,
+            self.working.document().settings(),
+            segment,
+            ms,
+            &*self.context,
+            owner_id.as_ref(),
+            name,
+        );
+        let expr = match value {
+            Some(value) => expr.with_fallback(value),
+            None => expr,
+        };
+        self.apply(op(ff2_core::Variable {
+            ty,
+            value: ff2_core::VarValue::Expr(expr),
+        }))?;
+        Ok(text.to_string())
+    }
+
+    /// Keys a variable at a moment (the playhead's segment and time by default).
+    #[pyo3(signature = (scene, name, value, ease, owner=None, segment=None, ms=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn key_variable(
+        &mut self,
+        scene: &str,
+        name: &str,
+        value: &str,
+        ease: &str,
+        owner: Option<&str>,
+        segment: Option<usize>,
+        ms: Option<f64>,
+    ) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let owner_id = owner.map(element_id).transpose()?;
+        let target = self.scene(&scene_value)?;
+        let vars = match &owner_id {
+            None => target.vars(),
+            Some(id) => target
+                .element(id)
+                .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?
+                .vars(),
+        };
+        let var = vars
+            .get(name)
+            .ok_or_else(|| PyLookupError::new_err(format!("no variable called {name}")))?;
+        let json: Value = serde_json::from_str(value).map_err(value_error)?;
+        let value = var
+            .ty
+            .value_from_json(json)
+            .map_err(PyValueError::new_err)?;
+        let (playhead_segment, playhead_ms) = self.at_for(&scene_value);
+        let index = segment.unwrap_or(playhead_segment);
+        let seg = target
+            .segments()
+            .get(index)
+            .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
+            .id()
+            .clone();
+        let at = ff2_core::timeline::round_to_frame(ms.unwrap_or(playhead_ms));
+        let mut keys = match &var.value {
+            ff2_core::VarValue::Keys(keys) => keys.clone(),
+            // The value it has now is kept as the first key, so keying adds a change.
+            ff2_core::VarValue::Const(old) => vec![Key {
+                seg: target.segments()[0].id().clone(),
+                at: 0,
+                v: old.clone(),
+                ease: Ease::Linear,
+            }],
+            ff2_core::VarValue::Expr(_) => {
+                return Err(PyValueError::new_err(format!(
+                    "{name} is bound to an expression; unbind it first"
+                )));
+            }
+        };
+        keys.retain(|k| !(k.seg == seg && k.at == at));
+        keys.push(Key {
+            seg,
+            at,
+            v: value,
+            ease: easing(ease)?,
+        });
+        keys.sort_by_key(|k| (target.segment_index(&k.seg).unwrap_or(0), k.at));
+        let existing = matches!(var.value, ff2_core::VarValue::Keys(_));
+        if existing {
+            self.apply(Op::SetVariableTrack {
+                scene: scene_value,
+                owner: owner_id,
+                name: name.to_string(),
+                track: keys,
+            })
+        } else {
+            self.apply(Op::SetVariable {
+                scene: scene_value,
+                owner: owner_id,
+                name: name.to_string(),
+                var: Some(ff2_core::Variable {
+                    ty: var.ty,
+                    value: ff2_core::VarValue::Keys(keys),
+                }),
+            })
+        }
+    }
+
+    /// Removes the key of a variable at `ms` in segment `segment` (0-based), or changes its
+    /// easing. `action` is `remove` or `ease`.
+    #[pyo3(signature = (scene, name, action, segment, ms, ease=None, owner=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn edit_variable_key(
+        &mut self,
+        scene: &str,
+        name: &str,
+        action: &str,
+        segment: usize,
+        ms: f64,
+        ease: Option<&str>,
+        owner: Option<&str>,
+    ) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let owner_id = owner.map(element_id).transpose()?;
+        let target = self.scene(&scene_value)?;
+        let vars = match &owner_id {
+            None => target.vars(),
+            Some(id) => target
+                .element(id)
+                .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?
+                .vars(),
+        };
+        let var = vars
+            .get(name)
+            .ok_or_else(|| PyLookupError::new_err(format!("no variable called {name}")))?;
+        let ff2_core::VarValue::Keys(keys) = &var.value else {
+            return Err(PyValueError::new_err(format!("{name} has no keys")));
+        };
+        let seg = target
+            .segments()
+            .get(segment)
+            .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
+            .id()
+            .clone();
+        let at = ff2_core::timeline::round_to_frame(ms);
+        let mut keys = keys.clone();
+        let Some(index) = keys.iter().position(|k| k.seg == seg && k.at == at) else {
+            return Err(PyLookupError::new_err("there is no key there"));
+        };
+        match action {
+            "remove" => {
+                keys.remove(index);
+            }
+            "ease" => keys[index].ease = easing(ease.unwrap_or("linear"))?,
+            other => return Err(PyValueError::new_err(format!("unknown action {other}"))),
+        }
+        if keys.is_empty() {
+            // Without keys it holds the value it had at the last one.
+            let last = var.clone();
+            let value = match &last.value {
+                ff2_core::VarValue::Keys(old) => old.first().map(|k| k.v.clone()),
+                _ => None,
+            };
+            return self.apply(Op::SetVariable {
+                scene: scene_value,
+                owner: owner_id,
+                name: name.to_string(),
+                var: value.map(|v| ff2_core::Variable::constant(var.ty, v)),
+            });
+        }
+        self.apply(Op::SetVariableTrack {
+            scene: scene_value,
+            owner: owner_id,
+            name: name.to_string(),
+            track: keys,
+        })
+    }
+
+    /// The project's constants as `(name, JSON value)`.
+    fn constants(&self) -> PyResult<Vec<(String, String)>> {
+        self.working
+            .document()
+            .settings()
+            .constants
+            .iter()
+            .map(|(name, value)| {
+                serde_json::to_string(&value.to_value())
+                    .map(|json| (name.clone(), json))
+                    .map_err(value_error)
+            })
+            .collect()
+    }
+
+    /// Binds a property to expression text. Element references may be written as `⟨id⟩`
+    /// tokens, which become names the property's element can use. Returns the stored text.
+    fn set_expression(&mut self, scene: &str, id: &str, key: &str, text: &str) -> PyResult<String> {
+        let scene_value = scene_id(scene)?;
+        let element = element_id(id)?;
+        let key = prop_key(key)?;
+        let target = self.scene(&scene_value)?;
+        let text = ff2_core::expr::scope::relativize(target, &element, text)
+            .map_err(PyValueError::new_err)?;
+        let expr = ff2_core::expr::scope::check(
+            target,
+            self.working.document().settings(),
+            &element,
+            key,
+            &text,
+        )
+        .map_err(|e| check_error(&text, e))?;
+        // The fallback is what the expression gives now, so it can only differ from the live
+        // value when something later breaks the expression (R-11).
+        let ops = ff2_core::expr::edit::set_expression_ops(target, &element, key, expr.clone())
+            .map_err(py_error)?;
+        let preview = self
+            .working
+            .document()
+            .preview_scene(&scene_value, &ops)
+            .map_err(py_error)?;
+        let (segment, ms) = self.at_for(&scene_value);
+        let value = ff2_core::eval::evaluate_binding(
+            &preview,
+            self.working.document().settings(),
+            segment,
+            ms,
+            &*self.context,
+            &element,
+            key,
+        );
+        let expr = match value {
+            Some(value) => expr.with_fallback(value),
+            None => expr,
+        };
+        let ops = ff2_core::expr::edit::set_expression_ops(
+            self.scene(&scene_value)?,
+            &element,
+            key,
+            expr,
+        )
+        .map_err(py_error)?;
+        self.apply_all(ops)?;
+        Ok(text)
+    }
+
+    /// How a property is set: `("expr", text)`, `("keys", count)` or `("const", None)`.
+    fn definition(&self, scene: &str, id: &str, key: &str) -> PyResult<(String, Option<String>)> {
+        let element = self.find(scene, id)?;
+        let key = prop_key(key)?;
+        if let Some(expr) = element.expr(key) {
+            return Ok(("expr".to_string(), Some(expr.text().to_string())));
+        }
+        if let Some(track) = key.as_property().and_then(|p| element.track(p)) {
+            return Ok(("keys".to_string(), Some(track.len().to_string())));
+        }
+        Ok(("const".to_string(), None))
+    }
+
+    /// Replaces a binding by the value it gives now.
+    fn unbind(&mut self, scene: &str, id: &str, key: &str) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let element = element_id(id)?;
+        let key = prop_key(key)?;
+        let (segment, ms) = self.at_for(&scene_value);
+        let target = self.scene(&scene_value)?;
+        let value = ff2_core::eval::evaluate_binding(
+            target,
+            self.working.document().settings(),
+            segment,
+            ms,
+            &*self.context,
+            &element,
+            key,
+        )
+        .ok_or_else(|| PyValueError::new_err(format!("{id}.{} is not bound", key.name())))?;
+        let resolved = self.resolved(&scene_value)?;
+        let current = resolved
+            .get(&element)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        let b = current.local_bounds;
+        let now = ff2_core::expr::edit::Current {
+            value,
+            position: (current.local.x, current.local.y),
+            bounds: (b.x, b.y, b.w, b.h),
+        };
+        let ops =
+            ff2_core::expr::edit::unbind_ops(target, &element, key, &now).map_err(py_error)?;
+        self.apply_all(ops)
+    }
+
     #[pyo3(signature = (scene, id, name=None))]
     fn rename_element(&mut self, scene: &str, id: &str, name: Option<String>) -> PyResult<()> {
         check_new_name(name.as_deref())?;
-        self.apply(Op::RenameElement {
-            scene: scene_id(scene)?,
-            id: element_id(id)?,
-            name,
-        })
+        let id = element_id(id)?;
+        // No name goes back to the automatic one, the ID's text.
+        let name = name.unwrap_or_else(|| id.to_string());
+        let scene_value = scene_id(scene)?;
+        let ops = ff2_core::expr::edit::rename_ops(
+            self.scene(&scene_value)?,
+            &ff2_core::expr::edit::RenameTarget::Element(id),
+            &name,
+        )
+        .map_err(py_error)?;
+        for op in ops {
+            self.apply(op)?;
+        }
+        Ok(())
+    }
+
+    /// Renames a variable and rewrites what reads it.
+    #[pyo3(signature = (scene, name, new_name, owner=None))]
+    fn rename_variable(
+        &mut self,
+        scene: &str,
+        name: &str,
+        new_name: &str,
+        owner: Option<&str>,
+    ) -> PyResult<()> {
+        check_new_name(Some(new_name))?;
+        let scene_value = scene_id(scene)?;
+        let target = ff2_core::expr::edit::RenameTarget::Variable(
+            owner.map(element_id).transpose()?,
+            name.to_string(),
+        );
+        let ops = ff2_core::expr::edit::rename_ops(self.scene(&scene_value)?, &target, new_name)
+            .map_err(py_error)?;
+        for op in ops {
+            self.apply(op)?;
+        }
+        Ok(())
     }
 
     /// The diagnostics of a scene, as text.

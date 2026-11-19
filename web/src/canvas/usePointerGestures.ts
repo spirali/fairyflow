@@ -20,11 +20,19 @@ export function usePointerGestures() {
 
   const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
-    if (promptControl.active() || useEditor.getState().pick) {
-      // Clicking while typing a command inserts the element's ID; while a relation popover
-      // picks, it picks the reference.
+    // While a relation popover picks, a click picks the reference. With the console prompt
+    // focused, Ctrl+click inserts the element's name; a plain click selects as usual and takes
+    // focus out of the prompt (feature 018).
+    if (useEditor.getState().pick) {
       send({ type: "hit_test", ...position(event) });
       return;
+    }
+    if (promptControl.focused()) {
+      if (event.ctrlKey) {
+        send({ type: "hit_test", ...position(event) });
+        return;
+      }
+      promptControl.blur();
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     dragging.current = true;
@@ -79,9 +87,10 @@ export function usePointerGestures() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Keeps keyboard focus in the prompt when clicking to insert an ID.
+  // Keeps keyboard focus in the prompt when Ctrl+clicking to insert a name.
   const onMouseDown = useCallback((event: MouseEvent<HTMLElement>) => {
-    if (promptControl.active() || useEditor.getState().pick) event.preventDefault();
+    if ((event.ctrlKey && promptControl.focused()) || useEditor.getState().pick)
+      event.preventDefault();
   }, []);
 
   const onDoubleClick = useCallback((event: MouseEvent<HTMLElement>) => {

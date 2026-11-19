@@ -27,7 +27,7 @@ test("Arrange in grid previews live without changing the document, then applies 
   await expect(page.getByTestId("editor")).toHaveAttribute("data-can-undo", before > 0 ? "true" : "false");
   await page.getByRole("button", { name: "Apply" }).click();
   await expect.poll(() => lastEcho(page)).toMatch(/^grid\(scene\.pick\("rect1", .*\), 4, 2, gap=30, at=\(\d+, \d+\)\)$/);
-  await expect(await value(page, "round(rect2.left.x - rect1.left.x)")).toHaveText("110");
+  await expect(await value(page, "round(rect2.left - rect1.left)")).toHaveText("110");
   expect(await undoCount(page)).toBe(before + 1);
   await editor.stop();
 });

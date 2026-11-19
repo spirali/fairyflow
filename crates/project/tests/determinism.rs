@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 
 const MANIFEST: &str = r##"# My talk
-schema_version = 6
+schema_version = 7
 resolution = [1920, 1080]
 scenes = [
     # always first
@@ -17,11 +17,12 @@ fill = "#968ae0ff" # house color
 "##;
 
 const SCENE_ONE: &str = r##"{
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "sceneone",
   "elements": [
     {
       "id": "rect1",
+      "name": "rect1",
       "kind": "rect",
       "x": 1,
       "y": 2,
@@ -32,6 +33,7 @@ const SCENE_ONE: &str = r##"{
     },
     {
       "id": "rect2",
+      "name": "rect2",
       "kind": "rect",
       "x": 5,
       "y": 6,
@@ -44,7 +46,7 @@ const SCENE_ONE: &str = r##"{
 }
 "##;
 const SCENE_TWO: &str = r##"{
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "scenetwo",
   "elements": []
 }

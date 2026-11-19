@@ -21,45 +21,6 @@ def test_an_arrow_between_two_points(console):
     assert console.value("a.start_head") == "('none', 20)"
 
 
-def test_an_attached_end_follows_its_target(console):
-    console.ok("box = Rect(1000, 400, 200, 100)")
-    console.ok("a = Arrow((100, 450), box.left + (-10, 0))")
-    assert point(console, "a.end") == (990, 450)
-    console.ok("box.move(0, 100)")
-    assert point(console, "a.end") == (990, 550)
-
-
-def test_an_end_at_a_center_stops_at_the_outline(console):
-    console.ok("box = Rect(1000, 400, 200, 100)")
-    console.ok("a = Arrow((100, 450), box.center)")
-    assert point(console, "a.end") == (992, 450)
-    console.ok("a.end_gap = 20")
-    assert point(console, "a.end") == (980, 450)
-
-
-def test_ends_attach_and_detach(console):
-    console.ok("box = Rect(1000, 400, 200, 100)")
-    console.ok("a = Arrow((100, 100), (500, 200))")
-    console.ok("a.start = box.right")
-    assert point(console, "a.start") == (1200, 450)
-    console.ok("a.end = box.bottom")
-    console.ok("box.move(50, 0)")
-    assert point(console, "a.start") == (1250, 450)
-    assert point(console, "a.end") == (1150, 500)
-    console.ok("a.end = (300, 300)")
-    console.ok("box.move(50, 0)")
-    assert point(console, "a.end") == (300, 300)
-
-
-def test_an_arrow_end_is_an_anchor_for_others(console):
-    console.ok("a = Arrow((100, 100), (500, 200))")
-    console.ok("label = Rect(0, 0, 40, 20)")
-    console.ok("label.left = a.end + (8, 0)")
-    assert console.value("label.x") == "508"
-    console.ok("a.end = (600, 300)")
-    assert console.value("label.x") == "608"
-
-
 def test_each_arrow_command_is_one_undo_step(console):
     console.ok("box = Rect(1000, 400, 200, 100)")
     console.ok("a = Arrow((100, 450), box.center)")
@@ -68,15 +29,7 @@ def test_each_arrow_command_is_one_undo_step(console):
     console.ok("redo()")
     console.ok("path1.end = (300, 300)")
     console.ok("undo()")
-    assert point(console, "path1.end") == (992, 450)
-
-
-def test_a_cycle_through_an_end_changes_nothing(console):
-    console.ok("a = Arrow((100, 100), (500, 200))")
-    console.ok("b = Arrow((100, 300), a.end)")
-    lines = console.run("a.end = b.end")
-    assert any("cycle" in e for e in errors(lines))
-    assert point(console, "a.end") == (500, 200)
+    assert point(console, "path1.end") == (1100, 450)
 
 
 def test_moving_an_arrow_moves_a_fixed_end_too(console):
@@ -84,13 +37,6 @@ def test_moving_an_arrow_moves_a_fixed_end_too(console):
     console.ok("a.move(10, 20)")
     assert point(console, "a.start") == (110, 120)
     assert point(console, "a.end") == (510, 220)
-
-
-def test_deleting_the_target_keeps_the_end_where_it_was(console):
-    console.ok("box = Rect(1000, 400, 200, 100)")
-    console.ok("a = Arrow((100, 450), box.left)")
-    console.ok("box.delete()")
-    assert point(console, "a.end") == (1000, 450)
 
 
 def test_start_and_end_belong_to_arrows(console):
@@ -238,18 +184,6 @@ def test_with_record_on_moving_a_node_keys_the_whole_shape(console):
 # ---- User Story 6: arrow to a token ----------------------------------------
 
 
-def test_arrow_to_a_tag_of_code(console):
-    console.ok('code1 = Code("x = «v:42»", "python", x=600, y=400)')
-    console.ok('a = code1.arrow_to("v")')
-    left = float(console.value('code1.tag("v").left.x'))
-    assert round(float(console.value("a.end.x")), 1) == round(left, 1)
-    assert round(float(console.value("a.start.x"))) == 400
-    console.ok('code1.source = "y = «v:42»"')
-    assert round(float(console.value("a.end.x")), 1) == round(float(console.value('code1.tag("v").left.x')), 1)
-    assert errors(console.run('code1.arrow_to("missing")'))
-    assert errors(console.run("Rect().arrow_to('v')"))
-
-
 # ---- Feature 012: one path kind ---------------------------------------------
 
 
@@ -280,8 +214,6 @@ def test_start_and_end_on_a_free_path(console):
     assert console.value("l.x2") == "400"
     console.ok("l.x2 = 500")
     assert point(console, "l.end") == (500, 100)
-    # Moving the end of a free path keeps it free: it has no end to fix.
-    assert errors(console.run("l.end_gap"))
 
 
 def test_setting_an_end_pins_a_free_path_without_moving_it(console):
@@ -289,21 +221,9 @@ def test_setting_an_end_pins_a_free_path_without_moving_it(console):
     before = console.value("[(round(n.x, 1), round(n.y, 1)) for n in p.nodes]")
     console.ok("p.end = (300, 300)")
     assert console.value("[(round(n.x, 1), round(n.y, 1)) for n in p.nodes]") == before
-    assert console.value("p.end_gap") == "8"
     console.ok("box = Rect(600, 250, 100, 100)")
-    console.ok("p.end = box.left")
+    console.ok("p.end = box.left_center")
     assert point(console, "p.end") == (600, 300)
-
-
-def test_attaching_a_free_paths_start_fixes_its_end(console):
-    console.ok("box = Rect(0, 0, 100, 100)")
-    console.ok("l = Line(500, 50, 800, 50)")
-    console.ok("l.start = box.right")
-    assert point(console, "l.start") == (100, 50)
-    assert point(console, "l.end") == (800, 50)
-    console.ok("box.move(0, 100)")
-    assert point(console, "l.start") == (100, 150)
-    assert point(console, "l.end") == (800, 50)
 
 
 def test_unpinning_keeps_the_shape_and_makes_the_path_rigid(console):
@@ -311,7 +231,6 @@ def test_unpinning_keeps_the_shape_and_makes_the_path_rigid(console):
     before = console.value("[(round(n.x, 1), round(n.y, 1)) for n in a.nodes]")
     console.ok("a.end = None")
     assert console.value("[(round(n.x, 1), round(n.y, 1)) for n in a.nodes]") == before
-    assert errors(console.run("a.end_gap"))
     console.ok("a.move(10, 0)")
     assert point(console, "a.end") == (510, 100)
 
@@ -346,3 +265,41 @@ def test_moving_a_pinned_end_node_moves_that_end_alone(console):
     assert point(console, "a.end") == (900, 600)
     assert console.value("(round(a.nodes[1].x, 1), round(a.nodes[1].y, 1))") == middle
     assert point(console, "a.start") == (100, 400)
+
+
+# ---- feature 017, User Story 4: points, paths and attached arrows -----------------
+
+
+def _shapes(console):
+    console.ok("box = Rect(x=100, y=100, w=100, h=60, name='box')")
+    console.ok("circle = Ellipse(x=500, y=100, w=100, h=100, name='circle')")
+
+
+def test_an_arrow_stays_short_of_both_outlines_as_a_box_moves(console):
+    _shapes(console)
+    console.ok("arrow = Arrow((0, 0), (10, 10), name='arrow')")
+    console.ok("arrow.start = box.ref.edge_toward(circle.ref.center, 8)")
+    console.ok("arrow.end = circle.ref.edge_toward(box.ref.center, 8)")
+    assert console.value("arrow.definition('end')") == 'Expr("circle.edge_toward(box.center, 8)")'
+    before = console.value("arrow.start")
+    console.ok("box.y = 300")
+    assert console.value("arrow.start") != before
+    # The gap to the circle's outline stays 8 px, wherever the box is.
+    console.ok("import math")
+    gap = console.value("round(math.hypot(arrow.end.x - 550, arrow.end.y - 150) - 50, 2)")
+    assert abs(float(gap) - 8) < 0.2
+
+
+def test_a_dot_rides_a_path_and_a_pivot_binds_to_the_start(console):
+    console.ok("route = Path([(0, 0), (100, 0), (100, 100)], x=300, y=400, name='route')")
+    console.ok("dot = Rect(w=10, h=10, name='dot')")
+    console.ok("dot.pos = route.ref.at(0.5)")
+    assert console.value("dot.pos") == "Point(400, 400)"
+    console.ok("hand = Rect(w=10, h=100, name='hand')")
+    console.ok("hand.pivot = hand.ref.top_left")
+    assert console.value("hand.definition('pivot')") == 'Expr("hand.top_left")'
+
+
+def test_the_ends_of_an_arrow_read_as_points(console):
+    console.ok("arrow = Arrow((10, 20), (110, 20), name='arrow')")
+    assert console.value("(arrow.start, arrow.end)") == "(Point(10, 20), Point(110, 20))"

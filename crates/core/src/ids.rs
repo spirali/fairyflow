@@ -176,36 +176,185 @@ const PYTHON_KEYWORDS: &[&str] = &[
     "with", "yield",
 ];
 
-/// Console globals and helpers that an element name must not hide.
-const RESERVED_NAMES: &[&str] = &["scene", "sel", "project", "grid", "cue", "zoom_to", "Rect"];
-
-/// Names of console globals added after the first file format. New names are
-/// checked against these, but a file that already uses one stays valid.
-const NEWLY_RESERVED_NAMES: &[&str] = &[
+/// Names an element or variable cannot have, because a member, a function or the language
+/// itself already uses them (feature 017, R-15). Console globals and builtins are not here: a
+/// name that matches one still works, because console names win over elements.
+pub const RESERVED: &[&str] = &[
+    // The language: keywords, special names, constants and functions.
+    "self",
+    "parent",
     "slide",
-    "Ellipse",
-    "Line",
-    "Text",
-    "Code",
-    "Image",
-    "Group",
-    "playhead",
-    "Drawing",
-    "Arrow",
-    "Path",
-    "Node",
-    "Row",
-    "Column",
-    "Col",
+    "vars",
+    "content",
+    "fill",
     "rel",
-    "Collection",
-    "paste",
+    "true",
+    "false",
+    "and",
+    "or",
+    "not",
+    "if",
+    "pi",
+    "tau",
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "sqrt",
+    "abs",
+    "floor",
+    "ceil",
+    "round",
+    "atan2",
+    "pow",
+    "min",
+    "max",
+    "clamp",
+    "lerp",
+    "mix",
+    "deg",
+    "rad",
+    "polar",
+    "rotate",
+    "distance",
+    "length",
+    "normalize",
+    "color",
+    "str",
+    // Members of elements, parts and boxes, and the pair properties.
+    "x",
+    "y",
+    "w",
+    "h",
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "center_x",
+    "center_y",
+    "top_left",
+    "top_center",
+    "top_right",
+    "left_center",
+    "center",
+    "right_center",
+    "bottom_left",
+    "bottom_center",
+    "bottom_right",
+    "point",
+    "pos",
+    "end",
+    "start",
+    "pivot",
+    "origin",
+    "rotation",
+    "scale_x",
+    "scale_y",
+    "opacity",
+    "stroke_color",
+    "stroke_width",
+    "baseline",
+    "tag",
+    "lines",
+    "at",
+    "tangent",
+    "edge_toward",
+    "end_x",
+    "end_y",
+    "align_x",
+    "align_y",
+    "gap",
+    "padding",
+    // Attributes and methods of the console's elements and groups.
+    "arrow_to",
+    "nodes",
+    "insert_node",
+    "delete_node",
+    "closed",
+    "start_gap",
+    "end_gap",
+    "start_offset",
+    "end_offset",
+    "start_head",
+    "end_head",
+    "id",
+    "kind",
+    "edit",
+    "corner_radius",
+    "stroke",
+    "markup",
+    "source",
+    "language",
+    "theme",
+    "font",
+    "size",
+    "weight",
+    "italic",
+    "path",
+    "direction",
+    "align",
+    "reserve",
+    "x2",
+    "y2",
+    "scale",
+    "fade_in",
+    "fade_out",
+    "offset",
+    "children",
+    "descendants",
+    "name",
+    "line",
+    "born",
+    "dies",
+    "alive",
+    "always",
+    "born_here",
+    "key",
+    "keys",
+    "clear_key",
+    "shift_keys",
+    "stretch_keys",
+    "ease_keys",
+    "clear_keys",
+    "place",
+    "move",
+    "select",
+    "scene",
+    "full_name",
+    "delete",
+    "duplicate",
+    "copy",
+    "cut",
+    "copy_to",
+    "send_forward",
+    "send_backward",
+    "send_to_front",
+    "send_to_back",
+    "index",
+    "center_on_slide",
+    "align_to",
+    "align_self",
+    "add",
+    "add_item",
+    "remove",
+    "move_child",
+    "ungroup",
+    "ref",
+    "unbind",
+    "definition",
+    "expr",
 ];
 
-/// Whether `name` can be given to an element now, on top of the rules a saved
-/// file must meet.
+/// Whether `name` can be given to an element now. Every name is held to the same rules.
 pub fn is_available_for_new_name(name: &str) -> bool {
-    is_valid_element_name(name) && !NEWLY_RESERVED_NAMES.contains(&name)
+    is_valid_element_name(name)
+}
+
+/// The name a new element has until someone chooses another: its ID's text.
+pub fn auto_name(id: &ElementId) -> String {
+    id.to_string()
 }
 
 /// 1–64 of letters, digits, `_`, `-`. Cannot start with `-`.
@@ -218,8 +367,7 @@ pub fn is_valid_scene_name(name: &str) -> bool {
             .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
 }
 
-/// A valid identifier and not a Python keyword, and not one of the names the
-/// console reserves.
+/// A valid identifier that is not a Python keyword and not one of the reserved names.
 pub fn is_valid_element_name(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
@@ -228,7 +376,7 @@ pub fn is_valid_element_name(name: &str) -> bool {
     (first.is_alphabetic() || first == '_')
         && chars.all(|c| c.is_alphanumeric() || c == '_')
         && !PYTHON_KEYWORDS.contains(&name)
-        && !RESERVED_NAMES.contains(&name)
+        && !RESERVED.contains(&name)
 }
 
 #[cfg(test)]
@@ -256,14 +404,59 @@ mod tests {
     }
 
     #[test]
-    fn element_names_must_be_usable_from_the_console() {
-        for good in ["title", "_x", "box2", "pivot"] {
+    fn element_names_must_be_identifiers_that_no_member_or_keyword_uses() {
+        for good in [
+            "title", "_x", "box2", "print", "sel", "grid", "Rect", "pivot_",
+        ] {
             assert!(is_valid_element_name(good), "{good}");
         }
         for bad in [
-            "", "2box", "a-b", "a b", "class", "None", "scene", "sel", "grid", "Rect",
+            "", "2box", "a-b", "a b", "x", "w", "fill", "children", "ref", "vars", "self", "if",
+            "class", "None", "pos", "center", "parent",
         ] {
             assert!(!is_valid_element_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn names_are_unique_per_sibling_set_not_per_scene() {
+        use crate::model::{Element, ElementKind, Group, Placement, Scene};
+        let child = |n: u64, name: &str| {
+            Element::new(
+                ElementId::new("group", n),
+                Placement::origin(),
+                ElementKind::Group(Group::default()),
+            )
+            .with_name(name)
+        };
+        let group =
+            |n: u64, name: &str, children: Vec<Element>| child(n, name).with_children(children);
+        let scene = |elements: Vec<Element>| {
+            Scene::new(SceneId::parse("s").unwrap(), "s".to_string(), elements)
+        };
+        // The same name in two groups is fine.
+        let fine = scene(vec![
+            group(1, "card", vec![child(3, "box")]),
+            group(2, "other", vec![child(4, "box")]),
+        ]);
+        assert!(fine.validate().is_ok());
+        // Among siblings it is not.
+        let clash = scene(vec![group(
+            1,
+            "card",
+            vec![child(3, "box"), child(4, "box")],
+        )]);
+        assert!(clash.validate().is_err());
+        assert!(
+            scene(vec![child(1, "a"), child(2, "a")])
+                .validate()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_new_elements_automatic_name_is_its_id_text() {
+        let id = ElementId::new("rect", 7);
+        assert_eq!(auto_name(&id), "rect7");
     }
 }

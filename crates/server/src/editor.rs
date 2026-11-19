@@ -4,7 +4,6 @@
 use crate::protocol::{NoticeLevel, ServerMessage};
 use crate::session::Session;
 use ff2_core::markup::{self, MarkupError};
-use ff2_core::timeline::hold_lost_tags;
 use ff2_core::{Code, ElementId, ElementKind, Op, Scene, Text};
 
 /// How many UTF-16 code units come before a byte offset, which is how the
@@ -353,12 +352,8 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        let mut ops = hold_lost_tags(
-            scene,
-            &self.resolved(),
-            &session.element,
-            &session.last_valid,
-        );
+        let mut ops: Vec<Op> = Vec::new();
+        let _ = scene;
         ops.push(Op::SetElementKind {
             scene: self.current_scene.clone(),
             id: session.element,
@@ -445,7 +440,7 @@ impl Session {
         };
         self.send(ServerMessage::EditorClosed);
         self.request_frame();
-        let scene = self
+        let _scene = self
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists")
@@ -456,12 +451,6 @@ impl Session {
             lines.push(commit_echo(
                 &session.element,
                 &session.original,
-                &session.last_valid,
-            ));
-            ops.extend(hold_lost_tags(
-                &scene,
-                &self.resolved(),
-                &session.element,
                 &session.last_valid,
             ));
             ops.push(Op::SetElementKind {
@@ -489,27 +478,35 @@ impl Session {
         ) else {
             return self.refuse(
                 "arrow_to_token",
-                ff2_core::OpError::InvalidRelation(format!("{} has no tag {tag}", session.element)),
+                ff2_core::OpError::InvalidBinding(format!("{} has no tag {tag}", session.element)),
             );
         };
         let start = crate::path_ends::EndChoice::Point((
             element_box.x - 200.0,
             tag_box.y + tag_box.h / 2.0,
         ));
-        let end = crate::path_ends::EndChoice::Attached(crate::path_ends::AnchorTarget {
-            reference: ff2_core::Reference::Element {
-                id: session.element.clone(),
-                part: Some(part),
-            },
-            anchor: ff2_core::Anchor::Left,
-            point: (tag_box.x, tag_box.y + tag_box.h / 2.0),
-        });
+        let end_point = (tag_box.x, tag_box.y + tag_box.h / 2.0);
+        let end = crate::path_ends::EndChoice::Point(end_point);
+        let reference = crate::path_ends::reference_path(&preview, &session.element);
         let id = self.peek_element_id("path");
         let Some(stroke) = self.pen_stroke() else {
             return;
         };
         let Some(arrow) = crate::path_ends::new_arrow(id.clone(), &start, &end, stroke) else {
             return;
+        };
+        // The end follows the tag: it is bound to the tag's left edge.
+        let arrow = {
+            use ff2_core::{PropKey, Value};
+            let text = format!("{reference}.tag(\"{tag}\").left_center");
+            let fallback = Value::Point(
+                ff2_core::Coord::from_f64(end_point.0).unwrap_or_default(),
+                ff2_core::Coord::from_f64(end_point.1).unwrap_or_default(),
+            );
+            match ff2_core::Expr::parse(&text, PropKey::End) {
+                Ok(expr) => arrow.with_expr(PropKey::End, expr.with_fallback(fallback)),
+                Err(_) => arrow,
+            }
         };
         ops.push(Op::InsertElement {
             scene: self.current_scene.clone(),

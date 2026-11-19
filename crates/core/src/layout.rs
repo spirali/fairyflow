@@ -5,12 +5,12 @@ use crate::eval::ResolvedScene;
 use crate::ids::ElementId;
 use crate::model::{Direction, ElementKind, Placement, Scene};
 use crate::op::{Op, OpError};
-use crate::track::Property;
+use crate::track::{PropKey, Property};
 
-/// The ops that give group `id` a direction (or none), and how many children lost a relation.
+/// The ops that give group `id` a direction (or none), and how many children lost a binding.
 ///
 /// Without a direction the children keep where they are shown, as positions of their own. With
-/// one the group places them, so their relations are dropped; a child with position keys is
+/// one the group places them, so their bindings are dropped; a child with position keys is
 /// refused, as a row or column decides its position.
 pub fn direction_ops(
     scene: &Scene,
@@ -49,7 +49,21 @@ pub fn direction_ops(
             if child.track(Property::X).is_some() || child.track(Property::Y).is_some() {
                 return Err(OpError::PlacementInStack);
             }
-            if child.placement().is_relative() {
+            // A row or column places its children, so a binding of the position would be
+            // ignored: drop it, and let the group place the child.
+            let mut lost = false;
+            for key in [PropKey::X, PropKey::Y, PropKey::Pos] {
+                if child.expr(key).is_some() {
+                    lost = true;
+                    ops.push(Op::SetExpression {
+                        scene: scene.id().clone(),
+                        element: child.id().clone(),
+                        key,
+                        expr: None,
+                    });
+                }
+            }
+            if lost {
                 dropped += 1;
                 ops.push(Op::SetPlacement {
                     scene: scene.id().clone(),

@@ -3,8 +3,8 @@
 use ff2_core::eval::Measurer;
 use ff2_core::{
     Anchor, Bounds, Code, Color, Coord, Diagnostic, Document, Element, ElementId, ElementKind,
-    Ellipse, Group, Image, Op, OpError, Part, Path, Placement, Ratio, Rect, Reference, Relative,
-    Scene, SceneId, Settings, Stroke, TagMetrics, Text, TextMetrics, Transform, evaluate,
+    Ellipse, Group, Image, Op, OpError, Path, Placement, Ratio, Rect, Scene, SceneId, Settings,
+    Stroke, TagMetrics, Text, TextMetrics, Transform, evaluate,
 };
 use std::sync::Arc;
 
@@ -82,17 +82,6 @@ fn at(x: i32, y: i32) -> Placement {
     Placement::at(px(x), px(y))
 }
 
-fn relation(own_anchor: Anchor, id: ElementId, anchor: Anchor) -> Placement {
-    Placement::Relative(Relative {
-        own_anchor,
-        reference: Reference::Element { id, part: None },
-        anchor,
-        dx: Coord::ZERO,
-        dy: Coord::ZERO,
-        held: None,
-    })
-}
-
 fn group(n: u64, placement: Placement, transform: Transform, children: Vec<Element>) -> Element {
     Element::new(group_id(n), placement, ElementKind::Group(Group::default()))
         .with_transform(transform)
@@ -125,182 +114,6 @@ fn absolute_placement_is_used_directly() {
         out.bounds_of(&rect_id(1)).unwrap(),
         (10.0, 20.0, 30.0, 40.0),
     );
-}
-
-#[test]
-fn every_anchor_of_a_relation() {
-    // The target spans x 100..300 and y 100..200. The element is 20 by 10.
-    let cases = [
-        (Anchor::Center, (200.0, 150.0)),
-        (Anchor::Left, (100.0, 150.0)),
-        (Anchor::Right, (300.0, 150.0)),
-        (Anchor::Top, (200.0, 100.0)),
-        (Anchor::Bottom, (200.0, 200.0)),
-        (Anchor::TopLeft, (100.0, 100.0)),
-        (Anchor::TopRight, (300.0, 100.0)),
-        (Anchor::BottomLeft, (100.0, 200.0)),
-        (Anchor::BottomRight, (300.0, 200.0)),
-    ];
-    for (anchor, (x, y)) in cases {
-        let out = resolve(vec![
-            rect(1, at(100, 100), 200, 100),
-            rect(2, relation(Anchor::TopLeft, rect_id(1), anchor), 20, 10),
-        ]);
-        assert_close(out.bounds_of(&rect_id(2)).unwrap(), (x, y, 20.0, 10.0));
-    }
-}
-
-#[test]
-fn own_anchors_shift_the_element() {
-    let out = resolve(vec![
-        rect(1, at(100, 100), 200, 100),
-        rect(
-            2,
-            relation(Anchor::Center, rect_id(1), Anchor::Center),
-            20,
-            10,
-        ),
-        rect(
-            3,
-            relation(Anchor::BottomRight, rect_id(1), Anchor::TopLeft),
-            20,
-            10,
-        ),
-    ]);
-    assert_close(
-        out.bounds_of(&rect_id(2)).unwrap(),
-        (190.0, 145.0, 20.0, 10.0),
-    );
-    assert_close(
-        out.bounds_of(&rect_id(3)).unwrap(),
-        (80.0, 90.0, 20.0, 10.0),
-    );
-}
-
-#[test]
-fn a_relation_adds_its_offset() {
-    let placement = Placement::Relative(Relative {
-        own_anchor: Anchor::Left,
-        reference: Reference::Element {
-            id: rect_id(1),
-            part: None,
-        },
-        anchor: Anchor::Right,
-        dx: px(10),
-        dy: px(-5),
-        held: None,
-    });
-    let out = resolve(vec![
-        rect(1, at(0, 0), 100, 100),
-        rect(2, placement, 20, 10),
-    ]);
-    assert_close(
-        out.bounds_of(&rect_id(2)).unwrap(),
-        (110.0, 40.0, 20.0, 10.0),
-    );
-}
-
-#[test]
-fn a_relation_to_the_slide() {
-    let placement = Placement::Relative(Relative {
-        own_anchor: Anchor::Center,
-        reference: Reference::Slide,
-        anchor: Anchor::Center,
-        dx: Coord::ZERO,
-        dy: Coord::ZERO,
-        held: None,
-    });
-    let out = resolve(vec![rect(1, placement, 100, 100)]);
-    assert_close(
-        out.bounds_of(&rect_id(1)).unwrap(),
-        (910.0, 490.0, 100.0, 100.0),
-    );
-}
-
-#[test]
-fn a_chain_of_relations_resolves_in_any_order() {
-    let out = resolve(vec![
-        rect(3, relation(Anchor::Left, rect_id(2), Anchor::Right), 10, 10),
-        rect(2, relation(Anchor::Left, rect_id(1), Anchor::Right), 10, 10),
-        rect(1, at(0, 0), 10, 10),
-    ]);
-    assert_eq!(out.bounds_of(&rect_id(3)).unwrap().x, 20.0);
-}
-
-#[test]
-fn tags_and_lines_narrow_a_reference() {
-    let text = Element::new(
-        ElementId::new("text", 1),
-        at(100, 100),
-        ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
-    );
-    let relation_to_part = |anchor, part| {
-        Placement::Relative(Relative {
-            own_anchor: Anchor::TopLeft,
-            reference: Reference::Element {
-                id: ElementId::new("text", 1),
-                part: Some(part),
-            },
-            anchor,
-            dx: Coord::ZERO,
-            dy: Coord::ZERO,
-            held: None,
-        })
-    };
-    let out = resolve(vec![
-        text,
-        rect(
-            1,
-            relation_to_part(Anchor::Right, Part::Tag("who".to_string())),
-            2,
-            2,
-        ),
-        rect(
-            2,
-            relation_to_part(Anchor::Baseline, Part::Tag("who".to_string())),
-            2,
-            2,
-        ),
-        rect(3, relation_to_part(Anchor::Bottom, Part::Lines(1, 1)), 2, 2),
-    ]);
-    assert_close(
-        out.bounds_of(&rect_id(1)).unwrap(),
-        (180.0, 160.0, 2.0, 2.0),
-    );
-    assert_close(
-        out.bounds_of(&rect_id(2)).unwrap(),
-        (150.0, 170.0, 2.0, 2.0),
-    );
-    assert_close(
-        out.bounds_of(&rect_id(3)).unwrap(),
-        (200.0, 140.0, 2.0, 2.0),
-    );
-}
-
-#[test]
-fn a_missing_tag_warns_and_uses_the_whole_element() {
-    let text = Element::new(
-        ElementId::new("text", 1),
-        at(100, 100),
-        ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
-    );
-    let placement = Placement::Relative(Relative {
-        own_anchor: Anchor::TopLeft,
-        reference: Reference::Element {
-            id: ElementId::new("text", 1),
-            part: Some(Part::Tag("nope".to_string())),
-        },
-        anchor: Anchor::TopLeft,
-        dx: Coord::ZERO,
-        dy: Coord::ZERO,
-        held: None,
-    });
-    let out = resolve(vec![text, rect(1, placement, 2, 2)]);
-    assert_eq!(out.bounds_of(&rect_id(1)).unwrap().x, 100.0);
-    assert!(out.diagnostics.contains(&Diagnostic::MissingTag {
-        element: ElementId::new("text", 1),
-        tag: "nope".to_string(),
-    }));
 }
 
 #[test]
@@ -390,24 +203,6 @@ fn rotation_turns_about_the_center_of_the_group() {
 }
 
 #[test]
-fn a_relation_to_a_rotated_group_uses_its_bounds_on_the_slide() {
-    let turned = Transform::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE);
-    let out = resolve(vec![
-        group(1, at(0, 0), turned, vec![rect(1, at(100, 100), 100, 50)]),
-        rect(
-            2,
-            relation(Anchor::Left, group_id(1), Anchor::Right),
-            10,
-            10,
-        ),
-    ]);
-    assert_close(
-        out.bounds_of(&rect_id(2)).unwrap(),
-        (175.0, 120.0, 10.0, 10.0),
-    );
-}
-
-#[test]
 fn opacity_multiplies_down_the_tree() {
     let half = || {
         Transform::new(
@@ -440,151 +235,6 @@ fn painting_order_is_depth_first() {
     let order: Vec<&str> = out.elements.iter().map(|e| e.id.as_str()).collect();
     assert_eq!(order, ["group1", "rect1", "rect2"]);
     assert_eq!(out.get(&rect_id(1)).unwrap().outermost, group_id(1));
-}
-
-#[test]
-fn a_child_related_to_a_sibling_is_not_a_cycle() {
-    let turned = Transform::new(Ratio::ONE, Ratio::ONE, px(45), Ratio::ONE);
-    let out = resolve(vec![group(
-        1,
-        at(100, 0),
-        turned,
-        vec![
-            rect(1, at(0, 0), 10, 10),
-            rect(2, relation(Anchor::Left, rect_id(1), Anchor::Right), 10, 10),
-        ],
-    )]);
-    assert!(out.get(&rect_id(2)).is_some());
-}
-
-#[test]
-fn a_child_related_to_its_own_unsized_group_is_refused_with_the_fix() {
-    let invalid = scene(vec![group(
-        1,
-        at(0, 0),
-        Transform::identity(),
-        vec![rect(
-            1,
-            relation(Anchor::Left, group_id(1), Anchor::Right),
-            10,
-            10,
-        )],
-    )]);
-    assert_eq!(
-        invalid.validate(),
-        Err(OpError::NeedsFixedSize("group1".to_string()))
-    );
-}
-
-#[test]
-fn a_child_of_a_plain_group_may_relate_to_something_outside() {
-    let out = resolve(vec![
-        rect(1, at(500, 500), 100, 100),
-        group(
-            1,
-            at(100, 100),
-            Transform::identity(),
-            vec![rect(
-                2,
-                relation(Anchor::Left, rect_id(1), Anchor::Right),
-                10,
-                10,
-            )],
-        ),
-    ]);
-    assert_close(
-        out.bounds_of(&rect_id(2)).unwrap(),
-        (600.0, 545.0, 10.0, 10.0),
-    );
-}
-
-#[test]
-fn a_direct_cycle_is_refused_during_apply() {
-    let mut document = Document::new(
-        Settings::default(),
-        vec![scene(vec![
-            rect(1, at(0, 0), 10, 10),
-            rect(2, relation(Anchor::Left, rect_id(1), Anchor::Right), 10, 10),
-        ])],
-    )
-    .unwrap();
-    let before = document.clone();
-    let result = document.apply(Op::SetPlacement {
-        scene: SceneId::parse("abc").unwrap(),
-        id: rect_id(1),
-        placement: relation(Anchor::Left, rect_id(2), Anchor::Right),
-    });
-    assert!(matches!(result, Err(OpError::ReferenceCycle(_))));
-    assert_eq!(document, before);
-}
-
-#[test]
-fn making_a_group_automatic_is_refused_when_it_closes_a_cycle() {
-    // rect3 follows rect2 inside group2, so group1's size depends on where rect2 is; centering
-    // group1 would make rect2's position depend on group1's size.
-    let mut document = Document::new(
-        Settings::default(),
-        vec![scene(vec![group(
-            1,
-            at(0, 0),
-            Transform::identity(),
-            vec![
-                rect(3, relation(Anchor::Left, rect_id(2), Anchor::Center), 1, 1),
-                group(
-                    2,
-                    at(5, 5),
-                    Transform::identity(),
-                    vec![rect(2, at(2, 2), 2, 2)],
-                ),
-            ],
-        )])],
-    )
-    .unwrap();
-    let before = document.clone();
-    let result = document.apply(Op::SetPlacement {
-        scene: SceneId::parse("abc").unwrap(),
-        id: group_id(1),
-        placement: Placement::Auto { align: None },
-    });
-    assert!(
-        matches!(result, Err(OpError::ReferenceCycle(_))),
-        "{result:?}"
-    );
-    assert_eq!(document, before);
-}
-
-#[test]
-fn a_very_long_chain_is_refused_instead_of_overflowing() {
-    // Each element depends on the next, so resolving the first walks the whole chain.
-    let mut elements: Vec<Element> = (0..5000)
-        .map(|n| {
-            rect(
-                n,
-                relation(Anchor::Left, rect_id(n + 1), Anchor::Right),
-                1,
-                1,
-            )
-        })
-        .collect();
-    elements.push(rect(5000, at(0, 0), 1, 1));
-    assert!(scene(elements).validate().is_err());
-}
-
-#[test]
-fn removing_a_referenced_element_is_refused() {
-    let mut document = Document::new(
-        Settings::default(),
-        vec![scene(vec![
-            rect(1, at(0, 0), 10, 10),
-            rect(2, relation(Anchor::Left, rect_id(1), Anchor::Right), 10, 10),
-        ])],
-    )
-    .unwrap();
-    let result = document.apply(Op::RemoveElement {
-        scene: SceneId::parse("abc").unwrap(),
-        id: rect_id(1),
-    });
-    assert!(matches!(result, Err(OpError::StillReferenced(..))));
 }
 
 fn run(direction: ff2_core::Direction, align: ff2_core::Ratio, children: Vec<Element>) -> Element {
@@ -788,58 +438,6 @@ fn delta_conversion_undoes_the_parent_transform() {
 }
 
 #[test]
-fn a_stored_pivot_keeps_a_group_steady_when_a_child_moves() {
-    let turned = || {
-        Transform::new(
-            Ratio::from_f64(2.0).unwrap(),
-            Ratio::from_f64(2.0).unwrap(),
-            Coord::ZERO,
-            Ratio::ONE,
-        )
-        .with_pivot(px(250), px(200))
-    };
-    let with_first_at = |x| {
-        resolve(vec![group(
-            1,
-            at(0, 0),
-            turned(),
-            vec![
-                rect(1, at(x, 100), 100, 100),
-                rect(2, at(300, 200), 100, 100),
-            ],
-        )])
-    };
-    let before = with_first_at(100);
-    let after = with_first_at(120);
-    assert_eq!(after.bounds_of(&rect_id(2)), before.bounds_of(&rect_id(2)));
-    assert_close(
-        after.bounds_of(&rect_id(1)).unwrap(),
-        (-10.0, 0.0, 200.0, 200.0),
-    );
-}
-
-#[test]
-fn with_a_stored_pivot_a_child_of_a_turned_group_may_relate_outside() {
-    let turned =
-        Transform::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE).with_pivot(px(0), px(0));
-    let out = resolve(vec![
-        rect(1, at(500, 500), 100, 100),
-        group(
-            1,
-            at(0, 0),
-            turned,
-            vec![rect(
-                2,
-                relation(Anchor::Left, rect_id(1), Anchor::Right),
-                10,
-                10,
-            )],
-        ),
-    ]);
-    assert!(out.get(&rect_id(2)).is_some());
-}
-
-#[test]
 fn a_column_aligns_to_start() {
     let out = resolve(vec![run(
         ff2_core::Direction::Column,
@@ -1011,38 +609,6 @@ fn fraction(x: f64, y: f64) -> Anchor {
 }
 
 #[test]
-fn fraction_anchors_match_named_ones_and_interpolate() {
-    // The target spans x 100..300 and y 100..200. The element is 20 by 10.
-    let cases = [
-        (fraction(0.0, 0.0), (100.0, 100.0)),
-        (fraction(0.5, 0.5), (200.0, 150.0)),
-        (fraction(1.0, 1.0), (300.0, 200.0)),
-        (fraction(0.25, 0.1), (150.0, 110.0)),
-    ];
-    for (anchor, (x, y)) in cases {
-        let out = resolve(vec![
-            rect(1, at(100, 100), 200, 100),
-            rect(2, relation(Anchor::TopLeft, rect_id(1), anchor), 20, 10),
-        ]);
-        assert_close(out.bounds_of(&rect_id(2)).unwrap(), (x, y, 20.0, 10.0));
-    }
-    // As an own anchor: the element's quarter point lands on the target's.
-    let out = resolve(vec![
-        rect(1, at(100, 100), 200, 100),
-        rect(
-            2,
-            relation(fraction(0.25, 0.0), rect_id(1), fraction(0.25, 0.0)),
-            20,
-            10,
-        ),
-    ]);
-    assert_close(
-        out.bounds_of(&rect_id(2)).unwrap(),
-        (145.0, 100.0, 20.0, 10.0),
-    );
-}
-
-#[test]
 fn a_fraction_anchor_is_stored_as_a_pair() {
     let text = serde_json::to_string(&fraction(0.25, 1.0)).unwrap();
     assert_eq!(text, r#"{"fraction":[0.25,1]}"#);
@@ -1157,7 +723,7 @@ fn a_childs_own_alignment_overrides_the_cross_axis_of_a_column() {
 
 fn sized(w: Option<i32>, h: Option<i32>, padding: i32) -> Group {
     Group::default()
-        .with_size(w.map(|v| px(v).into()), h.map(|v| px(v).into()))
+        .with_size(w.map(px), h.map(px))
         .with_padding(px(padding))
 }
 
@@ -1241,7 +807,7 @@ fn a_sized_column_starts_at_the_top_and_centers_across() {
         true,
     )
     .with_align((Ratio::from_ten_thousandths(5000), Ratio::ZERO))
-    .with_size(Some(px(600).into()), Some(px(900).into()));
+    .with_size(Some(px(600)), Some(px(900)));
     let element = Element::new(
         ElementId::new("column", 1),
         at(0, 0),
@@ -1262,7 +828,7 @@ fn a_sized_column_starts_at_the_top_and_centers_across() {
     );
     let bottom = Group::run(ff2_core::Direction::Column, Ratio::ZERO, px(10), true)
         .with_align((Ratio::ZERO, Ratio::ONE))
-        .with_size(None, Some(px(900).into()));
+        .with_size(None, Some(px(900)));
     let element = Element::new(
         ElementId::new("column", 1),
         at(0, 0),
@@ -1304,113 +870,10 @@ fn a_group_sized_on_one_axis_grows_on_the_other() {
 
 // ---- Feature 011, US3: relative sizes -------------------------------------------------------
 
-fn rel(fraction: f64, offset: i32) -> ff2_core::Length {
-    ff2_core::Length::Rel {
-        fraction: Ratio::from_f64(fraction).unwrap(),
-        offset: px(offset),
-    }
-}
-
-fn rel_rect(n: u64, placement: Placement, w: ff2_core::Length, h: ff2_core::Length) -> Element {
-    Element::new(
-        rect_id(n),
-        placement,
-        ElementKind::Rect(Rect::new(
-            (w, h),
-            Color::from_rgba8(1, 2, 3, 255),
-            None,
-            Coord::ZERO,
-        )),
-    )
-}
-
-#[test]
-fn relative_sizes_fill_a_sized_groups_content_box() {
-    let group = Element::new(
-        group_id(1),
-        at(100, 100),
-        ElementKind::Group(sized(Some(600), Some(300), 20)),
-    )
-    .with_children(vec![
-        rel_rect(1, auto(), rel(1.0, 0), rel(1.0, 0)),
-        rel_rect(2, auto(), rel(0.5, 0), rel(1.0, -40)),
-    ]);
-    let out = resolve(vec![group]);
-    assert_close(
-        out.bounds_of(&rect_id(1)).unwrap(),
-        (120.0, 120.0, 560.0, 260.0),
-    );
-    assert_close(
-        out.bounds_of(&rect_id(2)).unwrap(),
-        (260.0, 140.0, 280.0, 220.0),
-    );
-}
-
-#[test]
-fn a_fill_background_hugs_the_other_children_plus_padding() {
-    let group = Element::new(
-        group_id(1),
-        at(0, 0),
-        ElementKind::Group(sized(None, None, 20)),
-    )
-    .with_children(vec![
-        rel_rect(1, auto(), rel(1.0, 0), rel(1.0, 0)),
-        rect(2, auto(), 200, 80),
-    ]);
-    let out = resolve(vec![group]);
-    assert_close(
-        out.bounds_of(&group_id(1)).unwrap(),
-        (-20.0, -20.0, 240.0, 120.0),
-    );
-    assert_close(out.bounds_of(&rect_id(1)).unwrap(), (0.0, 0.0, 200.0, 80.0));
-}
-
-#[test]
-fn top_level_relative_sizes_use_the_slide() {
-    let out = resolve(vec![rel_rect(1, at(0, 0), rel(0.5, 0), rel(0.25, 10))]);
-    assert_close(
-        out.bounds_of(&rect_id(1)).unwrap(),
-        (0.0, 0.0, 960.0, 280.0),
-    );
-}
-
-#[test]
-fn a_relative_size_of_nothing_is_reported() {
-    let out = resolve(vec![rel_rect(1, at(0, 0), rel(0.0, 0), rel(1.0, 0))]);
-    assert!(
-        out.diagnostics
-            .iter()
-            .any(|d| matches!(d, Diagnostic::EmptySize { .. }))
-    );
-}
-
-#[test]
-fn a_column_stretches_relative_widths_to_its_widest_child() {
-    let column = Element::new(
-        ElementId::new("column", 1),
-        at(0, 0),
-        ElementKind::Group(Group::run(
-            ff2_core::Direction::Column,
-            Ratio::ZERO,
-            px(0),
-            true,
-        )),
-    )
-    .with_children(vec![
-        rect(1, at(0, 0), 300, 20),
-        rel_rect(2, at(0, 0), rel(1.0, 0), px(10).into()),
-    ]);
-    let out = resolve(vec![column]);
-    assert_close(
-        out.bounds_of(&rect_id(2)).unwrap(),
-        (0.0, 20.0, 300.0, 10.0),
-    );
-}
-
 // Feature 015: project colors resolve in the evaluator.
 
 const NAMED_SCENE: &str = r##"{
-  "schema_version": 6,
+  "schema_version": 7,
   "id": "named",
   "background": "muted",
   "elements": [

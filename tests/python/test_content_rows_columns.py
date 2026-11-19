@@ -8,7 +8,7 @@ def errors(lines):
 def box(console, name):
     """The element's box on the slide; read through anchors, as `w` shows a relative size as such."""
     expression = (
-        f"({name}.left.x, {name}.top.y, {name}.right.x - {name}.left.x, {name}.bottom.y - {name}.top.y)"
+        f"({name}.left, {name}.top, {name}.right - {name}.left, {name}.bottom - {name}.top)"
     )
     return tuple(round(float(v), 1) for v in console.value(expression).strip("()").split(","))
 
@@ -121,12 +121,6 @@ def test_align_to_in_a_column_sets_only_the_cross_axis(console):
     assert errors(console.run("c.children[1].align_to(y=1)"))
 
 
-def test_relating_to_an_unsized_group_names_the_fix(console):
-    console.ok("g = Group(Rect(w=10, h=10, x=0, y=0), Rect(w=10, h=10, x=50, y=0))")
-    lines = console.run("g.children[0].align_to(x=1, to=g)")
-    assert any("give group1 a fixed size" in text for text in errors(lines))
-
-
 def test_group_size_and_alignment_animate(console):
     console.ok("box = Group(Rect(w=20, h=10), w=200, h=100, x=0, y=0)")
     console.ok("cue()")
@@ -158,43 +152,6 @@ def test_keying_an_unsized_groups_width_fixes_it_first(console):
 # ---- User Story 3: sizes relative to the parent --------------------------------------------
 
 
-def test_a_background_with_padding_nests_the_padding_and_follows_the_text(console):
-    console.ok("label = Group(Rect(w='fill', h='fill'), Group(Rect(w=200, h=80), padding=20), x=0, y=0)")
-    assert box(console, "label.children[0]") == (0, 0, 240, 120)
-    console.ok("label.children[1].children[0].w = 300")
-    assert box(console, "label.children[0]") == (0, 0, 340, 120)
-
-
-def test_fill_measures_the_usable_area_without_padding(console):
-    console.ok("g = Group(Rect(w='fill', h='fill', fill='#334'), Rect(w=200, h=80), padding=20, x=0, y=0)")
-    assert box(console, "g") == (-20, -20, 240, 120)
-    assert box(console, "g.children[0]") == (0, 0, 200, 80)
-    console.ok("g.children[1].w = 300")
-    assert box(console, "g.children[0]") == (0, 0, 300, 80)
-    assert console.value("g.children[0].w") == "rel(1)"
-
-
-def test_relative_sizes_in_a_sized_group(console):
-    console.ok("g = Group(Rect(w=rel(0.5), h=rel(1, -40)), w=600, h=300, x=0, y=0)")
-    assert box(console, "g.children[0]")[2:] == (300, 260)
-    console.ok("g.children[0].w = rel(1)")
-    assert box(console, "g.children[0]")[2:] == (600, 260)
-    console.ok("g.children[0].w = 100")
-    assert box(console, "g.children[0]")[2:] == (100, 260)
-
-
-def test_relative_sizes_are_refused_where_they_cannot_work(console):
-    assert errors(console.run("Text('x', w=rel(1))"))[-1].endswith(
-        "TypeError: Text(): rel() lengths are for rectangles, ellipses, images and groups"
-    )
-    assert "Code(): h: the size comes from the content" in errors(console.run("Code('x', h=10)"))[-1]
-    assert any("fixed size" in text for text in errors(console.run("Row(Rect(w=rel(1), h=10))")))
-    console.ok("t = Text('x')")
-    assert errors(console.run("t.w = rel(1)"))
-    console.ok("tiny = Rect(w=0.5, h=10, x=0, y=0)")
-    assert box(console, "tiny")[2] == 0.5
-
-
 # ---- User Story 4: one kind of container ---------------------------------------------------
 
 
@@ -206,15 +163,6 @@ def test_direction_on_and_off_keeps_children_where_expected(console):
     console.ok("g.direction = None")
     assert box(console, "b")[:2] == (150, 100)
     assert console.value("g.direction") == "None"
-
-
-def test_turning_a_direction_on_drops_relations_and_says_so(console):
-    console.ok("a = Rect(100, 100, 50, 50); b = Rect(0, 0, 50, 50)")
-    console.ok("b.left = a.right + (20, 0)")
-    console.ok("g = Group(a, b)")
-    lines = console.run("g.direction = 'column'")
-    assert any("removed the relation of 1 element" in line["text"] for line in lines)
-    assert "at" not in console.value("b._data()")
 
 
 def test_add_keeps_the_place_in_a_free_group_and_takes_the_slot_in_a_row(console):
@@ -233,7 +181,7 @@ def test_add_keeps_the_place_in_a_free_group_and_takes_the_slot_in_a_row(console
 def test_an_empty_group_and_leaving_a_group_keeps_pixel_sizes(console):
     console.ok("e = Group()")
     assert console.value("e.children.__len__()") == "0"
-    console.ok("card = Group(Rect(w=rel(0.5), h=50), w=400, h=100, x=0, y=0)")
+    console.ok("card = Group(Rect(w=200, h=50), w=400, h=100, x=0, y=0)")
     console.ok("bar = card.children[0]")
     console.ok("card.ungroup()")
     assert console.value("bar.w") == "200"

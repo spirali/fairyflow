@@ -78,6 +78,7 @@ fn a_rectangle_shows_its_header_and_rows_in_order() {
             "scale",
             "rotation",
             "opacity",
+            "origin",
             "pivot"
         ]
     );
@@ -85,7 +86,7 @@ fn a_rectangle_shows_its_header_and_rows_in_order() {
     assert_eq!(x.value, RowValue::Number { value: 100.0 });
     assert_eq!(x.state, RowState::Static);
     let w = &single.rows[2];
-    assert_eq!(w.units, ["px", "fill", "relative"]);
+    assert!(w.units.is_empty());
     let stroke = single.rows.iter().find(|r| r.member == "stroke").unwrap();
     assert!(stroke.optional);
     assert_eq!(single.position.mode, "absolute");

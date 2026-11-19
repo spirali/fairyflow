@@ -2,8 +2,6 @@
 //! stored nodes are mapped from (feature 012, research R-02).
 
 use crate::coord::Coord;
-use crate::model::{Anchor, Placement};
-use crate::op::OpError;
 use crate::shape::Shape;
 use kurbo::{Affine, ParamCurve, Point, Vec2};
 use serde::{Deserialize, Serialize};
@@ -11,9 +9,6 @@ use serde::{Deserialize, Serialize};
 /// The length of the chord in the frame arrow bodies were stored in before feature 012, and
 /// that the arrow tool still uses: the start is at `(0, 0)` and the end at `(CHORD, 0)`.
 pub const CHORD: f64 = 1000.0;
-
-/// How far a center-attached end stops short of its target, by default.
-pub const DEFAULT_GAP: Coord = Coord::from_pixels(8);
 
 /// The length of a head, by default.
 pub const DEFAULT_HEAD_SIZE: Coord = Coord::from_pixels(20);
@@ -77,55 +72,30 @@ impl Head {
     }
 }
 
-pub(crate) fn default_gap() -> Coord {
-    DEFAULT_GAP
-}
-
-pub(crate) fn is_default_gap(gap: &Coord) -> bool {
-    *gap == DEFAULT_GAP
-}
-
-/// Where a pinned path ends: a fixed point in its parent's coordinates
-/// (`Placement::Absolute`) or an attachment (`Placement::Relative` with own anchor `end`), and
-/// how far it stops short of a target it is attached to at its center.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Where a path with an end ends: a point in the path's parent's coordinates. A path whose end
+/// follows something else binds `end` with an expression (feature 017).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "(Coord, Coord)", into = "(Coord, Coord)")]
 pub struct PathEnd {
-    #[serde(flatten)]
-    pub placement: Placement,
-    #[serde(default = "default_gap", skip_serializing_if = "is_default_gap")]
-    pub gap: Coord,
+    pub x: Coord,
+    pub y: Coord,
 }
 
 impl PathEnd {
     pub fn at(x: Coord, y: Coord) -> PathEnd {
-        PathEnd {
-            placement: Placement::at(x, y),
-            gap: DEFAULT_GAP,
-        }
+        PathEnd { x, y }
     }
+}
 
-    pub fn is_attached(&self) -> bool {
-        matches!(self.placement, Placement::Relative(_))
+impl From<(Coord, Coord)> for PathEnd {
+    fn from((x, y): (Coord, Coord)) -> PathEnd {
+        PathEnd { x, y }
     }
+}
 
-    pub(crate) fn validate(&self) -> Result<(), OpError> {
-        if self.gap < Coord::ZERO {
-            return Err(OpError::InvalidGeometry);
-        }
-        match &self.placement {
-            Placement::Absolute { .. } => Ok(()),
-            Placement::Auto { .. } => Err(OpError::InvalidRelation(
-                "a path's end needs a position".to_string(),
-            )),
-            Placement::Relative(relative) => {
-                if relative.own_anchor != Anchor::End {
-                    return Err(OpError::InvalidRelation(
-                        "a path's end relation must place its end".to_string(),
-                    ));
-                }
-                relative.validate()
-            }
-        }
+impl From<PathEnd> for (Coord, Coord) {
+    fn from(end: PathEnd) -> (Coord, Coord) {
+        (end.x, end.y)
     }
 }
 
@@ -256,11 +226,8 @@ impl Outline {
 /// One end of an arrow, as the evaluator found it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EndInput {
-    /// The anchor plus offset, in the arrow's own coordinates.
+    /// Where the end is, in the arrow's own coordinates.
     pub aim: Point,
-    /// Set when the end is attached at a target's center (FR-012a).
-    pub outline: Option<Outline>,
-    pub gap: f64,
     pub head: Head,
 }
 
@@ -301,6 +268,41 @@ impl ArrowGeometry {
         }
         rect.unwrap_or_else(|| kurbo::Rect::from_points(self.start, self.start))
     }
+}
+
+/// The point a fraction `t` (0 to 1, clamped) of the way along `segments` by arc length, and
+/// the unit direction of the curve there. `None` for a curve without length.
+pub fn point_along(segments: &[kurbo::CubicBez], t: f64) -> Option<(Point, Vec2)> {
+    use kurbo::ParamCurveDeriv;
+    let lengths: Vec<f64> = segments.iter().map(arclen).collect();
+    let total: f64 = lengths.iter().sum();
+    if total <= 0.0 || !total.is_finite() {
+        return None;
+    }
+    let mut left = t.clamp(0.0, 1.0) * total;
+    for (segment, length) in segments.iter().zip(&lengths) {
+        if left <= *length || std::ptr::eq(segment, segments.last()?) {
+            let u = if *length <= 0.0 {
+                0.0
+            } else {
+                kurbo::ParamCurveArclen::inv_arclen(
+                    segment,
+                    left.min(*length),
+                    crate::shape::ACCURACY,
+                )
+            };
+            let point = segment.eval(u);
+            let mut direction = segment.deriv().eval(u).to_vec2();
+            if direction.hypot() == 0.0 {
+                // A cusp: the chord is a fair direction.
+                direction = segment.p3 - segment.p0;
+            }
+            let length = direction.hypot();
+            return (length > 0.0).then(|| (point, direction / length));
+        }
+        left -= length;
+    }
+    None
 }
 
 /// A place on a list of segments: a segment index and a parameter in it.
@@ -402,26 +404,26 @@ fn trimmed(segments: &[kurbo::CubicBez], from: At, to: At) -> Vec<kurbo::CubicBe
         .collect()
 }
 
-/// Where the curve crosses an outline: the crossing nearest the other end.
-fn crossing(segments: &[kurbo::CubicBez], outline: &Outline, last: bool) -> Option<At> {
-    let mut found: Vec<At> = Vec::new();
-    for (i, segment) in segments.iter().enumerate() {
-        let seg = kurbo::PathSeg::Cubic(*segment);
-        for edge in outline.edges() {
-            for hit in seg.intersect_line(edge) {
-                found.push(At {
-                    segment: i,
-                    t: hit.segment_t,
-                });
-            }
-        }
+/// The point where the ray from `center` toward `from` leaves `outline`, moved `gap` back
+/// toward `from`: where an arrow's end stops short of the thing it points at. `None` when `from`
+/// is inside the outline or at the center.
+pub fn clip_toward(outline: &Outline, center: Point, from: Point, gap: f64) -> Option<Point> {
+    const REACH: f64 = 1e6;
+    let direction = from - center;
+    let length = direction.hypot();
+    if length < 1e-9 || outline.contains(from) {
+        return None;
     }
-    let pick = |a: &At, b: &At| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal);
-    if last {
-        found.into_iter().max_by(pick)
-    } else {
-        found.into_iter().min_by(pick)
-    }
+    let unit = direction / length;
+    let ray = kurbo::PathSeg::Line(kurbo::Line::new(center, center + unit * REACH));
+    let distance = outline
+        .edges()
+        .flat_map(|edge| ray.intersect_line(edge))
+        .map(|hit| hit.segment_t * REACH)
+        .fold(None, |best: Option<f64>, d| {
+            Some(best.map_or(d, |b| b.max(d)))
+        })?;
+    Some(center + unit * (distance + gap))
 }
 
 fn head_shape(head: Head, tip: Point, base: Point, size: f64) -> Option<HeadShape> {
@@ -509,21 +511,8 @@ pub fn geometry(
         segment: segments.len() - 1,
         t: 1.0,
     };
-    // Clipping: a center-attached end starts where the body leaves its target.
-    let mut from = first;
-    if let Some(outline) = &start.outline
-        && !outline.contains(end.aim)
-        && let Some(at) = crossing(&segments, outline, true)
-    {
-        from = walk(&segments, at, start.gap, true);
-    }
-    let mut to = last;
-    if let Some(outline) = &end.outline
-        && !outline.contains(start.aim)
-        && let Some(at) = crossing(&segments, outline, false)
-    {
-        to = walk(&segments, at, end.gap, false);
-    }
+    let from = first;
+    let to = last;
     if to <= from {
         let point = point_at(&segments, from);
         return ArrowGeometry {

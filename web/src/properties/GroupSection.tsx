@@ -4,7 +4,7 @@ import type { GroupView } from "../connection/generated/GroupView";
 import { NumberField } from "./fields/Field";
 import { Marker } from "./Marker";
 import { PropertyGrid } from "./PropertyGrid";
-import { DotGrid } from "./RelationPopover";
+import { DotGrid } from "./DotGrid";
 import { panelEdit } from "./usePanelEdit";
 
 const DIRECTIONS = [

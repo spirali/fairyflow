@@ -249,42 +249,6 @@ fn wrap_of_touching_elements_has_no_gap_and_one_element_is_refused() {
     assert_eq!(error, "Select two or more elements.");
 }
 
-#[test]
-fn wrapping_a_related_element_shows_the_relation_notice() {
-    let (_dir, mut s) = setup();
-    draw(&mut s, 100.0, 100.0);
-    draw(&mut s, 100.0, 300.0);
-    let scene = s.current_scene().clone();
-    s.commit_for_tests(vec![Op::SetPlacement {
-        scene,
-        id: ff2_core::ElementId::parse("rect2").unwrap(),
-        placement: ff2_core::Placement::Relative(ff2_core::Relative {
-            own_anchor: ff2_core::Anchor::TopLeft,
-            reference: ff2_core::Reference::Element {
-                id: ff2_core::ElementId::parse("rect1").unwrap(),
-                part: None,
-            },
-            anchor: ff2_core::Anchor::BottomLeft,
-            dx: ff2_core::Coord::ZERO,
-            dy: ff2_core::Coord::from_pixels(100),
-            held: None,
-        }),
-    }])
-    .unwrap();
-    s.take_outbound();
-    command(
-        &mut s,
-        LayoutAction::Wrap {
-            ids: ids(&["rect1", "rect2"]),
-            direction: "column".into(),
-        },
-    )
-    .unwrap();
-    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
-    assert!(s.take_outbound().iter().any(|m| matches!(m,
-        ServerMessage::Notice { text, action: Some(_), .. } if text == "relation removed")));
-}
-
 fn grid(targets: &[&str], source: &str, cols: u32, rows: u32, gap: [f64; 2]) -> LayoutAction {
     LayoutAction::Grid {
         targets: ids(targets),
@@ -346,46 +310,6 @@ fn grid_text_omits_defaults() {
     )
     .unwrap_err();
     assert_eq!(error, "Copies need exactly one element.");
-}
-
-#[test]
-fn a_grid_of_a_related_element_shows_the_notice_and_copies_do_not() {
-    let (_dir, mut s) = setup();
-    draw(&mut s, 100.0, 100.0);
-    draw(&mut s, 100.0, 300.0);
-    let scene = s.current_scene().clone();
-    s.commit_for_tests(vec![Op::SetPlacement {
-        scene,
-        id: ff2_core::ElementId::parse("rect2").unwrap(),
-        placement: ff2_core::Placement::Relative(ff2_core::Relative {
-            own_anchor: ff2_core::Anchor::TopLeft,
-            reference: ff2_core::Reference::Element {
-                id: ff2_core::ElementId::parse("rect1").unwrap(),
-                part: None,
-            },
-            anchor: ff2_core::Anchor::BottomLeft,
-            dx: ff2_core::Coord::ZERO,
-            dy: ff2_core::Coord::from_pixels(100),
-            held: None,
-        }),
-    }])
-    .unwrap();
-    s.take_outbound();
-    command(
-        &mut s,
-        grid(&["rect1", "rect2"], "selection", 2, 1, [10.0, 10.0]),
-    )
-    .unwrap();
-    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
-    assert!(s.take_outbound().iter().any(|m| matches!(m,
-        ServerMessage::Notice { text, .. } if text == "relation removed")));
-    command(&mut s, grid(&["rect2"], "copies", 2, 1, [10.0, 10.0])).unwrap();
-    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
-    assert!(
-        !s.take_outbound()
-            .iter()
-            .any(|m| matches!(m, ServerMessage::Notice { .. }))
-    );
 }
 
 #[test]

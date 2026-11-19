@@ -27,7 +27,7 @@ box.select()
 | Scenes | The project's scenes in order. Drag to reorder; add, duplicate, rename and delete. |
 | Elements | The current scene's element tree with IDs, names and lifetimes. Selection follows the canvas. |
 | Canvas | The slide at the playhead. Select, drag and draw here. |
-| Properties | Everything about the selection: values, keyframes, relations, lifetime and layout. See [The Properties panel](#the-properties-panel). |
+| Properties | Everything about the selection: values, keyframes, expressions, lifetime and layout. See [The Properties panel](#the-properties-panel). |
 | Console | Python commands that edit the document. See [The console](console.md). |
 | Segment strip | One thumbnail per segment. Click to jump. |
 | Timeline | The keyframes of the current segment. Scrub, play the segment, and toggle record mode. |
@@ -80,9 +80,9 @@ selection: Group, Wrap in column, Wrap in row and Arrange in grid….
 - To select by a rule, use the console: `scene.find(lambda e: e.y > 500).select()`.
 - Clicking a child of a group selects the outermost group. To reach a child, pick it in the
   element tree.
-- Dragging an element that is placed by a relation keeps the relation and changes only its
-  offset, so it still follows its target. To fix it in place, use **Bake to absolute** in its
-  relation popover.
+- Dragging an element whose position is bound changes the number at the end of its expression
+  (`box.right + 10` becomes `box.right + 25`), so it still follows its target. A formula with no
+  such number is driven and stays put; **Unbind** it to fix it in place.
 - Hold Ctrl while dragging to drag copies and leave the originals in place. Releasing Ctrl before the
   mouse makes it an ordinary move again.
 - Esc cancels a drag.
@@ -101,10 +101,9 @@ clipboard lives in the editor and is not shared with other programs or other pro
 changes nothing, so it is not echoed or undone; the rest are echoed as `duplicate()`, `cut()` and
 `paste()` and are one undo step each.
 
-A copy has new IDs for every element, including a group's children. Relations among the copied
-elements follow their copies, and a relation to an element that was not copied is kept in the same
-scene. In another scene the target does not exist, so the relation becomes a fixed position and one
-line says how many were fixed. A name is kept only where it is free. Keyframes belong to a
+A copy has new IDs for every element, including a group's children. Expressions among the copied
+elements follow their copies, and one that reads an element that was not copied is kept in the same
+scene. In another scene the name does not exist, so the property keeps the value it had. A name is kept only where it is free. Keyframes belong to a
 segment: in a scene with fewer segments, lifetimes are clamped to its last segment and keyframes in
 segments it lacks are dropped, and the line says how many.
 
@@ -148,12 +147,12 @@ in one step.
 ```ff2-shot show_code="false"
 box = Rect(x=160, y=200, w=420, h=260, corner_radius=20, name="box")
 label = Text("<text size='64'>Hello</text>")
-label.left = box.right + (40, 0)
+label.left = box.ref.right + 40
 box.select()
 ```
 
 - **Tabs:** the panel's properties are in tabs under its header: Text (text and code), Position
-  (place, size, relations and transform), Style (fill, stroke, corners, heads and text styling),
+  (place, size, expressions and transform), Style (fill, stroke, corners, heads and text styling),
   Layout (groups, rows and columns), Image and Lifetime. Only the tabs that apply show, the open tab
   stays as you select other elements, and a text or code element opens on its Text tab.
 - **Values:** type and press Enter, or Escape to keep the old value. Up and Down step a number
@@ -166,18 +165,12 @@ box.select()
   hollow ◆ means it is between keyframes, and an edit shifts the whole track (the hint says by how
   much). With record on, an edit makes a key. Click ◆ for the next keyframe; right-click it to hold the
   previous keyframe's value at the playhead, or to clear the track.
-- **Relations:** a position placed by a relation shows `ƒ box.right + (40, 0)`. Click it to change
-  the anchor, the offset, or what it refers to (Pick, then click an element, a tag or a code line;
-  the element stays where it is and the offset is recomputed), to type the expression, or to bake
-  it into a fixed position. A fixed position's
-  "→ make relative" starts a relation that keeps the element where it is: the popover opens already
-  picking, so click a target on the canvas or in the tree (an empty part of the slide picks the
-  slide), and the popover stays open for the anchor and offset. While picking, the Pick button
-  reads Cancel; Escape also stops picking.
-- **Relations on the canvas:** a selected element's relation is drawn as a dashed line from the
-  point it refers to, to its own anchor, with a dashed outline on what it refers to and the
-  expression beside it. Elements that follow the selection show their lines fainter. While a drag
-  stretches a relation, its line turns accent and its dashes flow toward the point it refers to.
+- **Expressions:** a bound property shows its expression, its value and **Unbind**. Type `=` to
+  bind a field. The link buttons next to **x** and **y**, and **Bind position to…**, start picking:
+  click another element (an empty part of the slide picks the slide) and the property follows it,
+  with the element staying where it is. Esc cancels picking.
+- **Bindings on the canvas:** a selected element's bindings are drawn as dashed lines to what it
+  reads. Elements that read the selection show their lines fainter.
 - **Aligning:** the **In slide** section (**In group1** inside a group) aligns the element by
   fractions with `align_to`: click a dot or type `fx` and `fy`. **to** is the parent unless you
   Pick another target; × goes back to the parent. Inside a group without a fixed size, give the
@@ -192,15 +185,20 @@ box.select()
   the Layout tab. Select and reorder children in the element tree. A child of a row or column
   chooses how it lines up across, in its Position tab.
 
-The console members the panel uses are the same ones you type. For example, the offset field of
-a relation runs:
+The console members the panel uses are the same ones you type. For example, typing `=box.right + 40`
+in the x field of a label runs:
 
 ```ff2
 box = Rect(x=160, y=200, w=420, h=260, name="box")
 label = Text("Hello")
-label.left = box.right + (40, 0)
-label.offset = (60, 0)
+label.left = box.ref.right + 40
 ```
+
+- **Expressions:** type `=` in a number, length or color field to bind it; a bound row shows its
+  expression, its value and **Unbind**. The link buttons next to **x** and **y**, and **Bind
+  position to…**, bind to another element you click. See [Expressions](expressions.md).
+- **Variables:** a group's Variables tab (and the panel with nothing selected, for the slide) lists variables and adds, edits, renames and removes them. See
+  [Variables](variables.md).
 
 ## Editing text and code
 

@@ -4,14 +4,14 @@
 use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
     ChildPlacement, ChildRow, Fade, GroupView, KindCount, LifetimeView, MultiView, PanelTab,
-    PanelView, PositionView, PropertyRow, RelationError, RelationView, RowState, RowValue,
-    SegmentRef, SingleView, StripState,
+    PanelView, PositionView, PropertyRow, RelationView, RowState, RowValue, SegmentRef, SingleView,
+    StripState,
 };
 use ff2_core::eval::{Diagnostic, ResolvedKind};
-use ff2_core::model::{ElementKind, Part, Placement, Reference, Relative};
+use ff2_core::model::{ElementKind, Placement};
 use ff2_core::timeline::value_at;
 use ff2_core::track::{Property, Value};
-use ff2_core::{Direction, Element, ElementId, Length, ResolvedScene, Scene};
+use ff2_core::{Coord, Direction, Element, ElementId, ResolvedScene, Scene};
 
 /// Everything the projection reads.
 pub struct PanelInput<'a> {
@@ -26,19 +26,6 @@ pub struct PanelInput<'a> {
     /// The project colors, for showing named colors and sampling transitions between them.
     pub colors: &'a [(String, ff2_core::Color)],
 }
-
-const FIXED_ANCHORS: [&str; 10] = [
-    "top_left",
-    "top",
-    "top_right",
-    "left",
-    "center",
-    "right",
-    "bottom_left",
-    "bottom",
-    "bottom_right",
-    "baseline",
-];
 
 /// What the tree calls an element: a group with a direction is a row or a column.
 pub fn shown_kind(kind: &ElementKind) -> &'static str {
@@ -140,6 +127,7 @@ fn row(member: &str, label: &str, section: &str, value: RowValue) -> PropertyRow
         optional: false,
         units: Vec::new(),
         problem: None,
+        binding: None,
     }
 }
 
@@ -160,26 +148,17 @@ fn number_row(member: &str, label: &str, section: &str, value: f64) -> PropertyR
     )
 }
 
-/// A width or height: pixels now, plus its relative form.
+/// A width or height in pixels.
 fn length_row(
     member: &str,
-    length: Option<Length>,
+    length: Option<Coord>,
     px: f64,
     optional: bool,
-    relative_allowed: bool,
+    _relative_allowed: bool,
 ) -> PropertyRow {
     let label = member;
     let value = match length {
         None if optional => RowValue::Off,
-        Some(Length::Rel { fraction, offset }) => {
-            let (f, o) = (fraction.to_f64(), offset.to_f64());
-            let fill = (f - 1.0).abs() < 1e-9 && o == 0.0;
-            RowValue::Length {
-                px: round2(px),
-                rel: (!fill).then_some([round4(f), round2(o)]),
-                fill,
-            }
-        }
         _ => RowValue::Length {
             px: round2(px),
             rel: None,
@@ -190,12 +169,8 @@ fn length_row(
     result.optional = optional;
     result.hint = match length {
         None => Some(format!("auto · {} px", round2(px))),
-        Some(Length::Rel { .. }) => Some(format!("= {} px", round2(px))),
-        Some(Length::Px(_)) => None,
+        Some(_) => None,
     };
-    if relative_allowed {
-        result.units = vec!["px".into(), "fill".into(), "relative".into()];
-    }
     result
 }
 
@@ -304,81 +279,6 @@ fn in_run(scene: &Scene, id: &ElementId) -> Option<(ElementId, Direction)> {
     }
 }
 
-fn reference_text(reference: &Reference) -> String {
-    match reference {
-        Reference::Slide => "slide".to_string(),
-        Reference::Element { id, part: None } => id.to_string(),
-        Reference::Element {
-            id,
-            part: Some(Part::Tag(tag)),
-        } => format!("{id} › «{tag}»"),
-        Reference::Element {
-            id,
-            part: Some(Part::Lines(first, last)),
-        } if first == last => format!("{id} › line {first}"),
-        Reference::Element {
-            id,
-            part: Some(Part::Lines(first, last)),
-        } => format!("{id} › lines {first}–{last}"),
-    }
-}
-
-fn relation_view(
-    ctx: &Ctx<'_>,
-    element: &Element,
-    relative: &Relative,
-    own: Option<&str>,
-    offset_properties: [Property; 2],
-) -> RelationView {
-    let dx = ctx.number(element, offset_properties[0]);
-    let dy = ctx.number(element, offset_properties[1]);
-    let coord = |v: f64| ff2_core::Coord::from_f64(v).unwrap_or(ff2_core::Coord::ZERO);
-    let expression = crate::path_ends::anchor_expression(
-        &relative.reference,
-        relative.anchor,
-        coord(dx),
-        coord(dy),
-    );
-    let target_is_arrow = relative
-        .reference
-        .element_id()
-        .and_then(|id| ctx.scene().element(id))
-        .is_some_and(
-            |target| matches!(target.kind(), ElementKind::Path(path) if !path.shape().is_closed()),
-        );
-    let mut allowed: Vec<String> = FIXED_ANCHORS.iter().map(|a| a.to_string()).collect();
-    if target_is_arrow {
-        allowed.push("start".into());
-        allowed.push("end".into());
-    }
-    let dead = relative.reference.element_id().is_some_and(|target| {
-        ctx.input.resolved.diagnostics.iter().any(|d| {
-            matches!(d, Diagnostic::DeadReference { element: e, target: t }
-                if e == element.id() && t == target)
-        })
-    });
-    let (offset_state, _) = ctx.state(element, &offset_properties);
-    RelationView {
-        own_anchor: own.map_or_else(
-            || {
-                let own = crate::path_ends::named_anchor(relative.own_anchor);
-                crate::path_ends::anchor_member(own).into_owned()
-            },
-            str::to_string,
-        ),
-        reference: reference_text(&relative.reference),
-        reference_expression: crate::path_ends::reference_expression(&relative.reference),
-        reference_id: relative.reference.element_id().map(ToString::to_string),
-        anchor: crate::path_ends::anchor_member(crate::path_ends::named_anchor(relative.anchor))
-            .into_owned(),
-        allowed_anchors: allowed,
-        offset: [round2(dx), round2(dy)],
-        offset_state,
-        expression,
-        error: dead.then_some(RelationError::DeadReference),
-    }
-}
-
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-4
 }
@@ -484,47 +384,16 @@ fn group_view(
             .iter()
             .map(|child| ChildRow {
                 id: child.id().to_string(),
-                name: child.name().map(str::to_string),
+                name: Some(child.name().to_string()),
                 kind: shown_kind(child.kind()).to_string(),
             })
             .collect(),
     }
 }
 
-/// The fractions of a box an anchor is at, for the anchors every box has.
-fn anchor_fractions(anchor: ff2_core::model::Anchor) -> Option<(f64, f64)> {
-    use ff2_core::model::Anchor;
-    Some(match anchor {
-        Anchor::TopLeft => (0.0, 0.0),
-        Anchor::Top => (0.5, 0.0),
-        Anchor::TopRight => (1.0, 0.0),
-        Anchor::Left => (0.0, 0.5),
-        Anchor::Center => (0.5, 0.5),
-        Anchor::Right => (1.0, 0.5),
-        Anchor::BottomLeft => (0.0, 1.0),
-        Anchor::Bottom => (0.5, 1.0),
-        Anchor::BottomRight => (1.0, 1.0),
-        Anchor::Fraction(fx, fy) => (fx.to_f64(), fy.to_f64()),
-        Anchor::Baseline | Anchor::Start | Anchor::End => return None,
-    })
-}
-
-/// The alignment a relation amounts to, as `align_to` writes it: the same point of both boxes
-/// with no offset. Its fractions, and what it aligns inside.
-fn relation_alignment(element: &Element) -> Option<([f64; 2], String)> {
-    let Placement::Relative(relative) = element.placement() else {
-        return None;
-    };
-    let own = anchor_fractions(relative.own_anchor)?;
-    let target = anchor_fractions(relative.anchor)?;
-    let same = close(own.0, target.0) && close(own.1, target.1);
-    let no_offset = relative.dx.to_f64() == 0.0 && relative.dy.to_f64() == 0.0;
-    (same && no_offset).then(|| {
-        (
-            [round4(own.0), round4(own.1)],
-            crate::path_ends::reference_expression(&relative.reference),
-        )
-    })
+/// The alignment an expression amounts to; none until `align_to` writes expressions.
+fn relation_alignment(_element: &Element) -> Option<([f64; 2], String)> {
+    None
 }
 
 fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
@@ -607,28 +476,15 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
     let mut rows = Vec::new();
 
     // Position.
-    let (mode, relation) = match element.placement() {
-        Placement::Relative(relative) => (
-            "relation",
-            Some(relation_view(
-                ctx,
-                element,
-                relative,
-                None,
-                [Property::X, Property::Y],
-            )),
-        ),
-        Placement::Auto { .. } if run.is_none() => ("automatic", None),
-        _ if run.is_some() => ("in_run", None),
-        _ => ("absolute", None),
+    let relation: Option<RelationView> = None;
+    let mode = match element.placement() {
+        Placement::Auto { .. } if run.is_none() => "automatic",
+        _ if run.is_some() => "in_run",
+        _ => "absolute",
     };
     for (member, value, property) in [("x", slide_x, Property::X), ("y", slide_y, Property::Y)] {
         let own = ctx.state(element, &[property]);
         let state = match mode {
-            "relation" if relation.as_ref().is_some_and(|r| r.error.is_some()) => {
-                (RowState::ErrorDeadRef, own.1)
-            }
-            "relation" => (RowState::Relation, own.1),
             "automatic" => (RowState::Automatic, 0),
             "in_run" => (RowState::Static, 0),
             _ => own,
@@ -642,7 +498,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         }
         rows.push(position);
     }
-    let mut end_relation = None;
+    let end_relation: Option<RelationView> = None;
 
     // Size and appearance, by kind.
     match element.kind() {
@@ -750,40 +606,8 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
                 value: [round2(end_point.0), round2(end_point.1)],
             },
         );
-        match arrow.end().map(|end| &end.placement) {
-            Some(Placement::Relative(relative)) => {
-                let view = relation_view(
-                    ctx,
-                    element,
-                    relative,
-                    Some("end"),
-                    [Property::EndX, Property::EndY],
-                );
-                end_row.state = if view.error.is_some() {
-                    RowState::ErrorDeadRef
-                } else {
-                    RowState::Relation
-                };
-                end_row.keys = end_state.1;
-                end_relation = Some(view);
-            }
-            _ => end_row = animated(end_row, end_state),
-        }
+        end_row = animated(end_row, end_state);
         rows.push(end_row);
-        rows.push(number_row(
-            "start_gap",
-            "gap ‹",
-            "appearance",
-            arrow.start_gap().to_f64(),
-        ));
-        if let Some(path_end) = arrow.end() {
-            rows.push(number_row(
-                "end_gap",
-                "gap ›",
-                "appearance",
-                path_end.gap.to_f64(),
-            ));
-        }
     }
 
     // Transform.
@@ -823,22 +647,37 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
     );
     opacity_row.hint = Some(format!("{}%", (opacity * 100.0).round()));
     rows.push(opacity_row);
-    let pivot = element.transform().pivot().and_then(|(x, y)| {
-        resolved.map(|r| {
-            let (px, py) = r.transform.apply(x.to_f64(), y.to_f64());
-            [round2(px), round2(py)]
-        })
+    // The pivot as a point on the slide: the fractions of the element's box.
+    let (fx, fy) = element.transform().pivot();
+    let pivot = resolved.map(|r| {
+        let b = r.local_bounds;
+        let (px, py) = r
+            .transform
+            .apply(b.x + fx.to_f64() * b.w, b.y + fy.to_f64() * b.h);
+        [round2(px), round2(py)]
     });
-    let mut pivot_row = row(
+    let pivot_row = row(
         "pivot",
         "pivot",
         "transform",
         pivot.map_or(RowValue::Off, |value| RowValue::Pair { value }),
     );
-    pivot_row.optional = true;
-    if pivot.is_none() {
-        pivot_row.hint = Some("center".into());
-    }
+
+    // The origin: the fractions of the box that x and y place, or none when they place the
+    // element's own coordinate origin (feature 017).
+    let origin_row = row(
+        "origin",
+        "origin",
+        "position",
+        match element.transform().origin() {
+            Some(ff2_core::Origin::Fraction(fx, fy)) => RowValue::Pair {
+                value: [round2(fx.to_f64()), round2(fy.to_f64())],
+            },
+            None => RowValue::Pair { value: [0.0, 0.0] },
+            Some(ff2_core::Origin::Start) => RowValue::Off,
+        },
+    );
+    rows.push(origin_row);
     rows.push(pivot_row);
 
     if ctx.input.playing {
@@ -886,7 +725,12 @@ fn tabs_of(kind: &ElementKind) -> Vec<PanelTab> {
             vec![PanelTab::Position, PanelTab::Style, PanelTab::Lifetime]
         }
         ElementKind::Image(_) => vec![PanelTab::Position, PanelTab::Image, PanelTab::Lifetime],
-        ElementKind::Group(_) => vec![PanelTab::Position, PanelTab::Layout, PanelTab::Lifetime],
+        ElementKind::Group(_) => vec![
+            PanelTab::Position,
+            PanelTab::Layout,
+            PanelTab::Variables,
+            PanelTab::Lifetime,
+        ],
     }
 }
 
@@ -897,10 +741,69 @@ fn with_tabs(mut rows: Vec<PropertyRow>, kind: &ElementKind) -> Vec<PropertyRow>
     rows
 }
 
+/// The expression key a row's member is bound through, if the element binds it. `x` and `y` show
+/// the pair's expression when `pos` is bound, `scale` shows either axis's.
+fn bound_key(element: &Element, member: &str) -> Option<ff2_core::PropKey> {
+    use ff2_core::PropKey;
+    let candidates: &[PropKey] = match member {
+        "x" | "y" => &[
+            if member == "x" {
+                PropKey::X
+            } else {
+                PropKey::Y
+            },
+            PropKey::Pos,
+        ],
+        "w" => &[PropKey::W],
+        "h" => &[PropKey::H],
+        "rotation" => &[PropKey::Rotation],
+        "opacity" => &[PropKey::Opacity],
+        "fill" => &[PropKey::Fill],
+        "scale" => &[PropKey::ScaleX, PropKey::ScaleY],
+        "pivot" => &[PropKey::Pivot],
+        "end" => &[PropKey::End],
+        "gap" => &[PropKey::Gap],
+        "padding" => &[PropKey::Padding],
+        _ => &[],
+    };
+    candidates
+        .iter()
+        .copied()
+        .find(|key| element.expr(*key).is_some())
+}
+
+/// Marks the rows whose property an expression drives, with the failure at the playhead if
+/// there is one.
+fn bind_rows(ctx: &Ctx<'_>, element: &Element, mut rows: Vec<PropertyRow>) -> Vec<PropertyRow> {
+    for row in &mut rows {
+        let Some(key) = bound_key(element, &row.member) else {
+            continue;
+        };
+        let Some(expr) = element.expr(key) else {
+            continue;
+        };
+        let error = ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
+            Diagnostic::Expression {
+                element: Some(id),
+                property,
+                problem,
+            } if id == element.id() && property == key.name() => Some(problem.to_string()),
+            _ => None,
+        });
+        row.binding = Some(crate::protocol::BindingView {
+            key: key.name().to_string(),
+            text: expr.text().to_string(),
+            error,
+        });
+        row.editable = true;
+    }
+    rows
+}
+
 fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
     let scene = ctx.scene();
     let (rows, position) = element_rows(ctx, element);
-    let rows = with_tabs(rows, element.kind());
+    let rows = bind_rows(ctx, element, with_tabs(rows, element.kind()));
     let source = match element.kind() {
         ElementKind::Text(text) => Some(text.markup().to_string()),
         ElementKind::Code(code) => Some(code.source().to_string()),
@@ -924,7 +827,7 @@ fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
     };
     SingleView {
         id: element.id().to_string(),
-        name: element.name().map(str::to_string),
+        name: Some(element.name().to_string()),
         kind: shown_kind(element.kind()).to_string(),
         alive: resolved.is_none_or(|r| r.alive),
         tabs: tabs_of(element.kind()),
@@ -934,7 +837,52 @@ fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
         lifetime: lifetime_view(ctx, element),
         group,
         child: child_placement(scene, element),
+        variables: variable_views(ctx, Some(element.id()), element.vars()),
     }
+}
+
+/// The variables of a group (or of the slide), with their values at the playhead.
+fn variable_views(
+    ctx: &Ctx<'_>,
+    owner: Option<&ElementId>,
+    vars: &std::collections::BTreeMap<String, ff2_core::Variable>,
+) -> Vec<crate::protocol::VariableView> {
+    vars.iter()
+        .map(|(name, var)| {
+            let value = ctx
+                .input
+                .resolved
+                .variables
+                .iter()
+                .find(|(o, n, _)| o.as_ref() == owner && n == name)
+                .map(|(_, _, v)| crate::session::key_value_label(v))
+                .unwrap_or_default();
+            let (kind, text, keys) = match &var.value {
+                ff2_core::VarValue::Const(_) => ("const", None, 0),
+                ff2_core::VarValue::Keys(keys) => ("keys", None, keys.len() as u32),
+                ff2_core::VarValue::Expr(expr) => ("expr", Some(expr.text().to_string()), 0),
+            };
+            let error = ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
+                Diagnostic::Expression {
+                    element,
+                    property,
+                    problem,
+                } if element.as_ref() == owner && property == &format!("vars.{name}") => {
+                    Some(problem.to_string())
+                }
+                _ => None,
+            });
+            crate::protocol::VariableView {
+                name: name.clone(),
+                ty: var.ty.name().to_string(),
+                kind: kind.to_string(),
+                text,
+                value,
+                keys,
+                error,
+            }
+        })
+        .collect()
 }
 
 fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
@@ -1033,6 +981,7 @@ pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
         multi,
         read_only: input.playing,
         busy: input.busy,
+        slide_variables: variable_views(&ctx, None, input.scene.vars()),
     }
 }
 

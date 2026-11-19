@@ -1,28 +1,28 @@
 """What the properties panel shows for each kind and state (feature 009, contracts/panel-ui.md)."""
 
 ROWS = {
-    "rect": ["x", "y", "w", "h", "fill", "stroke", "corner_radius", "scale", "rotation", "opacity", "pivot"],
-    "ellipse": ["x", "y", "w", "h", "fill", "stroke", "scale", "rotation", "opacity", "pivot"],
+    "rect": ["x", "y", "w", "h", "fill", "stroke", "corner_radius", "scale", "rotation", "opacity", "origin", "pivot"],
+    "ellipse": ["x", "y", "w", "h", "fill", "stroke", "scale", "rotation", "opacity", "origin", "pivot"],
     # Feature 012: lines and arrows are paths, with the same rows; a pinned end adds its own.
     "line": [
-        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end", "start_gap",
-        "scale", "rotation", "opacity", "pivot",
+        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end",
+        "scale", "rotation", "opacity", "origin", "pivot",
     ],
     # Feature 015: text and code show their whole style.
-    "text": ["x", "y", "font", "size", "weight", "italic", "color", "scale", "rotation", "opacity", "pivot"],
+    "text": ["x", "y", "font", "size", "weight", "italic", "color", "scale", "rotation", "opacity", "origin", "pivot"],
     "code": [
         "x", "y", "font", "size", "weight", "italic", "color", "theme", "language",
-        "scale", "rotation", "opacity", "pivot",
+        "scale", "rotation", "opacity", "origin", "pivot",
     ],
     "path": [
-        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end", "start_gap",
-        "scale", "rotation", "opacity", "pivot",
+        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end",
+        "scale", "rotation", "opacity", "origin", "pivot",
     ],
     "arrow": [
-        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end", "start_gap", "end_gap",
-        "scale", "rotation", "opacity", "pivot",
+        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end",
+        "scale", "rotation", "opacity", "origin", "pivot",
     ],
-    "group": ["x", "y", "scale", "rotation", "opacity", "pivot"],
+    "group": ["x", "y", "scale", "rotation", "opacity", "origin", "pivot"],
 }
 
 MAKE = {
@@ -54,18 +54,10 @@ def test_optional_rows_and_units(console):
     console.ok("r = Rect(x=10, y=10); e = Ellipse(x=300, y=10); e.fill = None")
     rect = rows(console.view("rect1"))
     assert rect["stroke"]["optional"] and rect["stroke"]["value"]["type"] == "off"
-    assert rect["w"]["units"] == ["px", "fill", "relative"]
+    assert rect["w"]["units"] == []
     assert rect["fill"]["optional"] is True
     ellipse = rows(console.view("ellipse1"))
     assert ellipse["fill"]["optional"] and ellipse["fill"]["value"]["type"] == "off"
-
-
-def test_a_relative_size_shows_its_form_and_pixels(console):
-    console.ok("g = Group(Rect(w=rel(0.5), h=rel(1, -40)), w=600, h=300, x=0, y=0)")
-    view = rows(console.view("rect1"))
-    assert view["w"]["value"] == {"type": "length", "px": 300, "rel": [0.5, 0], "fill": False}
-    assert view["h"]["value"]["rel"] == [1, -40]
-    assert view["h"]["hint"] == "= 260 px"
 
 
 def test_values_are_what_the_console_reads(console):
@@ -110,51 +102,6 @@ def test_keyframe_states_and_counts(console):
 # ---- relations (User Story 3) -----------------------------------------------------------------
 
 
-def test_a_related_position_shows_its_expression(console):
-    console.ok("box = Rect(x=100, y=100); label = Text('Hi'); label.left = box.right + (10, 0)")
-    view = console.view("text1")["single"]
-    assert view["position"]["mode"] == "relation"
-    relation = view["position"]["relation"]
-    assert relation["expression"] == "rect1.right + (10, 0)"
-    assert (relation["own_anchor"], relation["reference"], relation["anchor"]) == ("left", "rect1", "right")
-    assert relation["offset"] == [10, 0]
-    assert "start" not in relation["allowed_anchors"]
-    assert rows({"single": view})["x"]["state"] == "relation"
-    # The expression is the console's own: running it puts the label in the same place.
-    console.ok(f"label.left = {relation['expression']}")
-    assert console.view("text1")["single"]["position"]["relation"]["expression"] == relation["expression"]
-
-
-def test_references_to_parts_and_the_slide(console):
-    console.ok('c = Code("x = 1\\nreturn «ret:x»", "python", x=100, y=100)')
-    console.ok("a = Text('A'); a.left = c.tag('ret').right")
-    console.ok("b = Text('B'); b.top = c.line(2).bottom")
-    console.ok("s = Text('S'); s.center = slide.center")
-    assert console.view("text1")["single"]["position"]["relation"]["reference"] == "code1 › «ret»"
-    assert console.view("text1")["single"]["position"]["relation"]["expression"] == 'code1.tag("ret").right'
-    assert console.view("text2")["single"]["position"]["relation"]["reference"] == "code1 › line 2"
-    assert console.view("text3")["single"]["position"]["relation"]["reference"] == "slide"
-
-
-def test_an_arrow_reference_allows_its_ends_and_attached_ends_are_relations(console):
-    console.ok("box = Rect(x=500, y=500); a = Arrow((100, 100), box.left)")
-    console.ok("t = Text('T'); t.left = a.end + (5, 0)")
-    view = console.view("text1")["single"]
-    assert {"start", "end"} <= set(view["position"]["relation"]["allowed_anchors"])
-    arrow = console.view("path1")["single"]
-    assert arrow["position"]["end_relation"]["expression"] == "rect1.left"
-    assert rows({"single": arrow})["end"]["state"] == "relation"
-
-
-def test_a_reference_outside_its_lifetime_is_shown_as_holding(console):
-    console.ok("box = Rect(x=100, y=100); label = Text('Hi'); label.left = box.right")
-    console.ok("cue(); box.dies = 1")
-    console.ok("playhead.go(2, 0)")
-    view = console.view("text1")["single"]
-    assert view["position"]["relation"]["error"] == {"type": "dead_reference"}
-    assert rows({"single": view})["x"]["state"] == "error_dead_ref"
-
-
 # ---- lifetime (User Story 4) ------------------------------------------------------------------
 
 
@@ -191,7 +138,7 @@ def test_shared_rows_mixed_values_and_strip_reasons(console):
     assert shared["fill"]["value"]["type"] == "color"
     assert view["strip"] == {"align": None, "distribute": "select at least 3 elements", "center": None}
     view = console.view("rect1", "rect2", "text1")["multi"]
-    assert {r["member"] for r in view["rows"]} == {"scale", "rotation", "opacity"}
+    assert {r["member"] for r in view["rows"]} == {"scale", "rotation", "opacity", "origin"}
     assert view["strip"]["distribute"] is None
     assert view["kinds"] == [{"kind": "rect", "count": 2}, {"kind": "text", "count": 1}]
 
@@ -276,7 +223,7 @@ TABS = {
     "code": ["text", "position", "style", "lifetime"],
     "path": ["position", "style", "lifetime"],
     "arrow": ["position", "style", "lifetime"],
-    "group": ["position", "layout", "lifetime"],
+    "group": ["position", "layout", "variables", "lifetime"],
 }
 
 
@@ -298,7 +245,7 @@ def test_rows_go_to_their_tabs(console):
     assert rows_of["x"] == rows_of["scale"] == "position"
     console.ok("a = Arrow((900, 100), (1100, 300))")
     arrow = {r["member"]: r["tab"] for r in console.view("path1")["single"]["rows"]}
-    assert arrow["end_head"] == arrow["stroke"] == arrow["start_gap"] == "style"
+    assert arrow["end_head"] == arrow["stroke"] == "style"
     assert arrow["end"] == "position"
 
 

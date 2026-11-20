@@ -62,14 +62,22 @@ pub fn rect(id: u64, x: f64, y: f64, width: f64, height: f64, style: RectStyle) 
     }
 }
 
-pub fn image(id: u64, x: f64, y: f64, width: f64, height: f64, path: &str) -> Node {
+pub fn image(
+    id: u64,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    path: &str,
+    keep_aspect: bool,
+) -> Node {
     Node {
         id,
         kind: NodeKind::Image {
             node_box: node_box(x, y, width, height),
             alpha: 1.0,
             path: Arc::new(path.to_string()),
-            keep_aspect: false,
+            keep_aspect,
             layers: Vec::new(),
             hidden_layers: Vec::new(),
             all_svg_layers: Arc::new(Vec::new()),

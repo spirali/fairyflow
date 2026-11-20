@@ -1,6 +1,6 @@
 //! The evaluator's geometry, measured with a fake `Measurer`.
 
-use ff2_core::eval::Measurer;
+use ff2_core::eval::{Measurer, fit_rect};
 use ff2_core::{
     Anchor, Bounds, Code, Color, Coord, Diagnostic, Document, Element, ElementId, ElementKind,
     Ellipse, Group, Image, Op, OpError, Path, Placement, Ratio, Rect, Scene, SceneId, Settings,
@@ -48,6 +48,26 @@ impl Measurer for Fake {
 
 fn px(value: i32) -> Coord {
     Coord::from_pixels(value)
+}
+
+#[test]
+fn fit_rect_places_the_image_inside_the_box() {
+    assert_eq!(
+        fit_rect(100.0, 300.0, 400.0, 200.0, false),
+        (0.0, 125.0, 100.0, 50.0)
+    );
+    assert_eq!(
+        fit_rect(100.0, 300.0, 400.0, 200.0, true),
+        (0.0, 0.0, 100.0, 300.0)
+    );
+    assert_eq!(
+        fit_rect(200.0, 100.0, 40.0, 20.0, false),
+        (0.0, 0.0, 200.0, 100.0)
+    );
+    assert_eq!(
+        fit_rect(100.0, 300.0, 0.0, 0.0, false),
+        (0.0, 0.0, 100.0, 300.0)
+    );
 }
 
 fn rect_id(n: u64) -> ElementId {
@@ -602,6 +622,44 @@ fn an_image_without_pixels_at_hand_is_hit_everywhere_inside() {
         missing.hit_test(40.0, 40.0, &Fake).is_some(),
         "the placeholder stays clickable"
     );
+}
+
+fn stretched(element: Element) -> Element {
+    let ElementKind::Image(img) = element.kind().clone() else {
+        panic!("not an image");
+    };
+    Element::new(
+        element.id().clone(),
+        element.placement().clone(),
+        ElementKind::Image(img.with_stretch(true)),
+    )
+}
+
+#[test]
+fn a_fitted_image_keeps_its_bands_and_its_pixels_under_the_drawn_area() {
+    // half.png is 64×48 and painted on its left half. In a 100×300 box it is drawn 100×75,
+    // centered vertically (y from 112.5 to 187.5).
+    let fitted = resolve(vec![image(1, "half.png", at(0, 0), Some((100, 300)))]);
+    let id = ElementId::new("img", 1);
+    // The top band belongs to the element.
+    assert_eq!(fitted.hit_test(20.0, 20.0, &Fake), Some(&id));
+    assert_eq!(fitted.hit_test(80.0, 20.0, &Fake), Some(&id));
+    // Over the drawn image, only the painted left half hits.
+    assert_eq!(fitted.hit_test(20.0, 150.0, &Fake), Some(&id));
+    assert_eq!(fitted.hit_test(80.0, 150.0, &Fake), None);
+    // Stretched, the image fills the box, so the right side is clear at every height.
+    let filled = resolve(vec![stretched(image(
+        1,
+        "half.png",
+        at(0, 0),
+        Some((100, 300)),
+    ))]);
+    assert_eq!(filled.hit_test(20.0, 20.0, &Fake), Some(&id));
+    assert_eq!(filled.hit_test(80.0, 20.0, &Fake), None);
+    assert_eq!(filled.hit_test(80.0, 150.0, &Fake), None);
+    // The box is the full w×h either way.
+    let (a, b) = (fitted.elements.first(), filled.elements.first());
+    assert_eq!(a.map(|e| e.local_bounds), b.map(|e| e.local_bounds));
 }
 
 fn fraction(x: f64, y: f64) -> Anchor {

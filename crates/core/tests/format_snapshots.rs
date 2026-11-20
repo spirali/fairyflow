@@ -160,6 +160,13 @@ fn every_kind() -> Vec<Element> {
             ElementKind::Image(Image::new("assets/photo.png", Some(px(640)), None)),
         ),
         Element::new(
+            ElementId::new("img", 2),
+            at(0, 0),
+            ElementKind::Image(
+                Image::new("assets/photo.png", Some(px(640)), Some(px(100))).with_stretch(true),
+            ),
+        ),
+        Element::new(
             ElementId::new("group", 1),
             at(0, 0),
             ElementKind::Group(Group::default()),

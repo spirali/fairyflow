@@ -238,11 +238,11 @@ fn ellipses_and_lines() {
     );
 }
 
-fn image(n: u64, x: i32, y: i32, path: &str, w: i32, h: i32) -> Element {
+fn image(n: u64, x: i32, y: i32, path: &str, w: i32, h: i32, stretch: bool) -> Element {
     Element::new(
         ElementId::new("img", n),
         at(x, y),
-        ElementKind::Image(Image::new(path, Some(px(w)), Some(px(h)))),
+        ElementKind::Image(Image::new(path, Some(px(w)), Some(px(h))).with_stretch(stretch)),
     )
 }
 
@@ -254,10 +254,11 @@ fn images_of_every_format_and_a_placeholder() {
     context.set_project_root(root);
     let settings = text_settings();
     let scene = scene_of(vec![
-        image(1, 80, 80, "gradient.png", 400, 300),
-        image(2, 560, 80, "shape.svg", 400, 200),
-        image(3, 1040, 80, "drawing.kra", 400, 300),
-        image(4, 80, 560, "missing.png", 400, 300),
+        // Stretched: its area must stay pixel-identical to the golden before feature 020.
+        image(1, 80, 80, "gradient.png", 400, 300, true),
+        image(2, 560, 80, "shape.svg", 400, 200, false),
+        image(3, 1040, 80, "drawing.kra", 400, 300, false),
+        image(4, 80, 560, "missing.png", 400, 300, false),
     ]);
     let resolved = evaluate(&scene, &settings, 0, 0.0, &context);
     assert_golden("images", &render(&context, &resolved, &settings, 960, None));

@@ -291,6 +291,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Element.markup=": [("words.markup = {bad}", None, TEXT)],
     "Element.color=": [("words.color = {bad}", None, OPTIONAL_COLOR)],
     "Element.path=": [("box.path = {bad}", None, ['"a.png"'])],
+    "Element.stretch=": [("box.stretch = {bad}", None, ["True"])],
     "Element.w=": [("box.w = {bad}", None, POSITIVE), ("team.w = {bad}", None, ['"abc"', "True", "-5", "0"])],
     "Element.h=": [("box.h = {bad}", None, POSITIVE), ("team.h = {bad}", None, ['"abc"', "True", "-5", "0"])],
     "Element.padding=": [("team.padding = {bad}", None, NON_NEGATIVE), ("box.padding = {bad}", None, ["4"])],
@@ -504,7 +505,7 @@ NO_ARGUMENTS = {
     "NodeList.__iter__()", "NodeList.__len__()",
     "undo()", "redo()", "reload_prologue()",
     "Element.copy()", "Element.cut()", "Element.send_forward()", "Element.send_backward()",
-    "Element.send_to_front()", "Element.send_to_back()",
+    "Element.send_to_front()", "Element.send_to_back()", "Element.expand()", "Collection.expand()",
     "Collection.copy()", "Collection.cut()", "Collection.send_forward()",
     "Collection.send_backward()", "Collection.send_to_front()", "Collection.send_to_back()",
 }

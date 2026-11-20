@@ -562,6 +562,16 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
                 }
                 rows.push(size_row);
             }
+            let mut stretch = row(
+                "stretch",
+                "stretch",
+                "appearance",
+                RowValue::Bool {
+                    value: image.stretch(),
+                },
+            );
+            stretch.section = "size".into();
+            rows.push(stretch);
         }
         ElementKind::Text(text) => {
             rows.extend(style_rows(ctx, element, &text.style()));
@@ -718,7 +728,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
 fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
     match (member, kind) {
         ("language", _) => PanelTab::Text,
-        ("path", ElementKind::Image(_)) => PanelTab::Image,
+        ("path" | "stretch", ElementKind::Image(_)) => PanelTab::Image,
         (
             "fill" | "stroke" | "corner_radius" | "closed" | "start_head" | "end_head"
             | "start_gap" | "end_gap" | "font" | "color" | "theme" | "weight" | "italic",

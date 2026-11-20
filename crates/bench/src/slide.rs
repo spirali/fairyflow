@@ -50,6 +50,7 @@ pub fn slide(context: &RenderContext, frame: u32) -> Scene {
         SLIDE_WIDTH,
         SLIDE_HEIGHT,
         background.to_str().expect("fixture path is UTF-8"),
+        false,
     )];
     for i in 0..200u32 {
         let (column, row) = (f64::from(i % 20), f64::from(i / 20));

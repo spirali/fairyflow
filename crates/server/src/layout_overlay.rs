@@ -184,6 +184,37 @@ fn collect_placeholders(
     }
 }
 
+/// A plain click inside the parent of a selected child reaches that parent's child, one level at
+/// a time (feature 020, US2). `leaf` is the innermost element under the pointer; the result is
+/// the direct child of the shared parent that holds it, or `None` when the usual rules apply:
+/// the click is inside the selection, on the parent's own area, or outside the parent.
+pub(crate) fn sibling_target(
+    scene: &Scene,
+    selection: &[ElementId],
+    leaf: &ElementId,
+) -> Option<ElementId> {
+    if selection.iter().any(|s| scene.is_within(leaf, s)) {
+        return None;
+    }
+    for selected in selection {
+        let Some((Some(parent), _)) = scene.locate(selected) else {
+            continue;
+        };
+        if leaf == parent.id() || !scene.is_within(leaf, parent.id()) {
+            continue;
+        }
+        let mut current = leaf.clone();
+        loop {
+            match scene.locate(&current) {
+                Some((Some(p), _)) if p.id() == parent.id() => return Some(current),
+                Some((Some(p), _)) => current = p.id().clone(),
+                _ => break,
+            }
+        }
+    }
+    None
+}
+
 /// What a click at a point reaches: an empty run's placeholder first (topmost last in tree
 /// order), then whatever the slide shows there. `leaf` asks for the innermost element, as a
 /// double-click does; otherwise the top-level one, as a click does.
@@ -231,5 +262,73 @@ impl Session {
             leaf,
             &*self.context,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ff2_core::model::{Group, Rect};
+    use ff2_core::{Color, Coord, Element, Placement, SceneId};
+
+    fn rect(n: u64) -> Element {
+        Element::new(
+            ElementId::new("rect", n),
+            Placement::at(Coord::ZERO, Coord::ZERO),
+            ElementKind::Rect(Rect::new(
+                (Coord::from_pixels(10), Coord::from_pixels(10)),
+                Color::parse("#fff").unwrap(),
+                None,
+                Coord::ZERO,
+            )),
+        )
+    }
+
+    fn group(n: u64, children: Vec<Element>) -> Element {
+        Element::new(
+            ElementId::new("group", n),
+            Placement::at(Coord::ZERO, Coord::ZERO),
+            ElementKind::Group(Group::default()),
+        )
+        .with_children(children)
+    }
+
+    fn id(prefix: &str, n: u64) -> ElementId {
+        ElementId::new(prefix, n)
+    }
+
+    /// group1 { rect1 (A), group2 (B) { rect2 (T) } }, and a top-level rect3 (R).
+    fn scene() -> Scene {
+        let parent = group(1, vec![rect(1), group(2, vec![rect(2)])]);
+        Scene::new(
+            SceneId::parse("abc").unwrap(),
+            "demo".into(),
+            vec![parent, rect(3)],
+        )
+    }
+
+    fn target(selection: &[ElementId], leaf: ElementId) -> Option<ElementId> {
+        sibling_target(&scene(), selection, &leaf)
+    }
+
+    #[test]
+    fn a_click_in_a_sibling_selects_the_direct_child() {
+        let a = id("rect", 1);
+        assert_eq!(target(std::slice::from_ref(&a), id("group", 2)), Some(id("group", 2)));
+        assert_eq!(target(&[a], id("rect", 2)), Some(id("group", 2)));
+    }
+
+    #[test]
+    fn other_clicks_follow_the_usual_rules() {
+        let (a, b) = (id("rect", 1), id("group", 2));
+        assert_eq!(target(std::slice::from_ref(&a), a.clone()), None);
+        assert_eq!(target(&[a.clone(), b.clone()], b.clone()), None);
+        assert_eq!(target(&[a.clone(), b.clone()], id("rect", 2)), None);
+        assert_eq!(target(std::slice::from_ref(&a), id("group", 1)), None);
+        assert_eq!(target(&[a], id("rect", 3)), None);
+        assert_eq!(target(&[id("rect", 3)], b), None);
+        assert_eq!(target(&[], id("group", 2)), None);
+        // A grandchild's siblings are not the child's.
+        assert_eq!(target(&[id("rect", 2)], id("rect", 1)), None);
     }
 }

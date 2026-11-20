@@ -405,6 +405,10 @@ pub enum LayoutAction {
     Group {
         ids: Vec<String>,
     },
+    /// `expand()`: each element fills its parent.
+    Expand {
+        ids: Vec<String>,
+    },
     /// An empty column or row, centered on the slide: `column` or `row`.
     InsertRun {
         direction: String,

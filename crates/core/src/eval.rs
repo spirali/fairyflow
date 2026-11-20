@@ -335,6 +335,24 @@ pub struct TextMetrics {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// Where an image is drawn inside a box at the origin: `(x, y, w, h)`. Unless `stretch`, the
+/// image is as large as fits and centered. Must match the `keep_aspect` placement in
+/// `render_image` (ff2-raster).
+pub fn fit_rect(
+    box_w: f64,
+    box_h: f64,
+    natural_w: f64,
+    natural_h: f64,
+    stretch: bool,
+) -> (f64, f64, f64, f64) {
+    if stretch || natural_w <= 0.0 || natural_h <= 0.0 {
+        return (0.0, 0.0, box_w, box_h);
+    }
+    let s = (box_w / natural_w).min(box_h / natural_h);
+    let (w, h) = (natural_w * s, natural_h * s);
+    ((box_w - w) / 2.0, (box_h - h) / 2.0, w, h)
+}
+
 /// What evaluation needs to know about fonts and files.
 pub trait Measurer {
     /// Lays out a text with its own style; `settings` resolves project colors.
@@ -384,6 +402,7 @@ pub enum ResolvedKind {
     Image {
         path: String,
         found: bool,
+        stretch: bool,
     },
     Group,
     Path {
@@ -518,9 +537,23 @@ impl ResolvedElement {
             return false;
         }
         // Clicks pass through the transparent parts of an image (FR-010a).
-        if let ResolvedKind::Image { path, found: true } = &self.kind {
+        if let ResolvedKind::Image {
+            path,
+            found: true,
+            stretch,
+        } = &self.kind
+        {
             let b = &self.local_bounds;
-            let (u, v) = ((lx - b.x) / b.w, (ly - b.y) / b.h);
+            let (dx, dy, dw, dh) = match measurer.image_size(path) {
+                Ok((nw, nh)) => fit_rect(b.w, b.h, nw, nh, *stretch),
+                Err(_) => (0.0, 0.0, b.w, b.h),
+            };
+            let (px, py) = (lx - b.x, ly - b.y);
+            // The bands around a fitted image belong to the element.
+            if px < dx || py < dy || px > dx + dw || py > dy + dh {
+                return true;
+            }
+            let (u, v) = ((px - dx) / dw, (py - dy) / dh);
             return measurer.image_opaque_at(path, u, v).unwrap_or(true);
         }
         if matches!(self.kind, ResolvedKind::Ellipse { .. }) {
@@ -1678,6 +1711,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             ElementKind::Image(image) => ResolvedKind::Image {
                 path: image.path().to_string(),
                 found: self.image_size(node, image).2.is_none(),
+                stretch: image.stretch(),
             },
             ElementKind::Group(_) => ResolvedKind::Group,
             ElementKind::Path(path) => {

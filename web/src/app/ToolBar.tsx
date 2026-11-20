@@ -44,6 +44,7 @@ const LAYOUT_TIPS: Record<string, string> = {
   "insert.group": "Group (wraps the selection)",
   "insert.column": "Column (wraps the selection, or adds an empty column)",
   "insert.row": "Row (wraps the selection, or adds an empty row)",
+  "element.expand": "Expand (fills the parent, at its top left corner)",
 };
 
 /** Group, Column and Row: wrap the selection, or add an empty run (feature 018). */

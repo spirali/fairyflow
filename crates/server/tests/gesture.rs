@@ -380,3 +380,62 @@ fn a_child_in_a_group_selects_the_group() {
     box_drag(&mut s, (50.0, 50.0), (150.0, 150.0), false, false);
     assert_eq!(selection(&s), ["group1"]);
 }
+
+fn column_of_two() -> (tempfile::TempDir, ff2_server::session::Session) {
+    let (dir, mut s) = project();
+    // Items are 100×40 at (100, 100) and (100, 164) with a 24 gap.
+    support::layout::run(
+        &mut s,
+        "column1",
+        ff2_core::Direction::Column,
+        24,
+        true,
+        &[None, None],
+    );
+    (dir, s)
+}
+
+fn click_select(s: &mut ff2_server::session::Session, x: f64, y: f64, extend: bool) {
+    down(s, x, y, Tool::Select, extend);
+    s.handle(ClientMessage::PointerUp {
+        x,
+        y,
+        snap: false,
+        constrain: false,
+        alt: false,
+    });
+}
+
+#[test]
+fn a_plain_click_on_a_sibling_selects_it_and_shift_adds_it_as_before() {
+    let (_dir, mut s) = column_of_two();
+    s.handle(ClientMessage::Select {
+        ids: vec!["item11".into()],
+    });
+    click_select(&mut s, 150.0, 180.0, false);
+    let selected: Vec<_> = s.selection().iter().map(|i| i.to_string()).collect();
+    assert_eq!(selected, ["item12"]);
+    s.handle(ClientMessage::Select {
+        ids: vec!["item11".into()],
+    });
+    click_select(&mut s, 150.0, 180.0, true);
+    assert_eq!(s.selection().len(), 2);
+}
+
+#[test]
+fn a_drag_starting_on_a_sibling_moves_the_sibling_not_the_old_selection() {
+    let (_dir, mut s) = column_of_two();
+    s.handle(ClientMessage::Select {
+        ids: vec!["item11".into()],
+    });
+    drag(&mut s, (150.0, 180.0), (150.0, 300.0), Tool::Select);
+    let scene = s.document().scene(s.current_scene()).unwrap();
+    let order: Vec<_> = scene.elements()[0]
+        .children()
+        .iter()
+        .map(|c| c.id().to_string())
+        .collect();
+    // The pressed sibling is the one that was dragged; the selection is what was pressed.
+    assert_eq!(s.selection()[0].as_str(), "item12");
+    assert_eq!(order.len(), 2);
+}

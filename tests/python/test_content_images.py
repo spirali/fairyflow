@@ -72,3 +72,32 @@ def test_typing_image_previews_nothing(console):
     console.send(type="console_preview", text='Image("x.png")')
     assert console.wait_for("console_preview")["bounds"] == []
     assert console.state["tree"] == []
+
+
+def test_an_image_keeps_its_proportions_unless_stretched(console, editor):
+    console.ok(f'p = Image("{place(editor, "gradient.png")}", w=100, h=300)')
+    assert console.value("p.stretch") == "False"
+    console.ok("p.stretch = True")
+    assert console.value("p.stretch") == "True"
+    wait_saved()
+    assert read_scene(editor.project, "scene-1")["elements"][0]["stretch"] is True
+    console.ok("p.stretch = False")
+    assert console.value("p.stretch") == "False"
+    wait_saved()
+    assert "stretch" not in read_scene(editor.project, "scene-1")["elements"][0]
+
+
+def test_stretch_takes_a_bool_and_only_on_images(console, editor):
+    console.ok(f'p = Image("{place(editor, "gradient.png")}", w=100, h=300)')
+    assert errors(console.run('p.stretch = "yes"'))
+    assert console.value("p.stretch") == "False"
+    console.ok("r = Rect(w=10, h=10)")
+    assert errors(console.run("r.stretch"))
+
+
+def test_stretch_is_one_undo_step_and_assigning_the_same_value_is_none(console, editor):
+    console.ok(f'p = Image("{place(editor, "gradient.png")}", w=100, h=300)')
+    console.ok("p.stretch = True")
+    console.ok("p.stretch = True")
+    console.ok("undo()")
+    assert console.value("p.stretch") == "False"

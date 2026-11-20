@@ -271,6 +271,14 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
             Coord::ZERO,
         ))),
         Just(ElementKind::Image(Image::new("a.png", None, None))),
+        any::<bool>().prop_map(|stretch| ElementKind::Image(
+            Image::new(
+                "a.png",
+                Some(Coord::from_pixels(40)),
+                Some(Coord::from_pixels(30))
+            )
+            .with_stretch(stretch)
+        )),
         Just(group_kind()),
         Just(column_kind()),
         any_group(),

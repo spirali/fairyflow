@@ -46,3 +46,28 @@ test("selecting with a click can be changed from code", async ({ page }) => {
   await expect(await value(page, "rect1.y")).toHaveText("10");
   await expect(await value(page, "rect2.y")).toHaveText("200");
 });
+
+test("a click on a sibling of the selected child selects it, not the column", async ({ page }) => {
+  const editor = await launch(tempProject());
+  await open(page, editor);
+  await run(page, 'Column(Text("one"), Text("two"), x=100, y=200, gap=40)');
+  await run(page, 'scene.pick("text1").select()');
+  await expect(elementRow(page, "text1")).toHaveAttribute("data-selected", "true");
+  // The second text sits below the first inside the column.
+  await run(page, "print(text2.y)");
+  const y = Number((await log(page).locator('[data-kind="output"]').last().textContent()) ?? "0");
+  await click(page, 120, y + 10);
+  await expect(elementRow(page, "text2")).toHaveAttribute("data-selected", "true");
+  await expect(elementRow(page, "column1")).not.toHaveAttribute("data-selected", "true");
+});
+
+test("the Expand button makes the selected rectangle fill the slide", async ({ page }) => {
+  await start(page);
+  const button = page.getByTestId("layout-button-expand");
+  await expect(button).toBeDisabled();
+  await run(page, 'scene.pick("rect1").select()');
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(await value(page, "(rect1.x, rect1.w, rect1.h)")).toHaveText("(0, 1920, 1080)");
+  await expect(log(page)).toContainText('scene.pick("rect1").expand()');
+});

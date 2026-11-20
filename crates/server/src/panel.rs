@@ -369,7 +369,7 @@ fn set_command(
             EditValue::Text(text) if !text.trim().is_empty() => quoted(text.trim()),
             _ => return Err(wrong(m, "a name")),
         },
-        "closed" | "reserve" | "italic" => match value {
+        "closed" | "reserve" | "italic" | "stretch" => match value {
             EditValue::Bool(true) => "True".to_string(),
             EditValue::Bool(false) => "False".to_string(),
             _ => return Err(wrong(member, "on or off")),

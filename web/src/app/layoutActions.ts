@@ -1,4 +1,4 @@
-import { ColumnsIcon, GridFourIcon, RowsIcon, SelectionIcon, StackIcon } from "@phosphor-icons/react";
+import { ArrowsOutIcon, ColumnsIcon, GridFourIcon, RowsIcon, SelectionIcon, StackIcon } from "@phosphor-icons/react";
 import { canArrange, canStagger, openGrid, openStagger } from "../canvas/popovers";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
@@ -49,7 +49,19 @@ function commitEditor(): void {
 }
 
 /** The Group, Column and Row toolbar buttons (feature 018). */
-export const LAYOUT_BUTTONS = ["insert.group", "insert.column", "insert.row"] as const;
+export const LAYOUT_BUTTONS = ["insert.group", "insert.column", "insert.row", "element.expand"] as const;
+
+/** The kinds whose size can be set, so that they can expand. */
+const EXPANDABLE = new Set(["rect", "ellipse", "image", "group", "row", "column"]);
+
+function rowOf(tree: TreeRow[], id: string): TreeRow | undefined {
+  for (const row of tree) {
+    if (row.id === id) return row;
+    const found = rowOf(row.children, id);
+    if (found) return found;
+  }
+  return undefined;
+}
 
 /** Group, Wrap in column and Wrap in row, for the palette and the Ctrl+G menu (R-14). */
 export function registerLayoutActions(getState: () => EditorState): void {
@@ -68,6 +80,24 @@ export function registerLayoutActions(getState: () => EditorState): void {
     run: () => {
       commitEditor();
       layoutAction({ type: "group", ids: getState().selection });
+    },
+  });
+  register({
+    id: "element.expand",
+    consoleName: "expand()",
+    label: "Expand",
+    icon: ArrowsOutIcon,
+    enabled: (state) => {
+      if (state.selection.length === 0) return "Select one or more elements.";
+      const rows = state.selection.map((id) => rowOf(state.tree, id));
+      if (rows.some((row) => !row || !EXPANDABLE.has(row.kind))) {
+        return "Only rectangles, ellipses, images and groups can expand.";
+      }
+      return true;
+    },
+    run: () => {
+      commitEditor();
+      layoutAction({ type: "expand", ids: getState().selection });
     },
   });
   for (const [id, label, direction, icon] of [

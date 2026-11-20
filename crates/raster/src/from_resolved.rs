@@ -449,8 +449,12 @@ impl Builder<'_> {
                     self.text_node(id, element, (origin_x, origin_y), prepared.lines.clone())
                 })
             }
-            ResolvedKind::Image { path, found } => Some(if *found {
-                build::image(id, origin_x, origin_y, size.w, size.h, path)
+            ResolvedKind::Image {
+                path,
+                found,
+                stretch,
+            } => Some(if *found {
+                build::image(id, origin_x, origin_y, size.w, size.h, path, !*stretch)
             } else {
                 placeholder(id, element, (origin_x, origin_y))
             }),

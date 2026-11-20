@@ -78,6 +78,17 @@ expression: text
       "w": 640
     },
     {
+      "id": "img2",
+      "name": "img2",
+      "kind": "image",
+      "x": 0,
+      "y": 0,
+      "path": "assets/photo.png",
+      "w": 640,
+      "h": 100,
+      "stretch": true
+    },
+    {
       "id": "group1",
       "name": "group1",
       "kind": "group",

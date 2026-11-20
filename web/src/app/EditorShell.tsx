@@ -99,9 +99,13 @@ function Edge({ id, vertical = false }: { id: string; vertical?: boolean }) {
   );
 }
 
-/** The editor's panels, resized by dragging the edges between them (feature 015, FR-035). */
+/**
+ * The editor's panels, resized by dragging the edges between them (feature 015, FR-035). The
+ * Scenes list and Elements tree share a vertical split too (feature 020).
+ */
 function ResizableLayout() {
   const main = useSavedLayout("ff2-main");
+  const side = useSavedLayout("ff2-side");
   const center = useSavedLayout("ff2-center");
   const top = useSavedLayout("ff2-top");
   const bottom = useSavedLayout("ff2-bottom");
@@ -109,8 +113,15 @@ function ResizableLayout() {
     <Group id="ff2-main" orientation="horizontal" className="min-h-0" {...main}>
       <Panel id="pane-side" defaultSize={279} minSize={180} maxSize={480} groupResizeBehavior="preserve-pixel-size">
         <aside className="flex h-full min-h-0 flex-col bg-surface">
-          <SceneList />
-          <ElementTree />
+          <Group id="ff2-side" orientation="vertical" {...side}>
+            <Panel id="pane-scenes" defaultSize={210} minSize={96} groupResizeBehavior="preserve-pixel-size" className="grid min-h-0">
+              <SceneList />
+            </Panel>
+            <Edge id="scenes" vertical />
+            <Panel id="pane-elements" minSize={120} className="grid min-h-0">
+              <ElementTree />
+            </Panel>
+          </Group>
         </aside>
       </Panel>
       <Edge id="side" />

@@ -121,6 +121,14 @@ pub fn command(
             let names: Vec<String> = ids.iter().map(ToString::to_string).collect();
             Ok(format!("Group({})", names.join(", ")))
         }
+        LayoutAction::Expand { ids } => {
+            let ids = parse_ids(ids)?;
+            known(scene, &ids)?;
+            if ids.is_empty() {
+                return Err("Select one or more elements.".to_string());
+            }
+            Ok(format!("{}.expand()", collection(&ids)))
+        }
         LayoutAction::InsertRun { direction } => match direction.as_str() {
             "column" => Ok("Column()".to_string()),
             "row" => Ok("Row()".to_string()),

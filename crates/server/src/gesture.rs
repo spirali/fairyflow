@@ -540,8 +540,20 @@ impl Session {
                         .iter()
                         .any(|selected| scene.is_within(&pressed, selected))
                 };
+                let sibling = (!extend && !inside_selection)
+                    .then(|| {
+                        let scene = self
+                            .document
+                            .scene(&self.current_scene)
+                            .expect("the current scene exists");
+                        crate::layout_overlay::sibling_target(scene, &self.selection, &pressed)
+                    })
+                    .flatten();
                 let selected = inside_selection || self.selection.contains(&id);
-                if extend && selected {
+                if let Some(sibling) = sibling {
+                    // A plain click in a sibling of the selection selects it (feature 020).
+                    self.selection = vec![sibling];
+                } else if extend && selected {
                     // Removed on release, if the pointer did not move (feature 016, R-12).
                     deselect = Some(id);
                 } else if extend {

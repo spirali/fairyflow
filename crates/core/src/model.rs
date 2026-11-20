@@ -573,6 +573,10 @@ pub struct Image {
     pub(crate) w: Option<Coord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) h: Option<Coord>,
+    /// Fill the `w`×`h` box exactly, distorting the image. Stored only when `true`; `false`
+    /// keeps the proportions and draws the image as large as fits, centered.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) stretch: bool,
 }
 
 getters!(Image { w: Option<Coord>, h: Option<Coord> });
@@ -583,11 +587,22 @@ impl Image {
             path: path.into(),
             w,
             h,
+            stretch: false,
         }
     }
 
     pub fn path(&self) -> &str {
         &self.path
+    }
+
+    /// Whether the image fills its box exactly instead of keeping its proportions.
+    pub fn stretch(&self) -> bool {
+        self.stretch
+    }
+
+    pub fn with_stretch(mut self, stretch: bool) -> Image {
+        self.stretch = stretch;
+        self
     }
 
     fn validate(&self) -> Result<(), OpError> {

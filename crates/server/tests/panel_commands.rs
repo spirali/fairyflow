@@ -520,3 +520,31 @@ fn a_key_under_the_playhead_is_removed_by_its_moment() {
         "rect1.clear_key(\"x\", at=0, segment=1)"
     );
 }
+
+#[test]
+fn the_stretch_toggle_becomes_a_console_command() {
+    use ff2_core::{Coord, Element, ElementId, ElementKind, Image, Placement};
+    let (_dir, mut s) = setup();
+    let scene = s.current_scene().clone();
+    s.commit_for_tests(vec![Op::InsertElement {
+        scene,
+        parent: None,
+        index: 0,
+        element: Element::new(
+            ElementId::new("image", 1),
+            Placement::at(Coord::from_pixels(10), Coord::from_pixels(10)),
+            ElementKind::Image(Image::new(
+                "a.png",
+                Some(Coord::from_pixels(100)),
+                Some(Coord::from_pixels(300)),
+            )),
+        ),
+    }])
+    .unwrap();
+    assert_eq!(
+        command(&mut s, &["image1"], set("stretch", EditValue::Bool(true))),
+        Ok("image1.stretch = True".to_string())
+    );
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    assert!(command(&mut s, &["image1"], set("stretch", EditValue::Number(1.0))).is_err());
+}

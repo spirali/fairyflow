@@ -393,3 +393,22 @@ fn stagger_text_adds_fade_and_cues_only_when_checked() {
         "Select two or more elements."
     );
 }
+
+#[test]
+fn expand_becomes_the_console_command_on_the_selection() {
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    draw(&mut s, 400.0, 100.0);
+    s.take_outbound();
+    let text = command(
+        &mut s,
+        LayoutAction::Expand {
+            ids: ids(&["rect1", "rect2"]),
+        },
+    )
+    .unwrap();
+    assert_eq!(text, "scene.pick(\"rect1\", \"rect2\").expand()");
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    let none = command(&mut s, LayoutAction::Expand { ids: Vec::new() }).unwrap_err();
+    assert_eq!(none, "Select one or more elements.");
+}

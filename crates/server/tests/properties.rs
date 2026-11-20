@@ -455,3 +455,55 @@ fn double_clicking_a_rect_in_a_column_selects_it() {
     let view = latest_view(&mut s).expect("the selection changed");
     assert_eq!(view.single.unwrap().id, "rect1");
 }
+
+fn add_images(session: &mut Session, stretch: &[bool]) {
+    use ff2_core::{Coord, Element, ElementKind, Image, Placement};
+    let scene = session.current_scene().clone();
+    for (i, stretch) in stretch.iter().enumerate() {
+        session
+            .commit_for_tests(vec![Op::InsertElement {
+                scene: scene.clone(),
+                parent: None,
+                index: i,
+                element: Element::new(
+                    ElementId::new("image", i as u64 + 1),
+                    Placement::at(Coord::from_pixels(10), Coord::from_pixels(10)),
+                    ElementKind::Image(
+                        Image::new(
+                            "a.png",
+                            Some(Coord::from_pixels(100)),
+                            Some(Coord::from_pixels(300)),
+                        )
+                        .with_stretch(*stretch),
+                    ),
+                ),
+            }])
+            .unwrap();
+    }
+}
+
+#[test]
+fn an_image_has_a_stretch_row_after_its_size_and_two_images_can_differ() {
+    let (_dir, mut s) = setup();
+    add_images(&mut s, &[false, true]);
+    let view = select(&mut s, &["image1"]);
+    let all = members(&view);
+    let at = |m: &str| {
+        all.iter()
+            .position(|x| x == m)
+            .unwrap_or_else(|| panic!("{m} in {all:?}"))
+    };
+    assert!(at("path") < at("w") && at("w") < at("h") && at("h") < at("stretch"));
+    assert!(matches!(
+        row(&view, "stretch").value,
+        RowValue::Bool { value: false }
+    ));
+    let both = select(&mut s, &["image1", "image2"]);
+    let merged = both.multi.as_ref().unwrap();
+    let stretch = merged.rows.iter().find(|r| r.member == "stretch").unwrap();
+    assert!(
+        matches!(stretch.state, RowState::Mixed),
+        "{:?}",
+        stretch.state
+    );
+}

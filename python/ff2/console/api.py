@@ -1206,6 +1206,21 @@ class Element(_Boxed):
     italic = _style_field("italic", ("text", "code"), doc="Whether a text or code element is italic, `True` or `False`. Spans in a text's markup override it.", check=checks.boolean)
     color = _style_field("color", ("text", "code"), doc='The color of a text or code element, as a CSS color such as `"red"` or `"#f5c542"`. Spans in a\ntext\'s markup override it. In code, highlighting colors win: the color applies where the theme\ngives none, such as plain-text code.', check=checks.color)
     path = _field("path", ("image",), doc="An image's file, relative to the project folder or absolute. PNG, SVG and Krita files work.", check=checks.text)
+
+    @property
+    def stretch(self):
+        """Whether an image fills its `w`×`h` box exactly, distorting it (`True`), or keeps its proportions and is drawn as large as fits, centered (`False`, the default). Only matters when both `w` and `h` are set."""
+        return bool(self._data_of(("image",), "stretch").get("stretch", False))
+
+    @stretch.setter
+    @_labelled(_element_label("stretch", False))
+    def stretch(self, value):
+        current = bool(self._data_of(("image",), "stretch").get("stretch", False))
+        checks.boolean(f"{self._id}.stretch", None, value)
+        if value == current:
+            return
+        self._write(stretch=True if value else None)
+
     @property
     def direction(self):
         """A group's direction: `row` (left to right), `column` (top to bottom) or `None` for a group
@@ -1825,6 +1840,19 @@ class Element(_Boxed):
             ex, ey = self._ctx.doc.arrow_points(self._scene, self._id)[1]
             self.end = (ex + dx, ey + dy)
         self._ctx.touch(self._scene, self._id, "moved")
+
+    @_labelled(_element_label("expand", True))
+    def expand(self) -> None:
+        """Makes the element fill its parent: `w` and `h` become `"fill"` and it is placed at
+        `(0, 0)`, the parent's top left corner (the slide's, at the top level). For rectangles,
+        ellipses, images and groups; other elements take their size from their content.
+        """
+        kind = self._data()["kind"]
+        if kind not in ("rect", "ellipse", "image", "group"):
+            raise AttributeError(f"a {kind}'s size comes from its content, so it cannot expand")
+        self.w = "fill"
+        self.h = "fill"
+        self.place(0, 0)
 
     def select(self) -> None:
         """Selects this element on the canvas when the command finishes."""
@@ -2596,6 +2624,12 @@ class Collection:
     def send_to_front(self) -> None:
         """Moves each element to the end of its parent, keeping their order."""
         _reorder(self._ctx, self._elements, "front")
+
+    @_labelled("Collection.expand()")
+    def expand(self) -> None:
+        """Expands every element to fill its parent, as `Element.expand()` does."""
+        for element in self._elements:
+            element.expand()
 
     @_labelled("Collection.send_to_back()")
     def send_to_back(self) -> None:

@@ -16,8 +16,11 @@ Image("assets/bird.kra", x=1260, y=200, w=480)
 
 `path` is relative to the project folder, or absolute, so shared logos and diagrams can live
 outside the project. With neither `w` nor `h` an image keeps its own size; with one of them it keeps
-its aspect ratio; with both it is stretched. SVG files are drawn as a flat picture, and a Krita file
-shows its merged image.
+its aspect ratio; with both, the image keeps its proportions and is drawn as large as fits inside
+the box, centered. The box is still `w`×`h`, so the selection outline and clicks cover the empty
+bands. To fill the box exactly, distorting the image, set `stretch`:
+`photo = Image("assets/photo.png", x=160, y=600, w=300, h=300)` then `photo.stretch = True`.
+SVG files are drawn as a flat picture, and a Krita file shows its merged image.
 
 An image used in several scenes is loaded once.
 

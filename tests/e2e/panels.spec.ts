@@ -48,3 +48,34 @@ test("panels stay at their minimums when the window shrinks", async ({ page }) =
   await page.setViewportSize({ width: 900, height: 600 });
   await expect.poll(() => width(page, "properties-panel")).toBeGreaterThanOrEqual(219);
 });
+
+// Feature 020, US3: the Scenes list and the Elements tree share a resizable edge.
+const scenesHeight = async (page: Page) =>
+  (await page.locator('[data-docs-region="scenes"]').boundingBox())!.height;
+const elementsHeight = async (page: Page) =>
+  (await page.locator('[data-docs-region="tree"]').boundingBox())!.height;
+
+test("the scenes edge is resized, kept across reloads and reset by double-click", async ({ page }) => {
+  await start(page);
+  const before = await scenesHeight(page);
+  const elementsBefore = await elementsHeight(page);
+  await dragEdge(page, "scenes", 0, 120);
+  await expect.poll(() => scenesHeight(page)).toBeGreaterThan(before + 100);
+  expect(await elementsHeight(page)).toBeLessThan(elementsBefore - 100);
+  const resized = await scenesHeight(page);
+
+  await page.reload();
+  await expect(page.getByTestId("properties-panel")).toBeVisible();
+  await expect.poll(() => scenesHeight(page)).toBeCloseTo(resized, -1);
+
+  const edge = (await page.getByTestId("edge-scenes").boundingBox())!;
+  await page.mouse.dblclick(edge.x + edge.width / 2, edge.y + edge.height / 2);
+  await expect.poll(() => scenesHeight(page)).toBeCloseTo(before, -1);
+});
+
+test("the scenes and elements panels keep their minimum heights in a short window", async ({ page }) => {
+  await start(page);
+  await page.setViewportSize({ width: 1400, height: 500 });
+  await expect.poll(() => scenesHeight(page)).toBeGreaterThanOrEqual(95);
+  expect(await elementsHeight(page)).toBeGreaterThanOrEqual(119);
+});

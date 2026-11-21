@@ -12,7 +12,7 @@ use crate::model::{
     Anchor, Code, Direction, Element, ElementKind, Group, Part, Placement, Scene, Settings, Stroke,
     Text,
 };
-use crate::track::PropKey;
+use crate::track::{PropKey, Value};
 
 /// A stroke with its color resolved, as the renderer draws it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1012,6 +1012,8 @@ struct Resolver<'a, M: Measurer> {
     /// The functions expressions can call (feature 021).
     calls: &'a dyn Calls,
     moment: Moment,
+    /// Where the scene is in the presentation (feature 022).
+    place: Place,
     order: SegmentOrder<'a>,
     animated: Vec<Animated>,
     /// Lazily evaluated bound properties, one slot per (element, property).
@@ -1040,6 +1042,8 @@ struct Resolver<'a, M: Measurer> {
     arrows: Vec<Option<Arc<ArrowGeometry>>>,
     alive: Vec<bool>,
     size: Vec<Slot<Bounds>>,
+    /// A row's or column's extent across, measured without the children that read its room.
+    cross_extent: Vec<Slot<f64>>,
     local: Vec<Slot<(f64, f64)>>,
     world: Vec<Slot<Affine>>,
     metrics: Vec<Option<Arc<TextMetrics>>>,
@@ -1058,6 +1062,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         measurer: &'a M,
         calls: &'a dyn Calls,
         moment: Moment,
+        place: Place,
     ) -> Resolver<'a, M> {
         fn add<'a>(
             nodes: &mut Vec<Node<'a>>,
@@ -1119,6 +1124,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             measurer,
             calls,
             moment,
+            place,
             order,
             animated,
             values: HashMap::new(),
@@ -1136,6 +1142,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             arrows: vec![None; count],
             alive,
             size: (0..count).map(|_| Slot::Empty).collect(),
+            cross_extent: (0..count).map(|_| Slot::Empty).collect(),
             local: (0..count).map(|_| Slot::Empty).collect(),
             world: (0..count).map(|_| Slot::Empty).collect(),
             metrics: vec![None; count],
@@ -1372,6 +1379,61 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         )
     }
 
+    /// The extent across of an unsized row or column: the widest (or tallest) child that does not
+    /// read its room. When every child reads it, their fallbacks decide, so the run has a size.
+    pub(super) fn cross_extent(&mut self, node: usize) -> f64 {
+        match self.cross_extent[node] {
+            Slot::Done(value) => return value,
+            Slot::InProgress => {
+                self.report_cycle(node);
+                return 0.0;
+            }
+            Slot::Empty => {}
+        }
+        self.cross_extent[node] = Slot::InProgress;
+        let value = self.measure_cross_extent(node);
+        self.cross_extent[node] = Slot::Done(value);
+        value
+    }
+
+    fn measure_cross_extent(&mut self, node: usize) -> f64 {
+        let ElementKind::Group(stack) = self.nodes[node].element.kind() else {
+            return 0.0;
+        };
+        let row = stack.direction() == Some(Direction::Row);
+        let reserve = stack.reserve();
+        let across = if row { PropKey::H } else { PropKey::W };
+        let children: Vec<usize> = self.nodes[node]
+            .children
+            .clone()
+            .into_iter()
+            .filter(|child| reserve || self.alive[*child] || self.see_dead)
+            .collect();
+        let mut extent: Option<f64> = None;
+        let mut readers = Vec::new();
+        for child in children {
+            let element = self.nodes[child].element;
+            if element.expr(across).is_some_and(|expr| expr.reads_room()) {
+                readers.push(element);
+                continue;
+            }
+            let size = self.size(child);
+            let visual = self.visual(child, size);
+            let cross = if row { visual.h } else { visual.w };
+            extent = Some(extent.map_or(cross, |e| e.max(cross)));
+        }
+        extent.unwrap_or_else(|| {
+            readers
+                .iter()
+                .filter_map(|element| element.expr(across))
+                .map(|expr| match expr.fallback() {
+                    Value::Number(n) => n.to_f64(),
+                    _ => 0.0,
+                })
+                .fold(0.0, f64::max)
+        })
+    }
+
     /// Lays out the children of a row or a column, recording each one's position.
     fn run_size(&mut self, node: usize, stack: &Group) -> Bounds {
         // Without reservation, only the living take up room.
@@ -1380,13 +1442,6 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             .clone()
             .into_iter()
             .filter(|child| stack.reserve() || self.alive[*child] || self.see_dead)
-            .collect();
-        let boxes: Vec<Bounds> = laid_out
-            .iter()
-            .map(|child| {
-                let size = self.size(*child);
-                self.visual(*child, size)
-            })
             .collect();
         let row = stack.direction() == Some(Direction::Row);
         let align = self.group_align(node, stack);
@@ -1397,13 +1452,21 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let padding = self.padding_of(node, stack);
         let (w, h) = self.group_dims(node, stack);
         let (main_size, cross_size) = if row { (w, h) } else { (h, w) };
-        let length: f64 =
-            boxes.iter().map(main).sum::<f64>() + gap * boxes.len().saturating_sub(1) as f64;
-        // Across the run: the box's room when sized, else the widest child.
+        // Across the run: the box's room when sized, else the widest child that does not ask
+        // for the room itself. Measured first, so the children that stretch can read it.
         let extent = match cross_size {
             Some(size) => size - 2.0 * padding,
-            None => boxes.iter().map(cross).fold(0.0, f64::max),
+            None => self.cross_extent(node),
         };
+        let boxes: Vec<Bounds> = laid_out
+            .iter()
+            .map(|child| {
+                let size = self.size(*child);
+                self.visual(*child, size)
+            })
+            .collect();
+        let length: f64 =
+            boxes.iter().map(main).sum::<f64>() + gap * boxes.len().saturating_sub(1) as f64;
         // Along it: the whole run moves inside a sized box by the alignment.
         let main_fraction = if row { align.0 } else { align.1 };
         let start =
@@ -1842,6 +1905,31 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 }
 
+/// Where a scene is in the presentation: what `scene.*` and `deck.*` expressions read
+/// (feature 022). An explicit input of evaluation, so results depend on nothing hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// This scene's position in the document, from 0.
+    pub scene_index: usize,
+    pub scene_count: usize,
+    /// The steps (segments) of all scenes before this one.
+    pub steps_before: usize,
+    /// The steps of the whole presentation.
+    pub deck_steps: usize,
+}
+
+impl Place {
+    /// A scene taken on its own: the only scene of its presentation.
+    pub fn alone(scene: &Scene) -> Place {
+        Place {
+            scene_index: 0,
+            scene_count: 1,
+            steps_before: 0,
+            deck_steps: scene.segments().len(),
+        }
+    }
+}
+
 /// Resolves `scene` at a moment: a segment's position and milliseconds into it.
 /// The result depends on nothing else.
 pub fn evaluate<M: Measurer>(
@@ -1851,7 +1939,15 @@ pub fn evaluate<M: Measurer>(
     t: f64,
     measurer: &M,
 ) -> ResolvedScene {
-    evaluate_with(scene, settings, segment, t, measurer, &NoCalls)
+    evaluate_with(
+        scene,
+        settings,
+        segment,
+        t,
+        measurer,
+        &NoCalls,
+        &Place::alone(scene),
+    )
 }
 
 /// `evaluate` with the functions expressions may call. Without `calls` (`evaluate`), every
@@ -1863,12 +1959,13 @@ pub fn evaluate_with<M: Measurer>(
     t: f64,
     measurer: &M,
     calls: &dyn Calls,
+    place: &Place,
 ) -> ResolvedScene {
     let moment = Moment {
         segment: segment.min(scene.segments().len() - 1),
         t,
     };
-    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
     let mut out = ResolvedScene {
         at: (moment.segment, moment.t),
         background: scene.background().map(|c| settings.resolve(c)),
@@ -1922,6 +2019,7 @@ pub fn check_entries<M: Measurer>(
     settings: &Settings,
     measurer: &M,
     calls: &dyn Calls,
+    place: &Place,
     moment: Moment,
     entries: &[SiteOwner],
 ) -> Vec<(SiteOwner, Problem)> {
@@ -1929,7 +2027,7 @@ pub fn check_entries<M: Measurer>(
         segment: moment.segment.min(scene.segments().len() - 1),
         t: moment.t,
     };
-    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
     resolver.see_dead = true;
     resolver.force_everything();
     entry_problems(&resolver, entries)
@@ -1943,6 +2041,7 @@ pub fn run_entries<M: Measurer>(
     settings: &Settings,
     measurer: &M,
     calls: &dyn Calls,
+    place: &Place,
     moment: Moment,
     entries: &[SiteOwner],
 ) -> Vec<(SiteOwner, Problem)> {
@@ -1950,7 +2049,7 @@ pub fn run_entries<M: Measurer>(
         segment: moment.segment.min(scene.segments().len() - 1),
         t: moment.t,
     };
-    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
     for entry in entries {
         match entry {
             SiteOwner::Prop(id, key) => {
@@ -2017,7 +2116,14 @@ fn entry_problems<M: Measurer>(
 pub(crate) fn find_cycle(scene: &Scene) -> Option<String> {
     let settings = Settings::default();
     let moment = Moment { segment: 0, t: 0.0 };
-    let mut resolver = Resolver::new(scene, &settings, &NullMeasurer, &NoCalls, moment);
+    let mut resolver = Resolver::new(
+        scene,
+        &settings,
+        &NullMeasurer,
+        &NoCalls,
+        moment,
+        Place::alone(scene),
+    );
     resolver.see_dead = true;
     resolver.force_everything();
     resolver.cycle_report()

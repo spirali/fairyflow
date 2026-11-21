@@ -231,6 +231,9 @@ fn a_click_inside_a_placeholder_selects_the_run_even_over_other_content() {
     let p = placeholders[0].clone();
     let (cx, cy) = (p.x + p.w / 2.0, p.y + p.h / 2.0);
     assert_eq!(hit(&mut s, cx, cy).as_deref(), Some("column1"));
+    // Drawing selected the rectangle, whose resize handle lies on this spot: a press on a
+    // handle resizes (feature 022). Start from nothing selected, as a click on empty slide does.
+    s.handle(ClientMessage::Select { ids: Vec::new() });
     // A press with the select tool selects the run, and its bounds are the placeholder box.
     down(&mut s, cx, cy, ff2_server::protocol::Tool::Select, false);
     s.handle(ClientMessage::PointerUp {

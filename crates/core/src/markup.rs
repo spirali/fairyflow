@@ -60,6 +60,9 @@ struct Parser<'a> {
     pos: usize,
     out: Parsed,
     names: HashSet<String>,
+    /// Code with styles (feature 022): only `<text` means anything; every other `<` and `\\`
+    /// is a character, so generics and comparisons survive.
+    lenient: bool,
 }
 
 const STYLE_OPEN: &str = "<text";
@@ -80,6 +83,7 @@ impl<'a> Parser<'a> {
             pos: 0,
             out: Parsed::default(),
             names: HashSet::new(),
+            lenient: false,
         }
     }
 
@@ -167,12 +171,12 @@ impl<'a> Parser<'a> {
         let name = &self.source[name_start..name_start + length];
         let name_range = name_start..name_start + length;
         self.pos = name_range.end + 1;
-        if self.peek() != Some('\'') {
-            return self.error(name_range, "the value must be in single quotes");
-        }
+        let Some(quote @ ('\'' | '"')) = self.peek() else {
+            return self.error(name_range, "the value must be in quotes");
+        };
         self.pos += 1;
         let value_start = self.pos;
-        let Some(length) = self.rest().find('\'') else {
+        let Some(length) = self.rest().find(quote) else {
             return self.error(
                 value_start - 1..self.source.len(),
                 "the value is never closed",
@@ -258,6 +262,20 @@ impl<'a> Parser<'a> {
                 };
             };
             match c {
+                '\\' if self.lenient => {
+                    self.pos += 1;
+                    let rest = self.rest();
+                    if let Some(e @ ('«' | '»')) = self.peek() {
+                        self.pos += e.len_utf8();
+                        self.push(e.encode_utf8(&mut [0; 4]), style);
+                    } else if rest.starts_with(STYLE_OPEN) || rest.starts_with("</text") {
+                        // `\<text` is the characters, so the next pass reads `text…` as text.
+                        self.pos += 1;
+                        self.push("<", style);
+                    } else {
+                        self.push("\\", style);
+                    }
+                }
                 '\\' => {
                     self.pos += 1;
                     match self.peek() {
@@ -307,6 +325,10 @@ impl<'a> Parser<'a> {
                 {
                     let inner = self.style_header(style)?;
                     self.text(&inner, Closer::Style, at, in_tag)?;
+                }
+                '<' if self.lenient => {
+                    self.pos += 1;
+                    self.push("<", style);
                 }
                 '<' => {
                     return self.error(at..at + 1, "unexpected <; write \\< for the character");
@@ -367,10 +389,17 @@ pub fn parse_text(source: &str) -> Result<Parsed, MarkupError> {
     Ok(parser.out)
 }
 
-/// Parses the source of a code element, where only tags have meaning.
-pub fn parse_code(source: &str) -> Result<Parsed, MarkupError> {
+/// Parses the source of a code element. Tags `«name:…»` always have meaning. With `styles`
+/// (a code element's `rich` flag), `<text …>…</text>` runs do too, and every other `<` is a
+/// character (feature 022, contracts/markup-grammar.md).
+pub fn parse_code(source: &str, styles: bool) -> Result<Parsed, MarkupError> {
     let mut parser = Parser::new(source);
-    parser.code()?;
+    if styles {
+        parser.lenient = true;
+        parser.text(&RunStyle::default(), Closer::End, 0, false)?;
+    } else {
+        parser.code()?;
+    }
     Ok(parser.out)
 }
 

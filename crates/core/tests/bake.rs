@@ -4,8 +4,9 @@ use ff2_core::bake::{BakedCalls, BakedScene, BakedValue, RunKind, TimePoint, bak
 use ff2_core::eval::{NullMeasurer, evaluate_with};
 use ff2_core::expr::{EvalValue, Expr, Problem};
 use ff2_core::{
-    CallSite, Calls, Color, Coord, Ease, Element, ElementId, ElementKind, Key, Moment, Placement,
-    PropKey, Property, Ratio, Reader, Rect, Scene, SceneId, Segment, SegmentId, Settings, Value,
+    CallSite, Calls, Color, Coord, Ease, Element, ElementId, ElementKind, Key, Moment, Place,
+    Placement, PropKey, Property, Ratio, Reader, Rect, Scene, SceneId, Segment, SegmentId,
+    Settings, Value,
 };
 use std::cell::{Cell, RefCell};
 
@@ -112,6 +113,7 @@ fn bake(scene: &Scene, host: &Host) -> (BakedScene, ff2_core::bake::BakeReport) 
         &Settings::default(),
         &NullMeasurer,
         host,
+        &Place::alone(scene),
         &mut |_, _| {},
     )
 }
@@ -152,6 +154,7 @@ fn a_one_second_segment_is_baked_on_frames_zero_to_thirty() {
         &Settings::default(),
         &NullMeasurer,
         &host,
+        &Place::alone(&scene),
         &mut |done, total| steps.push((done, total)),
     );
     assert_eq!(host.calls.get(), 31);
@@ -272,13 +275,15 @@ fn a_call_in_a_branch_not_taken_is_absent() {
     assert_eq!(at(&baked, frame(15)), None);
     // And BakedCalls says so.
     let calls = BakedCalls { baked: &baked };
+    let scene = scene("if(r2.x < 500, f(1), 0)");
     let resolved = evaluate_with(
-        &scene("if(r2.x < 500, f(1), 0)"),
+        &scene,
         &Settings::default(),
         0,
         700.0,
         &NullMeasurer,
         &calls,
+        &Place::alone(&scene),
     );
     assert!(
         resolved.diagnostics.is_empty(),
@@ -367,7 +372,15 @@ fn parity_host() -> Host {
 }
 
 fn y_of(scene: &Scene, calls: &dyn Calls, t: f64) -> (f64, f64) {
-    let resolved = evaluate_with(scene, &Settings::default(), 0, t, &NullMeasurer, calls);
+    let resolved = evaluate_with(
+        scene,
+        &Settings::default(),
+        0,
+        t,
+        &NullMeasurer,
+        calls,
+        &Place::alone(scene),
+    );
     assert!(
         resolved.diagnostics.is_empty(),
         "{:?}",
@@ -487,6 +500,7 @@ fn an_argument_that_holds_for_five_seconds_and_then_moves_costs_one_plus_thirty_
         &Settings::default(),
         &NullMeasurer,
         &host,
+        &Place::alone(&scene),
         &mut |_, _| {},
     );
     assert!(report.failures.is_empty());

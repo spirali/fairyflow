@@ -9,9 +9,9 @@ ROWS = {
         "scale", "rotation", "opacity", "origin", "pivot",
     ],
     # Feature 015: text and code show their whole style.
-    "text": ["x", "y", "font", "size", "weight", "italic", "color", "scale", "rotation", "opacity", "origin", "pivot"],
+    "text": ["x", "y", "font", "size", "weight", "italic", "color", "rich", "scale", "rotation", "opacity", "origin", "pivot"],
     "code": [
-        "x", "y", "font", "size", "weight", "italic", "color", "theme", "language",
+        "x", "y", "font", "size", "weight", "italic", "color", "theme", "language", "rich",
         "scale", "rotation", "opacity", "origin", "pivot",
     ],
     "path": [

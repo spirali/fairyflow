@@ -130,6 +130,7 @@ impl Session {
             self.timeline.ms(),
             &*self.context,
             &self.calls_for(&scene_id),
+            &copy.place_for(copy.scene(&scene_id)?),
             &element,
             key,
         )?;

@@ -1154,6 +1154,10 @@ class Element(_Boxed):
             else:
                 self._write(**{key: value})
             return
+        if value is None and data["kind"] == "image":
+            # An automatic size follows the other one and the image's proportions.
+            self._write(**{key: None})
+            return
         if value is None:
             raise checks.wrong_type(f"{self._id}.{key}", None, "a positive number", value)
         if data["kind"] not in ("rect", "ellipse", "image"):
@@ -1162,17 +1166,16 @@ class Element(_Boxed):
             # Relative lengths are stored as given, as is any length replacing one.
             self._write(**{key: value})
             return
-        box = self._box()
-        current = data.get(key)
-        # The stored size is local, and a group above may scale it.
-        scale = box[index] / current if current else 1
+        # The stored size is local, and the element or a group above may scale it. Turning an
+        # element does not change its sides, so the scale comes from the transform, not the box.
+        scale = self._ctx.doc.size_scale(self._scene, self._id)[index - 2]
         self._write(**{key: value / (scale or 1)})
 
     @property
     def w(self):
         """The width of the element's box in slide pixels. Rectangles, ellipses and images can be
         resized by setting it, and a group given a fixed width (`None` sizes it to its content
-        again; animatable with `key()`). Other kinds take their size from their content.
+        again; animatable with `key()`). An image's `None` makes it automatic. Other kinds take their size from their content.
         """
         stored = self._data().get("w")
         if isinstance(stored, dict):
@@ -1190,7 +1193,7 @@ class Element(_Boxed):
     def h(self):
         """The height of the element's box in slide pixels. Rectangles, ellipses and images can be
         resized by setting it, and a group given a fixed height (`None` sizes it to its content
-        again; animatable with `key()`). Other kinds take their size from their content.
+        again; animatable with `key()`). An image's `None` makes it automatic. Other kinds take their size from their content.
         """
         stored = self._data().get("h")
         if isinstance(stored, dict):
@@ -1231,6 +1234,29 @@ class Element(_Boxed):
         if value == current:
             return
         self._write(stretch=True if value else None)
+
+    @property
+    def rich(self):
+        """Whether `<text …>` spans in a text's markup or a code element's source are read, `True` or
+        `False`. On by default for text and off for code. Off, a text is plain words (its `«name:…»`
+        tags still work); on, code shows spans such as `<text weight="800">main</text>` over its
+        highlighting, and every other `<` stays a character. Turning it on is refused while the
+        source has a span that is broken."""
+        data = self._data_of(("text", "code"), "rich")
+        return bool(data.get("rich", data["kind"] == "text"))
+
+    @rich.setter
+    @_labelled(_element_label("rich", False))
+    def rich(self, value):
+        data = self._data_of(("text", "code"), "rich")
+        checks.boolean(f"{self._id}.rich", None, value)
+        if value == bool(data.get("rich", data["kind"] == "text")):
+            return
+        # Only the unusual value is stored: `False` on text, `True` on code.
+        if data["kind"] == "text":
+            self._write(rich=None if value else False)
+        else:
+            self._write(rich=True if value else None)
 
     @property
     def direction(self):

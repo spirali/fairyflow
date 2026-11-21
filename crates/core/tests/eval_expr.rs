@@ -7,7 +7,7 @@ use ff2_core::path_end::{Head, PathEnd, straight_body};
 use ff2_core::{CallSite, Calls, Moment, NoCalls, Reader, SiteOwner};
 use ff2_core::{
     Color, Coord, Diagnostic, Direction, Document, Ease, Element, ElementId, ElementKind, Group,
-    Key, Lifetime, Op, OpError, Origin, Path, Placement, PropKey, Property, Ratio, Rect,
+    Key, Lifetime, Op, OpError, Origin, Path, Place, Placement, PropKey, Property, Ratio, Rect,
     ResolvedScene, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Transform, Value, VarType,
     VarValue, Variable, evaluate,
 };
@@ -1042,7 +1042,15 @@ impl Calls for Forbidden {
 }
 
 fn with_calls(scene: &Scene, calls: &dyn Calls) -> ResolvedScene {
-    evaluate_with(scene, &Settings::default(), 0, 0.0, &NullMeasurer, calls)
+    evaluate_with(
+        scene,
+        &Settings::default(),
+        0,
+        0.0,
+        &NullMeasurer,
+        calls,
+        &Place::alone(scene),
+    )
 }
 
 /// A binding made without type checking, as a file with a call in it would load.
@@ -1228,7 +1236,16 @@ fn a_function_that_reads_bottom_only_late_is_clean_early_and_a_cycle_later() {
         "f(r1)",
         7.0,
     )]);
-    let early = evaluate_with(&scene, &Settings::default(), 0, 0.0, &NullMeasurer, &host);
+    let place = Place::alone(&scene);
+    let early = evaluate_with(
+        &scene,
+        &Settings::default(),
+        0,
+        0.0,
+        &NullMeasurer,
+        &host,
+        &place,
+    );
     assert!(cycles(&early).is_empty());
     let late = evaluate_with(
         &scene,
@@ -1237,6 +1254,140 @@ fn a_function_that_reads_bottom_only_late_is_clean_early_and_a_cycle_later() {
         1500.0,
         &NullMeasurer,
         &host,
+        &place,
     );
     assert_eq!(cycles(&late), vec!["rect1.y".to_string()]);
+}
+
+fn stretched() -> Vec<Element> {
+    vec![
+        bind(auto_rect(1, 30, 10), PropKey::H, "fill", 55.0),
+        auto_rect(2, 30, 40),
+    ]
+}
+
+fn bounds_of(resolved: &ResolvedScene, id: &ElementId) -> (f64, f64) {
+    let b = resolved.get(id).unwrap().local_bounds;
+    (b.w, b.h)
+}
+
+#[test]
+fn fill_across_a_row_needs_only_its_cross_size() {
+    // Only the height is set: the width of the row is still measured from its children.
+    let row = Group::run(Direction::Row, ratio(0.0), px(10), true).with_size(None, Some(px(100)));
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, row, stretched())]), 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(bounds_of(&resolved, &rect_id(1)).1, 100.0);
+
+    let sized = Group::run(Direction::Row, ratio(0.0), px(10), true)
+        .with_size(Some(px(200)), Some(px(100)));
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, sized, stretched())]), 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(bounds_of(&resolved, &rect_id(1)).1, 100.0);
+}
+
+#[test]
+fn a_stretched_child_matches_its_tallest_sibling_in_an_unsized_row() {
+    let row = Group::run(Direction::Row, ratio(0.0), px(10), true);
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, row, stretched())]), 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(bounds_of(&resolved, &rect_id(1)).1, 40.0);
+}
+
+#[test]
+fn a_stretched_child_in_a_column_matches_the_widest_and_padding_is_not_added() {
+    let children = vec![
+        bind(auto_rect(1, 10, 30), PropKey::W, "fill", 0.0),
+        auto_rect(2, 70, 30),
+    ];
+    let column = Group::run(Direction::Column, ratio(0.0), px(10), true).with_padding(px(10));
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, column, children)]), 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(bounds_of(&resolved, &rect_id(1)).0, 70.0);
+    // Sized: the room is the box minus the padding on both sides.
+    let children = vec![bind(auto_rect(1, 10, 30), PropKey::W, "fill", 0.0)];
+    let column = Group::run(Direction::Column, ratio(0.0), px(10), true)
+        .with_padding(px(10))
+        .with_size(Some(px(200)), None);
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, column, children)]), 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(bounds_of(&resolved, &rect_id(1)).0, 180.0);
+}
+
+#[test]
+fn rel_across_a_run_gives_a_share_of_the_extent() {
+    let children = vec![
+        bind(auto_rect(1, 30, 10), PropKey::H, "rel(0.5)", 0.0),
+        auto_rect(2, 30, 40),
+    ];
+    let row = Group::run(Direction::Row, ratio(0.0), px(10), true);
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, row, children)]), 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(bounds_of(&resolved, &rect_id(1)).1, 20.0);
+}
+
+#[test]
+fn when_every_child_stretches_the_fallbacks_decide_the_extent() {
+    let children = vec![
+        bind(auto_rect(1, 30, 10), PropKey::H, "fill", 55.0),
+        bind(auto_rect(2, 30, 10), PropKey::H, "fill", 25.0),
+    ];
+    let row = Group::run(Direction::Row, ratio(0.0), px(10), true);
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, row, children)]), 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(bounds_of(&resolved, &rect_id(1)).1, 55.0);
+    close(bounds_of(&resolved, &rect_id(2)).1, 55.0);
+}
+
+#[test]
+fn reading_the_height_of_an_unsized_row_is_still_a_cycle() {
+    let children = vec![
+        bind(auto_rect(1, 30, 10), PropKey::H, "parent.h", 55.0),
+        auto_rect(2, 30, 40),
+    ];
+    let row = Group::run(Direction::Row, ratio(0.0), px(10), true);
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, row, children)]), 0.0);
+    assert_eq!(
+        problems(&resolved),
+        vec![("rect1".to_string(), "h".to_string(), Problem::Cycle)]
+    );
+}
+
+#[test]
+fn fill_along_a_row_is_still_the_whole_room() {
+    let children = vec![
+        bind(auto_rect(1, 30, 10), PropKey::W, "fill", 0.0),
+        auto_rect(2, 30, 40),
+    ];
+    let row = Group::run(Direction::Row, ratio(0.0), px(10), true).with_size(Some(px(200)), None);
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, row, children)]), 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(bounds_of(&resolved, &rect_id(1)).0, 200.0);
+}
+
+#[test]
+fn an_automatic_image_width_follows_a_stretched_height_and_the_row_grows() {
+    use ff2_core::Image;
+    let image = Element::new(
+        ElementId::new("image", 1),
+        Placement::Auto { align: None },
+        ElementKind::Image(Image::new("a.png", None, None)),
+    );
+    let image = bind(image, PropKey::H, "fill", 0.0);
+    let children = vec![image, auto_rect(2, 30, 40)];
+    let row = Group::run(Direction::Row, ratio(0.0), px(10), true);
+    let resolved = eval_at(&scene(vec![group(1, 0, 0, row, children)]), 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    // The measurer reports a square image, so a height of 40 gives a width of 40.
+    let (w, h) = bounds_of(&resolved, &ElementId::new("image", 1));
+    close(h, 40.0);
+    close(w, 40.0);
+    close(
+        resolved
+            .get(&ElementId::new("group", 1))
+            .unwrap()
+            .local_bounds
+            .w,
+        40.0 + 10.0 + 30.0,
+    );
 }

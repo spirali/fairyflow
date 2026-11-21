@@ -195,6 +195,7 @@ impl Session {
             self.timeline.ms(),
             &*self.context,
             &self.calls_for(&self.current_scene),
+            &self.document.place_for(&preview),
         );
         let births = births(&preview, &resolved, &ops);
         let mut moved: Vec<ElementId> = Vec::new();

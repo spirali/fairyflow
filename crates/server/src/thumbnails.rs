@@ -66,6 +66,7 @@ impl Session {
                 closing,
                 &*self.context,
                 &self.calls_for(scene.id()),
+                &self.document.place_for(scene),
             );
             if self.thumbnails.shown.get(segment.id()) == Some(&resolved) {
                 continue;

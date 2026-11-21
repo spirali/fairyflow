@@ -964,6 +964,7 @@ impl Session {
             self.timeline.ms(),
             &*self.context,
             &self.calls_for(scene.id()),
+            &self.document.place_for(scene),
         )
     }
 
@@ -992,7 +993,9 @@ impl Session {
             crate::binding_overlay::bindings(self.displayed_scene(), resolved, &self.selection);
         let moving = self.gesture.as_ref().is_some_and(|g| g.moves());
         let placeholders = crate::layout_overlay::placeholders(self.displayed_scene(), resolved);
+        let resize = self.resize_overlay(resolved);
         (arrow.is_some()
+            || resize.is_some()
             || !relations.is_empty()
             || hover.is_some()
             || !anchors.is_empty()
@@ -1017,6 +1020,7 @@ impl Session {
             relations,
             moving,
             placeholders,
+            resize,
         })
     }
 
@@ -1121,6 +1125,12 @@ impl Session {
     #[doc(hidden)]
     pub fn publish_state_for_tests(&mut self) {
         self.publish_state();
+    }
+
+    /// The current scene as it is evaluated and shown, for tests outside this crate.
+    #[doc(hidden)]
+    pub fn resolved_for_tests(&self) -> ResolvedScene {
+        self.resolved()
     }
 
     /// Applies ops the way an edit would, for tests outside this crate.

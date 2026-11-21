@@ -3,7 +3,7 @@
 //! Uses the editor's own evaluator and renderer, so a picture in the docs looks
 //! exactly like the slide in the editor. It only reads the project.
 
-use ff2_core::{SceneId, evaluate};
+use ff2_core::SceneId;
 use ff2_raster::{RenderContext, render};
 use std::path::{Path, PathBuf};
 
@@ -67,7 +67,15 @@ pub fn render_moments(
                 return Err(RenderMomentsError::BadValue(format!("bad time {ms} ms")));
             }
         };
-        let resolved = evaluate(found, settings, segment, t, &context);
+        let resolved = ff2_core::evaluate_with(
+            found,
+            settings,
+            segment,
+            t,
+            &context,
+            &ff2_core::NoCalls,
+            &document.place_for(found),
+        );
         let pixmap = render(&context, &resolved, settings, width, None);
         let png = pixmap
             .encode_png()

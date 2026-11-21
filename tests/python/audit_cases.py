@@ -287,6 +287,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Element.size=": [("snippet.size = {bad}", None, ['"abc"', "True", "-5", "0"])],
     "Element.weight=": [("words.weight = {bad}", None, ['"heavy"', "True", "0", "1001", "None"])],
     "Element.italic=": [("words.italic = {bad}", None, ['"yes"', "1", "None"])],
+    "Element.rich=": [("words.rich = {bad}", None, ['"yes"', "1", "None"])],
     "Element.source=": [("snippet.source = {bad}", None, TEXT)],
     "Element.markup=": [("words.markup = {bad}", None, TEXT)],
     "Element.color=": [("words.color = {bad}", None, OPTIONAL_COLOR)],

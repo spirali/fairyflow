@@ -319,11 +319,20 @@ pub fn refresh_fallbacks<M: crate::eval::Measurer>(
     at: (usize, f64),
     measurer: &M,
 ) -> Vec<Op> {
-    use crate::eval::{Diagnostic, evaluate, evaluate_binding};
+    use crate::eval::evaluate_binding_with;
+    use crate::eval::{Diagnostic, NoCalls, evaluate_with};
     let (Some(old), Some(new)) = (before.scene(scene), after.scene(scene)) else {
         return Vec::new();
     };
-    let resolved = evaluate(new, after.settings(), at.0, at.1, measurer);
+    let resolved = evaluate_with(
+        new,
+        after.settings(),
+        at.0,
+        at.1,
+        measurer,
+        &NoCalls,
+        &after.place_for(new),
+    );
     let mut ops = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for diagnostic in &resolved.diagnostics {
@@ -351,15 +360,32 @@ pub fn refresh_fallbacks<M: crate::eval::Measurer>(
             continue;
         };
         // Only an expression that was fine before had a value worth keeping.
-        let failed_before = evaluate(old, before.settings(), at.0, at.1, measurer)
-            .diagnostics
+        let failed_before = evaluate_with(
+            old,
+            before.settings(),
+            at.0,
+            at.1,
+            measurer,
+            &NoCalls,
+            &before.place_for(old),
+        )
+        .diagnostics
             .iter()
             .any(|d| matches!(d, Diagnostic::Expression { element: Some(e), property: p, .. } if e == id && p == property));
         if failed_before {
             continue;
         }
-        let Some(value) = evaluate_binding(old, before.settings(), at.0, at.1, measurer, id, key)
-        else {
+        let Some(value) = evaluate_binding_with(
+            old,
+            before.settings(),
+            at.0,
+            at.1,
+            measurer,
+            &NoCalls,
+            &before.place_for(old),
+            id,
+            key,
+        ) else {
             continue;
         };
         if &value != expr.fallback() && was.text() == expr.text() {

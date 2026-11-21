@@ -25,6 +25,10 @@ Text("<text size='64'>Big, <text italic='true'>italic</text> and <text font='Dej
 | `italic` | `italic='true'` |
 
 Spans nest, and inner spans override outer ones. Unset values come from the element's base style.
+Values may be in `'single'` or `"double"` quotes, as long as the ends match.
+
+Spans are on for text. `text.rich = False` (the **markup** switch in the Text tab) shows the words
+exactly as written, `<text …>` included, while `«name:…»` tags still work.
 
 ## Base style
 

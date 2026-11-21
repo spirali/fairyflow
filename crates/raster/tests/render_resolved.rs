@@ -191,6 +191,47 @@ fn a_tag_does_not_change_how_code_renders() {
 }
 
 #[test]
+fn runs_in_rich_code_override_the_highlighting() {
+    let element = Element::new(
+        ElementId::new("code", 1),
+        at(100, 100),
+        ElementKind::Code(
+            Code::new(
+                "fn <text weight='800' color='#ff6b6b'>main</text>() {}",
+                "rust",
+                ff2_core::model::BUILTIN_THEME,
+                golden::code_style(),
+            )
+            .with_rich(true),
+        ),
+    );
+    assert_scene_golden("code_runs", vec![element]);
+}
+
+#[test]
+fn a_run_replaces_the_themes_bold_and_italic_and_only_the_fields_it_has() {
+    let code =
+        |rich: bool| code_with("fn main() {}", "rust", "InspiredGitHub", "#000000").with_rich(rich);
+    // The theme makes `fn` bold; a run can lower it and keeps the theme's color.
+    let plain = code_spans(&code(false));
+    let source = "<text weight='300' italic='true'>fn</text> main() {}";
+    let styled = code_spans(
+        &Code::new(source, "rust", "InspiredGitHub", code(true).style()).with_rich(true),
+    );
+    let keyword = |spans: &[(String, String, f64, bool)]| {
+        spans
+            .iter()
+            .find(|(text, ..)| text.trim() == "fn")
+            .cloned()
+            .unwrap()
+    };
+    let (before, after) = (keyword(&plain), keyword(&styled));
+    assert!(before.2 >= 700.0 && !before.3, "{plain:?}");
+    assert_eq!((after.2, after.3), (300.0, true), "{styled:?}");
+    assert_eq!(before.1, after.1, "the color is the theme's");
+}
+
+#[test]
 fn unknown_languages_are_plain() {
     assert_scene_golden(
         "code_plain",

@@ -4,6 +4,7 @@ import { useEditor } from "../connection/store";
 import { GroupMenu } from "../app/GroupMenu";
 import { BindingLabels, BindingShapes } from "./BindingOverlay";
 import { LayoutLabels, LayoutShapes } from "./LayoutOverlay";
+import { RESIZE_HANDLES } from "./geometry";
 import { PlaceholderOverlay } from "./PlaceholderOverlay";
 import { BirthBadges, GridPreview } from "./PopoverOverlay";
 
@@ -243,6 +244,33 @@ function ArrowOverlay({ overlay, px }: { overlay: Overlay; px: number }) {
   );
 }
 
+/**
+ * The eight resize handles of the one selected element: 8 px squares at the points the server
+ * sent. The server also hit-tests them, so the squares take no pointer events.
+ */
+function ResizeHandles({ overlay, px }: { overlay: Overlay; px: number }) {
+  if (!overlay.resize) return null;
+  const half = 4 * px;
+  return (
+    <g data-testid="resize-handles" data-element={overlay.resize.id}>
+      {overlay.resize.handles.map(([x, y], i) => (
+        <rect
+          key={RESIZE_HANDLES[i]}
+          data-testid={`resize-handle-${RESIZE_HANDLES[i]}`}
+          x={x - half}
+          y={y - half}
+          width={2 * half}
+          height={2 * half}
+          fill="var(--color-accent-200)"
+          stroke="var(--color-bg)"
+          strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+    </g>
+  );
+}
+
 /** Selection outlines and handles, drawn only from the geometry of the frame on screen. */
 export function SelectionOverlay() {
   const geometry = useEditor((s) => s.geometry);
@@ -254,6 +282,7 @@ export function SelectionOverlay() {
   const { ref, scale } = useUnitsPerPixel(width);
   const overlay = geometry?.overlay ?? null;
   const nodeEdit = useEditor((s) => s.nodeEdit);
+  const tool = useEditor((s) => s.tool);
   return (
     <>
       <svg
@@ -323,6 +352,7 @@ export function SelectionOverlay() {
         )}
         {overlay && overlay.relations.length > 0 && <BindingShapes overlay={overlay} px={scale} />}
         {overlay && <ArrowOverlay overlay={overlay} px={scale} />}
+        {overlay && tool === "select" && <ResizeHandles overlay={overlay} px={scale} />}
         {overlay && (overlay.nodes.length > 0 || overlay.marquee) && (
           <NodeOverlay overlay={overlay} px={scale} />
         )}

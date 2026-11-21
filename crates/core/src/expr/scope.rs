@@ -91,6 +91,9 @@ impl TypeEnv for SceneTypes<'_> {
         if matches!(name, "self" | "parent" | "slide") {
             return Some(Ty::Element);
         }
+        if matches!(name, "scene" | "deck") {
+            return Some(Ty::Progress);
+        }
         let mut scope = self.scope.clone();
         loop {
             let (vars, children): (_, &[Element]) = match &scope {

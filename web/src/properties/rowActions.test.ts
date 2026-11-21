@@ -114,3 +114,14 @@ describe("rowActions", () => {
     expect(rowActions(row(), { ...ctx, editable: false })).toEqual([]);
   });
 });
+
+describe("make automatic", () => {
+  const size = (over: Partial<PropertyRow> = {}) =>
+    row({ member: "w", value: { type: "length", px: 300, rel: null, fill: false }, ...over });
+  it("is offered on an image's size unless it is automatic already", () => {
+    const image = { ...ctx, image: true };
+    expect(ids(rowActions(size(), image))).toContain("make-automatic");
+    expect(ids(rowActions(size({ state: "automatic" }), image))).not.toContain("make-automatic");
+    expect(ids(rowActions(size(), ctx))).not.toContain("make-automatic");
+  });
+});

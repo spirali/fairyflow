@@ -22,6 +22,17 @@ pub enum EvalValue {
     Content(usize),
     /// A group's variables, for `g.vars.name`.
     Vars(usize),
+    /// `scene` or `deck`: where playback is, for `scene.progress` and the like (feature 022).
+    Progress(Level),
+}
+
+/// What a `Progress` value counts over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// The steps of the scene.
+    Scene,
+    /// The steps of the whole presentation.
+    Deck,
 }
 
 impl EvalValue {
@@ -36,6 +47,7 @@ impl EvalValue {
             EvalValue::Part(..) => "part",
             EvalValue::Content(_) => "content box",
             EvalValue::Vars(_) => "variables",
+            EvalValue::Progress(_) => "progress",
         }
     }
 }

@@ -71,3 +71,24 @@ test("the Expand button makes the selected rectangle fill the slide", async ({ p
   await expect(await value(page, "(rect1.x, rect1.w, rect1.h)")).toHaveText("(0, 1920, 1080)");
   await expect(log(page)).toContainText('scene.pick("rect1").expand()');
 });
+
+test("dragging a resize handle resizes the rectangle and one undo restores it", async ({ page }) => {
+  // Feature 022: eight handles on the selected rectangle; the server hit-tests the press.
+  await start(page);
+  await run(page, 'scene.pick("rect1").select()');
+  const handle = page.getByTestId("resize-handle-r");
+  await expect(handle).toBeVisible();
+  await expect(page.getByTestId("resize-handle-tl")).toBeVisible();
+  const box = (await handle.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 25, y);
+  await page.mouse.move(x + 50, y);
+  await page.mouse.up();
+  await expect(log(page)).toContainText("rect1.w = ");
+  await expect(await value(page, "rect1.w")).not.toHaveText("200");
+  await expect(await value(page, "rect1.x")).toHaveText("100");
+  await run(page, "undo()");
+  await expect(await value(page, "rect1.w")).toHaveText("200");
+});

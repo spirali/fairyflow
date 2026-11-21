@@ -255,15 +255,24 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
                 Just("<text color='accent'>x</text>"),
                 Just("<text color='nosuch'>x</text>")
             ],
-            any_text_style()
+            any_text_style(),
+            any::<bool>()
         )
-            .prop_map(|(m, style)| ElementKind::Text(Text::new(m, style))),
+            .prop_map(|(m, style, rich)| ElementKind::Text(Text::new(m, style).with_rich(rich))),
         (
-            prop_oneof![Just("fn «t:x»"), Just("«bad")],
+            prop_oneof![
+                Just("fn «t:x»"),
+                Just("«bad"),
+                Just("fn <text weight='800'>x</text>"),
+                Just("a <text")
+            ],
             prop_oneof![Just("base16-ocean.dark"), Just("")],
-            any_text_style()
+            any_text_style(),
+            any::<bool>()
         )
-            .prop_map(|(m, theme, style)| ElementKind::Code(Code::new(m, "rust", theme, style))),
+            .prop_map(|(m, theme, style, rich)| ElementKind::Code(
+                Code::new(m, "rust", theme, style).with_rich(rich)
+            )),
         any_color_ref().prop_map(|fill| ElementKind::Rect(Rect::new(
             (Coord::from_pixels(5), Coord::from_pixels(5)),
             fill,

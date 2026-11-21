@@ -14,6 +14,7 @@ icon: lucide/keyboard
 | T, C, I | Text, code and image tools |
 | A tool's key twice, or Shift+click its button | Keep the tool after each element (Esc or V releases it) |
 | Shift while drawing | Square, circle, or a line at 45° steps |
+| Shift while resizing an image from a corner | Change its proportions (they are kept otherwise) |
 | Shift while dragging over a row or column | Drop on top instead of into it |
 | Drag from an empty part of the slide | Select everything the box touches |
 | Alt while dragging a box | Select only what lies fully inside the box |

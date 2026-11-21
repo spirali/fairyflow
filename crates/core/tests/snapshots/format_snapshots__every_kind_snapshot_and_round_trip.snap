@@ -54,6 +54,36 @@ expression: text
       "color": "#ffffffff"
     },
     {
+      "id": "text2",
+      "name": "text2",
+      "kind": "text",
+      "x": 100,
+      "y": 140,
+      "markup": "plain <text> words",
+      "font": "sans-serif",
+      "size": 48,
+      "weight": 400,
+      "italic": false,
+      "color": "#ffffffff",
+      "rich": false
+    },
+    {
+      "id": "code2",
+      "name": "code2",
+      "kind": "code",
+      "x": 100,
+      "y": 300,
+      "source": "fn <text weight='800'>main</text>() {}",
+      "language": "rust",
+      "theme": "base16-ocean.dark",
+      "font": "monospace",
+      "size": 32,
+      "weight": 400,
+      "italic": false,
+      "color": "#c0c5ceff",
+      "rich": true
+    },
+    {
       "id": "code1",
       "name": "code1",
       "kind": "code",

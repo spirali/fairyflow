@@ -8,7 +8,7 @@
 use crate::protocol::{Change, EditValue};
 use ff2_core::model::ElementKind;
 use ff2_core::track::Property;
-use ff2_core::{Defaults, Direction, ElementId, ResolvedScene, Scene};
+use ff2_core::{Defaults, Direction, ElementId, PropKey, ResolvedScene, Scene};
 
 /// What a command is built from: the scene as it is and how it is shown.
 pub struct CommandContext<'a> {
@@ -307,6 +307,21 @@ fn set_command(
         _ => None,
     };
     let value = percent.as_ref().unwrap_or(value);
+    if matches!(member, "w" | "h")
+        && (matches!(value, EditValue::Null(_))
+            || matches!(value, EditValue::Text(t) if t.trim().is_empty()))
+    {
+        // Only some kinds can have an automatic size (feature 022, FR-001).
+        for id in ids {
+            match find(context, id)?.kind() {
+                ElementKind::Rect(_) => return Err("a rectangle's size cannot be automatic".into()),
+                ElementKind::Ellipse(_) => {
+                    return Err("an ellipse's size cannot be automatic".into());
+                }
+                _ => {}
+            }
+        }
+    }
     let literal = match member {
         // Text and code always have a whole style (feature 015, FR-004).
         "size" | "font" | "theme" | "color" | "weight"
@@ -369,7 +384,7 @@ fn set_command(
             EditValue::Text(text) if !text.trim().is_empty() => quoted(text.trim()),
             _ => return Err(wrong(m, "a name")),
         },
-        "closed" | "reserve" | "italic" | "stretch" => match value {
+        "closed" | "reserve" | "italic" | "stretch" | "rich" => match value {
             EditValue::Bool(true) => "True".to_string(),
             EditValue::Bool(false) => "False".to_string(),
             _ => return Err(wrong(member, "on or off")),
@@ -509,8 +524,37 @@ fn child_align_command(
     let [id] = ids else {
         return Err("align one child at a time".to_string());
     };
+    let run = parent_of(context.scene, id).and_then(|parent| match parent.kind() {
+        ElementKind::Group(group) => group.direction(),
+        _ => None,
+    });
+    // The size across the run, and whether it is `fill` now (a stretched child; feature 022).
+    let across = match run {
+        Some(Direction::Column) => Some(("w", PropKey::W)),
+        Some(Direction::Row) => Some(("h", PropKey::H)),
+        None => None,
+    };
+    if choice == Some("stretch") {
+        let (dim, _) = across.ok_or_else(|| format!("{id} is not in a row or column"))?;
+        return Ok(format!("{id}.{dim} = {}", quoted("fill")));
+    }
+    // Leaving stretch keeps the size it had, then aligns.
+    let unstretch = match across {
+        Some((dim, key))
+            if choice.is_some()
+                && find(context, id)?
+                    .expr(key)
+                    .is_some_and(|expr| expr.text().trim() == "fill") =>
+        {
+            let ((w, h), _) =
+                sizes(context, id).ok_or_else(|| format!("no element with ID {id}"))?;
+            let current = if dim == "w" { w } else { h };
+            format!("{id}.{dim} = {}; ", number(current))
+        }
+        _ => String::new(),
+    };
     if choice == Some("group") {
-        return Ok(format!("{id}.align_self = None"));
+        return Ok(format!("{unstretch}{id}.align_self = None"));
     }
     if let Some(choice) = choice {
         let fraction = match choice {
@@ -519,17 +563,15 @@ fn child_align_command(
             "end" => 1.0,
             _ => return Err(format!("unknown alignment {choice}")),
         };
-        let parent = parent_of(context.scene, id)
-            .ok_or_else(|| format!("{id} is not in a row or column"))?;
-        let axis = match parent.kind() {
-            ElementKind::Group(group) => match group.direction() {
-                Some(Direction::Column) => "x",
-                Some(Direction::Row) => "y",
-                None => return Err(format!("{id} is not in a row or column")),
-            },
-            _ => return Err(format!("{id} is not in a row or column")),
+        let axis = match run {
+            Some(Direction::Column) => "x",
+            Some(Direction::Row) => "y",
+            None => return Err(format!("{id} is not in a row or column")),
         };
-        return Ok(format!("{id}.align_to({axis}={})", number(fraction)));
+        return Ok(format!(
+            "{unstretch}{id}.align_to({axis}={})",
+            number(fraction)
+        ));
     }
     let mut parts = Vec::new();
     if let Some(x) = x.filter(|v| v.is_finite()) {

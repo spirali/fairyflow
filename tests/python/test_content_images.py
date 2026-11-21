@@ -101,3 +101,22 @@ def test_stretch_is_one_undo_step_and_assigning_the_same_value_is_none(console, 
     console.ok("p.stretch = True")
     console.ok("undo()")
     assert console.value("p.stretch") == "False"
+
+
+def test_none_makes_a_size_automatic_and_undo_restores_it(console, editor):
+    console.ok(f'p = Image("{place(editor, "gradient.png")}", w=300, h=100)')
+    console.ok("p.w = None")
+    # Native proportions are 64:48, so an automatic width follows the height.
+    assert abs(float(console.value("p.w")) - 100 * 64 / 48) < 1e-3
+    wait_saved()
+    element = read_scene(editor.project, "scene-1")["elements"][0]
+    assert "w" not in element and element["h"] == 100
+    console.ok("undo()")
+    assert console.value("p.w") == "300"
+
+
+def test_an_image_placed_without_a_box_has_no_stored_size(console, editor):
+    console.ok(f'p = Image("{place(editor, "gradient.png")}")')
+    wait_saved()
+    element = read_scene(editor.project, "scene-1")["elements"][0]
+    assert "w" not in element and "h" not in element

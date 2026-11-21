@@ -88,6 +88,26 @@ selection: Group, Wrap in column, Wrap in row and Arrange in grid….
 - Esc cancels a drag.
 - Clicks pass through the transparent parts of images.
 
+## Resizing
+
+Select one rectangle, ellipse, image, group, row or column and eight square handles appear on its
+outline. Drag a handle to change the width, the height or both; the opposite side stays where it
+is on the slide, also on a rotated element, where the handles follow its sides. The size never
+goes below 1 px, and dragging past the opposite side does not flip the element. Esc during the drag
+cancels it.
+
+- An image that keeps its proportions (`stretch` off) keeps them on a corner handle; hold Shift to
+  change the width and height freely. An image with one automatic size changes only the size that
+  is set when you drag a corner.
+- A size that is an expression follows it as moving does: `fill` becomes `fill + 20`. A size that
+  is a formula cannot take an offset, so the drag changes nothing and says why.
+- A group that is sized by its children gets a width and a height of its own. A row's or column's
+  child only changes size; the run places it.
+- In a segment where a group's size has keys, the drag edits the keys as moving does.
+
+Each drag is one undo step and writes the console commands it stands for, such as
+`rect1.w = 150; rect1.move(-20, -30)`.
+
 ## Copying elements
 
 Ctrl+D duplicates the selected elements: each copy lands exactly on its original, right after it in

@@ -22,3 +22,38 @@ export function toSlide(
   const scale = resolution[0] / boxWidth;
   return { x: offsetX * scale, y: offsetY * scale };
 }
+
+/** The resize handles' names, in the order the server sends their points. */
+export const RESIZE_HANDLES = ["tl", "t", "tr", "r", "br", "b", "bl", "l"] as const;
+
+/** The index of the handle within `reach` of `point`, the nearest if several are. */
+export function handleAt(
+  handles: readonly (readonly [number, number])[],
+  point: { x: number; y: number },
+  reach: number,
+): number | null {
+  let found: number | null = null;
+  let best = reach;
+  handles.forEach(([x, y], index) => {
+    const distance = Math.hypot(x - point.x, y - point.y);
+    if (distance <= best) {
+      best = distance;
+      found = index;
+    }
+  });
+  return found;
+}
+
+/**
+ * The resize cursor of a handle: the one whose direction is nearest to the way the handle points
+ * from the middle of the box, so a rotated box gets a turned cursor.
+ */
+export function resizeCursor(handles: readonly (readonly [number, number])[], index: number): string {
+  const [tl, br] = [handles[0], handles[4]];
+  const center = [(tl[0] + br[0]) / 2, (tl[1] + br[1]) / 2];
+  const [x, y] = handles[index];
+  // Degrees from 0 to 180: a handle and its opposite share a cursor.
+  const angle = ((Math.atan2(y - center[1], x - center[0]) * 180) / Math.PI + 360) % 180;
+  const cursors = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"];
+  return cursors[Math.round(angle / 45) % 4];
+}

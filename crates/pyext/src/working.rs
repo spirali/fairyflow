@@ -468,6 +468,7 @@ impl ConsoleDocument {
             ms,
             &*self.context,
             &*self.calls,
+            &self.working.document().place_for(target),
         ));
         self.evaluated
             .lock()
@@ -1078,6 +1079,21 @@ impl ConsoleDocument {
         Ok((b.x, b.y, b.w, b.h))
     }
 
+    /// How many slide pixels one unit of an element's own width and height covers, as `(x, y)`:
+    /// the stretch of its transform, which turning does not change.
+    fn size_scale(&self, scene: &str, id: &str) -> PyResult<(f64, f64)> {
+        let id_value = element_id(id)?;
+        let resolved = self.resolved(&scene_id(scene)?)?;
+        let transform = resolved
+            .get(&id_value)
+            .map(|e| e.transform)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        Ok((
+            transform.a.hypot(transform.b),
+            transform.c.hypot(transform.d),
+        ))
+    }
+
     /// An element's content box, in its own coordinates.
     fn local_bounds(&self, scene: &str, id: &str) -> PyResult<(f64, f64, f64, f64)> {
         let id_value = element_id(id)?;
@@ -1510,6 +1526,7 @@ impl ConsoleDocument {
                 ms,
                 &*self.context,
                 &*self.calls,
+                &self.working.document().place_for(target),
                 element.id(),
                 key,
             )
@@ -2245,13 +2262,15 @@ impl ConsoleDocument {
         let scene_value = scene_id(scene)?;
         let owner = owner.map(element_id).transpose()?;
         let (segment, ms) = self.at_for(&scene_value);
+        let target = self.scene(&scene_value)?;
         let value = ff2_core::eval::evaluate_variable_with(
-            self.scene(&scene_value)?,
+            target,
             self.working.document().settings(),
             segment,
             ms,
             &*self.context,
             &*self.calls,
+            &self.working.document().place_for(target),
             owner.as_ref(),
             name,
         )
@@ -2340,6 +2359,7 @@ impl ConsoleDocument {
             ms,
             &*self.context,
             &*self.calls,
+            &self.working.document().place_for(&preview),
             owner_id.as_ref(),
             name,
         );
@@ -2558,6 +2578,7 @@ impl ConsoleDocument {
             ms,
             &*self.context,
             &*self.calls,
+            &self.working.document().place_for(&preview),
             &element,
             key,
         );
@@ -2603,6 +2624,7 @@ impl ConsoleDocument {
             ms,
             &*self.context,
             &*self.calls,
+            &self.working.document().place_for(target),
             &element,
             key,
         )

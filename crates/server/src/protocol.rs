@@ -828,6 +828,17 @@ pub struct Overlay {
     pub moving: bool,
     /// Editor-only boxes for empty rows and columns (feature 018).
     pub placeholders: Vec<ElementBounds>,
+    /// The resize handles of the one selected element (feature 022).
+    pub resize: Option<OverlayResize>,
+}
+
+/// The eight resize handles of an element, in slide coordinates: top-left, top, top-right,
+/// right, bottom-right, bottom, bottom-left, left.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct OverlayResize {
+    pub id: String,
+    pub handles: [[f64; 2]; 8],
 }
 
 /// An image file in the project's `assets` folder.
@@ -1186,6 +1197,16 @@ pub struct PropertyRow {
     pub any_bound: bool,
     /// The distinct sources of the targets; `[source]` for one element.
     pub sources: Vec<RowSource>,
+    /// A one-click change the panel suggests for this row (feature 022).
+    pub offer: Option<RowOffer>,
+}
+
+/// A suggested change shown as a link under a field: setting `member` to nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct RowOffer {
+    pub label: String,
+    pub member: String,
 }
 
 /// Where a row's value comes from.

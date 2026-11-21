@@ -65,3 +65,24 @@ def test_settings_can_change(console):
     console.ok('c.language = "python"')
     assert console.value("c.language") == "'python'"
     assert console.value("c.size") == "40"
+
+
+def test_rich_is_off_for_code_by_default_and_one_undo_step(console, editor):
+    console.ok('c = Code("fn <text weight=\'800\'>main</text>() {}", language="rust")')
+    assert console.value("c.rich") == "False"
+    console.ok("c.rich = True")
+    assert console.value("c.rich") == "True"
+    wait_saved()
+    assert read_scene(editor.project, "scene-1")["elements"][0]["rich"] is True
+    console.ok("undo()")
+    assert console.value("c.rich") == "False"
+    wait_saved()
+    assert "rich" not in read_scene(editor.project, "scene-1")["elements"][0]
+
+
+def test_rich_takes_a_bool_and_refuses_a_broken_span(console):
+    console.ok('c = Code("a <text size=\'9\'>b", language="rust")')
+    assert errors(console.run('c.rich = "yes"'))
+    # Plain code shows the angle brackets; with spans on, the unclosed one is an error.
+    assert errors(console.run("c.rich = True"))
+    assert console.value("c.rich") == "False"

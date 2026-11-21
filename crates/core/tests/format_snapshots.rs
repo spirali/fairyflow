@@ -142,6 +142,27 @@ fn every_kind() -> Vec<Element> {
             )),
         ),
         Element::new(
+            ElementId::new("text", 2),
+            at(100, 140),
+            ElementKind::Text(
+                Text::new("plain <text> words", ff2_core::TextStyle::builtin_text())
+                    .with_rich(false),
+            ),
+        ),
+        Element::new(
+            ElementId::new("code", 2),
+            at(100, 300),
+            ElementKind::Code(
+                Code::new(
+                    "fn <text weight='800'>main</text>() {}",
+                    "rust",
+                    ff2_core::model::BUILTIN_THEME,
+                    ff2_core::TextStyle::builtin_code(),
+                )
+                .with_rich(true),
+            ),
+        ),
+        Element::new(
             ElementId::new("code", 1),
             at(100, 200),
             ElementKind::Code(Code::new(

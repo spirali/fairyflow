@@ -447,10 +447,12 @@ fn a_function_bound_property_renders_from_its_bake_at_a_cue() {
     let context = test_context();
     let settings = Settings::default();
     let scene = function_scene();
-    let (baked, report) = bake_scene(&scene, &settings, &context, &Double, &mut |_, _| {});
+    let place = ff2_core::Place::alone(&scene);
+    let (baked, report) = bake_scene(&scene, &settings, &context, &Double, &place, &mut |_, _| {});
     assert!(report.failures.is_empty(), "{:?}", report.failures);
     let baked_calls = BakedCalls { baked: &baked };
-    let resolved = ff2_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &baked_calls);
+    let resolved =
+        ff2_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &baked_calls, &place);
     assert!(
         resolved.diagnostics.is_empty(),
         "{:?}",
@@ -460,7 +462,7 @@ fn a_function_bound_property_renders_from_its_bake_at_a_cue() {
     let mover = resolved.get(&ElementId::new("rect", 1)).unwrap();
     assert_eq!(mover.local.x, 340.0);
     // The live host gives the same picture.
-    let live = ff2_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &Double);
+    let live = ff2_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &Double, &place);
     assert_eq!(live, resolved);
     assert_golden(
         "function_bake_middle",

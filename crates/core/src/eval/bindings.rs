@@ -8,8 +8,9 @@
 use super::{
     Affine, Animated, Bounds, Diagnostic, Measurer, Resolver, Slot, TextMetrics, part_rect,
 };
+use crate::Direction;
 use crate::color::Color;
-use crate::expr::interp;
+use crate::expr::interp::{self, Level};
 use crate::expr::types::SHORT_FORM_MESSAGE;
 use crate::expr::{Env, EvalValue, Expr, Problem, eval};
 use crate::model::{ElementKind, Origin, Part, Variable};
@@ -584,6 +585,70 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         Bounds::new(0.0, 0.0, w, h)
     }
 
+    /// `scene.step`, `deck.progress` and the like (feature 022, data-model.md).
+    fn progress_member(
+        &mut self,
+        level: Level,
+        member: &str,
+        args: &[EvalValue],
+    ) -> Result<EvalValue, Problem> {
+        let name = if level == Level::Scene {
+            "scene"
+        } else {
+            "deck"
+        };
+        let unknown = || Problem::Type(format!("`{name}` has no member `{member}`"));
+        if !args.is_empty() {
+            return Err(unknown());
+        }
+        let place = self.place;
+        let segment = self.moment.segment;
+        let segments = self.scene.segments().len();
+        let (index, count) = match level {
+            Level::Scene => (segment, segments),
+            Level::Deck => (place.steps_before + segment, place.deck_steps),
+        };
+        let number = match member {
+            "step" => index as f64,
+            "steps" => count as f64,
+            "progress" => {
+                let duration = f64::from(self.scene.durations()[segment]);
+                progress(index, count, self.moment.t, duration)
+            }
+            "scene" if level == Level::Deck => place.scene_index as f64,
+            "scenes" if level == Level::Deck => place.scene_count as f64,
+            _ => return Err(unknown()),
+        };
+        Ok(EvalValue::Number(number))
+    }
+
+    /// The room a child has along one axis (`fill`, `rel`): the parent's inside, asked for that
+    /// axis only. A parent sized along it does not have to be measured, and an unsized run
+    /// measures its extent across without the children that read it (feature 022).
+    pub(super) fn room(&mut self, parent: Option<usize>, horizontal: bool) -> f64 {
+        let Some(node) = parent else {
+            let (w, h) = self.slide_size();
+            return if horizontal { w } else { h };
+        };
+        if let ElementKind::Group(group) = self.nodes[node].element.kind() {
+            let padding = self.padding_of(node, group);
+            let (w, h) = self.group_dims(node, group);
+            if let Some(size) = if horizontal { w } else { h } {
+                return size - 2.0 * padding;
+            }
+            let across_a_run = match group.direction() {
+                Some(Direction::Row) => !horizontal,
+                Some(Direction::Column) => horizontal,
+                None => false,
+            };
+            if across_a_run {
+                return self.cross_extent(node);
+            }
+        }
+        let rect = self.content_rect(node);
+        if horizontal { rect.w } else { rect.h }
+    }
+
     /// A group's content box (its box without padding) in its own coordinates.
     fn content_rect(&mut self, node: usize) -> Bounds {
         let ElementKind::Group(group) = self.nodes[node].element.kind() else {
@@ -1057,14 +1122,16 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
                 return Ok(EvalValue::Element(index_of(parent)));
             }
             "slide" => return Ok(EvalValue::Element(SLIDE)),
+            "scene" => return Ok(EvalValue::Progress(Level::Scene)),
+            "deck" => return Ok(EvalValue::Progress(Level::Deck)),
             "fill" => {
                 let axis = match context.key {
                     Some(PropKey::W) => "w",
                     Some(PropKey::H) => "h",
                     _ => return Err(Problem::Type(SHORT_FORM_MESSAGE.to_string())),
                 };
-                let room = EvalValue::Content(index_of(context.me.and_then(|n| r.nodes[n].parent)));
-                return r.box_member(context, &room, axis, &[]);
+                let parent = context.me.and_then(|n| r.nodes[n].parent);
+                return Ok(EvalValue::Number(r.room(parent, axis == "w")));
             }
             _ => {}
         }
@@ -1163,6 +1230,7 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
             EvalValue::Content(_) | EvalValue::Part(..) => {
                 r.box_member(context, base, member, args)
             }
+            EvalValue::Progress(level) => r.progress_member(*level, member, args),
             other => Err(Problem::Type(format!(
                 "a {} has no `{member}`",
                 other.type_name()
@@ -1189,6 +1257,7 @@ pub fn evaluate_binding<M: Measurer>(
         t,
         measurer,
         &super::NoCalls,
+        &super::Place::alone(scene),
         id,
         key,
     )
@@ -1203,6 +1272,7 @@ pub fn evaluate_binding_with<M: Measurer>(
     t: f64,
     measurer: &M,
     calls: &dyn super::Calls,
+    place: &super::Place,
     id: &crate::ids::ElementId,
     key: PropKey,
 ) -> Option<Value> {
@@ -1210,7 +1280,7 @@ pub fn evaluate_binding_with<M: Measurer>(
         segment: segment.min(scene.segments().len() - 1),
         t,
     };
-    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
     let node = *resolver.by_id.get(id)?;
     let value = resolver.expr_value(node, key)?;
     Some(match value {
@@ -1241,6 +1311,7 @@ pub fn evaluate_variable<M: Measurer>(
         t,
         measurer,
         &super::NoCalls,
+        &super::Place::alone(scene),
         owner,
         name,
     )
@@ -1255,6 +1326,7 @@ pub fn evaluate_variable_with<M: Measurer>(
     t: f64,
     measurer: &M,
     calls: &dyn super::Calls,
+    place: &super::Place,
     owner: Option<&crate::ids::ElementId>,
     name: &str,
 ) -> Option<Value> {
@@ -1262,7 +1334,7 @@ pub fn evaluate_variable_with<M: Measurer>(
         segment: segment.min(scene.segments().len() - 1),
         t,
     };
-    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
     let owner = match owner {
         Some(id) => Some(*resolver.by_id.get(id)?),
         None => None,
@@ -1285,4 +1357,18 @@ pub(super) fn to_value(value: EvalValue) -> Option<Value> {
         EvalValue::Str(s) => Value::Str(s),
         _ => return None,
     })
+}
+
+/// How far through `count` steps playback is: 0 on the first, 1 at the end of the last, and
+/// moving during a step that animates. `index` counts from 0; `t` and `duration` are the time
+/// in the current step and its length, in milliseconds.
+fn progress(index: usize, count: usize, t: f64, duration: f64) -> f64 {
+    if count <= 1 {
+        return 1.0;
+    }
+    let last = (count - 1) as f64;
+    if index == 0 || duration <= 0.0 {
+        return index as f64 / last;
+    }
+    (index as f64 - 1.0 + (t / duration).min(1.0)) / last
 }

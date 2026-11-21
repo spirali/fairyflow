@@ -8,7 +8,7 @@ import { DOTS, dotFor } from "./GroupSection";
 import { DotGrid } from "./DotGrid";
 import { panelEdit } from "./usePanelEdit";
 
-const CHOICES = ["start", "center", "end", "group"];
+const CHOICES = ["start", "center", "end", "group", "stretch"];
 
 /**
  * How an element sits in its parent (FR-023a, design addendum "Placement in parent"): across a

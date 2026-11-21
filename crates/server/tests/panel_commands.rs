@@ -301,6 +301,7 @@ fn weight_and_italic_become_their_console_commands() {
             "text1.weight = \"bold\"",
         ),
         (set("italic", EditValue::Bool(true)), "text1.italic = True"),
+        (set("rich", EditValue::Bool(false)), "text1.rich = False"),
     ] {
         assert_eq!(
             command(&mut s, &["text1"], change),
@@ -547,4 +548,114 @@ fn the_stretch_toggle_becomes_a_console_command() {
     );
     finish(&mut s, CommandStatus::Ok, Vec::new(), None);
     assert!(command(&mut s, &["image1"], set("stretch", EditValue::Number(1.0))).is_err());
+}
+
+#[test]
+fn making_a_size_automatic_sets_none_and_a_rectangle_refuses() {
+    use ff2_core::{Coord, Element, ElementId, ElementKind, Image, Placement};
+    let (_dir, mut s) = setup();
+    let scene = s.current_scene().clone();
+    s.commit_for_tests(vec![Op::InsertElement {
+        scene,
+        parent: None,
+        index: 0,
+        element: Element::new(
+            ElementId::new("image", 1),
+            Placement::at(Coord::from_pixels(10), Coord::from_pixels(10)),
+            ElementKind::Image(Image::new(
+                "a.png",
+                Some(Coord::from_pixels(300)),
+                Some(Coord::from_pixels(100)),
+            )),
+        ),
+    }])
+    .unwrap();
+    assert_eq!(
+        command(&mut s, &["image1"], set("w", EditValue::Null(None))).unwrap(),
+        "image1.w = None"
+    );
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    assert_eq!(
+        command(&mut s, &["rect1"], set("w", EditValue::Null(None))).unwrap_err(),
+        "a rectangle's size cannot be automatic"
+    );
+}
+
+/// A row of two rectangles, 40 and 10 tall, where the second is stretched when `stretched`.
+fn add_row(session: &mut Session, stretched: bool) {
+    use ff2_core::{
+        Color, Coord, Direction, Element, ElementId, ElementKind, Expr, Group, Placement, PropKey,
+        Ratio, Rect,
+    };
+    let rect = |n: u64, h: i32| {
+        Element::new(
+            ElementId::new("rect", n + 10),
+            Placement::Auto { align: None },
+            ElementKind::Rect(Rect::new(
+                (Coord::from_pixels(30), Coord::from_pixels(h)),
+                Color::from_rgba8(1, 2, 3, 255),
+                None,
+                Coord::ZERO,
+            )),
+        )
+    };
+    let second = rect(2, 10);
+    let second = if stretched {
+        second.with_expr(PropKey::H, Expr::parse("fill", PropKey::H).unwrap())
+    } else {
+        second
+    };
+    let row = Element::new(
+        ElementId::new("group", 1),
+        Placement::at(Coord::from_pixels(0), Coord::from_pixels(0)),
+        ElementKind::Group(Group::run(
+            Direction::Row,
+            Ratio::ZERO,
+            Coord::from_pixels(10),
+            true,
+        )),
+    )
+    .with_children(vec![rect(1, 40), second]);
+    let scene = session.current_scene().clone();
+    session
+        .commit_for_tests(vec![Op::InsertElement {
+            scene,
+            parent: None,
+            index: 0,
+            element: row,
+        }])
+        .unwrap();
+}
+
+#[test]
+fn stretching_a_child_across_its_row_binds_fill_and_leaving_it_keeps_the_size() {
+    let (_dir, mut s) = setup();
+    add_row(&mut s, true);
+    let choice = |name: &str| Change::ChildAlign {
+        choice: Some(name.to_string()),
+        x: None,
+        y: None,
+        to: None,
+    };
+    assert_eq!(
+        command(&mut s, &["rect12"], choice("stretch")).unwrap(),
+        "rect12.h = \"fill\""
+    );
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    // The stretched child is as tall as its tallest sibling now, and keeps that size.
+    assert_eq!(
+        command(&mut s, &["rect12"], choice("center")).unwrap(),
+        "rect12.h = 40; rect12.align_to(y=0.5)"
+    );
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    assert_eq!(
+        command(&mut s, &["rect12"], choice("group")).unwrap(),
+        "rect12.h = 40; rect12.align_self = None"
+    );
+    finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    // A child that is not stretched gets no size statement.
+    assert_eq!(
+        command(&mut s, &["rect11"], choice("end")).unwrap(),
+        "rect11.align_to(y=1)"
+    );
 }

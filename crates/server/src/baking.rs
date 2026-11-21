@@ -10,7 +10,7 @@ use crate::playback::Timeline;
 use crate::protocol::Problem as ProblemRow;
 use ff2_core::bake::{BakeReport, BakedCalls, BakedScene, bake_scene, has_calls};
 use ff2_core::expr::{EvalValue, Problem};
-use ff2_core::{CallSite, Calls, Moment, NoCalls, Reader, Scene, SceneId, Settings};
+use ff2_core::{CallSite, Calls, Moment, NoCalls, Place, Reader, Scene, SceneId, Settings};
 use ff2_raster::RenderContext;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -25,6 +25,7 @@ pub(crate) enum Intent {
 
 struct CachedBake {
     scene: Scene,
+    place: Place,
     settings: Settings,
     generation: u64,
     baked: Arc<BakedScene>,
@@ -33,6 +34,7 @@ struct CachedBake {
 /// A bake to run on a thread of its own. Running it needs no access to the session.
 pub struct BakeJob {
     scene: Scene,
+    place: Place,
     settings: Settings,
     context: Arc<RenderContext>,
     calls: Arc<dyn Calls + Send + Sync>,
@@ -41,6 +43,7 @@ pub struct BakeJob {
 /// The outcome of a `BakeJob`.
 pub struct BakeDone {
     scene: Scene,
+    place: Place,
     settings: Settings,
     generation: u64,
     baked: BakedScene,
@@ -56,11 +59,13 @@ impl BakeJob {
             &self.settings,
             &*self.context,
             &*self.calls,
+            &self.place,
             &mut |_, _| {},
         );
         self.calls.bake_scope(false);
         BakeDone {
             scene: self.scene,
+            place: self.place,
             settings: self.settings,
             generation,
             baked,
@@ -89,9 +94,12 @@ impl Baking {
         self.cache.clear();
     }
 
-    fn valid(&self, scene: &Scene, settings: &Settings, generation: u64) -> bool {
+    fn valid(&self, scene: &Scene, place: &Place, settings: &Settings, generation: u64) -> bool {
         self.cache.get(scene.id()).is_some_and(|c| {
-            c.generation == generation && c.scene == *scene && c.settings == *settings
+            c.generation == generation
+                && c.scene == *scene
+                && c.place == *place
+                && c.settings == *settings
         })
     }
 
@@ -99,21 +107,22 @@ impl Baking {
     /// whether every one is ready now.
     pub(crate) fn ensure(
         &mut self,
-        scenes: &[&Scene],
+        scenes: &[(&Scene, Place)],
         settings: &Settings,
         context: &Arc<RenderContext>,
         calls: &Arc<dyn Calls + Send + Sync>,
     ) -> bool {
         let generation = calls.generation();
         let mut ready = true;
-        for scene in scenes {
-            if !has_calls(scene) || self.valid(scene, settings, generation) {
+        for (scene, place) in scenes {
+            if !has_calls(scene) || self.valid(scene, place, settings, generation) {
                 continue;
             }
             ready = false;
             if self.waiting.insert(scene.id().clone()) {
                 self.jobs.push(BakeJob {
                     scene: (*scene).clone(),
+                    place: *place,
                     settings: settings.clone(),
                     context: context.clone(),
                     calls: calls.clone(),
@@ -153,6 +162,7 @@ impl Baking {
                 done.scene.id().clone(),
                 CachedBake {
                     scene: done.scene,
+                    place: done.place,
                     settings: done.settings,
                     generation: done.generation,
                     baked: Arc::new(baked),
@@ -251,7 +261,11 @@ impl Session {
             self.publish_problems();
         }
         let document = &self.document;
-        let found: Vec<&Scene> = scenes.iter().filter_map(|id| document.scene(id)).collect();
+        let found: Vec<(&Scene, Place)> = scenes
+            .iter()
+            .filter_map(|id| document.scene(id))
+            .map(|scene| (scene, document.place_for(scene)))
+            .collect();
         let settings = document.settings().clone();
         let ready = self
             .baking

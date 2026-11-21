@@ -103,6 +103,7 @@ impl Session {
                 self.document.settings(),
                 &*self.context,
                 &*self.calls,
+                &self.document.place_for(&preview),
                 moment,
                 &owners,
             );

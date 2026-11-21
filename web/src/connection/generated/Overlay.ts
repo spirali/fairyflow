@@ -8,6 +8,7 @@ import type { OverlayLayout } from "./OverlayLayout";
 import type { OverlayMode } from "./OverlayMode";
 import type { OverlayNode } from "./OverlayNode";
 import type { OverlayRelation } from "./OverlayRelation";
+import type { OverlayResize } from "./OverlayResize";
 
 /**
  * Handles and guides drawn over the slide, from the frame's own geometry.
@@ -44,4 +45,8 @@ moving: boolean,
 /**
  * Editor-only boxes for empty rows and columns (feature 018).
  */
-placeholders: Array<ElementBounds>, };
+placeholders: Array<ElementBounds>, 
+/**
+ * The resize handles of the one selected element (feature 022).
+ */
+resize: OverlayResize | null, };

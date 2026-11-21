@@ -188,6 +188,8 @@ export function PropertyGrid({
         break;
     }
   };
+  // Only an image has a stretch row; its sizes can be automatic.
+  const isImage = rows.some((row) => row.member === "stretch");
   let section = "";
   return (
     <div
@@ -203,6 +205,7 @@ export function PropertyGrid({
           editable,
           multi: targets.length > 1,
           boundPairY: row.member === "y" && row.binding?.key === "pos",
+          image: isImage,
         });
         return (
           <Fragment key={row.member}>

@@ -24,8 +24,9 @@ without highlighting (`language="text"`). The theme's own bold and italic apply 
 
 ## Tags in code
 
-In code, only tags have a meaning: `«name:…»` marks a part, and `<` and `>` are written as they
-are, so generics and HTML need no escaping.
+In code, tags have a meaning: `«name:…»` marks a part, and `<` and `>` are written as they
+are, so generics and HTML need no escaping. By default that is all (see
+[Styling parts of code](#styling-parts-of-code) for the one other thing).
 
 ```ff2
 code = Code("""fn first<T: Clone>(items: &[T]) -> T {
@@ -34,6 +35,26 @@ code = Code("""fn first<T: Clone>(items: &[T]) -> T {
 note = Text("<text size='40' color='#f5c542'>a copy, not a borrow</text>")
 note.top = code.ref.tag("clone").bottom + 24
 ```
+
+## Styling parts of code
+
+Set `rich = True` and `<text …>…</text>` spans work in code as they do in
+[text](text.md#styles): `color`, `font`, `size`, `weight` and `italic`, nested if you like. A span
+replaces the highlighting field by field, so a span that only sets `weight` keeps the theme's
+color, and one that sets `weight='300'` or `italic='false'` takes away what the theme made bold
+or italic.
+
+```ff2
+code = Code("""fn <text weight="800" color="#ff6b6b">main</text>() {
+    let v: Vec<u8> = vec![];
+}""", language="rust", x=160, y=300, size=60)
+code.rich = True
+```
+
+Only `<text` means anything. `Vec<u8>`, `a < b` and `<div>` stay as they are. To write the span
+syntax itself, put a backslash before it: `\<text` and `\</text>` are the characters. A span that
+is never closed, or a `</text>` with nothing to close, is an error, and turning `rich` on over
+source with one is refused. In the panel, **markup** in the Text tab switches this on and off.
 
 ## Lines
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseFrame } from "../connection/client";
-import { fitSlide, toSlide } from "./geometry";
+import { fitSlide, handleAt, resizeCursor, toSlide } from "./geometry";
 
 describe("fitSlide", () => {
   it("is limited by width in a tall area", () => {
@@ -28,5 +28,37 @@ describe("parseFrame", () => {
     const frame = parseFrame(buffer);
     expect(frame).toMatchObject({ seq: 7, x: 10, y: 20, width: 1, height: 1, remaining: 2 });
     expect(frame.pixels.length).toBe(4);
+  });
+});
+
+describe("resize handles", () => {
+  // tl, t, tr, r, br, b, bl, l of a 100 x 50 box at (10, 10).
+  const handles: [number, number][] = [
+    [10, 10],
+    [60, 10],
+    [110, 10],
+    [110, 35],
+    [110, 60],
+    [60, 60],
+    [10, 60],
+    [10, 35],
+  ];
+
+  it("finds the nearest handle within reach", () => {
+    expect(handleAt(handles, { x: 112, y: 36 }, 8)).toBe(3);
+    expect(handleAt(handles, { x: 60, y: 35 }, 8)).toBeNull();
+  });
+
+  it("picks the cursor from where the handle lies", () => {
+    expect(handles.map((_, i) => resizeCursor(handles, i))).toEqual([
+      "nwse-resize",
+      "ns-resize",
+      "nesw-resize",
+      "ew-resize",
+      "nwse-resize",
+      "ns-resize",
+      "nesw-resize",
+      "ew-resize",
+    ]);
   });
 });

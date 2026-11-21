@@ -69,6 +69,41 @@ Typing an expression into it binds them all.
 For `w` and `h`, `fill` is the whole content box of the parent, `rel(0.5)` is a fraction of it and
 `fill - 40` an offset. `rect.w = "fill"` and `rect.w = rel(0.5)` work as written.
 
+`fill` asks the parent for one axis only. In a group with that size set, the room is the size
+less the padding, and the group is not measured. In a row or column without a size across, the
+room across is the extent of the children that do not ask for it, so a child can match its
+tallest sibling without a cycle (see [Layout](layout.md)). Along the run, `fill` is still the
+whole room, not what is left over.
+
+## Steps and progress
+
+`scene` and `deck` tell an expression where playback is. A step is a segment: what lies between
+two cues.
+
+| Expression | Value |
+|---|---|
+| `scene.step` | the current step of this scene, from 0 |
+| `scene.steps` | how many steps this scene has |
+| `scene.progress` | 0 to 1 through this scene |
+| `deck.scene` | this scene's position in the presentation, from 0 |
+| `deck.scenes` | how many scenes there are |
+| `deck.step` | the current step counted over all scenes, from 0 |
+| `deck.steps` | how many steps the whole presentation has |
+| `deck.progress` | 0 to 1 through the whole presentation |
+
+Progress is 0 on the first step and 1 at the end of the last one. A step that only waits for
+the next cue moves it by one step at once; a step that animates moves it a little at a time while
+it plays, so a bar bound to it grows smoothly. A one-step scene is always at 1. `deck` and
+`scene` count the scenes in their order in the project, and a cue added in another scene changes
+`deck.steps` here too. A misspelled member (`deck.progres`) is refused when you bind it.
+
+```python
+bar.w = expr("deck.progress * slide.w")
+label = Text("{deck.scene + 1} / {deck.scenes}")
+```
+
+`deck` is a reserved name, like `scene`: no element can be called that.
+
 ## Dragging a bound element
 
 Dragging changes the number at the end of the expression: `title.y + 50` dragged down 30 becomes

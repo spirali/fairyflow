@@ -118,7 +118,9 @@ pub fn has_external_calls(ast: &Ast) -> bool {
     found
 }
 
-fn refuse_short_forms(ast: &Ast) -> Result<(), ParseError> {
+/// Where `ast` reads its room: `fill` by name, or a call to `rel`. Returns the position of the
+/// first one.
+fn first_room_reader(ast: &Ast) -> Option<usize> {
     let mut found = None;
     ast.walk(&mut |node| {
         let short = match &node.node {
@@ -130,7 +132,16 @@ fn refuse_short_forms(ast: &Ast) -> Result<(), ParseError> {
             found = Some(node.span.start);
         }
     });
-    match found {
+    found
+}
+
+/// Whether `ast` reads the room its parent gives it (`fill` or `rel(…)`).
+pub fn reads_room(ast: &Ast) -> bool {
+    first_room_reader(ast).is_some()
+}
+
+fn refuse_short_forms(ast: &Ast) -> Result<(), ParseError> {
+    match first_room_reader(ast) {
         Some(position) => Err(ParseError {
             position,
             expected: types::SHORT_FORM_MESSAGE.to_string(),
@@ -179,6 +190,11 @@ impl Expr {
 
     pub fn ast(&self) -> &Ast {
         &self.ast
+    }
+
+    /// Whether the expression reads its parent's room (`fill` or `rel(…)`; feature 022).
+    pub fn reads_room(&self) -> bool {
+        reads_room(&self.ast)
     }
 
     /// Whether the expression calls a function outside `FUNCTIONS` (feature 021).

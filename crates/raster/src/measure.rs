@@ -3,7 +3,7 @@
 
 use crate::{Color, Inheritable, Paint, RenderContext, TextAlign, TextChild, TextSpan, TextStyle};
 use ff2_core::eval::{Bounds, Diagnostic, Measurer, TagMetrics, TextMetrics};
-use ff2_core::markup::{self, Parsed, RunStyle};
+use ff2_core::markup::{Parsed, RunStyle};
 use ff2_core::{Code, ColorRef, Coord, Settings, Text};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -59,6 +59,7 @@ pub(crate) struct PreparedCache {
 }
 
 /// One same-styled piece of a line.
+#[derive(Clone)]
 struct Piece {
     range: Range<usize>,
     family: Arc<String>,
@@ -66,6 +67,57 @@ struct Piece {
     weight: f64,
     italic: bool,
     color: Color,
+}
+
+/// Splits `pieces` at the edges of `runs` and sets, on each part, the fields its run has: color,
+/// font, size, weight and italic replace what the highlighting gave, even to lower a bold weight
+/// or turn italics off. Both lists are ordered and contiguous.
+fn apply_runs(
+    pieces: Vec<Piece>,
+    runs: &[ff2_core::markup::StyledRun],
+    default_family: &Arc<String>,
+    resolve_color: &dyn Fn(&ColorRef) -> Color,
+    mut family_of: impl FnMut(&str, &Arc<String>) -> Arc<String>,
+) -> Vec<Piece> {
+    let mut out = Vec::with_capacity(pieces.len() + runs.len());
+    for piece in pieces {
+        let mut from = piece.range.start;
+        for run in runs {
+            if run.range.end <= from {
+                continue;
+            }
+            if run.range.start >= piece.range.end {
+                break;
+            }
+            let to = run.range.end.min(piece.range.end);
+            let mut part = piece.clone();
+            part.range = from..to;
+            let style = &run.style;
+            if let Some(color) = &style.color {
+                part.color = resolve_color(color);
+            }
+            if let Some(font) = &style.font {
+                part.family = family_of(font, default_family);
+            }
+            if let Some(size) = style.size {
+                part.size = size.to_f64();
+            }
+            if let Some(weight) = style.weight {
+                part.weight = f64::from(weight);
+            }
+            if let Some(italic) = style.italic {
+                part.italic = italic;
+            }
+            out.push(part);
+            from = to;
+        }
+        if from < piece.range.end || piece.range.is_empty() {
+            let mut rest = piece;
+            rest.range = from..rest.range.end;
+            out.push(rest);
+        }
+    }
+    out
 }
 
 fn span(id: u64, text: &str, piece: &Piece) -> TextSpan {
@@ -277,7 +329,7 @@ impl RenderContext {
     }
 
     fn build_text(&self, text: &Text, settings: &Settings) -> PreparedText {
-        let parsed = markup::parse_text(text.markup()).unwrap_or_default();
+        let parsed = text.parsed().unwrap_or_default();
         let mut diagnostics = Vec::new();
         let family = self.family(text.font(), DEFAULT_FONT, &mut diagnostics);
         let size = text.size().to_f64();
@@ -307,7 +359,7 @@ impl RenderContext {
     }
 
     fn build_code(&self, code: &Code, settings: &Settings) -> PreparedText {
-        let parsed = markup::parse_code(code.source()).unwrap_or_default();
+        let parsed = code.parsed().unwrap_or_default();
         let mut diagnostics = Vec::new();
         let family = self.family(code.font(), DEFAULT_CODE_FONT, &mut diagnostics);
         let size = code.size().to_f64();
@@ -374,6 +426,23 @@ impl RenderContext {
                 }
             }
         }
+        // `<text …>` runs override the highlighting field by field (feature 022).
+        let pieces = if parsed
+            .runs
+            .iter()
+            .any(|run| run.style != RunStyle::default())
+        {
+            let resolve_color = |c: &ColorRef| to_color(settings.resolve(c));
+            apply_runs(
+                pieces,
+                &parsed.runs,
+                &family,
+                &resolve_color,
+                |font, fallback| self.family(font, fallback, &mut diagnostics),
+            )
+        } else {
+            pieces
+        };
         let empty_line = base(0..0, Color::from_rgba8(0, 0, 0, 0));
         self.lay_out(&parsed, pieces, empty_line, diagnostics)
     }

@@ -313,6 +313,13 @@ getters!(Rect {
 });
 
 impl Rect {
+    /// The same rectangle with another size.
+    pub fn with_size(mut self, (w, h): (Coord, Coord)) -> Rect {
+        self.w = w;
+        self.h = h;
+        self
+    }
+
     pub fn fill(&self) -> Option<&ColorRef> {
         self.fill.as_ref()
     }
@@ -373,6 +380,13 @@ impl Ellipse {
         }
     }
 
+    /// The same ellipse with another size.
+    pub fn with_size(mut self, (w, h): (Coord, Coord)) -> Ellipse {
+        self.w = w;
+        self.h = h;
+        self
+    }
+
     pub fn fill(&self) -> Option<&ColorRef> {
         self.fill.as_ref()
     }
@@ -427,6 +441,10 @@ pub struct Text {
     pub(crate) weight: u16,
     pub(crate) italic: bool,
     pub(crate) color: ColorRef,
+    /// Whether `<text …>` runs are read (the default). Off, the markup is plain text with
+    /// `«name:…»` tags only. Stored only when `false` (feature 022).
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub(crate) rich: bool,
 }
 
 impl Text {
@@ -438,6 +456,26 @@ impl Text {
             weight: style.weight,
             italic: style.italic,
             color: style.color,
+            rich: true,
+        }
+    }
+
+    /// Whether `<text …>` runs in the markup are read.
+    pub fn rich(&self) -> bool {
+        self.rich
+    }
+
+    pub fn with_rich(mut self, rich: bool) -> Text {
+        self.rich = rich;
+        self
+    }
+
+    /// The markup as parsed in this element's mode: with runs when rich, else tags only.
+    pub fn parsed(&self) -> Result<markup::Parsed, markup::MarkupError> {
+        if self.rich {
+            markup::parse_text(&self.markup)
+        } else {
+            markup::parse_code(&self.markup, false)
         }
     }
 
@@ -471,14 +509,12 @@ impl Text {
 
     /// The same text with other markup and the same style.
     pub fn with_markup(&self, markup: impl Into<String>) -> Text {
-        Text::new(markup, self.style())
+        Text::new(markup, self.style()).with_rich(self.rich)
     }
 
     fn validate(&self) -> Result<(), OpError> {
         self.style().validate()?;
-        markup::parse_text(&self.markup)
-            .map(|_| ())
-            .map_err(OpError::InvalidMarkup)?;
+        self.parsed().map(|_| ()).map_err(OpError::InvalidMarkup)?;
         // Functions run only for bound properties and variables, which are baked (feature 021,
         // FR-011a). Code is not checked: its braces are source text, not substitutions.
         let mut calls = false;
@@ -508,6 +544,10 @@ pub struct Code {
     pub(crate) weight: u16,
     pub(crate) italic: bool,
     pub(crate) color: ColorRef,
+    /// Whether `<text …>` runs in the source are read, over the highlighting. Stored only
+    /// when `true` (feature 022).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) rich: bool,
 }
 
 impl Code {
@@ -526,7 +566,23 @@ impl Code {
             weight: style.weight,
             italic: style.italic,
             color: style.color,
+            rich: false,
         }
+    }
+
+    /// Whether `<text …>` runs in the source are read.
+    pub fn rich(&self) -> bool {
+        self.rich
+    }
+
+    pub fn with_rich(mut self, rich: bool) -> Code {
+        self.rich = rich;
+        self
+    }
+
+    /// The source as parsed in this element's mode.
+    pub fn parsed(&self) -> Result<markup::Parsed, markup::MarkupError> {
+        markup::parse_code(&self.source, self.rich)
     }
 
     pub fn source(&self) -> &str {
@@ -571,14 +627,13 @@ impl Code {
             self.theme.clone(),
             self.style(),
         )
+        .with_rich(self.rich)
     }
 
     fn validate(&self) -> Result<(), OpError> {
         self.style().validate()?;
         check(!self.theme.trim().is_empty())?;
-        markup::parse_code(&self.source)
-            .map(|_| ())
-            .map_err(OpError::InvalidMarkup)
+        self.parsed().map(|_| ()).map_err(OpError::InvalidMarkup)
     }
 }
 
@@ -614,6 +669,13 @@ impl Image {
     /// Whether the image fills its box exactly instead of keeping its proportions.
     pub fn stretch(&self) -> bool {
         self.stretch
+    }
+
+    /// The same image with other sizes; `None` is automatic.
+    pub fn with_size(mut self, w: Option<Coord>, h: Option<Coord>) -> Image {
+        self.w = w;
+        self.h = h;
+        self
     }
 
     pub fn with_stretch(mut self, stretch: bool) -> Image {
@@ -1879,14 +1941,24 @@ pub fn color_names(element: &Element, mut visit: impl FnMut(&str)) {
         ElementKind::Text(t) => {
             color(Some(t.color()));
             if t.markup().contains("color")
-                && let Ok(parsed) = markup::parse_text(t.markup())
+                && let Ok(parsed) = t.parsed()
             {
                 for run in &parsed.runs {
                     color(run.style.color.as_ref());
                 }
             }
         }
-        ElementKind::Code(c) => color(Some(c.color())),
+        ElementKind::Code(c) => {
+            color(Some(c.color()));
+            if c.rich()
+                && c.source().contains("color")
+                && let Ok(parsed) = c.parsed()
+            {
+                for run in &parsed.runs {
+                    color(run.style.color.as_ref());
+                }
+            }
+        }
         _ => {}
     }
     for track in element.tracks().values() {
@@ -2320,6 +2392,26 @@ impl Document {
 
     pub fn scene(&self, id: &SceneId) -> Option<&Scene> {
         self.scenes.iter().find(|s| &s.id == id)
+    }
+
+    /// Where `scene` sits in the presentation: its index, and the steps before and in all
+    /// scenes, in manifest order (feature 022).
+    pub fn place_of(&self, scene: &SceneId) -> Option<crate::eval::Place> {
+        let scene_index = self.scenes.iter().position(|s| &s.id == scene)?;
+        let steps = |s: &Scene| s.segments().len();
+        Some(crate::eval::Place {
+            scene_index,
+            scene_count: self.scenes.len(),
+            steps_before: self.scenes[..scene_index].iter().map(steps).sum(),
+            deck_steps: self.scenes.iter().map(steps).sum(),
+        })
+    }
+
+    /// `place_of` for a scene value, which may be a preview of a scene of this document; a scene
+    /// that is not part of it counts as the only one.
+    pub fn place_for(&self, scene: &Scene) -> crate::eval::Place {
+        self.place_of(&scene.id)
+            .unwrap_or_else(|| crate::eval::Place::alone(scene))
     }
 
     fn name_is_free(&self, name: &str) -> bool {

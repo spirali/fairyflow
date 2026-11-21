@@ -117,3 +117,27 @@ def test_a_base_style_is_stored_and_resizes_the_text(console, editor):
     assert float(console.value("t.h")) == small
     assert errors(console.run('t.color = "nope"'))
     assert errors(console.run("t.size = -1"))
+
+
+def test_rich_is_on_for_text_by_default_and_is_stored_only_when_off(console, editor):
+    console.ok('t = Text("a <text weight=\'bold\'>b</text>")')
+    assert console.value("t.rich") == "True"
+    console.ok("t.rich = False")
+    assert console.value("t.rich") == "False"
+    wait_saved()
+    assert read_scene(editor.project, "scene-1")["elements"][0]["rich"] is False
+    console.ok("undo()")
+    assert console.value("t.rich") == "True"
+    wait_saved()
+    assert "rich" not in read_scene(editor.project, "scene-1")["elements"][0]
+
+
+def test_a_text_that_is_not_rich_keeps_spans_as_words_and_a_bad_value_is_refused(console):
+    console.ok('t = Text("good", x=0, y=0)')
+    assert errors(console.run("t.rich = 1"))
+    assert errors(console.run('t.markup = "a <text size=\'9\'>b"'))
+    console.ok("t.rich = False")
+    console.ok('t.markup = "a <text size=\'9\'>b"')
+    # Turning spans back on over a broken one is refused and changes nothing.
+    assert errors(console.run("t.rich = True"))
+    assert console.value("t.rich") == "False"

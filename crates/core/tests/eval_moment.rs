@@ -276,3 +276,156 @@ fn a_column_without_reservation_closes_up() {
     let later = resolve(vec![column_of(false, children)], 1, 0.0);
     close(later.bounds_of(&rect_id(2)).unwrap().y, 60.0);
 }
+
+// Steps and progress (feature 022).
+
+/// A scene of five segments where the fourth animates for a second, and one rect per
+/// expression in `texts`, each placed at `x = <expression> * 1000`.
+fn progress_scene(texts: &[&str]) -> Scene {
+    use ff2_core::{Expr, PropKey};
+    let mut elements: Vec<Element> = texts
+        .iter()
+        .enumerate()
+        .map(|(i, text)| {
+            let expr = Expr::parse(&format!("({text}) * 1000"), PropKey::X)
+                .unwrap_or_else(|e| panic!("{text}: {e}"));
+            rect(i as u64 + 1, at(0, 0)).with_expr(PropKey::X, expr)
+        })
+        .collect();
+    let id = texts.len() as u64 + 1;
+    elements.push(
+        rect(id, at(0, 0)).with_track(Property::Y, vec![number(4, 0, 0.0), number(4, 1000, 10.0)]),
+    );
+    let segments = (1..=5)
+        .map(|n| Segment::new(SegmentId::new(n), None))
+        .collect();
+    let scene =
+        Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), elements).with_segments(segments);
+    scene.validate().unwrap();
+    scene
+}
+
+fn reads(scene: &Scene, place: &ff2_core::Place, segment: usize, t: f64) -> Vec<f64> {
+    let resolved = ff2_core::evaluate_with(
+        scene,
+        &Settings::default(),
+        segment,
+        t,
+        &Fake,
+        &ff2_core::NoCalls,
+        place,
+    );
+    assert!(
+        resolved.diagnostics.is_empty(),
+        "{:?}",
+        resolved.diagnostics
+    );
+    (1..)
+        .map_while(|n| resolved.get(&rect_id(n)))
+        .map(|e| e.local.x / 1000.0)
+        .collect()
+}
+
+#[test]
+fn scene_progress_moves_through_the_steps_and_during_an_animated_one() {
+    let scene = progress_scene(&["scene.step", "scene.steps", "scene.progress"]);
+    let place = ff2_core::Place::alone(&scene);
+    let at = |segment, t| {
+        let all = reads(&scene, &place, segment, t);
+        (all[0], all[1], all[2])
+    };
+    assert_eq!(at(0, 0.0), (0.0, 5.0, 0.0));
+    close(at(2, 0.0).2, 2.0 / 4.0);
+    // Segment 3 (index 3) animates for 1000 ms: halfway, and at its end.
+    close(at(3, 500.0).2, 2.5 / 4.0);
+    close(at(3, 1000.0).2, 3.0 / 4.0);
+    close(at(4, 0.0).2, 1.0);
+}
+
+#[test]
+fn a_scene_of_one_step_is_at_full_progress() {
+    let scene = Scene::new(
+        SceneId::parse("a").unwrap(),
+        "a".to_string(),
+        vec![{
+            let expr =
+                ff2_core::Expr::parse("scene.progress * 1000", ff2_core::PropKey::X).unwrap();
+            rect(1, at(0, 0)).with_expr(ff2_core::PropKey::X, expr)
+        }],
+    );
+    let resolved = evaluate(&scene, &Settings::default(), 0, 0.0, &Fake);
+    close(resolved.get(&rect_id(1)).unwrap().local.x, 1000.0);
+}
+
+#[test]
+fn deck_values_count_across_scenes() {
+    let scene = progress_scene(&[
+        "deck.scene",
+        "deck.scenes",
+        "deck.step",
+        "deck.steps",
+        "deck.progress",
+    ]);
+    let place = ff2_core::Place {
+        scene_index: 2,
+        scene_count: 3,
+        steps_before: 4,
+        deck_steps: 8,
+    };
+    // The scene has five steps of its own; this is its first one.
+    let all = reads(&scene, &place, 0, 0.0);
+    assert_eq!(&all[..4], &[2.0, 3.0, 4.0, 8.0]);
+    close(all[4], 4.0 / 7.0);
+}
+
+#[test]
+fn a_misspelled_member_is_refused_when_the_expression_is_checked() {
+    let scene = progress_scene(&[]);
+    let id = rect_id(1);
+    let error = ff2_core::expr::scope::check(
+        &scene,
+        &Settings::default(),
+        &id,
+        ff2_core::PropKey::X,
+        "deck.progres * slide.w",
+    )
+    .unwrap_err();
+    assert!(error.message.contains("progres"), "{}", error.message);
+    // A progress is not a number by itself.
+    assert!(
+        ff2_core::expr::scope::check(
+            &scene,
+            &Settings::default(),
+            &id,
+            ff2_core::PropKey::X,
+            "deck"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_documents_place_counts_the_steps_of_earlier_scenes_in_manifest_order() {
+    let scene = |name: &str, steps: u64| {
+        let segments = (1..=steps)
+            .map(|n| Segment::new(SegmentId::new(n), None))
+            .collect();
+        Scene::new(SceneId::parse(name).unwrap(), name.to_string(), vec![]).with_segments(segments)
+    };
+    let document = ff2_core::Document::new(
+        Settings::default(),
+        vec![scene("a", 2), scene("b", 3), scene("c", 1)],
+    )
+    .unwrap();
+    let place = document.place_of(&SceneId::parse("c").unwrap()).unwrap();
+    assert_eq!(
+        (
+            place.scene_index,
+            place.scene_count,
+            place.steps_before,
+            place.deck_steps
+        ),
+        (2, 3, 5, 6)
+    );
+    assert!(document.place_of(&SceneId::parse("zz").unwrap()).is_none());
+}

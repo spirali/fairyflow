@@ -14,6 +14,8 @@ pub enum Ty {
     Point,
     Element,
     Part,
+    /// `scene` or `deck`, which have progress members (feature 022).
+    Progress,
     /// Not known yet; it is checked when the expression is evaluated.
     Any,
 }
@@ -28,6 +30,7 @@ impl Ty {
             Ty::Point => "point",
             Ty::Element => "element",
             Ty::Part => "part",
+            Ty::Progress => "progress",
             Ty::Any => "any",
         }
     }
@@ -170,6 +173,13 @@ impl Checker<'_> {
                 .env
                 .member(base, name, args)
                 .map_or_else(|| fail(span, Problem::Unresolved(name.to_string())), Ok),
+            Ty::Progress
+                if args.is_empty()
+                    && matches!(name, "step" | "steps" | "progress" | "scene" | "scenes") =>
+            {
+                Ok(Ty::Number)
+            }
+            Ty::Progress => mismatch(span, format!("a progress has no member `{name}`")),
             other => mismatch(span, format!("a {} has no `{name}`", other.name())),
         }
     }

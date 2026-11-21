@@ -507,3 +507,109 @@ fn an_image_has_a_stretch_row_after_its_size_and_two_images_can_differ() {
         stretch.state
     );
 }
+
+fn bind_h(session: &mut Session, id: &str, text: &str) {
+    use ff2_core::{Expr, PropKey};
+    let scene = session.current_scene().clone();
+    session
+        .commit_for_tests(vec![Op::SetExpression {
+            scene,
+            element: ElementId::parse(id).unwrap(),
+            key: PropKey::H,
+            expr: Some(Expr::parse(text, PropKey::H).unwrap()),
+        }])
+        .unwrap();
+}
+
+#[test]
+fn a_fixed_image_size_offers_automatic_only_next_to_a_bound_size() {
+    let (_dir, mut s) = setup();
+    // image1: stretch off; image2: stretch on; image3: stretch off, h stays plain.
+    add_images(&mut s, &[false, true, false]);
+    bind_h(&mut s, "image1", "100");
+    bind_h(&mut s, "image2", "100");
+
+    let view = select(&mut s, &["image1"]);
+    let offer = row(&view, "w").offer.as_ref().expect("an offer on w");
+    assert_eq!(
+        (offer.label.as_str(), offer.member.as_str()),
+        ("Make automatic", "w")
+    );
+    // h has its own expression, so it gets no offer; neither does the bound one's partner.
+    assert!(row(&view, "h").offer.is_none());
+
+    // Stretch on: sizes are not independent.
+    assert!(row(&select(&mut s, &["image2"]), "w").offer.is_none());
+    // No expression on either size.
+    assert!(row(&select(&mut s, &["image3"]), "w").offer.is_none());
+}
+
+#[test]
+fn a_child_whose_size_across_is_fill_shows_as_stretched() {
+    use ff2_core::{
+        Color, Coord, Direction, Element, ElementKind, Expr, Group, Placement, PropKey, Ratio, Rect,
+    };
+    let (_dir, mut s) = setup();
+    let rect = |n: u64, stretched: bool| {
+        let element = Element::new(
+            ElementId::new("rect", n),
+            Placement::Auto { align: None },
+            ElementKind::Rect(Rect::new(
+                (Coord::from_pixels(30), Coord::from_pixels(20)),
+                Color::from_rgba8(1, 2, 3, 255),
+                None,
+                Coord::ZERO,
+            )),
+        );
+        if stretched {
+            element.with_expr(PropKey::H, Expr::parse("fill", PropKey::H).unwrap())
+        } else {
+            element
+        }
+    };
+    let row = Element::new(
+        ElementId::new("group", 1),
+        Placement::at(Coord::from_pixels(0), Coord::from_pixels(0)),
+        ElementKind::Group(Group::run(Direction::Row, Ratio::ZERO, Coord::ZERO, true)),
+    )
+    .with_children(vec![rect(1, false), rect(2, true)]);
+    let scene = s.current_scene().clone();
+    s.commit_for_tests(vec![Op::InsertElement {
+        scene,
+        parent: None,
+        index: 0,
+        element: row,
+    }])
+    .unwrap();
+    let cross = |view: &PanelView| {
+        view.single
+            .as_ref()
+            .unwrap()
+            .child
+            .as_ref()
+            .unwrap()
+            .cross_axis
+            .clone()
+    };
+    assert_eq!(
+        cross(&select(&mut s, &["rect2"])).as_deref(),
+        Some("stretch")
+    );
+    assert_eq!(cross(&select(&mut s, &["rect1"])).as_deref(), Some("group"));
+}
+
+#[test]
+fn text_and_code_have_a_markup_row_in_the_text_tab_with_their_own_default() {
+    let (_dir, mut s) = setup();
+    add_text_and_code(&mut s);
+    for (id, on) in [("text1", true), ("code1", false)] {
+        let view = select(&mut s, &[id]);
+        let rich = row(&view, "rich");
+        assert_eq!(rich.label, "markup");
+        assert_eq!(rich.tab, ff2_server::protocol::PanelTab::Text);
+        assert!(
+            matches!(rich.value, RowValue::Bool { value } if value == on),
+            "{id}"
+        );
+    }
+}

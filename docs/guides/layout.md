@@ -40,6 +40,23 @@ title.center_on_slide()
 stays centered when its content changes. For other positions, such as the right third of the
 slide, use [`align_to()`](expressions.md): `title.align_to(x=0.75)`.
 
+## Stretch across a row or column
+
+A child of a row or column can take the whole room across it. In the panel, choose **stretch**
+next to *across*; from the console set the size across to `"fill"`:
+
+```ff2
+row = Row(Rect(w=100, h=40), Rect(w=100, h=10), gap=10)
+row.children[1].h = "fill"
+```
+
+In a row or column without a size across, a stretched child is as tall (or wide) as its tallest
+(widest) sibling that is not stretched too, so the run does not depend on itself. With a size
+across (`h=100` on a row), the stretched child gets that size less the padding, and the run's own
+length is still measured from its children. `fill` along the run (`w = "fill"` in a row) is the
+whole room of the run, not what is left over after the other children. Choosing another alignment
+keeps the size the child has.
+
 ## Grids
 
 `grid()` copies a template into a grid:

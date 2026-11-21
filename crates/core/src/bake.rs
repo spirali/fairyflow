@@ -6,7 +6,7 @@
 //! the result, by site and moment. Core stays free of Python: both are plain data and traits.
 
 use crate::color::Color;
-use crate::eval::{CallSite, Calls, Measurer, Moment, Reader, SiteOwner, run_entries};
+use crate::eval::{CallSite, Calls, Measurer, Moment, Place, Reader, SiteOwner, run_entries};
 use crate::expr::{EvalValue, Problem};
 use crate::ids::{ElementId, SceneId};
 use crate::model::{Element, Scene, Settings, VarValue};
@@ -358,6 +358,7 @@ pub fn bake_scene<M: Measurer>(
     settings: &Settings,
     measurer: &M,
     calls: &dyn Calls,
+    place: &Place,
     progress: &mut dyn FnMut(usize, usize),
 ) -> (BakedScene, BakeReport) {
     let (entries, names) = call_entries(scene);
@@ -393,7 +394,9 @@ pub fn bake_scene<M: Measurer>(
                 segment,
                 t: point.ms(),
             };
-            let problems = run_entries(scene, settings, measurer, &recorder, moment, &entries);
+            let problems = run_entries(
+                scene, settings, measurer, &recorder, place, moment, &entries,
+            );
             for (site, value) in recorder.log.borrow_mut().drain(..) {
                 seen.entry(site).or_insert_with(|| vec![None; points.len()])[index] = Some(value);
             }

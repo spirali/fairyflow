@@ -75,6 +75,17 @@ test("a child of a row or column shows how it is placed and aligns across", asyn
   await editor.stop();
 });
 
+test("a child of a row can stretch across it", async ({ page }) => {
+  // Feature 022: the shorter child takes the height of the taller one.
+  const editor = await start(page);
+  await run(page, "row = Row(Rect(w=100, h=40), Rect(w=100, h=10), gap=10)");
+  await selectInTree(page, "rect2");
+  await page.getByTestId("cross-axis").getByText("stretch").click();
+  await expectEcho(page, 'rect2.h = "fill"');
+  await expect(await value(page, "rect2.h")).toHaveText("40");
+  await editor.stop();
+});
+
 test("a width in a sized group can be an expression of the room it has", async ({ page }) => {
   const editor = await start(page);
   await run(page, "g = Group(Rect(w=100, h=50), w=600, h=300, x=0, y=0)");

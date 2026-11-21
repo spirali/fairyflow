@@ -59,13 +59,16 @@ fn source_of(kind: &ElementKind) -> Option<(&str, Option<&str>)> {
 fn with_source(kind: &ElementKind, source: &str) -> Result<ElementKind, MarkupError> {
     Ok(match kind {
         ElementKind::Code(code) => {
-            markup::parse_code(source)?;
-            ElementKind::Code(code.with_source(source))
+            // Checked in the element's own mode: with runs only when it is rich.
+            let next = code.with_source(source);
+            next.parsed()?;
+            ElementKind::Code(next)
         }
         ElementKind::Text(text) => {
-            markup::parse_text(source)?;
             // The style stays; only the markup changes.
-            ElementKind::Text(text.with_markup(source))
+            let next = text.with_markup(source);
+            next.parsed()?;
+            ElementKind::Text(next)
         }
         _ => {
             markup::parse_text(source)?;
@@ -486,6 +489,7 @@ impl Session {
             self.timeline.ms(),
             &*self.context,
             &self.calls_for(&self.current_scene),
+            &self.document.place_for(&preview),
         );
         let part = ff2_core::Part::Tag(tag.to_string());
         let (Some(element_box), Some(tag_box)) = (

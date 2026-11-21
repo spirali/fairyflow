@@ -376,6 +376,7 @@ impl Session {
             self.timeline.ms(),
             &*self.context,
             &self.calls_for(&self.current_scene),
+            &self.document.place_for(self.current()),
         )
     }
 

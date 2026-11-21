@@ -28,7 +28,7 @@ pub use color::{Color, ColorRef};
 pub use coord::{Coord, Ratio};
 pub use eval::{
     Affine, Bounds, CallSite, Calls, ChildInfo, Diagnostic, Measurer, Moment, NoCalls,
-    NullMeasurer, PathEnds, Reader, ResolvedElement, ResolvedKind, ResolvedScene, SiteOwner,
+    NullMeasurer, PathEnds, Place, Reader, ResolvedElement, ResolvedKind, ResolvedScene, SiteOwner,
     TagMetrics, TextMetrics, evaluate, evaluate_with,
 };
 pub use expr::Expr;

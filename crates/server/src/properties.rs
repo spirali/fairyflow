@@ -4,14 +4,14 @@
 use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
     ChildPlacement, ChildRow, Fade, GroupView, KindCount, LifetimeView, MultiView, PanelTab,
-    PanelView, PositionView, PropertyRow, RelationView, RowPart, RowSource, RowState, RowValue,
-    SegmentRef, SingleView, StripState,
+    PanelView, PositionView, PropertyRow, RelationView, RowOffer, RowPart, RowSource, RowState,
+    RowValue, SegmentRef, SingleView, StripState,
 };
 use ff2_core::eval::{Diagnostic, ResolvedKind};
 use ff2_core::model::{ElementKind, Placement};
 use ff2_core::timeline::value_at;
 use ff2_core::track::{Property, Value};
-use ff2_core::{Coord, Direction, Element, ElementId, ResolvedScene, Scene};
+use ff2_core::{Coord, Direction, Element, ElementId, PropKey, ResolvedScene, Scene};
 
 /// Everything the projection reads.
 pub struct PanelInput<'a> {
@@ -136,6 +136,7 @@ fn row(member: &str, label: &str, section: &str, value: RowValue) -> PropertyRow
         bound_value: None,
         any_bound: false,
         sources: Vec::new(),
+        offer: None,
     }
 }
 
@@ -258,6 +259,11 @@ fn style_rows(ctx: &Ctx<'_>, element: &Element, style: &ff2_core::TextStyle) -> 
             },
         ),
     ]
+}
+
+/// Whether `<text …>` spans in the text or code are read (feature 022).
+fn rich_row(on: bool) -> PropertyRow {
+    row("rich", "markup", "appearance", RowValue::Bool { value: on })
 }
 
 fn text_row(member: &str, value: Option<&str>, default_hint: &str) -> PropertyRow {
@@ -447,7 +453,16 @@ fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
             Direction::Column => fx.to_f64(),
             Direction::Row => fy.to_f64(),
         });
+        // A child whose size across is exactly `fill` is stretched (feature 022).
+        let across = match direction {
+            Direction::Column => PropKey::W,
+            Direction::Row => PropKey::H,
+        };
+        let stretched = element
+            .expr(across)
+            .is_some_and(|expr| expr.text().trim() == "fill");
         let cross_axis = match fraction {
+            _ if stretched => "stretch",
             None => "group",
             Some(f) if close(f, 0.0) => "start",
             Some(f) if close(f, 0.5) => "center",
@@ -562,6 +577,27 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
                     size_row.state = RowState::Automatic;
                     size_row.hint = Some("automatic".into());
                 }
+                let other = if member == "w" {
+                    PropKey::H
+                } else {
+                    PropKey::W
+                };
+                let own = if member == "w" {
+                    PropKey::W
+                } else {
+                    PropKey::H
+                };
+                // A fixed size next to a size that is bound: offer to let it follow (R-02).
+                if length.is_some()
+                    && element.expr(own).is_none()
+                    && element.expr(other).is_some()
+                    && !image.stretch()
+                {
+                    size_row.offer = Some(RowOffer {
+                        label: "Make automatic".into(),
+                        member: member.to_string(),
+                    });
+                }
                 rows.push(size_row);
             }
             let mut stretch = row(
@@ -577,6 +613,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         }
         ElementKind::Text(text) => {
             rows.extend(style_rows(ctx, element, &text.style()));
+            rows.push(rich_row(text.rich()));
         }
         ElementKind::Code(code) => {
             rows.extend(style_rows(ctx, element, &code.style()));
@@ -585,6 +622,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             let mut language = text_row("language", Some(code.language()), "");
             language.label = "lang".to_string();
             rows.push(language);
+            rows.push(rich_row(code.rich()));
         }
         ElementKind::Path(path) => {
             rows.push(fill_row(ctx, element, path.fill().is_some(), true));
@@ -729,7 +767,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
 /// file in Image.
 fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
     match (member, kind) {
-        ("language", _) => PanelTab::Text,
+        ("language" | "rich", _) => PanelTab::Text,
         ("path" | "stretch", ElementKind::Image(_)) => PanelTab::Image,
         (
             "fill" | "stroke" | "corner_radius" | "closed" | "start_head" | "end_head"

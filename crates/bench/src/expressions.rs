@@ -218,6 +218,7 @@ fn bake_30s_ms() -> f64 {
                 &Settings::default(),
                 &NullMeasurer,
                 &host,
+                &ff2_core::Place::alone(&scene),
                 &mut |_, _| {},
             );
             assert!(report.failures.is_empty());

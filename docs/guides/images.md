@@ -20,6 +20,11 @@ its aspect ratio; with both, the image keeps its proportions and is drawn as lar
 the box, centered. The box is still `w`×`h`, so the selection outline and clicks cover the empty
 bands. To fill the box exactly, distorting the image, set `stretch`:
 `photo = Image("assets/photo.png", x=160, y=600, w=300, h=300)` then `photo.stretch = True`.
+A size that is not stored is *automatic*: it follows the other size and the image's proportions.
+Make one automatic with `photo.w = None`, or with **Make automatic** in the row menu of `w` or `h`
+(also offered as a link under a plain size when the other size is bound to an expression). Undo
+puts the number back. A rectangle or an ellipse always has both sizes. Dragging out an image with
+the Image tool sets both sizes.
 SVG files are drawn as a flat picture, and a Krita file shows its merged image.
 
 An image used in several scenes is loaded once.

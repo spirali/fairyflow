@@ -294,6 +294,7 @@ pub const RESERVED: &[&str] = &[
     "italic",
     "path",
     "stretch",
+    "rich",
     "direction",
     "align",
     "reserve",
@@ -323,6 +324,7 @@ pub const RESERVED: &[&str] = &[
     "move",
     "select",
     "scene",
+    "deck",
     "full_name",
     "delete",
     "duplicate",
@@ -414,7 +416,7 @@ mod tests {
         }
         for bad in [
             "", "2box", "a-b", "a b", "x", "w", "fill", "children", "ref", "vars", "self", "if",
-            "class", "None", "pos", "center", "parent",
+            "class", "None", "pos", "center", "parent", "deck",
         ] {
             assert!(!is_valid_element_name(bad), "{bad}");
         }

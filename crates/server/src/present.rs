@@ -313,6 +313,7 @@ impl PresentSession {
             timeline.ms(),
             &**context,
             &calls_for(id),
+            &document.place_for(scene),
         );
         self.needs_frame = false;
         self.next_seq = self.next_seq.wrapping_add(1);

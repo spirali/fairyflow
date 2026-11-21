@@ -1,8 +1,8 @@
-import { type DragEvent, useEffect, useRef, useState } from "react";
+import { type DragEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { importFile, onFrame, send } from "../connection/client";
 import { useEditor } from "../connection/store";
 import { drawFramePart } from "./frameDecoder";
-import { fitSlide, toSlide } from "./geometry";
+import { fitSlide, handleAt, resizeCursor, toSlide } from "./geometry";
 import { SelectionOverlay } from "./SelectionOverlay";
 import { usePointerGestures } from "./usePointerGestures";
 
@@ -58,11 +58,27 @@ export function FrameView() {
   const [dropping, setDropping] = useState(false);
   const slideRef = useRef<HTMLDivElement>(null);
   const gestures = usePointerGestures();
+  // The cursor over a resize handle (feature 022); the server decides what a press grabs.
+  const [resizing, setResizing] = useState<string | undefined>();
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    gestures.onPointerMove(event);
+    const { tool, resolution } = useEditor.getState();
+    const handles = useEditor.getState().geometry?.overlay?.resize?.handles;
+    if (tool !== "select" || !handles || event.buttons !== 0) {
+      setResizing(undefined);
+      return;
+    }
+    const box = event.currentTarget.getBoundingClientRect();
+    const point = toSlide(event.clientX - box.left, event.clientY - box.top, box.width, resolution);
+    // The server's reach, 7 screen pixels, in slide units.
+    const found = handleAt(handles, point, (7 * resolution[0]) / box.width);
+    setResizing(found === null ? undefined : resizeCursor(handles, found));
+  };
   // The node tool's cursor: `move` over a node, `grab` over a segment (design addendum).
   const hover = useEditor((s) => s.geometry?.overlay?.hover ?? null);
   const picking = useEditor((s) => s.pick !== null);
   const ctrlPick = useEditor((s) => s.ctrlPick);
-  const cursor = picking || ctrlPick ? "crosshair" : hover ? (hover.node ? "move" : "grab") : undefined;
+  const cursor = picking || ctrlPick ? "crosshair" : hover ? (hover.node ? "move" : "grab") : resizing;
   // Escape leaves picking without choosing anything.
   useEffect(() => {
     if (!picking) return;
@@ -206,6 +222,7 @@ export function FrameView() {
           if (!useEditor.getState().pick) setFocusArea("canvas");
         }}
         {...gestures}
+        onPointerMove={onPointerMove}
       >
         <canvas
           ref={canvasRef}

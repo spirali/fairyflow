@@ -108,6 +108,21 @@ export function LengthField({
         {menu}
       </div>
       <FieldNote error={unitState.error} hint={row.hint} />
+      {row.offer && editable && (
+        <button
+          type="button"
+          data-testid={`offer-${row.offer.member}`}
+          className="self-start text-[11px] text-accent-200 hover:underline"
+          onClick={() =>
+            dispatchUnit({
+              type: "commit",
+              request: panelEdit(targets, { type: "set", member: row.offer?.member ?? member, value: null }),
+            })
+          }
+        >
+          {row.offer.label}
+        </button>
+      )}
     </div>
   );
 }

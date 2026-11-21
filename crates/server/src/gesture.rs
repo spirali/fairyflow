@@ -17,6 +17,10 @@ use ff2_core::{
 const CLICK_THRESHOLD: f64 = 4.0;
 const CLICK_RECT: (Coord, Coord) = (Coord::from_pixels(200), Coord::from_pixels(100));
 
+mod resize;
+
+use resize::{ResizeDrag, resize_echo};
+
 /// One element being dragged, as it was when the gesture began.
 #[derive(Clone)]
 struct MoveItem {
@@ -92,6 +96,8 @@ enum Kind {
         start: EndChoice,
         end: EndChoice,
     },
+    /// Dragging a resize handle of the selected element (feature 022).
+    Resize(Box<ResizeDrag>),
     /// Dragging one end of a selected arrow.
     DragEnd {
         id: ElementId,
@@ -296,6 +302,10 @@ impl Session {
                 }
             }
             Tool::Select => {
+                if !extend && let Some(drag) = self.press_resize_handle(x, y) {
+                    self.gesture = Some(Gesture::new(Kind::Resize(Box::new(drag)), (x, y), false));
+                    return;
+                }
                 // Ctrl also extends a selection, but on a handle it snaps the end.
                 if (snap || !extend) && self.press_arrow_end(x, y, snap) {
                     return;
@@ -1017,6 +1027,32 @@ impl Session {
                     self.request_frame();
                 }
             }
+            Kind::Resize(drag) => {
+                self.send(ServerMessage::EditHint { text: None });
+                if !gesture.active || gesture.ops.is_empty() {
+                    return self.request_frame();
+                }
+                let delta = (x - gesture.start.0, y - gesture.start.1);
+                // The final ops: a transition is made now, where the preview showed it in place.
+                let Some(done) = self.resize_ops(&drag, delta, gesture.constrain, false) else {
+                    return self.request_frame();
+                };
+                if done.edit.ops.is_empty() {
+                    return self.request_frame();
+                }
+                let text = resize_echo(&drag, &done);
+                let moved_ms = done.edit.moved_ms;
+                match self.commit(done.edit.ops) {
+                    Ok(()) => {
+                        self.echo(text);
+                        if let Some(ms) = moved_ms {
+                            self.move_playhead_within_segment(ms);
+                        }
+                    }
+                    Err(error) => self.refuse("pointer_up", error),
+                }
+                self.request_frame();
+            }
             Kind::Draw { shape } => {
                 let ops = if gesture.active {
                     gesture.ops
@@ -1111,9 +1147,7 @@ impl Session {
             return None;
         };
         let scene = self.document.scene(&self.current_scene)?;
-        let is_run = |element: &Element| {
-            matches!(element.kind(), ElementKind::Group(g) if g.direction().is_some())
-        };
+        let is_run = |element: &Element| matches!(element.kind(), ElementKind::Group(g) if g.direction().is_some());
         let element = scene.element(selected)?;
         if is_run(element) {
             return Some((element.id().clone(), element.children().len()));
@@ -1133,9 +1167,7 @@ impl Session {
             return None;
         };
         let scene = self.document.scene(&self.current_scene)?;
-        let is_run = |element: &Element| {
-            matches!(element.kind(), ElementKind::Group(g) if g.direction().is_some())
-        };
+        let is_run = |element: &Element| matches!(element.kind(), ElementKind::Group(g) if g.direction().is_some());
         let selected_element = scene.element(selected)?;
         let element = if is_run(selected_element) {
             selected_element
@@ -1185,6 +1217,7 @@ impl Session {
             self.timeline.ms(),
             &*self.context,
             &self.calls_for(&self.current_scene),
+            &self.document.place_for(scene),
         );
         let inside = |b: &ff2_core::Bounds| {
             point.0 >= b.x && point.0 <= b.x + b.w && point.1 >= b.y && point.1 <= b.y + b.h
@@ -1595,6 +1628,16 @@ impl Session {
                     .unwrap_or_default();
                 chosen = Some(choice);
                 ops
+            }
+            Kind::Resize(drag) => {
+                let free = gesture.constrain;
+                match self.resize_ops(drag, (dx, dy), free, true) {
+                    Some(resized) => {
+                        hint = resized.edit.hint;
+                        resized.edit.ops
+                    }
+                    None => return,
+                }
             }
             Kind::Move { items, .. } => {
                 let dragged: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();

@@ -1,5 +1,6 @@
 //! The document as the console language sees it: a private working copy.
 
+use ff2_core::Calls;
 use ff2_core::PropKey;
 use ff2_core::ids::is_available_for_new_name;
 use ff2_core::timeline::{
@@ -9,7 +10,7 @@ use ff2_core::track::Value as TrackValue;
 use ff2_core::{
     Document, Ease, Element, ElementId, ElementKind, IdAllocator, Key, Lifetime, Op, OpError, Part,
     Placement, Property, Ratio, ResolvedScene, Scene, SceneId, SegmentId, Track, Transform,
-    WorkingDocument, evaluate,
+    WorkingDocument, evaluate_with,
 };
 use ff2_project::random::new_scene_id;
 use ff2_raster::RenderContext;
@@ -32,6 +33,8 @@ pub struct ConsoleDocument {
     /// Files this command created, deleted if it fails.
     created: Vec<std::path::PathBuf>,
     context: Arc<RenderContext>,
+    /// The Python functions expressions may call.
+    calls: Arc<crate::calls::PyCalls>,
     /// Scenes evaluated since the last edit.
     evaluated: Mutex<HashMap<SceneId, Arc<ResolvedScene>>>,
     playhead: (usize, f64),
@@ -197,6 +200,7 @@ impl ConsoleDocument {
             edits: Vec::new(),
             created: Vec::new(),
             context,
+            calls: Arc::default(),
             evaluated: Mutex::new(HashMap::new()),
             playhead,
             start_playhead: playhead,
@@ -204,6 +208,12 @@ impl ConsoleDocument {
             clipboard_in: None,
             clipboard_out: None,
         }
+    }
+
+    /// Gives the command the functions its expressions may call.
+    pub fn with_calls(mut self, calls: Arc<crate::calls::PyCalls>) -> ConsoleDocument {
+        self.calls = calls;
+        self
     }
 
     /// The files the command created.
@@ -451,12 +461,13 @@ impl ConsoleDocument {
         } else {
             (0, 0.0)
         };
-        let resolved = Arc::new(evaluate(
+        let resolved = Arc::new(evaluate_with(
             target,
             self.working.document().settings(),
             segment,
             ms,
             &*self.context,
+            &*self.calls,
         ));
         self.evaluated
             .lock()
@@ -1492,12 +1503,13 @@ impl ConsoleDocument {
         // A bound property has the value its expression gives.
         if let Some(key) = wanted.as_prop_key()
             && element.expr(key).is_some()
-            && let Some(bound) = ff2_core::eval::evaluate_binding(
+            && let Some(bound) = ff2_core::eval::evaluate_binding_with(
                 target,
                 self.working.document().settings(),
                 index,
                 ms,
                 &*self.context,
+                &*self.calls,
                 element.id(),
                 key,
             )
@@ -2128,11 +2140,16 @@ impl ConsoleDocument {
             Ok(text) => text,
             Err(message) => return Err(PyValueError::new_err(message)),
         };
-        Ok(
-            ff2_core::expr::scope::check(target, document.settings(), &element, key, &text)
-                .err()
-                .map(|e| (e.start, e.end, e.message, e.unknown_name)),
+        Ok(ff2_core::expr::scope::check_with_functions(
+            target,
+            document.settings(),
+            &element,
+            key,
+            &text,
+            &|name| self.calls.has(name),
         )
+        .err()
+        .map(|e| (e.start, e.end, e.message, e.unknown_name)))
     }
 
     /// The names an element or variable cannot have.
@@ -2228,12 +2245,13 @@ impl ConsoleDocument {
         let scene_value = scene_id(scene)?;
         let owner = owner.map(element_id).transpose()?;
         let (segment, ms) = self.at_for(&scene_value);
-        let value = ff2_core::eval::evaluate_variable(
+        let value = ff2_core::eval::evaluate_variable_with(
             self.scene(&scene_value)?,
             self.working.document().settings(),
             segment,
             ms,
             &*self.context,
+            &*self.calls,
             owner.as_ref(),
             name,
         )
@@ -2262,12 +2280,13 @@ impl ConsoleDocument {
                 .vars(),
         };
         let check = |ty| {
-            ff2_core::expr::scope::check_variable(
+            ff2_core::expr::scope::check_variable_with_functions(
                 target,
                 self.working.document().settings(),
                 owner_id.as_ref(),
                 ty,
                 text,
+                &|name| self.calls.has(name),
             )
         };
         // A new variable takes the type the expression has.
@@ -2314,12 +2333,13 @@ impl ConsoleDocument {
             .preview_scene(&scene_value, &[op(first.clone())])
             .map_err(py_error)?;
         let (segment, ms) = self.at_for(&scene_value);
-        let value = ff2_core::eval::evaluate_variable(
+        let value = ff2_core::eval::evaluate_variable_with(
             &preview,
             self.working.document().settings(),
             segment,
             ms,
             &*self.context,
+            &*self.calls,
             owner_id.as_ref(),
             name,
         );
@@ -2512,12 +2532,13 @@ impl ConsoleDocument {
         let target = self.scene(&scene_value)?;
         let text = ff2_core::expr::scope::relativize(target, &element, text)
             .map_err(PyValueError::new_err)?;
-        let expr = ff2_core::expr::scope::check(
+        let expr = ff2_core::expr::scope::check_with_functions(
             target,
             self.working.document().settings(),
             &element,
             key,
             &text,
+            &|name| self.calls.has(name),
         )
         .map_err(|e| check_error(&text, e))?;
         // The fallback is what the expression gives now, so it can only differ from the live
@@ -2530,12 +2551,13 @@ impl ConsoleDocument {
             .preview_scene(&scene_value, &ops)
             .map_err(py_error)?;
         let (segment, ms) = self.at_for(&scene_value);
-        let value = ff2_core::eval::evaluate_binding(
+        let value = ff2_core::eval::evaluate_binding_with(
             &preview,
             self.working.document().settings(),
             segment,
             ms,
             &*self.context,
+            &*self.calls,
             &element,
             key,
         );
@@ -2574,12 +2596,13 @@ impl ConsoleDocument {
         let key = prop_key(key)?;
         let (segment, ms) = self.at_for(&scene_value);
         let target = self.scene(&scene_value)?;
-        let value = ff2_core::eval::evaluate_binding(
+        let value = ff2_core::eval::evaluate_binding_with(
             target,
             self.working.document().settings(),
             segment,
             ms,
             &*self.context,
+            &*self.calls,
             &element,
             key,
         )

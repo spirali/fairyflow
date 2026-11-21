@@ -757,3 +757,100 @@ fn a_variable_has_exactly_one_source() {
         ff2_core::VarValue::Const(ff2_core::Value::Str("red".to_string()))
     );
 }
+
+/// The baked timeline of feature 021, with one run of each kind. It is part of the exported
+/// package (spec 014), so its bytes are fixed.
+#[test]
+fn baked_scene_snapshot_and_round_trip() {
+    use ff2_core::bake::{
+        BakedScene, BakedSegment, BakedSite, BakedValue, Run, RunKind, TimePoint,
+    };
+    use ff2_core::{CallSite, SiteOwner};
+    let run = |start, kind, values| Run {
+        start,
+        kind,
+        values,
+    };
+    let owner = |n: u64, key| SiteOwner::Prop(ElementId::new("rect", n), key);
+    let sites = [
+        (
+            CallSite {
+                owner: owner(1, PropKey::Y),
+                ordinal: 0,
+            },
+            BakedSite {
+                segments: vec![
+                    BakedSegment {
+                        runs: vec![
+                            run(
+                                TimePoint::Frame(0),
+                                RunKind::Held,
+                                vec![BakedValue::Number(5.0)],
+                            ),
+                            run(
+                                TimePoint::Frame(10),
+                                RunKind::Interpolated,
+                                vec![BakedValue::Number(5.0), BakedValue::Number(7.5)],
+                            ),
+                            run(
+                                TimePoint::Ms(515),
+                                RunKind::Held,
+                                vec![BakedValue::Number(0.1)],
+                            ),
+                            run(TimePoint::Frame(20), RunKind::Absent, vec![]),
+                        ],
+                    },
+                    BakedSegment::default(),
+                ],
+            },
+        ),
+        (
+            CallSite {
+                owner: SiteOwner::Var(None, "tint".to_string()),
+                ordinal: 1,
+            },
+            BakedSite {
+                segments: vec![
+                    BakedSegment {
+                        runs: vec![
+                            run(
+                                TimePoint::Frame(0),
+                                RunKind::Interpolated,
+                                vec![BakedValue::Point(1.0, 2.0), BakedValue::Point(3.0, 4.5)],
+                            ),
+                            run(
+                                TimePoint::Frame(1),
+                                RunKind::Held,
+                                vec![BakedValue::Color(Color::from_rgba8(1, 2, 3, 255))],
+                            ),
+                            run(
+                                TimePoint::Frame(2),
+                                RunKind::Held,
+                                vec![BakedValue::Bool(true)],
+                            ),
+                            run(
+                                TimePoint::Frame(3),
+                                RunKind::Held,
+                                vec![BakedValue::Str("a \"b\"".to_string())],
+                            ),
+                        ],
+                    },
+                    BakedSegment::default(),
+                ],
+            },
+        ),
+    ];
+    let baked = BakedScene {
+        scene: SceneId::parse("k3v9q2xa").unwrap(),
+        revision: 7,
+        generations: [("wave".to_string(), 3), ("tint".to_string(), 1)]
+            .into_iter()
+            .collect(),
+        sites: sites.into_iter().collect(),
+    };
+    let text = serde_json::to_string_pretty(&baked).unwrap();
+    insta::assert_snapshot!(text);
+    let back: BakedScene = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, baked);
+    assert_eq!(serde_json::to_string_pretty(&back).unwrap(), text);
+}

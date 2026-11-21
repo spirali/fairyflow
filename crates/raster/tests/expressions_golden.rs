@@ -7,8 +7,8 @@ mod golden;
 
 use ff2_core::expr::Expr;
 use ff2_core::{
-    Color, Coord, Ease, Element, ElementId, ElementKind, Ellipse, Group, Key, Node, Path,
-    Image, Placement, PropKey, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Shape, Stroke,
+    Color, Coord, Ease, Element, ElementId, ElementKind, Ellipse, Group, Image, Key, Node, Path,
+    Placement, PropKey, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Shape, Stroke,
     Text, Transform, Value, VarType, VarValue, Variable, evaluate,
 };
 use ff2_raster::render;
@@ -367,6 +367,103 @@ fn a_caption_follows_the_bottom_of_an_image() {
     );
     assert_golden(
         "caption_under_image",
+        &render(&context, &resolved, &settings, 960, None),
+    );
+}
+
+// ---- a Python function, rendered from its baked results (feature 021) ------------------
+
+/// `double(x)` is `2 * x`, standing in for a Python function.
+struct Double;
+
+impl ff2_core::Calls for Double {
+    fn call(
+        &self,
+        _: &ff2_core::CallSite,
+        name: &str,
+        args: &[ff2_core::expr::EvalValue],
+        _: ff2_core::Moment,
+        _: &mut dyn ff2_core::Reader,
+    ) -> Result<ff2_core::expr::EvalValue, ff2_core::expr::Problem> {
+        match (name, args) {
+            ("double", [ff2_core::expr::EvalValue::Number(n)]) => {
+                Ok(ff2_core::expr::EvalValue::Number(n * 2.0))
+            }
+            _ => Err(ff2_core::expr::Problem::MissingFunction(name.to_string())),
+        }
+    }
+    fn has(&self, name: &str) -> bool {
+        name == "double"
+    }
+}
+
+fn function_scene() -> Scene {
+    let swatch = |n: u64, name: &str, x: i32, y: i32, shade: [u8; 3]| {
+        Element::new(
+            ElementId::new("rect", n),
+            Placement::at(c(x), c(y)),
+            ElementKind::Rect(Rect::new(
+                (c(120), c(120)),
+                Color::from_rgba8(shade[0], shade[1], shade[2], 255),
+                None,
+                c(12),
+            )),
+        )
+        .with_name(name)
+    };
+    let driver = swatch(2, "driver", 0, 300, [90, 90, 110]).with_track(
+        ff2_core::Property::X,
+        vec![
+            Key {
+                seg: SegmentId::new(1),
+                at: 0,
+                v: number(0.0),
+                ease: Ease::Linear,
+            },
+            Key {
+                seg: SegmentId::new(1),
+                at: 1000,
+                v: number(300.0),
+                ease: Ease::Linear,
+            },
+        ],
+    );
+    let mover = bound(
+        swatch(1, "mover", 0, 80, [226, 120, 60]),
+        PropKey::X,
+        "double(driver.x) + 40",
+    );
+    Scene::new(
+        SceneId::parse("fn").unwrap(),
+        "fn".to_string(),
+        vec![mover, driver],
+    )
+    .with_segments(vec![Segment::new(SegmentId::new(1), None)])
+}
+
+#[test]
+fn a_function_bound_property_renders_from_its_bake_at_a_cue() {
+    use ff2_core::bake::{BakedCalls, bake_scene};
+    let context = test_context();
+    let settings = Settings::default();
+    let scene = function_scene();
+    let (baked, report) = bake_scene(&scene, &settings, &context, &Double, &mut |_, _| {});
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let baked_calls = BakedCalls { baked: &baked };
+    let resolved = ff2_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &baked_calls);
+    assert!(
+        resolved.diagnostics.is_empty(),
+        "{:?}",
+        resolved.diagnostics
+    );
+    // Half way: the driver is at 150, so the mover is at 2 * 150 + 40.
+    let mover = resolved.get(&ElementId::new("rect", 1)).unwrap();
+    assert_eq!(mover.local.x, 340.0);
+    // The live host gives the same picture.
+    let live = ff2_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &Double);
+    assert_eq!(live, resolved);
+    assert_golden(
+        "function_bake_middle",
         &render(&context, &resolved, &settings, 960, None),
     );
 }

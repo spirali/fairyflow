@@ -41,6 +41,12 @@ pub enum Problem {
     Cycle,
     #[error("{0}")]
     Domain(String),
+    /// A call to a name with no registered function (or no call host at all).
+    #[error("missing function `{0}`")]
+    MissingFunction(String),
+    /// A registered function failed; the message is its error as given.
+    #[error("{0}")]
+    Function(String),
 }
 
 /// A syntax error: the byte position and what was expected there.
@@ -97,6 +103,19 @@ fn default_fallback(ty: ValueType) -> Value {
         ValueType::Color => Value::Color(ColorRef::Literal(Color::from_rgba8(0, 0, 0, 255))),
         ValueType::Point => Value::Point(Coord::ZERO, Coord::ZERO),
     }
+}
+
+/// Whether `ast` calls a function outside `FUNCTIONS`.
+pub fn has_external_calls(ast: &Ast) -> bool {
+    let mut found = false;
+    ast.walk(&mut |node| {
+        if let Node::Call(callee, _) = &node.node
+            && interp::is_external_call(callee).is_some()
+        {
+            found = true;
+        }
+    });
+    found
 }
 
 fn refuse_short_forms(ast: &Ast) -> Result<(), ParseError> {
@@ -160,6 +179,11 @@ impl Expr {
 
     pub fn ast(&self) -> &Ast {
         &self.ast
+    }
+
+    /// Whether the expression calls a function outside `FUNCTIONS` (feature 021).
+    pub fn has_external_calls(&self) -> bool {
+        has_external_calls(&self.ast)
     }
 }
 

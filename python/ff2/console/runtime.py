@@ -7,7 +7,7 @@ import rlcompleter
 import traceback
 from pathlib import Path
 
-from ff2.console import api, preview, prologue
+from ff2.console import api, functions, preview, prologue
 
 OUTPUT_LIMIT = 64 * 1024
 COMPLETION_LIMIT = 200
@@ -89,6 +89,7 @@ class Runtime:
         self.ctx = api.Context()
         self.namespace = ConsoleGlobals({"__name__": "__console__", "__builtins__": builtins})
         self.bound: dict = {}
+        self.functions = functions.REGISTRY
 
     # ---- names ----------------------------------------------------------
 
@@ -221,10 +222,14 @@ class Runtime:
         return self.root / "prologue.py"
 
     def _execute_prologue(self, data: bytes, doc) -> None:
+        # Functions the prologue registered last time go, so a removed one is really gone.
+        self.functions.unregister_prologue()
         doc.set_read_only(True)
+        self.functions.running_prologue = True
         try:
             exec(compile(data, "prologue.py", "exec"), self.namespace)
         finally:
+            self.functions.running_prologue = False
             doc.set_read_only(False)
 
     def check_prologue(self) -> tuple[str, str | None, str | None]:

@@ -82,10 +82,9 @@ fn errors_carry_byte_positions() {
     let chained = parse_error("a < b < c");
     assert_eq!(chained.position, 6);
     assert!(chained.expected.contains("chained"));
-    let unknown = parse_error("foo(1)");
-    assert_eq!(unknown.position, 0);
-    assert!(unknown.expected.contains("foo"));
-    assert_eq!(parse_error("x(1) + 2").position, 0);
+    // Any bare name may be called now; unknown ones are type errors (feature 021).
+    assert!(parse_ast("foo(1)").is_ok());
+    assert!(parse_ast("x(1) + 2").is_ok());
     assert_eq!(parse_error("1 + (2").position, 6);
     assert_eq!(parse_error("1 $ 2").position, 2);
 }
@@ -429,4 +428,73 @@ mod never_panics {
             }
         }
     }
+}
+
+/// `Types` that also knows the functions `foo` and `sin`.
+struct WithFunctions;
+
+impl TypeEnv for WithFunctions {
+    fn name(&self, name: &str) -> Option<Ty> {
+        Types.name(name)
+    }
+    fn member(&self, base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
+        Types.member(base, member, args)
+    }
+    fn function(&self, name: &str) -> bool {
+        matches!(name, "foo" | "sin")
+    }
+}
+
+#[test]
+fn a_call_to_any_name_parses_as_a_call() {
+    let ast = parse_ast("foo(1, (2, 3))").unwrap();
+    let Node::Call(callee, args) = &ast.node else {
+        panic!("not a call: {ast:?}");
+    };
+    assert!(matches!(&callee.node, Node::Name(n) if n == "foo"));
+    assert_eq!(args.len(), 2);
+}
+
+#[test]
+fn registered_functions_type_as_any_and_others_are_refused_at_the_name() {
+    let ast = parse_ast("foo(1, n)").unwrap();
+    assert_eq!(
+        check(&ast, &WithFunctions, None).map_err(|e| e.problem),
+        Ok(Ty::Any)
+    );
+    let error = check(&ast, &Types, None).unwrap_err();
+    assert_eq!(error.problem.to_string(), "unknown function `foo`");
+    assert_eq!((error.span.start, error.span.end), (0, 3));
+    // Arguments are checked too.
+    let bad = parse_ast("foo(1 + p)").unwrap();
+    assert!(matches!(
+        check(&bad, &WithFunctions, None).map_err(|e| e.problem),
+        Err(Problem::Type(_))
+    ));
+}
+
+#[test]
+fn built_in_names_win_over_registered_functions() {
+    let ast = parse_ast("sin(n)").unwrap();
+    assert_eq!(
+        check(&ast, &WithFunctions, None).map_err(|e| e.problem),
+        Ok(Ty::Number)
+    );
+    // The built-in's own argument rules apply, not the registered function's.
+    let bad = parse_ast("sin(p)").unwrap();
+    assert!(check(&bad, &WithFunctions, None).is_err());
+}
+
+#[test]
+fn a_registered_function_without_parentheses_is_not_an_unknown_name() {
+    let ast = parse_ast("foo").unwrap();
+    let error = check(&ast, &WithFunctions, None).unwrap_err();
+    assert!(matches!(error.problem, Problem::Type(_)), "{error:?}");
+    assert!(error.problem.to_string().contains("call it as foo(...)"));
+    // A name that is neither stays unknown.
+    let ast = parse_ast("bar").unwrap();
+    assert!(matches!(
+        check(&ast, &WithFunctions, None).unwrap_err().problem,
+        Problem::Unresolved(_)
+    ));
 }

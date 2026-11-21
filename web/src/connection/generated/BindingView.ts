@@ -15,4 +15,9 @@ error: string | null,
 /**
  * The one element the expression reads, if it reads exactly one (feature 019).
  */
-source: string | null, };
+source: string | null, 
+/**
+ * A remark about the binding, such as that its function exists only in the console
+ * (feature 021).
+ */
+note: string | null, };

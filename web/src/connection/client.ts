@@ -213,6 +213,7 @@ function handleMessage(message: ServerMessage): void {
         segment: message.segment,
         ms: message.ms,
         playing: message.playing,
+        preparing: message.preparing,
         overlay: message.overlay,
       });
       break;

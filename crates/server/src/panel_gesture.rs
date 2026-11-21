@@ -369,12 +369,13 @@ impl Session {
 
     /// The scene evaluated from the document, ignoring any preview.
     pub(crate) fn resolved_document(&self) -> ResolvedScene {
-        ff2_core::evaluate(
+        ff2_core::evaluate_with(
             self.current(),
             self.document.settings(),
             self.timeline.index(),
             self.timeline.ms(),
             &*self.context,
+            &self.calls_for(&self.current_scene),
         )
     }
 

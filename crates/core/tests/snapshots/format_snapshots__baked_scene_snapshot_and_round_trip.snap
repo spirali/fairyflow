@@ -1,0 +1,154 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "scene": "k3v9q2xa",
+  "revision": 7,
+  "generations": {
+    "tint": 1,
+    "wave": 3
+  },
+  "sites": [
+    [
+      {
+        "owner": {
+          "prop": [
+            "rect1",
+            "y"
+          ]
+        },
+        "ordinal": 0
+      },
+      {
+        "segments": [
+          {
+            "runs": [
+              {
+                "start": {
+                  "frame": 0
+                },
+                "kind": "held",
+                "values": [
+                  {
+                    "number": 5.0
+                  }
+                ]
+              },
+              {
+                "start": {
+                  "frame": 10
+                },
+                "kind": "interpolated",
+                "values": [
+                  {
+                    "number": 5.0
+                  },
+                  {
+                    "number": 7.5
+                  }
+                ]
+              },
+              {
+                "start": {
+                  "ms": 515
+                },
+                "kind": "held",
+                "values": [
+                  {
+                    "number": 0.1
+                  }
+                ]
+              },
+              {
+                "start": {
+                  "frame": 20
+                },
+                "kind": "absent",
+                "values": []
+              }
+            ]
+          },
+          {
+            "runs": []
+          }
+        ]
+      }
+    ],
+    [
+      {
+        "owner": {
+          "var": [
+            null,
+            "tint"
+          ]
+        },
+        "ordinal": 1
+      },
+      {
+        "segments": [
+          {
+            "runs": [
+              {
+                "start": {
+                  "frame": 0
+                },
+                "kind": "interpolated",
+                "values": [
+                  {
+                    "point": [
+                      1.0,
+                      2.0
+                    ]
+                  },
+                  {
+                    "point": [
+                      3.0,
+                      4.5
+                    ]
+                  }
+                ]
+              },
+              {
+                "start": {
+                  "frame": 1
+                },
+                "kind": "held",
+                "values": [
+                  {
+                    "color": "#010203ff"
+                  }
+                ]
+              },
+              {
+                "start": {
+                  "frame": 2
+                },
+                "kind": "held",
+                "values": [
+                  {
+                    "bool": true
+                  }
+                ]
+              },
+              {
+                "start": {
+                  "frame": 3
+                },
+                "kind": "held",
+                "values": [
+                  {
+                    "str": "a \"b\""
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "runs": []
+          }
+        ]
+      }
+    ]
+  ]
+}

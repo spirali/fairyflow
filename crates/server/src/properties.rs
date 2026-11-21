@@ -25,6 +25,8 @@ pub struct PanelInput<'a> {
     pub busy: bool,
     /// The project colors, for showing named colors and sampling transitions between them.
     pub colors: &'a [(String, ff2_core::Color)],
+    /// The registered functions, to say where a bound function was defined.
+    pub calls: &'a dyn ff2_core::Calls,
 }
 
 /// What the tree calls an element: a group with a direction is a row or a column.
@@ -811,6 +813,24 @@ fn expression_problem(ctx: &Ctx<'_>, element: &Element, key: ff2_core::PropKey) 
     })
 }
 
+/// A note for a binding whose function exists only in the console (feature 021, FR-007).
+fn console_function_note(ctx: &Ctx<'_>, expr: &ff2_core::Expr) -> Option<String> {
+    let mut names: Vec<String> = Vec::new();
+    expr.ast().walk(&mut |node| {
+        if let ff2_core::expr::Node::Call(callee, _) = &node.node
+            && let Some(name) = ff2_core::expr::interp::is_external_call(callee)
+            && ctx.input.calls.origin(name).as_deref() == Some("console")
+            && !names.iter().any(|n| n == name)
+        {
+            names.push(name.to_string());
+        }
+    });
+    let first = names.first()?;
+    Some(format!(
+        "`{first}` is defined only in the console and is lost when the editor restarts"
+    ))
+}
+
 /// Where a value comes from, given its track state and its binding.
 fn source_of(state: RowState, binding: Option<&crate::protocol::BindingView>) -> RowSource {
     match (binding, state) {
@@ -922,6 +942,7 @@ fn bind_rows(ctx: &Ctx<'_>, element: &Element, mut rows: Vec<PropertyRow>) -> Ve
                 text: expr.text().to_string(),
                 error: expression_problem(ctx, element, key),
                 source: single_source(ctx, element, key),
+                note: console_function_note(ctx, expr),
             });
             row.editable = true;
         }
@@ -1172,6 +1193,7 @@ fn merge_sources(shared: &mut PropertyRow, first: &PropertyRow, others: &[&Prope
                 text: String::new(),
                 error: None,
                 source: None,
+                note: None,
             });
         }
     }

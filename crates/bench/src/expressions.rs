@@ -145,6 +145,89 @@ fn drag_dependents_ms() -> f64 {
     median(times)
 }
 
+/// A host standing in for a 0.1 ms Python function with a cache that remembers each site's last
+/// argument, as the editor's newest-first cache does.
+struct SlowHost {
+    last: std::cell::RefCell<std::collections::HashMap<ff2_core::CallSite, (u64, f64)>>,
+}
+
+impl ff2_core::Calls for SlowHost {
+    fn call(
+        &self,
+        site: &ff2_core::CallSite,
+        _: &str,
+        args: &[ff2_core::expr::EvalValue],
+        _: ff2_core::Moment,
+        _: &mut dyn ff2_core::Reader,
+    ) -> Result<ff2_core::expr::EvalValue, ff2_core::expr::Problem> {
+        let [ff2_core::expr::EvalValue::Number(n)] = args else {
+            return Err(ff2_core::expr::Problem::Function("one number".into()));
+        };
+        if let Some((bits, result)) = self.last.borrow().get(site)
+            && *bits == n.to_bits()
+        {
+            return Ok(ff2_core::expr::EvalValue::Number(*result));
+        }
+        let started = Instant::now();
+        while started.elapsed().as_micros() < 100 {}
+        let result = n * 2.0;
+        self.last
+            .borrow_mut()
+            .insert(site.clone(), (n.to_bits(), result));
+        Ok(ff2_core::expr::EvalValue::Number(result))
+    }
+    fn has(&self, _: &str) -> bool {
+        true
+    }
+}
+
+/// Median milliseconds to bake a 30 s scene with 20 call sites whose argument holds for 28 s and
+/// moves for 2 s (plan.md: under 1 s).
+fn bake_30s_ms() -> f64 {
+    use ff2_core::{Ease, Key, PropKey, Property, SegmentId, Value};
+    let key = |at: u32, v: f64| Key {
+        seg: SegmentId::new(1),
+        at,
+        v: Value::Number(Ratio::from_f64(v).unwrap()),
+        ease: Ease::Linear,
+    };
+    let clock = rect(1000).with_name("clock").with_track(
+        Property::X,
+        vec![key(0, 0.0), key(28_000, 0.0), key(30_000, 500.0)],
+    );
+    let mut elements: Vec<Element> = (1..=20)
+        .map(|n| {
+            let expr = ff2_core::Expr::parse(&format!("f(clock.x + {n})"), PropKey::Y)
+                .unwrap()
+                .with_fallback(ff2_core::Value::Number(Ratio::ZERO));
+            rect(n)
+                .with_name(format!("r{n}"))
+                .with_expr(PropKey::Y, expr)
+        })
+        .collect();
+    elements.push(clock);
+    let scene = Scene::new(SceneId::parse("bake").unwrap(), "bake".into(), elements);
+    let times = (0..5)
+        .map(|_| {
+            let host = SlowHost {
+                last: Default::default(),
+            };
+            let started = Instant::now();
+            let (baked, report) = ff2_core::bake::bake_scene(
+                &scene,
+                &Settings::default(),
+                &NullMeasurer,
+                &host,
+                &mut |_, _| {},
+            );
+            assert!(report.failures.is_empty());
+            std::hint::black_box(baked);
+            started.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    median(times)
+}
+
 pub fn run() -> serde_json::Value {
     let settings = Settings::default();
     let context = RenderContext::new(&[fixtures().join("fonts")], false);
@@ -155,5 +238,6 @@ pub fn run() -> serde_json::Value {
         "column_500_ms": evaluate_ms(&scene, &settings, &NullMeasurer),
         "text_edit_ms": text_edit_ms(&settings, &context),
         "drag_dependents_ms": drag_dependents_ms(),
+        "bake_30s_ms": bake_30s_ms(),
     })
 }

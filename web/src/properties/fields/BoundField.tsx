@@ -42,14 +42,17 @@ export function BoundField({
   );
   const typing = state.text !== null && isExpressionText(text) ? expressionOf(text) : null;
   const checked = useExpressionCheck(targets[0] ?? null, row.binding?.key ?? row.member, typing, targets.slice(1));
-  const problem = state.error ?? (checked.error ? describeError(checked.error) : null);
+  // While typing, a problem only marks the field (red border, message on hover) after a pause.
+  // The message line appears only for what a commit refused, so the rows below do not jump.
+  const typingProblem = checked.error ? describeError(checked.error) : null;
+  const problem = state.error ?? typingProblem;
   const failing = row.source === "bound_error" || row.binding?.error;
   const hint =
     typing !== null && !problem && checked.value !== null
       ? `→ ${checked.value}`
       : row.binding?.error
         ? `using the fallback: ${row.binding.error}`
-        : null;
+        : (row.binding?.note ?? null);
   return (
     <div className="flex min-w-0 flex-col gap-[2px]" data-testid={`bound-${row.member}`}>
       <input
@@ -58,7 +61,7 @@ export function BoundField({
         readOnly={!editable}
         value={text}
         placeholder={single ? undefined : "mixed"}
-        title={row.binding?.error ?? row.binding?.text}
+        title={typingProblem ?? row.binding?.error ?? row.binding?.text}
         className={`${INPUT} ${focused ? "font-mono" : "text-bound"} ${inputBorder(problem, failing ? "bound_error" : "bound")}`}
         onFocus={() => setFocused(true)}
         onChange={(event) => dispatch({ type: "type", text: event.target.value })}
@@ -78,7 +81,7 @@ export function BoundField({
           onKeyDown(event);
         }}
       />
-      <FieldNote error={problem} hint={hint} />
+      <FieldNote error={state.error} hint={hint} />
     </div>
   );
 }

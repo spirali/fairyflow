@@ -47,6 +47,8 @@ export interface FrameGeometry {
   segment: number;
   ms: number;
   playing: boolean;
+  /** Play is waiting for the functions its bindings call to be baked (feature 021). */
+  preparing: boolean;
   overlay: Overlay | null;
 }
 

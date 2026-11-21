@@ -49,6 +49,10 @@ pub trait TypeEnv {
     fn name(&self, name: &str) -> Option<Ty>;
     /// The type of `base.member(args)`, or `None` if `base` has no such member.
     fn member(&self, base: Ty, member: &str, args: &[Ty]) -> Option<Ty>;
+    /// Whether `name` is a registered external function. Built-in names win over these.
+    fn function(&self, _name: &str) -> bool {
+        false
+    }
 }
 
 /// A type known for no name. Unknown names are reported as unresolved.
@@ -111,10 +115,15 @@ impl Checker<'_> {
                 "pi" | "tau" => Ok(Ty::Number),
                 "fill" if self.short_forms => Ok(Ty::Number),
                 "fill" => mismatch(span, SHORT_FORM_MESSAGE.to_string()),
-                _ => self
-                    .env
-                    .name(name)
-                    .map_or_else(|| fail(span, Problem::Unresolved(name.clone())), Ok),
+                _ => match self.env.name(name) {
+                    Some(ty) => Ok(ty),
+                    // A registered function typed without its parentheses yet.
+                    None if self.env.function(name) => mismatch(
+                        span,
+                        format!("`{name}` is a Python function; call it as {name}(...)"),
+                    ),
+                    None => fail(span, Problem::Unresolved(name.clone())),
+                },
             },
             Node::Point(x, y) => {
                 self.expect(x, Ty::Number)?;
@@ -232,6 +241,16 @@ impl Checker<'_> {
                     .map(|a| self.check(a))
                     .collect::<Result<Vec<_>, _>>()?;
                 self.member(base, name, &arg_types, *name_span)
+            }
+            Node::Name(name) => {
+                for arg in args {
+                    self.check(arg)?;
+                }
+                if self.env.function(name) {
+                    Ok(Ty::Any)
+                } else {
+                    mismatch(callee.span, format!("unknown function `{name}`"))
+                }
             }
             _ => mismatch(callee.span, "not a function".to_string()),
         }

@@ -267,14 +267,10 @@ impl Parser {
             } else if self.at_sym("(") {
                 let open = self.bump();
                 match &base.node {
-                    Node::Name(name) if FUNCTIONS.contains(&name.as_str()) => {}
+                    // Any bare name may be called: names outside `FUNCTIONS` are external calls,
+                    // checked against the registered functions at type-check time.
+                    Node::Name(_) => {}
                     Node::Member(_, name, _) if METHODS.contains(&name.as_str()) => {}
-                    Node::Name(name) => {
-                        return Err(error(
-                            base.span.start,
-                            format!("`{name}` is not a function"),
-                        ));
-                    }
                     Node::Member(_, name, _) => {
                         return Err(error(base.span.start, format!("`{name}` is not a method")));
                     }

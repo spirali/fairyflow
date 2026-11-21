@@ -660,7 +660,10 @@ fn name_spans(
         }
         Node::Unary(_, a) => name_spans(scene, scope, a, target, out),
         Node::Call(callee, args) => {
-            name_spans(scene, scope, callee, target, out);
+            // A bare callee names a function, never an element (feature 021, R-04).
+            if !matches!(callee.node, Node::Name(_)) {
+                name_spans(scene, scope, callee, target, out);
+            }
             for arg in args {
                 name_spans(scene, scope, arg, target, out);
             }

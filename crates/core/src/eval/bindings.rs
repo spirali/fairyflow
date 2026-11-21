@@ -106,7 +106,10 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             },
             key: Some(key),
         };
-        let mut outcome = self.run(expr, context).and_then(|v| check_type(key, v));
+        let mut outcome = self
+            .run(expr, context)
+            .and_then(|v| color_from_call_text(expr, key, v))
+            .and_then(|v| check_type(key, v));
         self.eval_stack.pop();
         if self.cyclic.remove(&entry) || self.cycle_hits != hits {
             outcome = Err(Problem::Cycle);
@@ -294,6 +297,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let mut env = ResolverEnv {
             resolver: self,
             context,
+            root: Some(expr.ast()),
         };
         eval(expr.ast(), &mut env).map_err(|e| e.problem)
     }
@@ -338,6 +342,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 let mut env = ResolverEnv {
                     resolver: &mut *self,
                     context,
+                    root: None,
                 };
                 eval(&ast, &mut env).map_err(|e| e.problem)
             };
@@ -915,6 +920,27 @@ fn stroke_width_of(kind: &ElementKind) -> f64 {
 }
 
 /// A bound value must be what its property holds.
+/// A function's `#rrggbb[aa]` text result is a color where the property is a color (feature
+/// 021). Only a whole expression that is a call gets this; text elsewhere stays text.
+fn color_from_call_text(expr: &Expr, key: PropKey, value: EvalValue) -> Result<EvalValue, Problem> {
+    let is_call = matches!(
+        &expr.ast().node,
+        crate::expr::Node::Call(callee, _) if crate::expr::interp::is_external_call(callee).is_some()
+    );
+    match value {
+        EvalValue::Str(text)
+            if is_call && key.value_type() == ValueType::Color && text.starts_with('#') =>
+        {
+            crate::color::Color::parse(&text)
+                .map(EvalValue::Color)
+                .map_err(|_| {
+                    Problem::Type(format!("`{text}` is not a color; use #rrggbb or #rrggbbaa"))
+                })
+        }
+        other => Ok(other),
+    }
+}
+
 fn check_type(key: PropKey, value: EvalValue) -> Result<EvalValue, Problem> {
     let (want, fits) = match key.value_type() {
         ValueType::Number => ("number", matches!(value, EvalValue::Number(_))),
@@ -949,6 +975,75 @@ fn clamp(key: PropKey, value: EvalValue) -> (EvalValue, bool) {
 struct ResolverEnv<'r, 'a, M: Measurer> {
     resolver: &'r mut Resolver<'a, M>,
     context: Context,
+    /// The root of the expression being evaluated, for call ordinals. `None` for text
+    /// substitutions, which can't call functions (FR-011a).
+    root: Option<&'r crate::expr::Ast>,
+}
+
+/// Reads for element views, through the same slots as expressions.
+struct ResolverReader<'r, 'a, M: Measurer> {
+    resolver: &'r mut Resolver<'a, M>,
+    context: Context,
+}
+
+impl<M: Measurer> super::Reader for ResolverReader<'_, '_, M> {
+    fn member(
+        &mut self,
+        element: usize,
+        member: &str,
+        args: &[EvalValue],
+    ) -> Result<EvalValue, Problem> {
+        // What a function can ask of any element besides what expressions read.
+        if args.is_empty() && matches!(member, "name" | "visible") {
+            let r = &*self.resolver;
+            return Ok(match (node_of(element), member) {
+                (Some(node), "name") => EvalValue::Str(r.nodes[node].element.name().to_string()),
+                (Some(node), _) => EvalValue::Bool(r.alive[node]),
+                (None, "name") => EvalValue::Str("slide".to_string()),
+                (None, _) => EvalValue::Bool(true),
+            });
+        }
+        let mut env = ResolverEnv {
+            resolver: &mut *self.resolver,
+            context: self.context,
+            root: None,
+        };
+        env.member(&EvalValue::Element(element), member, args)
+    }
+
+    fn children(&mut self, element: usize) -> Result<Vec<super::ChildInfo>, Problem> {
+        let r = &mut *self.resolver;
+        let nodes: Vec<usize> = match node_of(element) {
+            Some(node) => r.nodes[node].children.clone(),
+            None => (0..r.nodes.len())
+                .filter(|n| r.nodes[*n].parent.is_none())
+                .collect(),
+        };
+        Ok(nodes
+            .into_iter()
+            .map(|node| super::ChildInfo {
+                index: index_of(Some(node)),
+                id: r.nodes[node].element.id().clone(),
+                name: r.nodes[node].element.name().to_string(),
+                visible: r.alive[node],
+            })
+            .collect())
+    }
+
+    fn id(&self, element: usize) -> Option<crate::ids::ElementId> {
+        node_of(element).map(|node| self.resolver.nodes[node].element.id().clone())
+    }
+
+    fn index_of(&self, id: Option<&crate::ids::ElementId>) -> Option<usize> {
+        match id {
+            None => Some(SLIDE),
+            Some(id) => self
+                .resolver
+                .by_id
+                .get(id)
+                .map(|node| index_of(Some(*node))),
+        }
+    }
 }
 
 impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
@@ -994,6 +1089,43 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
             return Ok(EvalValue::Color(*color));
         }
         Err(Problem::Unresolved(name.to_string()))
+    }
+
+    fn call(
+        &mut self,
+        name: &str,
+        args: &[EvalValue],
+        node: &crate::expr::Ast,
+    ) -> Result<EvalValue, Problem> {
+        let missing = || Problem::MissingFunction(name.to_string());
+        let (Some(root), Some(entry)) = (self.root, self.resolver.eval_stack.last().cloned())
+        else {
+            // A text substitution: braces in code that look like a call stay text.
+            return Err(Problem::Unresolved(name.to_string()));
+        };
+        let ordinal = crate::expr::interp::call_ordinal(root, node).ok_or_else(missing)?;
+        let r = &*self.resolver;
+        let owner = match &entry {
+            Entry::Prop(index, key) => {
+                super::SiteOwner::Prop(r.nodes[*index].element.id().clone(), *key)
+            }
+            Entry::Var(owner, var) => {
+                super::SiteOwner::Var(owner.map(|n| r.nodes[n].element.id().clone()), var.clone())
+            }
+        };
+        let site = super::CallSite { owner, ordinal };
+        let calls = self.resolver.calls;
+        let moment = self.resolver.moment;
+        let context = self.context;
+        let mut reader = ResolverReader {
+            resolver: &mut *self.resolver,
+            context,
+        };
+        let result = calls.call(&site, name, args, moment, &mut reader);
+        if matches!(result, Err(Problem::Cycle)) {
+            self.resolver.mark_cycle(&entry);
+        }
+        result
     }
 
     fn member(
@@ -1050,11 +1182,35 @@ pub fn evaluate_binding<M: Measurer>(
     id: &crate::ids::ElementId,
     key: PropKey,
 ) -> Option<Value> {
+    evaluate_binding_with(
+        scene,
+        settings,
+        segment,
+        t,
+        measurer,
+        &super::NoCalls,
+        id,
+        key,
+    )
+}
+
+/// `evaluate_binding` with the functions expressions may call.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_binding_with<M: Measurer>(
+    scene: &crate::model::Scene,
+    settings: &crate::model::Settings,
+    segment: usize,
+    t: f64,
+    measurer: &M,
+    calls: &dyn super::Calls,
+    id: &crate::ids::ElementId,
+    key: PropKey,
+) -> Option<Value> {
     let moment = super::Moment {
         segment: segment.min(scene.segments().len() - 1),
         t,
     };
-    let mut resolver = Resolver::new(scene, settings, measurer, moment);
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
     let node = *resolver.by_id.get(id)?;
     let value = resolver.expr_value(node, key)?;
     Some(match value {
@@ -1078,11 +1234,35 @@ pub fn evaluate_variable<M: Measurer>(
     owner: Option<&crate::ids::ElementId>,
     name: &str,
 ) -> Option<Value> {
+    evaluate_variable_with(
+        scene,
+        settings,
+        segment,
+        t,
+        measurer,
+        &super::NoCalls,
+        owner,
+        name,
+    )
+}
+
+/// `evaluate_variable` with the functions expressions may call.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_variable_with<M: Measurer>(
+    scene: &crate::model::Scene,
+    settings: &crate::model::Settings,
+    segment: usize,
+    t: f64,
+    measurer: &M,
+    calls: &dyn super::Calls,
+    owner: Option<&crate::ids::ElementId>,
+    name: &str,
+) -> Option<Value> {
     let moment = super::Moment {
         segment: segment.min(scene.segments().len() - 1),
         t,
     };
-    let mut resolver = Resolver::new(scene, settings, measurer, moment);
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
     let owner = match owner {
         Some(id) => Some(*resolver.by_id.get(id)?),
         None => None,

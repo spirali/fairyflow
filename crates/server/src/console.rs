@@ -149,6 +149,11 @@ pub trait ConsoleBackend: Send + 'static {
     fn start(&mut self);
     fn handle(&mut self, job: ConsoleJob) -> ConsoleReply;
     fn interrupter(&self) -> Box<dyn Interrupter>;
+    /// The functions expressions may call (feature 021). Taken before `start`, so a backend
+    /// that sets itself up in `start` answers "missing function" until it has.
+    fn calls(&self) -> Arc<dyn ff2_core::Calls + Send + Sync> {
+        Arc::new(ff2_core::NoCalls)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -257,7 +262,7 @@ impl Session {
         })
     }
 
-    fn console_line(&mut self, kind: ConsoleLineKind, text: impl Into<String>) {
+    pub(crate) fn console_line(&mut self, kind: ConsoleLineKind, text: impl Into<String>) {
         self.send(ServerMessage::ConsoleLine {
             kind,
             text: text.into(),
@@ -707,6 +712,10 @@ impl Session {
         active: Option<(String, SceneId)>,
     ) -> bool {
         if !result.ops.is_empty() {
+            if let Err(error) = self.check_function_bindings(&result.ops) {
+                self.console_line(ConsoleLineKind::Error, error.to_string());
+                return false;
+            }
             let transaction = Transaction::new(result.ops);
             match self.history.commit(&mut self.document, transaction.clone()) {
                 Ok(()) => {

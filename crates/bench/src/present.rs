@@ -50,7 +50,9 @@ pub fn run(fixtures: PathBuf) -> serde_json::Value {
             now,
         );
         // The first, whole frame, as on opening the window.
-        if let Some(job) = present.next_render(&document, &context) {
+        if let Some(job) = present.next_render(&document, &context, &|_| {
+            ff2_server::baking::CallsNow::Nothing
+        }) {
             let start = Instant::now();
             std::hint::black_box(render_frame(&job));
             full_frame_ms.push(start.elapsed().as_secs_f64() * 1000.0);
@@ -71,7 +73,9 @@ pub fn run(fixtures: PathBuf) -> serde_json::Value {
                 }
             }
             present.tick(&document, Instant::now());
-            if let Some(job) = present.next_render(&document, &context) {
+            if let Some(job) = present.next_render(&document, &context, &|_| {
+                ff2_server::baking::CallsNow::Nothing
+            }) {
                 let start = Instant::now();
                 std::hint::black_box(render_frame(&job));
                 frame_times.push(start.elapsed().as_secs_f64() * 1000.0);

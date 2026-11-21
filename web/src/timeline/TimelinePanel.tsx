@@ -22,12 +22,14 @@ function TransportButton({
   title,
   onClick,
   accent,
+  disabled,
   children,
 }: {
   label: string;
   title?: string;
   onClick: () => void;
   accent?: boolean;
+  disabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -35,6 +37,7 @@ function TransportButton({
       type="button"
       aria-label={label}
       title={title ?? label}
+      disabled={disabled}
       onClick={onClick}
       className={`grid h-[24px] min-w-[26px] shrink-0 place-items-center rounded-[4px] border px-1 font-mono text-[10.5px] whitespace-nowrap ${
         accent ? "border-accent-700 text-accent-200" : "border-divider text-neutral-300"
@@ -106,6 +109,7 @@ export function TimelinePanel() {
   const hint = useEditor((s) => s.editHint);
   const ms = useEditor((s) => s.geometry?.ms ?? 0);
   const playing = useEditor((s) => s.geometry?.playing ?? false);
+  const preparing = useEditor((s) => s.geometry?.preparing ?? false);
   const ruler = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const scrubbing = useRef(false);
@@ -236,11 +240,16 @@ export function TimelinePanel() {
             ‹ 1f
           </TransportButton>
           <TransportButton
-            label={playing ? "Stop" : "Play"}
-            title="Play the segment (Space). Next and Back are the Right and Left arrows"
+            label={preparing ? "Preparing…" : playing ? "Stop" : "Play"}
+            title={
+              preparing
+                ? "Running your Python functions once, so playback needs no Python"
+                : "Play the segment (Space). Next and Back are the Right and Left arrows"
+            }
+            disabled={preparing}
             onClick={() => send({ type: "play" })}
           >
-            {playing ? <StopIcon size={13} /> : <PlayIcon size={13} />}
+            {preparing ? "Preparing…" : playing ? <StopIcon size={13} /> : <PlayIcon size={13} />}
           </TransportButton>
           <TransportButton accent label="Forward one frame" onClick={() => send({ type: "step_frames", count: 1 })}>
             1f ›

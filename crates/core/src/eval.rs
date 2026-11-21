@@ -27,7 +27,11 @@ use std::fmt;
 use std::sync::Arc;
 
 mod bindings;
-pub use bindings::{evaluate_binding, evaluate_variable};
+mod calls;
+pub use bindings::{
+    evaluate_binding, evaluate_binding_with, evaluate_variable, evaluate_variable_with,
+};
+pub use calls::{CallSite, Calls, ChildInfo, Moment, NoCalls, Reader, SiteOwner};
 
 /// The size a missing image takes when the element does not set one.
 const MISSING_IMAGE_SIZE: (f64, f64) = (400.0, 300.0);
@@ -876,13 +880,6 @@ struct Node<'a> {
     children: Vec<usize>,
 }
 
-/// A moment in a scene.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Moment {
-    segment: usize,
-    t: f64,
-}
-
 /// An element's values at one moment.
 #[derive(Clone, Copy)]
 struct Animated {
@@ -1012,6 +1009,8 @@ struct Resolver<'a, M: Measurer> {
     by_id: HashMap<&'a ElementId, usize>,
     settings: &'a Settings,
     measurer: &'a M,
+    /// The functions expressions can call (feature 021).
+    calls: &'a dyn Calls,
     moment: Moment,
     order: SegmentOrder<'a>,
     animated: Vec<Animated>,
@@ -1057,6 +1056,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         scene: &'a Scene,
         settings: &'a Settings,
         measurer: &'a M,
+        calls: &'a dyn Calls,
         moment: Moment,
     ) -> Resolver<'a, M> {
         fn add<'a>(
@@ -1117,6 +1117,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             by_id,
             settings,
             measurer,
+            calls,
             moment,
             order,
             animated,
@@ -1850,11 +1851,24 @@ pub fn evaluate<M: Measurer>(
     t: f64,
     measurer: &M,
 ) -> ResolvedScene {
+    evaluate_with(scene, settings, segment, t, measurer, &NoCalls)
+}
+
+/// `evaluate` with the functions expressions may call. Without `calls` (`evaluate`), every
+/// external call is a missing function.
+pub fn evaluate_with<M: Measurer>(
+    scene: &Scene,
+    settings: &Settings,
+    segment: usize,
+    t: f64,
+    measurer: &M,
+    calls: &dyn Calls,
+) -> ResolvedScene {
     let moment = Moment {
         segment: segment.min(scene.segments().len() - 1),
         t,
     };
-    let mut resolver = Resolver::new(scene, settings, measurer, moment);
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
     let mut out = ResolvedScene {
         at: (moment.segment, moment.t),
         background: scene.background().map(|c| settings.resolve(c)),
@@ -1900,13 +1914,110 @@ pub fn evaluate<M: Measurer>(
     out
 }
 
+/// The problems of the given bound properties and variables when the scene is evaluated at
+/// `moment`, with everything evaluated (so a dependency on an element that is not shown is seen
+/// too). Used to refuse a binding that cannot work before it is committed (feature 021, R-09).
+pub fn check_entries<M: Measurer>(
+    scene: &Scene,
+    settings: &Settings,
+    measurer: &M,
+    calls: &dyn Calls,
+    moment: Moment,
+    entries: &[SiteOwner],
+) -> Vec<(SiteOwner, Problem)> {
+    let moment = Moment {
+        segment: moment.segment.min(scene.segments().len() - 1),
+        t: moment.t,
+    };
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
+    resolver.see_dead = true;
+    resolver.force_everything();
+    entry_problems(&resolver, entries)
+}
+
+/// Evaluates just the given bound properties and variables at `moment`, skipping those of
+/// elements that are not alive then, as playback would. Returns their problems. Used by baking
+/// (feature 021), where `calls` records what the functions answer.
+pub fn run_entries<M: Measurer>(
+    scene: &Scene,
+    settings: &Settings,
+    measurer: &M,
+    calls: &dyn Calls,
+    moment: Moment,
+    entries: &[SiteOwner],
+) -> Vec<(SiteOwner, Problem)> {
+    let moment = Moment {
+        segment: moment.segment.min(scene.segments().len() - 1),
+        t: moment.t,
+    };
+    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment);
+    for entry in entries {
+        match entry {
+            SiteOwner::Prop(id, key) => {
+                if let Some(&node) = resolver.by_id.get(id)
+                    && resolver.alive[node]
+                {
+                    resolver.expr_value(node, *key);
+                }
+            }
+            SiteOwner::Var(None, name) => {
+                resolver.var_value(None, name);
+            }
+            SiteOwner::Var(Some(id), name) => {
+                if let Some(&node) = resolver.by_id.get(id)
+                    && resolver.alive[node]
+                {
+                    resolver.var_value(Some(node), name);
+                }
+            }
+        }
+    }
+    entry_problems(&resolver, entries)
+}
+
+fn entry_problems<M: Measurer>(
+    resolver: &Resolver<'_, M>,
+    entries: &[SiteOwner],
+) -> Vec<(SiteOwner, Problem)> {
+    let mut found = Vec::new();
+    for diagnostic in &resolver.diagnostics {
+        let Diagnostic::Expression {
+            element,
+            property,
+            problem,
+        } = diagnostic
+        else {
+            continue;
+        };
+        if *problem == Problem::Clamped {
+            continue;
+        }
+        let owner = match property.strip_prefix("vars.") {
+            Some(name) => SiteOwner::Var(element.clone(), name.to_string()),
+            None => {
+                let (Some(element), Some(key)) = (
+                    element,
+                    PropKey::ALL.into_iter().find(|k| k.name() == property),
+                ) else {
+                    continue;
+                };
+                SiteOwner::Prop(element.clone(), key)
+            }
+        };
+        if entries.contains(&owner) && !found.contains(&(owner.clone(), problem.clone())) {
+            found.push((owner, problem.clone()));
+        }
+    }
+    found
+}
+
 /// The expressions or elements that depend on themselves, if the scene has such a cycle,
 /// as a list of `element.property` names. Reads every element's size and position and every
 /// bound property and variable, so it needs no particular time.
 pub(crate) fn find_cycle(scene: &Scene) -> Option<String> {
     let settings = Settings::default();
     let moment = Moment { segment: 0, t: 0.0 };
-    let mut resolver = Resolver::new(scene, &settings, &NullMeasurer, moment);
+    let mut resolver = Resolver::new(scene, &settings, &NullMeasurer, &NoCalls, moment);
     resolver.see_dead = true;
     resolver.force_everything();
     resolver.cycle_report()

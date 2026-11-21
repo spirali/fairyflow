@@ -1,5 +1,6 @@
 //! Runs the console's Python on one dedicated thread.
 
+use crate::calls::PyCalls;
 use crate::working::ConsoleDocument;
 use ff2_core::{ElementId, IdAllocator, Op, SceneId};
 use ff2_server::console::{
@@ -27,6 +28,9 @@ pub struct PythonBackend {
     root: PathBuf,
     runtime: Option<Py<PyAny>>,
     shared: Arc<Shared>,
+    /// Created now so the session can have it before the console thread starts; it answers
+    /// "missing function" until `start` connects the registry.
+    calls: Arc<PyCalls>,
 }
 
 struct PythonInterrupter(Arc<Shared>);
@@ -61,13 +65,16 @@ impl PythonBackend {
             root,
             runtime: None,
             shared: Arc::default(),
+            calls: Arc::default(),
         }
     }
 
     fn document<'py>(
+        &self,
         py: Python<'py>,
         input: ConsoleInput,
     ) -> PyResult<Bound<'py, ConsoleDocument>> {
+        let calls = Arc::clone(&self.calls);
         Bound::new(
             py,
             ConsoleDocument::new(
@@ -79,7 +86,8 @@ impl PythonBackend {
                 input.playhead,
                 input.record,
             )
-            .with_clipboard(input.clipboard),
+            .with_clipboard(input.clipboard)
+            .with_calls(calls),
         )
     }
 
@@ -97,7 +105,7 @@ impl PythonBackend {
     fn run(&self, py: Python<'_>, text: &str, input: ConsoleInput) -> CommandResult {
         let runtime = self.runtime.as_ref().expect("started").bind(py);
         let fallback = input.allocator.clone();
-        let document = match Self::document(py, input) {
+        let document = match self.document(py, input) {
             Ok(document) => document,
             Err(error) => return failure(py, error, fallback),
         };
@@ -147,7 +155,7 @@ impl PythonBackend {
     }
 
     fn preview(&self, py: Python<'_>, text: &str, input: ConsoleInput) -> PyResult<Vec<ElementId>> {
-        let document = Self::document(py, input)?;
+        let document = self.document(py, input)?;
         let ids: Vec<String> = self.call(py, "preview", (text, document))?.extract()?;
         Ok(ids
             .iter()
@@ -162,7 +170,7 @@ impl PythonBackend {
         cursor: usize,
         input: ConsoleInput,
     ) -> PyResult<(usize, Vec<String>)> {
-        let document = Self::document(py, input)?;
+        let document = self.document(py, input)?;
         self.call(py, "complete", (text, cursor, document))?
             .extract()
     }
@@ -170,7 +178,7 @@ impl PythonBackend {
     /// Runs a command on a copy of the document and returns its ops, deleting any file it
     /// created; nothing is committed (research R-12).
     fn dry_run(&self, py: Python<'_>, text: &str, input: ConsoleInput) -> Result<Vec<Op>, String> {
-        let document = Self::document(py, input).map_err(|e| e.to_string())?;
+        let document = self.document(py, input).map_err(|e| e.to_string())?;
         self.shared.running.store(true, Ordering::SeqCst);
         let called = self.call(py, "dry_run", (text, &document));
         self.clear_interrupt();
@@ -210,7 +218,7 @@ impl PythonBackend {
         input: ConsoleInput,
     ) -> ConsoleReply {
         let outcome = (|| -> PyResult<(String, Option<String>)> {
-            let document = Self::document(py, input)?;
+            let document = self.document(py, input)?;
             self.shared.running.store(true, Ordering::SeqCst);
             let result = self.call(py, "load_prologue", (hash, remember, document));
             self.clear_interrupt();
@@ -301,6 +309,7 @@ impl ConsoleBackend for PythonBackend {
                 self.shared.thread.store(id, Ordering::SeqCst);
                 let module = py.import("ff2.console.runtime")?;
                 let runtime = module.call_method1("Runtime", (self.root.clone(),))?;
+                self.calls.set_registry(runtime.getattr("functions")?)?;
                 self.runtime = Some(runtime.unbind());
                 Ok(())
             })();
@@ -344,6 +353,10 @@ impl ConsoleBackend for PythonBackend {
                 input,
             } => self.load_prologue(py, &hash, remember, *input),
         })
+    }
+
+    fn calls(&self) -> Arc<dyn ff2_core::Calls + Send + Sync> {
+        self.calls.clone()
     }
 
     fn interrupter(&self) -> Box<dyn Interrupter> {

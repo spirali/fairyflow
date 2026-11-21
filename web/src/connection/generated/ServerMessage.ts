@@ -30,7 +30,11 @@ node_edit: string | null,
 /**
  * The project colors in file order, as `#rrggbbaa` (feature 015).
  */
-palette: Array<PaletteEntry>, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, overlay: Overlay | null, } | { "type": "notice", level: NoticeLevel, text: string, action: NoticeAction | null, } | { "type": "refused", request: string, reason: string, } | { "type": "session_replaced" } | { "type": "pong" } | { "type": "expression_checked", request: number, error: ExpressionError | null, 
+palette: Array<PaletteEntry>, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, 
+/**
+ * Play or Present is waiting for the functions its bindings call to be baked.
+ */
+preparing: boolean, overlay: Overlay | null, } | { "type": "notice", level: NoticeLevel, text: string, action: NoticeAction | null, } | { "type": "refused", request: string, reason: string, } | { "type": "session_replaced" } | { "type": "pong" } | { "type": "expression_checked", request: number, error: ExpressionError | null, 
 /**
  * The formatted result at the playhead when the text is fine; `mixed` when the
  * targets of a multi-selection would differ (feature 019).

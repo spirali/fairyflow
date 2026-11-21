@@ -30,6 +30,13 @@ const NOTHING: ExpressionCheck = { error: null, value: null };
  * answer for that very text, with the value it would give now (feature 019). `others` are the
  * further targets of a multi-selection. Nothing asked yet gives no error and no value.
  */
+/**
+ * How long typing must pause before the text is checked. A half-typed name is not a mistake, so
+ * the check waits until the author has stopped (the checked text then marks the field, see
+ * `BoundField`).
+ */
+export const CHECK_DELAY_MS = 600;
+
 export function useExpressionCheck(
   id: string | null,
   key: string,
@@ -50,7 +57,7 @@ export function useExpressionCheck(
       request.current = nextCheck++;
       setAsked(text);
       send({ type: "check_expression", request: request.current, id, key, text, others });
-    }, 80);
+    }, CHECK_DELAY_MS);
     return () => clearTimeout(timer);
   }, [id, key, text, othersKey]);
   if (answer && request.current === answer.request && asked === text)

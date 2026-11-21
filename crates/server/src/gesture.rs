@@ -7,7 +7,6 @@ use crate::path_ends::{self, EndChoice, SNAP_PIXELS};
 use crate::protocol::{ArrowSide, ElementBounds, OverlayAnchor, ServerMessage, Tool};
 use crate::session::Session;
 use ff2_core::eval::Affine;
-use ff2_core::evaluate;
 use ff2_core::timeline::{Edit, EditContext, edit_properties, value_at};
 use ff2_core::{
     Coord, Element, ElementId, ElementKind, Op, Placement, Property, Ratio, Rect, ResolvedScene,
@@ -1179,12 +1178,13 @@ impl Session {
         only: Option<&ElementId>,
     ) -> Option<DropTarget> {
         let scene = self.document.scene(&self.current_scene)?;
-        let resolved = evaluate(
+        let resolved = ff2_core::evaluate_with(
             scene,
             self.document.settings(),
             self.timeline.index(),
             self.timeline.ms(),
             &*self.context,
+            &self.calls_for(&self.current_scene),
         );
         let inside = |b: &ff2_core::Bounds| {
             point.0 >= b.x && point.0 <= b.x + b.w && point.1 >= b.y && point.1 <= b.y + b.h

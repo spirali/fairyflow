@@ -49,6 +49,12 @@ struct SceneTypes<'a> {
     scene: &'a Scene,
     settings: &'a Settings,
     scope: Option<ElementId>,
+    /// Whether a name is a registered external function (feature 021).
+    functions: &'a dyn Fn(&str) -> bool,
+}
+
+fn no_functions(_: &str) -> bool {
+    false
 }
 
 impl SceneTypes<'_> {
@@ -117,6 +123,10 @@ impl TypeEnv for SceneTypes<'_> {
     fn member(&self, base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
         member_type(base, member, args)
     }
+
+    fn function(&self, name: &str) -> bool {
+        (self.functions)(name)
+    }
 }
 
 /// Parses and checks `text` as the expression of `key` on `element`. Names that do not resolve
@@ -127,6 +137,18 @@ pub fn check(
     element: &ElementId,
     key: PropKey,
     text: &str,
+) -> Result<Expr, CheckError> {
+    check_with_functions(scene, settings, element, key, text, &no_functions)
+}
+
+/// Like `check`, but calls to names for which `functions` is true are accepted (typed `any`).
+pub fn check_with_functions(
+    scene: &Scene,
+    settings: &Settings,
+    element: &ElementId,
+    key: PropKey,
+    text: &str,
+    functions: &dyn Fn(&str) -> bool,
 ) -> Result<Expr, CheckError> {
     let expr = Expr::parse(text, key).map_err(|e| CheckError {
         start: e.position,
@@ -141,6 +163,7 @@ pub fn check(
         scene,
         settings,
         scope,
+        functions,
     };
     let found = check_types(expr.ast(), &env, Some(key)).map_err(|e| CheckError {
         start: e.span.start,
@@ -173,6 +196,18 @@ pub fn check_variable(
     ty: VarType,
     text: &str,
 ) -> Result<Expr, CheckError> {
+    check_variable_with_functions(scene, settings, owner, ty, text, &no_functions)
+}
+
+/// Like `check_variable`, accepting calls to registered functions.
+pub fn check_variable_with_functions(
+    scene: &Scene,
+    settings: &Settings,
+    owner: Option<&ElementId>,
+    ty: VarType,
+    text: &str,
+    functions: &dyn Fn(&str) -> bool,
+) -> Result<Expr, CheckError> {
     let expr = Expr::parse_for_variable(text, ty.zero()).map_err(|e| CheckError {
         start: e.position,
         end: (e.position + 1).min(text.len()),
@@ -183,6 +218,7 @@ pub fn check_variable(
         scene,
         settings,
         scope: owner.cloned(),
+        functions,
     };
     let found = check_types(expr.ast(), &env, None).map_err(|e| CheckError {
         start: e.span.start,

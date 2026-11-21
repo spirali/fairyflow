@@ -2,6 +2,7 @@
 
 pub mod assets;
 mod autosave;
+pub mod baking;
 mod binding_overlay;
 mod clipboard;
 pub mod console;
@@ -10,6 +11,7 @@ mod echo;
 mod editor;
 pub mod external_editor;
 pub mod files;
+mod function_gate;
 mod gesture;
 pub mod image_reload;
 pub mod import;
@@ -101,7 +103,8 @@ pub fn run<B: ConsoleBackend>(
         let secret = ff2_project::random::new_secret();
         lock.publish(port, &secret)?;
 
-        let session = Session::new(project);
+        let mut session = Session::new(project);
+        session.set_calls(backend.calls());
         let (events, received) = mpsc::unbounded_channel();
         let gate = Arc::new(ConnectionGate {
             secret: secret.clone(),
@@ -297,6 +300,7 @@ async fn run_session<B: ConsoleBackend>(
                     Event::ImagesLoaded(loaded) => session.images_loaded(loaded),
                     Event::EditorExited => session.poll_editor_exits(),
                     Event::Console(reply) => session.console_reply(reply),
+                    Event::Baked(done) => session.bake_finished(*done),
                     Event::Thumbnail(message) => {
                         if let Some((_, sender)) = &client {
                             let _ = sender.send(encode(&message));
@@ -311,6 +315,7 @@ async fn run_session<B: ConsoleBackend>(
             }
         }
         session.apply_pending_images();
+        session.poll_function_changes();
         if let Some(watcher) = &mut image_watcher
             && watched_generation != Some(session.watched_generation())
         {
@@ -319,6 +324,12 @@ async fn run_session<B: ConsoleBackend>(
         }
         for job in session.take_thumbnail_jobs(Instant::now()) {
             let _ = thumbnails.send(job);
+        }
+        for job in session.take_bake_jobs() {
+            let events = events.clone();
+            std::thread::spawn(move || {
+                let _ = events.send(Event::Baked(Box::new(job.run())));
+            });
         }
         for job in session.take_background_jobs() {
             let events = events.clone();

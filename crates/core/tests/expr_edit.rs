@@ -302,3 +302,24 @@ fn renaming_a_variable_rewrites_its_readers() {
         .unwrap();
     assert!(clock.vars().contains_key("hrs") && !clock.vars().contains_key("hours"));
 }
+
+#[test]
+fn renaming_an_element_leaves_a_function_of_the_same_name_alone() {
+    use ff2_core::expr::scope::check_with_functions;
+    let mut doc = document(vec![rect(1, "wave", 0, 0), rect(2, "label", 0, 0)]);
+    let scene = &doc.scenes()[0];
+    let expr = check_with_functions(
+        scene,
+        doc.settings(),
+        &id(2),
+        PropKey::Y,
+        "wave.x + wave(1)",
+        &|name| name == "wave",
+    )
+    .expect("the call checks as a registered function");
+    let ops = set_expression_ops(scene, &id(2), PropKey::Y, expr).unwrap();
+    apply(&mut doc, ops);
+    let ops = rename_ops(&doc.scenes()[0], &RenameTarget::Element(id(1)), "w2").unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(expr_text(&doc, &id(2), PropKey::Y), "w2.x + wave(1)");
+}

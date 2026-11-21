@@ -1,14 +1,17 @@
 //! The resolver with bound properties and variables (feature 017).
 
-use ff2_core::eval::NullMeasurer;
+use ff2_core::eval::{NullMeasurer, evaluate_with};
+use ff2_core::expr::EvalValue;
 use ff2_core::expr::{Expr, Problem};
 use ff2_core::path_end::{Head, PathEnd, straight_body};
+use ff2_core::{CallSite, Calls, Moment, NoCalls, Reader, SiteOwner};
 use ff2_core::{
     Color, Coord, Diagnostic, Direction, Document, Ease, Element, ElementId, ElementKind, Group,
     Key, Lifetime, Op, OpError, Origin, Path, Placement, PropKey, Property, Ratio, Rect,
     ResolvedScene, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Transform, Value, VarType,
     VarValue, Variable, evaluate,
 };
+use std::cell::RefCell;
 
 fn px(value: i32) -> Coord {
     Coord::from_pixels(value)
@@ -987,4 +990,253 @@ fn ends_reading_the_other_end_cycle_but_reading_centers_does_not() {
             !resolved.diagnostics.is_empty()
         }
     );
+}
+
+// ----- Calls (feature 021) -----
+
+/// Doubles its first number argument, and records every site it is called from.
+#[derive(Default)]
+struct Doubler {
+    seen: RefCell<Vec<(CallSite, String)>>,
+}
+
+impl Calls for Doubler {
+    fn call(
+        &self,
+        site: &CallSite,
+        name: &str,
+        args: &[EvalValue],
+        _: Moment,
+        _: &mut dyn Reader,
+    ) -> Result<EvalValue, Problem> {
+        self.seen
+            .borrow_mut()
+            .push((site.clone(), name.to_string()));
+        match args {
+            [EvalValue::Number(n)] => Ok(EvalValue::Number(n * 2.0)),
+            _ => Err(Problem::Function("needs one number".to_string())),
+        }
+    }
+    fn has(&self, _: &str) -> bool {
+        true
+    }
+}
+
+/// Fails the test if it is ever called.
+struct Forbidden;
+
+impl Calls for Forbidden {
+    fn call(
+        &self,
+        _: &CallSite,
+        name: &str,
+        _: &[EvalValue],
+        _: Moment,
+        _: &mut dyn Reader,
+    ) -> Result<EvalValue, Problem> {
+        panic!("`{name}` must not be called");
+    }
+    fn has(&self, _: &str) -> bool {
+        false
+    }
+}
+
+fn with_calls(scene: &Scene, calls: &dyn Calls) -> ResolvedScene {
+    evaluate_with(scene, &Settings::default(), 0, 0.0, &NullMeasurer, calls)
+}
+
+/// A binding made without type checking, as a file with a call in it would load.
+fn bound_y(text: &str) -> Scene {
+    scene(vec![bind(rect(1, 0, 0, 10, 10), PropKey::Y, text, 7.0)])
+}
+
+#[test]
+fn a_call_without_a_host_takes_the_fallback_with_a_missing_function_problem() {
+    let scene = bound_y("wave(3)");
+    let resolved = with_calls(&scene, &NoCalls);
+    close(local(&resolved, &rect_id(1)).1, 7.0);
+    assert_eq!(
+        problems(&resolved),
+        vec![(
+            "rect1".to_string(),
+            "y".to_string(),
+            Problem::MissingFunction("wave".to_string())
+        )]
+    );
+    // The plain `evaluate` has no host either.
+    let plain = eval_at(&scene, 0.0);
+    assert_eq!(problems(&plain), problems(&resolved));
+}
+
+#[test]
+fn a_host_supplies_the_value() {
+    let scene = bound_y("wave(3)");
+    let host = Doubler::default();
+    let resolved = with_calls(&scene, &host);
+    close(local(&resolved, &rect_id(1)).1, 6.0);
+    assert!(problems(&resolved).is_empty());
+}
+
+#[test]
+fn calls_get_their_owner_and_pre_order_ordinal() {
+    let scene = bound_y("f(g(1))");
+    let host = Doubler::default();
+    let resolved = with_calls(&scene, &host);
+    close(local(&resolved, &rect_id(1)).1, 4.0);
+    let owner = SiteOwner::Prop(rect_id(1), PropKey::Y);
+    let seen = host.seen.borrow();
+    // The inner call runs first, but ordinals follow the tree: outer 0, inner 1.
+    assert_eq!(
+        *seen,
+        vec![
+            (
+                CallSite {
+                    owner: owner.clone(),
+                    ordinal: 1
+                },
+                "g".to_string()
+            ),
+            (CallSite { owner, ordinal: 0 }, "f".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn a_call_in_an_untaken_branch_is_never_made() {
+    let scene = bound_y("if(false, f(1), 2)");
+    let resolved = with_calls(&scene, &Forbidden);
+    close(local(&resolved, &rect_id(1)).1, 2.0);
+    assert!(problems(&resolved).is_empty());
+}
+
+#[test]
+fn an_expression_without_external_calls_never_reaches_the_host() {
+    let scene = bound_y("sin(0) + max(1, 2) * 3");
+    let resolved = with_calls(&scene, &Forbidden);
+    close(local(&resolved, &rect_id(1)).1, 6.0);
+}
+
+#[test]
+fn a_function_error_is_a_problem_and_takes_the_fallback() {
+    let scene = bound_y("wave((1, 2))");
+    let resolved = with_calls(&scene, &Doubler::default());
+    close(local(&resolved, &rect_id(1)).1, 7.0);
+    assert_eq!(
+        problems(&resolved)[0].2,
+        Problem::Function("needs one number".to_string())
+    );
+}
+
+// ----- Cycles through element arguments (feature 021) -----
+
+type ReadRule = dyn Fn(&str, &[EvalValue], Moment, &mut dyn Reader) -> Result<EvalValue, Problem>;
+
+struct Reading(Box<ReadRule>);
+
+impl Calls for Reading {
+    fn call(
+        &self,
+        _: &CallSite,
+        name: &str,
+        args: &[EvalValue],
+        moment: Moment,
+        reader: &mut dyn Reader,
+    ) -> Result<EvalValue, Problem> {
+        (self.0)(name, args, moment, reader)
+    }
+    fn has(&self, _: &str) -> bool {
+        true
+    }
+}
+
+fn reading(member: &'static str) -> Reading {
+    Reading(Box::new(move |_, args, _, reader| match args {
+        [EvalValue::Element(index)] => reader.member(*index, member, &[]),
+        _ => Err(Problem::Function("one element".into())),
+    }))
+}
+
+fn cycles(resolved: &ResolvedScene) -> Vec<String> {
+    problems(resolved)
+        .into_iter()
+        .filter(|(_, _, p)| *p == Problem::Cycle)
+        .map(|(e, p, _)| format!("{e}.{p}"))
+        .collect()
+}
+
+#[test]
+fn a_function_that_reads_its_own_elements_bottom_is_a_cycle() {
+    let scene = scene(vec![bind(
+        rect(1, 0, 100, 10, 10),
+        PropKey::Y,
+        "f(r1)",
+        7.0,
+    )]);
+    let resolved = with_calls(&scene, &reading("bottom"));
+    assert_eq!(cycles(&resolved), vec!["rect1.y".to_string()]);
+    close(local(&resolved, &rect_id(1)).1, 7.0);
+}
+
+#[test]
+fn reading_the_siblings_and_not_the_containers_size_is_not_a_cycle() {
+    let row = group(
+        1,
+        0,
+        0,
+        Group::default(),
+        vec![
+            rect(1, 0, 0, 50, 10),
+            bind(rect(2, 0, 0, 10, 10), PropKey::X, "f(g1.r1)", 7.0),
+        ],
+    );
+    // `f` reads the first child's width, which depends on nothing in the row.
+    let host = Reading(Box::new(|_, args, _, reader| match args {
+        [EvalValue::Element(index)] => reader.member(*index, "w", &[]),
+        _ => Err(Problem::Function("one element".into())),
+    }));
+    let resolved = with_calls(&scene(vec![row]), &host);
+    assert!(cycles(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(local(&resolved, &rect_id(2)).0, 50.0);
+}
+
+#[test]
+fn reading_the_width_of_a_container_sized_by_its_children_is_a_cycle() {
+    let row = group(
+        1,
+        0,
+        0,
+        Group::default(),
+        vec![
+            rect(1, 0, 0, 50, 10),
+            bind(rect(2, 0, 0, 10, 10), PropKey::X, "f(parent)", 7.0),
+        ],
+    );
+    let resolved = with_calls(&scene(vec![row]), &reading("w"));
+    assert_eq!(cycles(&resolved), vec!["rect2.x".to_string()]);
+    close(local(&resolved, &rect_id(2)).0, 7.0);
+}
+
+#[test]
+fn a_function_that_reads_bottom_only_late_is_clean_early_and_a_cycle_later() {
+    let host = Reading(Box::new(|_, args, moment, reader| match args {
+        [EvalValue::Element(index)] if moment.t > 1000.0 => reader.member(*index, "bottom", &[]),
+        _ => Ok(EvalValue::Number(1.0)),
+    }));
+    let scene = scene(vec![bind(
+        rect(1, 0, 100, 10, 10),
+        PropKey::Y,
+        "f(r1)",
+        7.0,
+    )]);
+    let early = evaluate_with(&scene, &Settings::default(), 0, 0.0, &NullMeasurer, &host);
+    assert!(cycles(&early).is_empty());
+    let late = evaluate_with(
+        &scene,
+        &Settings::default(),
+        0,
+        1500.0,
+        &NullMeasurer,
+        &host,
+    );
+    assert_eq!(cycles(&late), vec!["rect1.y".to_string()]);
 }

@@ -188,12 +188,13 @@ impl Session {
                 });
             }
         };
-        let resolved = ff2_core::evaluate(
+        let resolved = ff2_core::evaluate_with(
             &preview,
             self.document.settings(),
             self.timeline.index(),
             self.timeline.ms(),
             &*self.context,
+            &self.calls_for(&self.current_scene),
         );
         let births = births(&preview, &resolved, &ops);
         let mut moved: Vec<ElementId> = Vec::new();

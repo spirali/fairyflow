@@ -1,6 +1,7 @@
 //! The document model: pure data and the only code allowed to change it.
 //! Free of file access and randomness, so it can compile to WASM.
 
+pub mod bake;
 pub mod color;
 pub mod coord;
 pub mod copy;
@@ -26,8 +27,9 @@ pub mod working;
 pub use color::{Color, ColorRef};
 pub use coord::{Coord, Ratio};
 pub use eval::{
-    Affine, Bounds, Diagnostic, Measurer, NullMeasurer, PathEnds, ResolvedElement, ResolvedKind,
-    ResolvedScene, TagMetrics, TextMetrics, evaluate,
+    Affine, Bounds, CallSite, Calls, ChildInfo, Diagnostic, Measurer, Moment, NoCalls,
+    NullMeasurer, PathEnds, Reader, ResolvedElement, ResolvedKind, ResolvedScene, SiteOwner,
+    TagMetrics, TextMetrics, evaluate, evaluate_with,
 };
 pub use expr::Expr;
 pub use history::History;

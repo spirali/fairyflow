@@ -6,7 +6,7 @@
 use crate::playback::{Tick, Timeline};
 use crate::present_protocol::{PresentClientMessage, PresentServerMessage, PresentStart};
 use crate::render_worker::RenderJob;
-use ff2_core::{Document, ResolvedScene, Scene, SceneId, evaluate};
+use ff2_core::{Document, ResolvedScene, Scene, SceneId};
 use ff2_raster::{RenderContext, frame_size};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -293,10 +293,11 @@ impl PresentSession {
 
     /// The next frame to render, if one is wanted and none is in flight. Only what
     /// changed since the last frame is redrawn.
-    pub fn next_render(
+    pub fn next_render<'b>(
         &mut self,
         document: &Document,
         context: &Arc<RenderContext>,
+        calls_for: &dyn Fn(&SceneId) -> crate::baking::CallsNow<'b>,
     ) -> Option<RenderJob> {
         if !self.connected || self.in_flight.is_some() || !self.needs_frame {
             return None;
@@ -305,12 +306,13 @@ impl PresentSession {
         let (id, _, timeline) = self.place.as_ref()?;
         let scene = document.scene(id)?;
         let settings = document.settings().clone();
-        let resolved = evaluate(
+        let resolved = ff2_core::evaluate_with(
             scene,
             &settings,
             timeline.index(),
             timeline.ms(),
             &**context,
+            &calls_for(id),
         );
         self.needs_frame = false;
         self.next_seq = self.next_seq.wrapping_add(1);

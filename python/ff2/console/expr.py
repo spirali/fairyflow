@@ -6,8 +6,12 @@ that the document turns into names when the expression is stored, so a console-m
 the same as one typed by hand and copies and pastes like one.
 """
 
+import functools
 import math
 import re
+
+from ff2 import _native
+from ff2.console import functions as _functions
 
 # Binding strengths, from the loosest operator to a plain name or call.
 _OR, _AND, _NOT, _CMP, _SUM, _PROD, _UNARY, _ATOM = 1, 2, 3, 4, 5, 6, 7, 9
@@ -227,10 +231,12 @@ class Keys(Definition):
 class Bound(Definition):
     """A property bound to an expression. It equals an `Expr` with the same text."""
 
-    __slots__ = ("text",)
+    __slots__ = ("text", "functions")
 
-    def __init__(self, text: str):
+    def __init__(self, text: str, functions=()):
         self.text = text
+        # The Python functions the expression calls, in order of appearance.
+        self.functions = tuple(functions)
 
     def __eq__(self, other):
         if isinstance(other, Bound):
@@ -245,7 +251,25 @@ class Bound(Definition):
         return self.text
 
     def __repr__(self) -> str:
-        return f'Expr("{self.text}")'
+        text = f'Expr("{self.text}")'
+        if self.functions:
+            names = ", ".join(f"`{name}`" for name in self.functions)
+            noun = "function" if len(self.functions) == 1 else "functions"
+            text += f" — calls Python {noun} {names}"
+        return text
+
+
+CALL = re.compile(r"(?<![.\w])([^\W\d]\w*)\s*\(")
+
+
+def called_functions(text: str) -> list[str]:
+    """The names of the external functions an expression text calls."""
+    builtin = set(_native.BUILTIN_FUNCTIONS)
+    found: list[str] = []
+    for name in CALL.findall(text):
+        if name not in builtin and name not in found:
+            found.append(name)
+    return found
 
 
 # ---- ff2.* and the short forms ---------------------------------------------
@@ -343,6 +367,48 @@ class _Namespace:
             raise TypeError(f"ff2.color(): text must be a string, got {text!r} ({type(text).__name__})")
         return ColorValue(text)
 
+    # ---- Python functions in expressions (feature 021) --------------------
+
+    @staticmethod
+    def function(fn=None, *, name=None):
+        """Registers a Python function that expressions can call.
+
+        `@ff2.function` registers under the function's name, `@ff2.function(name="n")` under
+        `n`. The function must give the same result for the same arguments and have no side
+        effects. Called with plain values, it just runs; called with `.ref` values, it builds
+        an expression: `dot.y = wave(rect.ref.x, 3)` binds `dot.y` to `wave(rect.x, 3)`."""
+
+        def register(target):
+            return _register(name or target.__name__, target)
+
+        return register if fn is None else register(fn)
+
+    @staticmethod
+    def register_function(name, fn):
+        """Registers `fn` under `name`, as `@ff2.function(name=name)` does."""
+        return _register(name, fn)
+
+    @staticmethod
+    def unregister_function(name):
+        """Removes a registered function. Bindings that call it show a "missing function"
+        problem and use their fallback values."""
+        _functions.REGISTRY.unregister(name)
+
+    @staticmethod
+    def functions():
+        """`{name: origin}` of every registered function. The origin is `"prologue"` or
+        `"console"`."""
+        return _functions.REGISTRY.origins()
+
+    @staticmethod
+    def function_stats():
+        """`{name: {"calls": n, "hits": n}}` for each function, since it was registered. A hit
+        is a result taken from the cache without calling the function."""
+        return _functions.REGISTRY.stats()
+
+    BUILTIN_FUNCTIONS = tuple(_native.BUILTIN_FUNCTIONS)
+    CycleError = _functions.CycleError
+
     @staticmethod
     def if_(condition, a, b):
         """`if(condition, a, b)`: only the chosen branch is evaluated."""
@@ -355,6 +421,36 @@ class _Namespace:
 
 
 ff2 = _Namespace()
+
+
+def _first_scene(arguments):
+    for argument in arguments:
+        scene_of = getattr(argument, "_scene_of", None) if isinstance(argument, Expr) else None
+        if scene_of is not None:
+            return scene_of
+    return None
+
+
+def _register(name: str, fn):
+    """Registers `fn`, and returns the wrapper that builds expressions from `.ref` arguments."""
+    _functions.REGISTRY.register(name, fn)
+    if _functions.REGISTRY.origin(name) == "console":
+        print(
+            f"`{name}` is defined only in the console and is lost when the editor restarts. "
+            "Put it in prologue.py to keep it."
+        )
+
+    @functools.wraps(fn)
+    def call(*arguments, **keywords):
+        if all(_is_plain(a) for a in arguments):
+            return fn(*arguments, **keywords)
+        if keywords:
+            raise TypeError(f"{name}() in an expression takes positional arguments only")
+        text = ", ".join(_text(a) for a in arguments)
+        return Expr(f"{name}({text})", _ATOM, _first_scene(arguments))
+
+    call.__ff2_function__ = name
+    return call
 
 
 def expr(text: str) -> Expr:

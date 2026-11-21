@@ -134,3 +134,28 @@ fn the_last_segment_has_no_cue() {
         OpError::CueOnLastSegment
     );
 }
+
+#[test]
+fn a_text_substitution_cannot_call_a_function() {
+    let text = |markup: &str| {
+        ElementKind::Text(ff2_core::Text::new(
+            markup,
+            ff2_core::TextStyle::builtin_text(),
+        ))
+    };
+    let set = |kind| Op::SetElementKind {
+        scene: scene_id(),
+        id: ElementId::new("rect", 2),
+        kind,
+    };
+    refused(
+        set(text("a {wave(1)} b")),
+        OpError::InvalidBinding(
+            "Python functions can only be used in property and variable expressions".to_string(),
+        ),
+    );
+    // Built-in functions and plain braces are still fine.
+    let mut doc = document();
+    doc.apply(set(text("a {sin(1)} {not an expression} b")))
+        .unwrap();
+}

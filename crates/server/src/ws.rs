@@ -54,6 +54,8 @@ pub enum Event {
     FilesChanged(Vec<std::path::PathBuf>),
     /// Image files in use changed on disk.
     ImagesChanged(Vec<std::path::PathBuf>),
+    /// A scene has been baked for Play or Present (feature 021).
+    Baked(Box<crate::baking::BakeDone>),
     /// Changed image files have been read.
     ImagesLoaded(Vec<crate::image_reload::Loaded>),
     /// A program the editor started has exited.

@@ -2,7 +2,10 @@
 //! console can run in this same process on its own thread.
 
 mod backend;
+mod cache;
+mod calls;
 mod render;
+mod view;
 mod working;
 
 use backend::PythonBackend;
@@ -60,6 +63,10 @@ fn is_css_color(text: &str) -> bool {
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add(
+        "BUILTIN_FUNCTIONS",
+        ff2_core::expr::parser::FUNCTIONS.to_vec(),
+    )?;
     module.add_class::<working::ConsoleDocument>()?;
     module.add_function(wrap_pyfunction!(render::render_moments, module)?)?;
     module.add_function(wrap_pyfunction!(is_css_color, module)?)?;

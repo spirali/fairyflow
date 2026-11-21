@@ -59,6 +59,38 @@ pub trait Env {
         member: &str,
         args: &[EvalValue],
     ) -> Result<EvalValue, Problem>;
+    /// A call to a name outside `FUNCTIONS`, with its evaluated arguments. `node` is the call
+    /// node, for call sites (`call_ordinal` finds its place in the expression). The default
+    /// has no functions.
+    fn call(&mut self, name: &str, _args: &[EvalValue], _node: &Ast) -> Result<EvalValue, Problem> {
+        Err(Problem::MissingFunction(name.to_string()))
+    }
+}
+
+/// Whether `name` calls an external function rather than a built-in one.
+pub fn is_external_call(callee: &Ast) -> Option<&str> {
+    match &callee.node {
+        Node::Name(name) if !super::parser::FUNCTIONS.contains(&name.as_str()) => Some(name),
+        _ => None,
+    }
+}
+
+/// The index of `call` among the external calls of `root`, in a pre-order walk. `None` if
+/// `call` is not one of them.
+pub fn call_ordinal(root: &Ast, call: &Ast) -> Option<u16> {
+    let mut ordinal = 0u16;
+    let mut found = None;
+    root.walk(&mut |node| {
+        if let Node::Call(callee, _) = &node.node
+            && is_external_call(callee).is_some()
+        {
+            if std::ptr::eq(node, call) {
+                found = Some(ordinal);
+            }
+            ordinal = ordinal.saturating_add(1);
+        }
+    });
+    found
 }
 
 /// An environment with no names at all, for constant expressions.
@@ -162,6 +194,9 @@ pub fn eval(ast: &Ast, env: &mut dyn Env) -> Result<EvalValue, EvalError> {
                 let values = eval_args(args, env)?;
                 if name == "rel" {
                     return rel(env, &values).map_err(at);
+                }
+                if is_external_call(callee).is_some() {
+                    return env.call(name, &values, ast).map_err(at);
                 }
                 call(name, &values).map_err(at)
             }

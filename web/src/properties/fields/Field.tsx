@@ -123,7 +123,10 @@ export function NumberField({
   const current = () => parseNumber(text) ?? value ?? 0;
   const typing = isExpressionText(text) ? expressionOf(text) : null;
   const checked = useExpressionCheck(targets[0] ?? null, target, typing, targets.slice(1));
-  const problem = state.error ?? (checked.error ? describeError(checked.error) : null);
+  // A problem found while typing only marks the field (red border, message on hover), after a
+  // pause; the message line is for what a commit refused, so the rows below do not jump.
+  const typingProblem = checked.error ? describeError(checked.error) : null;
+  const problem = state.error ?? typingProblem;
   const result = typing !== null && !problem && checked.value !== null ? `→ ${checked.value}` : null;
 
   const step = (count: number) => {
@@ -153,6 +156,7 @@ export function NumberField({
           aria-label={member}
           placeholder={placeholder}
           value={text}
+          title={typingProblem ?? undefined}
           className={`${INPUT} ${inputBorder(problem, rowState)} ${editable ? "" : "text-neutral-400"} ${typing !== null ? "font-mono" : ""}`}
           onFocus={() => (focused.current = true)}
           onChange={(event) => {
@@ -181,7 +185,7 @@ export function NumberField({
           }}
         />
       </div>
-      <FieldNote error={problem} hint={result ?? (focused.current && editHint ? editHint : (hint ?? null))} />
+      <FieldNote error={state.error} hint={result ?? (focused.current && editHint ? editHint : (hint ?? null))} />
     </div>
   );
 }

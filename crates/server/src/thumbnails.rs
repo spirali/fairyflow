@@ -2,7 +2,7 @@
 
 use crate::protocol::ServerMessage;
 use crate::session::Session;
-use ff2_core::{ResolvedScene, SceneId, SegmentId, Settings, evaluate};
+use ff2_core::{ResolvedScene, SceneId, SegmentId, Settings};
 use ff2_raster::{RenderContext, thumbnail::thumbnail_png};
 use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
@@ -59,7 +59,14 @@ impl Session {
         let mut jobs = Vec::new();
         for (index, segment) in scene.segments().iter().enumerate() {
             let closing = f64::from(durations[index]);
-            let resolved = evaluate(scene, settings, index, closing, &*self.context);
+            let resolved = ff2_core::evaluate_with(
+                scene,
+                settings,
+                index,
+                closing,
+                &*self.context,
+                &self.calls_for(scene.id()),
+            );
             if self.thumbnails.shown.get(segment.id()) == Some(&resolved) {
                 continue;
             }

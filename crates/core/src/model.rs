@@ -478,7 +478,23 @@ impl Text {
         self.style().validate()?;
         markup::parse_text(&self.markup)
             .map(|_| ())
-            .map_err(OpError::InvalidMarkup)
+            .map_err(OpError::InvalidMarkup)?;
+        // Functions run only for bound properties and variables, which are baked (feature 021,
+        // FR-011a). Code is not checked: its braces are source text, not substitutions.
+        let mut calls = false;
+        markup::substitute(&self.markup, true, &mut |expression, _| {
+            if let Ok(ast) = crate::expr::parse_ast(expression) {
+                calls |= crate::expr::has_external_calls(&ast);
+            }
+            None
+        });
+        if calls {
+            return Err(OpError::InvalidBinding(
+                "Python functions can only be used in property and variable expressions"
+                    .to_string(),
+            ));
+        }
+        Ok(())
     }
 }
 

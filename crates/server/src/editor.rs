@@ -479,12 +479,13 @@ impl Session {
             Ok(preview) => preview,
             Err(error) => return self.refuse("arrow_to_token", error),
         };
-        let resolved = ff2_core::evaluate(
+        let resolved = ff2_core::evaluate_with(
             &preview,
             self.document.settings(),
             self.timeline.index(),
             self.timeline.ms(),
             &*self.context,
+            &self.calls_for(&self.current_scene),
         );
         let part = ff2_core::Part::Tag(tag.to_string());
         let (Some(element_box), Some(tag_box)) = (

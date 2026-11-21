@@ -10,7 +10,7 @@ import functools
 import json
 from collections import Counter
 
-from . import checks
+from . import checks, functions
 from . import expr as expressions
 from .expr import Bound, ColorValue, Const, Expr, Keys, expr, ff2, fill, rel
 
@@ -144,8 +144,19 @@ def _curved_body(curve) -> dict:
 class Context:
     """State shared by the console's objects for the running command."""
 
+    @property
+    def doc(self):
+        """The document of the running command. Refused inside an expression function: it
+        cannot read or change the document (feature 021, FR-009)."""
+        functions.guard()
+        return self._doc
+
+    @doc.setter
+    def doc(self, value) -> None:
+        self._doc = value
+
     def __init__(self):
-        self.doc = None
+        self._doc = None
         self.counts: Counter = Counter()
         self.touched: list[tuple[str, str]] = []
         self.created: set[tuple[str, str]] = set()
@@ -1057,7 +1068,7 @@ class Element(_Boxed):
         checks.choice(member, "prop", prop, _BINDABLE)
         kind, data = self._ctx.doc.definition(self._scene, self._id, prop)
         if kind == "expr":
-            return Bound(data)
+            return Bound(data, expressions.called_functions(data))
         if kind == "keys":
             return Keys(int(data))
         return Const(getattr(self, prop))
@@ -2876,12 +2887,15 @@ class Collection:
         _arrange(self._elements, cols, 1, (gap, gap), at, None, "rows", "position", member)
 
     def __len__(self) -> int:
+        functions.guard()
         return len(self._elements)
 
     def __iter__(self):
+        functions.guard()
         return iter(self._elements)
 
     def __getitem__(self, index):
+        functions.guard()
         if isinstance(index, slice):
             return Collection(self._elements[index], self._ctx)
         return self._elements[checks.index("elements[]", "index", index, len(self._elements))]

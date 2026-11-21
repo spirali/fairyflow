@@ -38,8 +38,16 @@ editing it elsewhere, run `reload_prologue()` to load your latest changes.
 
 ## What a prologue is not
 
-The prologue only adds helpers to the console. It never runs while slides are shown or exported, and
-the slides never depend on it: everything a helper creates is ordinary document data.
+The prologue only adds helpers to the console. Plain helpers never run while slides are shown or
+exported, and the slides never depend on them: everything a helper creates is ordinary document
+data.
+
+The exception is a function registered with `@ff2.function` (see [Python functions](expressions.md#python-functions)).
+Registered functions run while you edit and when the editor prepares to play, never during
+playback: Play and Present first run each one over the whole scene and play from those results.
+Registering a function in the console works too, but the editor tells you it is lost when it
+restarts; put it in `prologue.py` to keep it. Running `reload_prologue()` removes the functions
+the prologue registered and registers them again.
 
 !!! todo "Save to prologue"
     Turning a console history entry into a named helper in `prologue.py` may come later.

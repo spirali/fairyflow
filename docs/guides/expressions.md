@@ -81,6 +81,45 @@ A command that would make properties depend on each other fails and changes noth
 stops resolving (a deleted element) keeps the value the property had, and the panel shows why.
 Renaming an element or variable rewrites every expression that names it.
 
+## Python functions
+
+An expression can call a Python function you register, with any number of arguments:
+
+```python
+import math
+
+@ff2.function
+def wave(t, n):
+    return 300 + 100 * math.sin(n * t)
+
+dot.y = wave(phase.ref.x, 3)          # binds dot.y to wave(phase.x, 3)
+label.y = expr("wave(phase, 3)")      # the same, from text
+print(wave(1.0, 3))                   # plain values just run it now
+```
+
+You can also type `=wave(phase.x, 3)` in a field of the properties panel. A function returns a
+number, a pair of numbers, text, a bool or a `#rrggbb` color, and the result must fit the property
+it is bound to. A name that is not registered is refused when you bind it.
+
+**Elements as arguments.** `badge.y = badge_y(card.ref)` hands the function a read-only view of
+`card`: `card.h`, `card.center`, `card.point(0.5, 1)`, `card.children`, `card.child("title")` and
+the other members expressions can read. The function reads only what it needs, so moving `card`
+does not call it again when it only looks at `card.h`. A function that reads what the property it
+is bound to depends on is a cycle, and the binding is refused.
+
+**Rules.** A function must give the same result for the same inputs and have no side effects: no
+random numbers, clock or changing files. The editor remembers results (`ff2.function_stats()`
+shows calls and hits) and the bake relies on this. A function cannot read or change the document
+(`scene`, `sel`, constructors, element properties): pass what it needs as arguments.
+
+**Missing functions.** A project opens without its functions. A binding whose function is not
+registered keeps the value it had and the panel says "missing function". Registering the
+function again brings it back. Text substitutions (`{...}` in text) cannot call functions.
+
+**Play and export.** Pressing Play, Next, Back or Present runs each function over the whole scene
+first ("Preparing…"), then plays from those results, so no Python runs during playback. If a
+function fails anywhere in the scene, playback does not start and the problem list says where.
+
 ## Arrows
 
 An arrow end is bound like anything else, and `edge_toward` keeps it clear of both outlines:

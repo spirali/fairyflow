@@ -61,11 +61,14 @@ test("an expression that is wrong is refused with a position, before it is commi
   await selectInTree(page, "rect2");
   const input = field(page, "y");
   await input.fill("=title.y +");
-  await expect(rowError(page, "y")).toContainText("(at 9)");
+  // While typing, a pause marks the field (red border, message on hover) and moves nothing.
+  await expect(input).toHaveAttribute("title", /\(at 9\)/);
+  await expect(rowError(page, "y")).toHaveCount(0);
   await input.fill("=nosuch.y");
-  await expect(rowError(page, "y")).toContainText("unknown name");
+  await expect(input).toHaveAttribute("title", /unknown name/);
+  await expect(rowError(page, "y")).toHaveCount(0);
   await input.press("Enter");
-  await expect(rowError(page, "y")).toBeVisible();
+  await expect(rowError(page, "y")).toContainText("unknown name");
   await expect(page.getByTestId("bound-y")).toHaveCount(0);
   await editor.stop();
 });

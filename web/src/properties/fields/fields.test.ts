@@ -85,7 +85,7 @@ describe("bound fields", () => {
   });
 
   it("send an expression for text starting with =, and a plain value otherwise", () => {
-    const row = { member: "w", binding: { key: "w", text: "a.w / 2", error: null, source: null } };
+    const row = { member: "w", binding: { key: "w", text: "a.w / 2", error: null, source: null, note: null } };
     expect(boundCommit("= a.w / 4", row)).toEqual({ type: "expression", own: "w", text: "a.w / 4" });
     expect(boundCommit("80", row)).toEqual({ type: "set", member: "w", value: 80 });
     expect(boundCommit("  ", row)).toBeNull();

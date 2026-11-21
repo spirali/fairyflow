@@ -15,7 +15,7 @@ use ff2_core::ids::is_available_for_new_name;
 use ff2_core::timeline::{add_cue, born_here, delete_cue, key_times};
 use ff2_core::{
     Document, Element, ElementId, History, IdAllocator, Lifetime, Op, OpError, ResolvedScene,
-    Scene, SceneId, SegmentId, Transaction, evaluate,
+    Scene, SceneId, SegmentId, Transaction,
 };
 use ff2_project::{LoadedProject, ProjectFiles};
 use ff2_raster::{Region, RenderContext, frame_size};
@@ -62,6 +62,12 @@ pub struct Session {
     last_frame: Option<LastFrame>,
     pub(crate) autosave: Autosave,
     pub(crate) console: ConsoleControl,
+    /// The functions expressions may call: the console backend's, or none (feature 021).
+    pub(crate) calls: Arc<dyn ff2_core::Calls + Send + Sync>,
+    /// Bakes of scenes that call functions, for Play and Present (feature 021).
+    pub(crate) baking: crate::baking::Baking,
+    /// The generation of `calls` the session last drew with.
+    pub(crate) calls_generation: u64,
     pub(crate) editor: Option<crate::editor::EditorSession>,
     pub(crate) timeline: Timeline,
     pub(crate) thumbnails: crate::thumbnails::Thumbnails,
@@ -243,6 +249,9 @@ impl Session {
             last_frame: None,
             autosave: Autosave::default(),
             console: ConsoleControl::default(),
+            calls: Arc::new(ff2_core::NoCalls),
+            baking: Default::default(),
+            calls_generation: 0,
             editor: None,
             timeline,
             thumbnails: Default::default(),
@@ -285,6 +294,8 @@ impl Session {
             ff2_raster::image_cache::carry_images(&self.context, &context);
             self.context = context;
             self.context_fonts = fonts;
+            // Text sizes can change what functions read from elements.
+            self.forget_bakes();
             self.reported.clear();
             for alias in &unresolved {
                 self.notice(NoticeLevel::Warning, &alias_warning(alias), None);
@@ -573,9 +584,15 @@ impl Session {
             }
             ClientMessage::KeyGestureEnd => self.key_gesture_end(),
             ClientMessage::Present { from } => {
-                let segment = self.timeline.index();
-                self.present
-                    .start(&self.document, from, &self.current_scene, segment);
+                let scenes: Vec<SceneId> = self
+                    .document
+                    .scenes()
+                    .iter()
+                    .map(|s| s.id().clone())
+                    .collect();
+                if self.bake_before(crate::baking::Intent::Present(from), &scenes) {
+                    self.start_present(from);
+                }
             }
             ClientMessage::KeyGestureCancel => self.key_gesture_cancel(),
             ClientMessage::BornHere { fade } => self.born_here(fade),
@@ -789,6 +806,7 @@ impl Session {
             playing: self.timeline.is_playing(),
             busy: self.console_busy(),
             colors: &self.document.settings().colors,
+            calls: &*self.calls,
         });
         if self.sent_properties.as_ref() != Some(&view) {
             self.sent_properties = Some(view.clone());
@@ -838,7 +856,7 @@ impl Session {
         self.publish_problems();
     }
 
-    fn publish_problems(&mut self) {
+    pub(crate) fn publish_problems(&mut self) {
         use crate::protocol::Problem;
         let mut items = Vec::new();
         if let Some(problem) = &self.watch_problem {
@@ -887,6 +905,11 @@ impl Session {
                 items.push(item);
             }
         }
+        for failure in &self.baking.failures {
+            if !items.contains(failure) {
+                items.push(failure.clone());
+            }
+        }
         if self.sent_problems.as_ref() != Some(&items) {
             self.sent_problems = Some(items.clone());
             self.send(ServerMessage::Problems { items });
@@ -933,12 +956,14 @@ impl Session {
     }
 
     pub(crate) fn resolved(&self) -> ResolvedScene {
-        evaluate(
-            self.displayed_scene(),
+        let scene = self.displayed_scene();
+        ff2_core::evaluate_with(
+            scene,
             self.document.settings(),
             self.timeline.index(),
             self.timeline.ms(),
             &*self.context,
+            &self.calls_for(scene.id()),
         )
     }
 
@@ -1051,6 +1076,7 @@ impl Session {
             segment: self.timeline.index() as u32,
             ms: self.timeline.ms(),
             playing: self.timeline.is_playing(),
+            preparing: self.preparing(),
             overlay,
         });
         self.last_frame = Some(LastFrame {
@@ -1078,11 +1104,17 @@ impl Session {
 
     /// Applies an edit as one undo step and publishes the result.
     pub(crate) fn commit(&mut self, ops: Vec<Op>) -> Result<(), OpError> {
+        self.check_function_bindings(&ops)?;
         let transaction = Transaction::new(ops);
         self.history
             .commit(&mut self.document, transaction.clone())?;
         self.after_change(&transaction);
         Ok(())
+    }
+
+    /// The functions expressions may call. The editor sets them from its console backend.
+    pub fn set_calls(&mut self, calls: Arc<dyn ff2_core::Calls + Send + Sync>) {
+        self.calls = calls;
     }
 
     /// Sends the state (and the panel view) again, for tests outside this crate.
@@ -1103,6 +1135,10 @@ impl Session {
         self.dry.grid = None;
         self.autosave.mark(transaction);
         self.diagnostics_dirty = true;
+        if !self.baking.failures.is_empty() {
+            self.baking.failures.clear();
+            self.publish_problems();
+        }
         self.thumbnails_changed();
         self.settle_current_scene();
         self.publish_state();
@@ -1626,7 +1662,9 @@ impl Session {
 
     pub fn next_present_render(&mut self) -> Option<RenderJob> {
         let context = self.context.clone();
-        self.present.next_render(&self.document, &context)
+        let baking = &self.baking;
+        self.present
+            .next_render(&self.document, &context, &|id| baking.playing(id))
     }
 
     /// The present window's state, for tests.
@@ -1682,6 +1720,23 @@ impl Session {
     fn playback_command(&mut self, command: fn(&mut Timeline, &Scene, Instant)) {
         self.cancel_gesture();
         self.commit_editor();
+        // A scene whose bindings call Python functions is baked first, so playback runs none.
+        if !self.timeline.is_playing() {
+            let scene = self.current_scene.clone();
+            if !self.bake_before(crate::baking::Intent::Playback(command), &[scene]) {
+                return;
+            }
+        }
+        self.playback_now(command);
+    }
+
+    pub(crate) fn start_present(&mut self, from: crate::present_protocol::PresentStart) {
+        let segment = self.timeline.index();
+        self.present
+            .start(&self.document, from, &self.current_scene, segment);
+    }
+
+    pub(crate) fn playback_now(&mut self, command: fn(&mut Timeline, &Scene, Instant)) {
         let scene = self.current().clone();
         let now = Instant::now();
         let before = self.timeline.index();

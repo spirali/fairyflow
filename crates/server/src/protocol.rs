@@ -942,6 +942,8 @@ pub enum ServerMessage {
         segment: u32,
         ms: f64,
         playing: bool,
+        /// Play or Present is waiting for the functions its bindings call to be baked.
+        preparing: bool,
         overlay: Option<Box<Overlay>>,
     },
     Notice {
@@ -1221,6 +1223,9 @@ pub struct BindingView {
     pub error: Option<String>,
     /// The one element the expression reads, if it reads exactly one (feature 019).
     pub source: Option<String>,
+    /// A remark about the binding, such as that its function exists only in the console
+    /// (feature 021).
+    pub note: Option<String>,
 }
 
 /// Where an expression typed in a field goes wrong, as byte offsets into the text.

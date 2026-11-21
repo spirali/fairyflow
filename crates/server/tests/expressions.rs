@@ -275,3 +275,140 @@ fn a_typed_expression_comes_back_with_its_value_at_the_playhead() {
         (false, Some("mixed".to_string()))
     );
 }
+
+// ----- The bind-time gate for Python functions (feature 021) -----
+
+mod gate {
+    use super::*;
+    use ff2_core::expr::{EvalValue, Problem};
+    use ff2_core::{CallSite, Calls, Expr, Moment, Op, PropKey, Reader};
+    use std::sync::Arc;
+
+    type Rule = dyn Fn(&str, &[EvalValue], Moment) -> Result<EvalValue, Problem> + Send + Sync;
+
+    /// A host whose functions are one closure.
+    struct Rules(Box<Rule>);
+
+    impl Calls for Rules {
+        fn call(
+            &self,
+            _: &CallSite,
+            name: &str,
+            args: &[EvalValue],
+            moment: Moment,
+            _: &mut dyn Reader,
+        ) -> Result<EvalValue, Problem> {
+            (self.0)(name, args, moment)
+        }
+        fn has(&self, _: &str) -> bool {
+            true
+        }
+    }
+
+    fn bind_call(session: &mut Session, text: &str) -> Result<(), ff2_core::OpError> {
+        let scene = session.current_scene().clone();
+        let expr = Expr::parse(text, PropKey::Y).unwrap();
+        session.commit_for_tests(vec![Op::SetExpression {
+            scene,
+            element: ff2_core::ElementId::parse("rect1").unwrap(),
+            key: PropKey::Y,
+            expr: Some(expr),
+        }])
+    }
+
+    fn y_text(session: &Session) -> Option<String> {
+        session
+            .document()
+            .scene(session.current_scene())
+            .unwrap()
+            .element(&ff2_core::ElementId::parse("rect1").unwrap())
+            .unwrap()
+            .expr(PropKey::Y)
+            .map(|e| e.text().to_string())
+    }
+
+    #[test]
+    fn a_function_that_fails_at_the_playhead_refuses_the_binding() {
+        let (_dir, mut session) = project();
+        session.set_calls(Arc::new(Rules(Box::new(|_, _, _| {
+            Err(Problem::Function("boom".to_string()))
+        }))));
+        let error = bind_call(&mut session, "wave(1)").unwrap_err();
+        assert!(error.to_string().contains("title.y: boom"), "{error}");
+        assert_eq!(y_text(&session), None);
+        assert!(!session.can_undo(), "a refusal leaves no undo step");
+    }
+
+    #[test]
+    fn a_function_that_works_is_accepted() {
+        let (_dir, mut session) = project();
+        session.set_calls(Arc::new(Rules(Box::new(|_, _, _| {
+            Ok(EvalValue::Number(42.0))
+        }))));
+        bind_call(&mut session, "wave(1)").unwrap();
+        assert_eq!(y_text(&session).as_deref(), Some("wave(1)"));
+    }
+
+    #[test]
+    fn a_failure_in_a_later_segment_is_accepted_now_and_shown_when_the_playhead_gets_there() {
+        let (_dir, mut session) = project();
+        session.set_calls(Arc::new(Rules(Box::new(|_, _, moment| {
+            if moment.segment > 0 {
+                Err(Problem::Function("late".to_string()))
+            } else {
+                Ok(EvalValue::Number(42.0))
+            }
+        }))));
+        bind_call(&mut session, "wave(1)").unwrap();
+        // A cue makes a second segment, where the function fails.
+        session.handle(ClientMessage::AddCue);
+        let second = session
+            .document()
+            .scene(session.current_scene())
+            .unwrap()
+            .segments()[1]
+            .id()
+            .to_string();
+        session.handle(ClientMessage::Seek {
+            segment: second,
+            ms: 0.0,
+        });
+        let view = view_of(&mut session, "rect1");
+        let rows = &view.single.unwrap().rows;
+        let y = rows.iter().find(|r| r.member == "y").unwrap();
+        assert_eq!(y.binding.as_ref().unwrap().error.as_deref(), Some("late"));
+    }
+
+    #[test]
+    fn a_function_that_reads_its_own_elements_bottom_is_refused_as_a_cycle() {
+        let (_dir, mut session) = project();
+        session.set_calls(Arc::new(Rules(Box::new(|_, _, _| {
+            Ok(EvalValue::Number(0.0))
+        }))));
+        // A host that reads through the reader.
+        struct Reads;
+        impl Calls for Reads {
+            fn call(
+                &self,
+                _: &CallSite,
+                _: &str,
+                args: &[EvalValue],
+                _: Moment,
+                reader: &mut dyn Reader,
+            ) -> Result<EvalValue, Problem> {
+                match args {
+                    [EvalValue::Element(index)] => reader.member(*index, "bottom", &[]),
+                    _ => Err(Problem::Function("one element".into())),
+                }
+            }
+            fn has(&self, _: &str) -> bool {
+                true
+            }
+        }
+        session.set_calls(Arc::new(Reads));
+        let error = bind_call(&mut session, "f(title)").unwrap_err();
+        assert!(error.to_string().contains("depends on itself"), "{error}");
+        assert_eq!(y_text(&session), None);
+        assert!(!session.can_undo());
+    }
+}

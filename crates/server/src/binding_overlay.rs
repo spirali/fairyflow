@@ -3,7 +3,7 @@
 
 use crate::protocol::{ExpressionError, OverlayRelation, ServerMessage};
 use crate::session::Session;
-use ff2_core::expr::scope::{check, references};
+use ff2_core::expr::scope::{check_with_functions, references};
 use ff2_core::{ElementId, PropKey, ResolvedScene, Scene};
 
 /// The lines for what the selection reads, and for what reads the selection: from the middle of
@@ -109,18 +109,27 @@ impl Session {
         let key = PropKey::ALL.into_iter().find(|k| k.name() == key)?;
         let scene_id = self.current_scene.clone();
         let scene = self.document.scene(&scene_id)?;
-        let expr = check(scene, self.document.settings(), &element, key, text).ok()?;
+        let expr = check_with_functions(
+            scene,
+            self.document.settings(),
+            &element,
+            key,
+            text,
+            &|name| self.calls.has(name),
+        )
+        .ok()?;
         let ops = ff2_core::expr::edit::set_expression_ops(scene, &element, key, expr).ok()?;
         let mut copy = self.document.clone();
         for op in ops {
             copy.apply(op).ok()?;
         }
-        let value = ff2_core::eval::evaluate_binding(
+        let value = ff2_core::eval::evaluate_binding_with(
             copy.scene(&scene_id)?,
             copy.settings(),
             self.timeline.index(),
             self.timeline.ms(),
             &*self.context,
+            &self.calls_for(&scene_id),
             &element,
             key,
         )?;
@@ -144,7 +153,14 @@ impl Session {
             return Some(plain_error(&format!("{key} cannot be bound")));
         };
         let scene = self.document.scene(&self.current_scene)?;
-        match check(scene, self.document.settings(), &element, key, text) {
+        match check_with_functions(
+            scene,
+            self.document.settings(),
+            &element,
+            key,
+            text,
+            &|name| self.calls.has(name),
+        ) {
             Ok(_) => None,
             Err(error) => Some(ExpressionError {
                 start: u32::try_from(error.start).unwrap_or(0),

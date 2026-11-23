@@ -1,16 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./support/test";
-import { elementRow, launch, open } from "./support/editor";
+import { elementRow, launch, open, treeIds } from "./support/editor";
 import { run, selectInTree, undo, value } from "./support/panel";
 import { echoes, lastEcho } from "./support/tools";
 
 // Feature 016, US3: dragging rows in the element tree.
-
-async function treeIds(page: Page): Promise<(string | null)[]> {
-  return page
-    .locator("[data-element-row]")
-    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-element-row")));
-}
 
 type Where = "above" | "onto" | "below";
 

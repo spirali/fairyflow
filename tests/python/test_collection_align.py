@@ -1,8 +1,8 @@
 """`align_to` on selections and collections (feature 015, US7)."""
 
+from conftest import ConsoleClient
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def test_a_selection_aligns_every_element_in_one_undo_step(console):

@@ -13,9 +13,8 @@ use ff2_core::{
 };
 use std::cell::RefCell;
 
-fn px(value: i32) -> Coord {
-    Coord::from_pixels(value)
-}
+mod support;
+use support::px;
 
 fn ratio(value: f64) -> Ratio {
     Ratio::from_f64(value).unwrap()

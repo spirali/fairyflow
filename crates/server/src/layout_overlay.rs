@@ -57,7 +57,7 @@ pub fn layout_overlay(
     let gap = group.gap().to_f64();
     let label = format!(
         "{} {} · gap {}",
-        element.name(),
+        element.label(),
         if row { "→" } else { "↓" },
         number(gap)
     );
@@ -108,7 +108,11 @@ pub fn layout_overlay(
         id: run.to_string(),
         outline: element_bounds(run, outline),
         label,
-        direction: if row { "row" } else { "column" }.to_string(),
+        direction: if row {
+            crate::protocol::GroupDirection::Row
+        } else {
+            crate::protocol::GroupDirection::Column
+        },
         gap,
         gaps,
         reserved,
@@ -314,7 +318,10 @@ mod tests {
     #[test]
     fn a_click_in_a_sibling_selects_the_direct_child() {
         let a = id("rect", 1);
-        assert_eq!(target(std::slice::from_ref(&a), id("group", 2)), Some(id("group", 2)));
+        assert_eq!(
+            target(std::slice::from_ref(&a), id("group", 2)),
+            Some(id("group", 2))
+        );
         assert_eq!(target(&[a], id("rect", 2)), Some(id("group", 2)));
     }
 

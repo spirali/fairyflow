@@ -8,6 +8,9 @@ use ff2_core::{
 };
 use std::sync::Arc;
 
+mod support;
+use support::px;
+
 struct Fake;
 
 impl Measurer for Fake {
@@ -27,6 +30,7 @@ impl Measurer for Fake {
             max_font_size: 32.0,
             diagnostics: vec![Diagnostic::MissingFont {
                 element: None,
+                member: None,
                 font: "Nope".to_string(),
             }],
         })
@@ -44,10 +48,6 @@ impl Measurer for Fake {
     fn image_opaque_at(&self, path: &str, u: f64, _v: f64) -> Option<bool> {
         (path == "half.png").then_some(u < 0.5)
     }
-}
-
-fn px(value: i32) -> Coord {
-    Coord::from_pixels(value)
 }
 
 #[test]
@@ -150,6 +150,7 @@ fn diagnostics_are_reported_once() {
         out.diagnostics,
         vec![Diagnostic::MissingFont {
             element: None,
+            member: None,
             font: "Nope".to_string()
         }]
     );

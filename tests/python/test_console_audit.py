@@ -50,10 +50,11 @@ def test_every_public_member_is_audited():
 
 
 def mention(member: str) -> str:
-    """The text a member's error must contain: `name(` for functions, `.name` for setters."""
+    """The text a member's error must contain: `name(` for functions, `name:` for setters (the
+    core's refusals say `weight: …`, the console's own `words.weight: …`)."""
     name = member.split(".")[-1]
     if name.endswith("="):
-        return "." + name[:-1]
+        return name[:-1] + ":"
     if name in ("__getitem__()", "__add__()"):
         return ""
     return name[: name.index("(")] + "("

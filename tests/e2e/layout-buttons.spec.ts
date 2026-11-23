@@ -2,8 +2,8 @@ import { type Page, expect } from "@playwright/test";
 import { test } from "./support/test";
 import { click, elementRow, launch, open } from "./support/editor";
 import { chooseTool } from "./support/tools";
+import { log } from "./support/timeline";
 
-const log = (page: Page) => page.getByTestId("console-log");
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const placeholder = (page: Page) => page.getByTestId("run-placeholder");
 

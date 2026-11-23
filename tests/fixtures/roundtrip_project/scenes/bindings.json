@@ -1,0 +1,164 @@
+{
+  "schema_version": 8,
+  "id": "bindings",
+  "vars": {
+    "margin": {
+      "type": "number",
+      "value": 40
+    }
+  },
+  "elements": [
+    {
+      "id": "rect1",
+      "name": "box",
+      "kind": "rect",
+      "x": 120,
+      "y": 80,
+      "w": 300,
+      "h": 160,
+      "fill": "#968ae0ff",
+      "corner_radius": 0,
+      "origin": [
+        0.5,
+        0
+      ],
+      "pivot": [
+        0.25,
+        0.75
+      ],
+      "exprs": {
+        "y": {
+          "=": "title.bottom + 24",
+          "fallback": 212
+        },
+        "fill": {
+          "=": "mix(#ff0000, accent, 0.5)",
+          "fallback": "#c83232ff"
+        },
+        "w": {
+          "=": "rel(0.5)",
+          "fallback": 720
+        },
+        "pivot": {
+          "=": "(10, 20) + self.top_left",
+          "fallback": [
+            10,
+            20
+          ]
+        }
+      }
+    },
+    {
+      "id": "rect2",
+      "name": "title",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 10,
+      "h": 10,
+      "fill": "#010203ff",
+      "corner_radius": 0
+    },
+    {
+      "id": "group1",
+      "name": "clock",
+      "kind": "group",
+      "x": 480,
+      "y": 300,
+      "scale_x": 1,
+      "scale_y": 1,
+      "rotation": 0,
+      "opacity": 1,
+      "vars": {
+        "accent": {
+          "type": "color",
+          "value": "accent"
+        },
+        "angle": {
+          "type": "number",
+          "expr": {
+            "=": "hours / 12 * tau",
+            "fallback": 1.5
+          }
+        },
+        "hours": {
+          "type": "number",
+          "value": 3
+        },
+        "label": {
+          "type": "string",
+          "value": "noon"
+        },
+        "mid": {
+          "type": "point",
+          "value": [
+            480,
+            300
+          ]
+        },
+        "on": {
+          "type": "bool",
+          "value": true
+        },
+        "progress": {
+          "type": "number",
+          "keys": [
+            {
+              "seg": "s1",
+              "at": 0,
+              "v": 0,
+              "ease": "linear"
+            },
+            {
+              "seg": "s1",
+              "at": 2000,
+              "v": 1,
+              "ease": "ease_in_out"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "arrow1",
+      "name": "pointer",
+      "kind": "path",
+      "x": 100,
+      "y": 500,
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 1000,
+            "y": 0
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "end_head": {
+        "style": "triangle",
+        "size": 20
+      },
+      "end": [
+        640,
+        220
+      ],
+      "exprs": {
+        "end": {
+          "=": "box.edge_toward(title.center, 8)",
+          "fallback": [
+            612,
+            236
+          ]
+        }
+      }
+    }
+  ]
+}

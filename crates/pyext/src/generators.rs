@@ -120,10 +120,10 @@ fn args_json(inputs: &Inputs) -> serde_json::Value {
 fn name_path(children: &[Element], id: &str) -> Option<Vec<String>> {
     for child in children {
         if child.id().as_str() == id {
-            return Some(vec![child.name().to_string()]);
+            return Some(vec![child.label().to_string()]);
         }
         if let Some(mut rest) = name_path(child.children(), id) {
-            rest.insert(0, child.name().to_string());
+            rest.insert(0, child.label().to_string());
             return Some(rest);
         }
     }
@@ -149,7 +149,7 @@ impl PyGenerators {
             let scratch = Bound::new(
                 py,
                 ConsoleDocument::new(
-                    document,
+                    Arc::new(document),
                     IdAllocator::default(),
                     scene_id.clone(),
                     Vec::new(),
@@ -200,7 +200,10 @@ impl PyGenerators {
             let children = scratch
                 .borrow()
                 .top_level(&scene_id, &added)
-                .map_err(|m| error(name, m))?;
+                .map_err(|m| error(name, m))?
+                .into_iter()
+                .map(Element::named_by_id)
+                .collect::<Vec<_>>();
             let mut ports = Vec::new();
             for port in result["ports"].as_array().into_iter().flatten() {
                 let port_name = port["name"].as_str().unwrap_or_default().to_string();

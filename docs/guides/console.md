@@ -119,3 +119,17 @@ Python's own errors, such as a misspelled argument, keep their usual form:
 Rect(colour="red")
 # TypeError: SceneRef.Rect() got an unexpected keyword argument 'colour'
 ```
+
+### What changed in this version
+
+- A value the document refuses (a weight outside 1 to 1000, a head style that does not exist,
+  `None` for a font, an automatic size on a rectangle or ellipse) gives the same message from the
+  console and from the Properties panel, starting with the member's name: `weight: must be a whole
+  number from 1 to 1000`. It no longer starts with the element's name.
+- The built-in functions (`round`, `mix`, `clamp`, `min`, `max`, `sin`, `normalize`, `distance`,
+  `polar`, `rotate`, `lerp` and the rest) give the same results as in a bound expression: results
+  are computed by `libm`, non-finite results raise the same error as in expressions, `min` and
+  `max` accept the same argument counts, and `mix` works on plain values.
+- Numbers print without a trailing `.0`.
+- Undo is offered after a command only when it removed something it did not name, such as the
+  bindings of the children of a group that became a row.

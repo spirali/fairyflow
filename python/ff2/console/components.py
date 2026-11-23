@@ -8,13 +8,12 @@ Nothing here runs when a project is opened, played or exported: stored output is
 from __future__ import annotations
 
 import inspect
-import re
 import threading
 import typing
 
-from . import functions
+from . import checks, functions
+from .checks import NAME
 
-NAME = re.compile(r"^[^\W\d]\w*$")
 ORIGINS = ("prologue", "console")
 READ_ONLY_MESSAGE = (
     "a generator cannot read the project or other elements; it works from its parameters and "
@@ -135,7 +134,7 @@ def _check_value(label: str, type_: str, value):
             raise TypeError(f"{label} expects a {type_.replace(':', ' of ')}, got {_describe(value)}")
         return [_check_value(label, type_[5:], item) for item in value]
     ok = {
-        "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+        "number": checks.is_number,
         "bool": lambda v: isinstance(v, bool),
         "string": lambda v: isinstance(v, str) and type(v).__name__ != "ColorValue",
         "color": lambda v: isinstance(v, str),

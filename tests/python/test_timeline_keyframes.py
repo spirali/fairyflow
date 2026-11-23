@@ -1,11 +1,9 @@
 """Keyframes from the console (User Story 3)."""
 
 import pytest
-from conftest import read_scene, wait_saved
+from conftest import ConsoleClient, read_scene, wait_saved
 
-
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 @pytest.fixture
@@ -126,3 +124,17 @@ def test_an_animated_group_cannot_be_ungrouped(console):
     console.ok("r = Rect()\ng = Group(r)\ng.key(opacity=0, at=0)")
     assert "animated" in errors(console.run("g.ungroup()"))[0]
 
+
+
+def test_keying_an_unsized_group_axis_fixes_it_first_in_the_same_step(console):
+    """The console does what the panel does: the automatic axis is fixed where it is shown, then
+    keyed, and one undo reverts both (feature 024, FR-019)."""
+    console.ok("g = Group(Rect(x=10, y=10, w=80, h=40))")
+    shown = float(console.value("g.w"))
+    console.ok("g.key(w=300, at=0)")
+    assert console.value("g.w") == "300"
+    # The other axis was not touched: it still follows the content.
+    assert float(console.value("g.h")) == pytest.approx(40, abs=0.01)
+    console.ok("undo()")
+    assert console.value("g.keys('w')") == "[]"
+    assert float(console.value("g.w")) == pytest.approx(shown, abs=0.01)

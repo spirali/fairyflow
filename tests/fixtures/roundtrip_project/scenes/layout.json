@@ -1,0 +1,85 @@
+{
+  "schema_version": 8,
+  "id": "layout",
+  "elements": [
+    {
+      "id": "group1",
+      "name": "group1",
+      "kind": "group",
+      "x": 100,
+      "y": 100,
+      "w": 800,
+      "h": 400,
+      "padding": 40,
+      "scale_x": 1,
+      "scale_y": 1,
+      "rotation": 0,
+      "opacity": 1,
+      "children": [
+        {
+          "id": "rect1",
+          "name": "rect1",
+          "kind": "rect",
+          "w": 720,
+          "h": 320,
+          "fill": "#0a141eff",
+          "corner_radius": 0,
+          "exprs": {
+            "w": {
+              "=": "fill - 80",
+              "fallback": 720
+            },
+            "h": {
+              "=": "fill - 80",
+              "fallback": 320
+            }
+          }
+        },
+        {
+          "id": "text1",
+          "name": "text1",
+          "kind": "text",
+          "align_self": [
+            1,
+            0
+          ],
+          "markup": "corner",
+          "font": "sans-serif",
+          "size": 48,
+          "weight": 400,
+          "italic": false,
+          "color": "#ffffffff"
+        }
+      ]
+    },
+    {
+      "id": "column1",
+      "name": "column1",
+      "kind": "group",
+      "direction": "column",
+      "align": [
+        0,
+        0.25
+      ],
+      "gap": 12,
+      "reserve": false,
+      "children": [
+        {
+          "id": "img1",
+          "name": "img1",
+          "kind": "image",
+          "x": 0,
+          "y": 0,
+          "path": "a.png",
+          "w": 640,
+          "exprs": {
+            "w": {
+              "=": "rel(0.5)",
+              "fallback": 640
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

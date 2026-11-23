@@ -33,8 +33,6 @@ export type RowContext = {
   multi: boolean;
   /** The row is the `y` of a position bound as a pair: its expression is edited on `x`. */
   boundPairY: boolean;
-  /** The selected element is an image, whose sizes can be automatic (feature 022). */
-  image?: boolean;
 };
 
 /** What a menu is built from: one source of one value (a row, or one part of a row). */
@@ -117,14 +115,10 @@ function common(sources: RowSource[], subject: Subject, ctx: RowContext): MenuAc
 export function rowActions(row: PropertyRow, ctx: RowContext): MenuItem[] {
   if (row.value.type === "off") return [];
   const canBindTo = (row.member === "x" || row.member === "y") && ctx.editable && !ctx.boundPairY;
-  const bindable =
-    ["number", "length", "color", "pair", "mixed"].includes(row.value.type) && row.parts.length === 0
-      ? row.member !== "pivot"
-      : false;
   const subject: Subject = {
     member: row.member,
     keyable: row.keyable,
-    bindable,
+    bindable: row.bindable,
     canBindTo,
     binding: row.binding,
   };
@@ -145,7 +139,7 @@ export function rowActions(row: PropertyRow, ctx: RowContext): MenuItem[] {
     items = itemsFor(row.source, subject, ctx);
   }
   if (ctx.editable) {
-    if (ctx.image && (row.member === "w" || row.member === "h") && row.state !== "automatic" && row.parts.length === 0) {
+    if (row.automatic && row.state !== "automatic") {
       items.push({
         id: "make-automatic",
         label: "Make automatic",

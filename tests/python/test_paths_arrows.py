@@ -1,8 +1,8 @@
 """Paths and arrows from the console (feature 008)."""
 
+from conftest import ConsoleClient
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def point(console, text):
@@ -44,6 +44,19 @@ def test_start_and_end_belong_to_arrows(console):
     assert errors(console.run("box.end"))
     lines = console.run("Arrow((0, 0), None)")
     assert errors(lines)
+
+
+def test_fill_keeps_heads_and_attachment(console):
+    """Feature 024 (FR-001): setting an arrow's fill changes nothing else."""
+    console.ok("box = Rect(1000, 400, 200, 100)")
+    console.ok("a = Arrow((100, 450), (900, 450))")
+    console.ok("a.end = box.ref.left_center")
+    console.ok('a.start_head = "dot"')
+    console.ok('a.fill = "red"')
+    assert console.value("a.start_head") == "('dot', 20)"
+    assert console.value("a.end_head") == "('triangle', 20)"
+    console.ok("box.move(0, 100)")
+    assert point(console, "a.end") == (1000, 550)
 
 
 # ---- User Story 2: heads and curves ----------------------------------------

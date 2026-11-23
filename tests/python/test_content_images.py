@@ -4,13 +4,12 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from conftest import read_scene, wait_saved
+from conftest import ConsoleClient, read_scene, wait_saved
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "content"
 
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def place(editor, name):

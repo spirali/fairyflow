@@ -9,11 +9,14 @@ def card(console):
 
 def test_children_are_reached_by_name_path_and_scene_lookup(console):
     card(console)
-    assert console.value("card.children[0].name") == "'rect1'"
+    # An element nobody named has no name; the console reaches it by its ID.
+    assert console.value("card.children[0].name") == "None"
     console.ok("card.rect1.x = 10")
     assert console.value("card.rect1.x") == "10"
     assert console.value("scene['card.rect1'].x") == "10"
-    assert console.value("card.rect2.full_name") == "'card.rect2'"
+    assert console.value("card.rect2.full_name") == "'ids.rect2'"
+    console.ok("card.rect2.name = 'second'")
+    assert console.value("card.second.full_name") == "'card.second'"
     assert console.value("scene['card'].kind") == "'group'"
 
 

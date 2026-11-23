@@ -69,7 +69,7 @@ test("every control is one echo and one undo step", async ({ page }) => {
         await page.getByTestId("menu-clear-track-y").click();
       },
     ],
-    ["expression", ["text1"], () => type(page, field(page, "y"), "=rect1.y + 5")],
+    ["expression", ["text1"], () => type(page, field(page, "y"), "=ids.rect1.y + 5")],
     ["lifetime menu", ["rect3"], async () => (await showing(page, page.getByTestId("lifetime-born"))).selectOption("1")],
     ["born here", ["rect3"], async () => (await showing(page, page.getByTestId("born-here"))).click()],
     ["dies here", ["rect3"], async () => (await showing(page, page.getByTestId("dies-here"))).click()],

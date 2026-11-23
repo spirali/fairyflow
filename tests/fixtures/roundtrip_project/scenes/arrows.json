@@ -1,0 +1,199 @@
+{
+  "schema_version": 8,
+  "id": "arrows",
+  "elements": [
+    {
+      "id": "path1",
+      "name": "path1",
+      "kind": "path",
+      "x": 400,
+      "y": 300,
+      "shape": {
+        "closed": true,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 200,
+            "y": 0,
+            "in": [
+              -40,
+              0
+            ],
+            "out": [
+              40,
+              0
+            ],
+            "smooth": true
+          },
+          {
+            "x": 0,
+            "y": 150,
+            "out": [
+              0,
+              -60
+            ]
+          }
+        ]
+      },
+      "fill": "#968ae0ff",
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "tracks": {
+        "shape": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": {
+              "closed": true,
+              "nodes": [
+                {
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "x": 200,
+                  "y": 0,
+                  "in": [
+                    -40,
+                    0
+                  ],
+                  "out": [
+                    40,
+                    0
+                  ],
+                  "smooth": true
+                },
+                {
+                  "x": 0,
+                  "y": 150,
+                  "out": [
+                    0,
+                    -60
+                  ]
+                }
+              ]
+            },
+            "ease": "ease_in_out"
+          },
+          {
+            "seg": "s1",
+            "at": 600,
+            "v": {
+              "closed": true,
+              "nodes": [
+                {
+                  "x": 0,
+                  "y": 50
+                },
+                {
+                  "x": 200,
+                  "y": 50,
+                  "in": [
+                    -40,
+                    0
+                  ],
+                  "out": [
+                    40,
+                    0
+                  ],
+                  "smooth": true
+                },
+                {
+                  "x": 0,
+                  "y": 200,
+                  "out": [
+                    0,
+                    -60
+                  ]
+                }
+              ]
+            },
+            "ease": "ease_in_out"
+          }
+        ]
+      }
+    },
+    {
+      "id": "arrow1",
+      "name": "arrow1",
+      "kind": "path",
+      "x": 100,
+      "y": 100,
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 1000,
+            "y": 0
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "end_head": {
+        "style": "triangle",
+        "size": 20
+      },
+      "end": [
+        900,
+        100
+      ]
+    },
+    {
+      "id": "arrow2",
+      "name": "arrow2",
+      "kind": "path",
+      "x": 100,
+      "y": 300,
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 1000,
+            "y": 0
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "start_head": {
+        "style": "dot",
+        "size": 12
+      },
+      "end_head": {
+        "style": "chevron",
+        "size": 30
+      },
+      "end": [
+        900,
+        320
+      ],
+      "exprs": {
+        "end": {
+          "=": "arrow1.end + (0, 20)",
+          "fallback": [
+            900,
+            120
+          ]
+        }
+      }
+    }
+  ]
+}

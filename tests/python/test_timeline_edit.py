@@ -1,10 +1,9 @@
 """Editing existing keyframes from the console (feature 013, contracts/console-api.md)."""
 
 import pytest
+from conftest import ConsoleClient
 
-
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 @pytest.fixture
@@ -197,3 +196,11 @@ def test_clear_key_on_a_collection_clears_each_element(console):
     console.ok('a.key(x=100, at=0)\nb.key(x=200, at=0)')
     console.ok('Collection([a, b]).clear_key("x", at=0)')
     assert console.value("[a.x, b.x]") == "[100, 200]"
+
+
+def test_a_missing_key_at_zero_names_zero_seconds(console):
+    """Feature 024 (FR-003): zero is shown as 0, never as an empty time."""
+    console.ok("r = Rect(x=100, y=100, w=100, h=100)")
+    console.ok("r.key(x=10, at=1)")
+    text = " ".join(errors(console.run('r.shift_keys(0.1, "x", at=0)')))
+    assert "no x keyframe at 0 s in segment 1" in text

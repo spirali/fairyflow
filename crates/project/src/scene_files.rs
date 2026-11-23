@@ -59,10 +59,6 @@ impl ProjectFiles {
         self.root.join(MANIFEST_FILE)
     }
 
-    pub fn is_blocked(&self, path: &Path) -> bool {
-        self.blocked.contains(path)
-    }
-
     /// Writes `dirty` scenes and any structural changes.
     pub fn sync(&mut self, document: &Document, dirty: &HashSet<SceneId>) -> io::Result<()> {
         self.sync_with(document, dirty, &mut |_| Ok(()))

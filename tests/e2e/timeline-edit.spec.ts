@@ -61,7 +61,7 @@ test("dragging a key retimes it with one undo step and an echo", async ({ page }
   await expect(page.getByTestId("drag-offset")).toHaveText("−0.20 s");
   await expect(page.locator("[data-replaced-key]")).toHaveCount(0);
   await release();
-  await expectEcho(page, 'rect1.shift_keys(-0.2, "x", at=1.0)');
+  await expectEcho(page, 'rect1.shift_keys(-0.2, "x", at=1)');
   await expect(await value(page, "[k[1] for k in r.keys('x')]")).toHaveText("[0.0, 0.5, 0.8]");
   await undo(page);
   await expect(await value(page, "[k[1] for k in r.keys('x')]")).toHaveText("[0.0, 0.5, 1.0]");
@@ -127,7 +127,7 @@ test("the key menu sets the easing of every selected key", async ({ page }) => {
   const menu = page.getByTestId("timeline-menu");
   await menu.getByText("Ease").click();
   await page.getByRole("menuitemcheckbox", { name: "ease-out" }).dispatchEvent("click");
-  await expectEcho(page, 'rect1.ease_keys("ease-out", "x", at=1.0)');
+  await expectEcho(page, 'rect1.ease_keys("ease-out", "x", at=1)');
   await expect(await value(page, "r.keys('x')[2][3]")).toHaveText("ease-out");
   // The current easing is checked in the menu.
   await marker(page, "rect1.x", 1000).click({ button: "right" });
@@ -304,12 +304,12 @@ test("Wait at the end makes the segment longer, and Remove time takes it back", 
   await animated(page);
   await page.getByLabel("Segment end").click();
   await page.getByLabel("Wait").click();
-  await expectEcho(page, "scene.insert_time(0.5, at=1.0)");
+  await expectEcho(page, "scene.insert_time(0.5, at=1)");
   await expect(page.getByTestId("timeline-readout")).toContainText("/ 045");
   await page.getByLabel("Segment start").click();
   await run(page, "playhead.time = 1");
   await page.getByLabel("Remove time").click();
-  await expectEcho(page, "scene.remove_time(0.5, at=1.0)");
+  await expectEcho(page, "scene.remove_time(0.5, at=1)");
   await expect(page.getByTestId("timeline-readout")).toContainText("/ 030");
 });
 
@@ -318,14 +318,14 @@ test("Wait in the middle pauses the motion and moves later keys", async ({ page 
   await run(page, "playhead.time = 0.3");
   await page.getByTestId("time-amount").fill("1");
   await page.getByLabel("Wait").click();
-  await expectEcho(page, "scene.insert_time(1.0, at=0.3)");
+  await expectEcho(page, "scene.insert_time(1, at=0.3)");
   await expect(await value(page, "[k[1] for k in r.keys('x')]")).toHaveText("[0.0, 0.3, 1.5, 2.0]");
 });
 
 test("the timeline marks where a short segment ends", async ({ page }) => {
   await start(page);
   await page.getByLabel("Wait").click();
-  await expectEcho(page, "scene.insert_time(0.5, at=0.0)");
+  await expectEcho(page, "scene.insert_time(0.5, at=0)");
   const end = page.getByTestId("segment-end");
   await expect(end).toHaveAttribute("data-ms", "500");
   const ruler = (await page.getByTestId("timeline-ruler").boundingBox())!;

@@ -27,21 +27,16 @@ export function parentOf(tree: TreeRow[], id: string, parent: TreeRow | null = n
 }
 
 export function isRun(row: TreeRow | null | undefined): boolean {
-  return row?.kind === "row" || row?.kind === "column";
+  return row?.run === true;
 }
 
-/** Why the selection can't be grouped or wrapped, or `true` (contracts/ui.md "Ctrl+G menu").
- * Wrapping takes any two or more elements: children of a row or column are wrapped in their slot,
- * elements of different parents at the top level. */
-export function canGroup(state: EditorState, wrapping: boolean): true | string {
-  const { selection, tree } = state;
-  if (selection.length < 2) {
-    return wrapping ? "Select two or more elements." : "Select two or more elements in the same group.";
-  }
-  if (wrapping) return true;
-  const parents = new Set(selection.map((id) => parentOf(tree, id)?.id ?? null));
-  if (parents.size > 1) return "Select two or more elements in the same parent.";
-  return true;
+/** Why the editor would refuse a layout action for the selection, or `true`. The editor asks the
+ * core (`PanelView.layout_actions`) rather than repeating its rules (feature 024, FR-012). */
+export function layoutEnabled(state: EditorState, id: string): true | string {
+  // A server that does not send the list yet (an older one) leaves every action available.
+  const action = state.panel?.layout_actions?.find((a) => a.id === id);
+  if (!action || action.enabled) return true;
+  return action.reason ?? "Not available for this selection.";
 }
 
 /** Runs a layout action as a console command, answered like a panel edit (R-01). */
@@ -59,18 +54,6 @@ function commitEditor(): void {
 /** The Group, Column and Row toolbar buttons (feature 018). */
 export const LAYOUT_BUTTONS = ["insert.group", "insert.column", "insert.row", "element.expand"] as const;
 
-/** The kinds whose size can be set, so that they can expand. */
-const EXPANDABLE = new Set(["rect", "ellipse", "image", "group", "row", "column"]);
-
-function rowOf(tree: TreeRow[], id: string): TreeRow | undefined {
-  for (const row of tree) {
-    if (row.id === id) return row;
-    const found = rowOf(row.children, id);
-    if (found) return found;
-  }
-  return undefined;
-}
-
 /** Group, Wrap in column and Wrap in row, for the palette and the Ctrl+G menu (R-14). */
 export function registerLayoutActions(getState: () => EditorState): void {
   register({
@@ -78,13 +61,7 @@ export function registerLayoutActions(getState: () => EditorState): void {
     consoleName: "Group()",
     label: "Group",
     icon: SelectionIcon,
-    enabled: (state) => {
-      const { selection, tree } = state;
-      if (selection.length === 0) return "A group needs at least one element — select some first.";
-      const parents = new Set(selection.map((id) => parentOf(tree, id)?.id ?? null));
-      if (parents.size > 1) return "Select elements in the same group.";
-      return true;
-    },
+    enabled: (state) => layoutEnabled(state, "group"),
     run: () => {
       commitEditor();
       layoutAction({ type: "group", ids: getState().selection });
@@ -107,14 +84,7 @@ export function registerLayoutActions(getState: () => EditorState): void {
     consoleName: "expand()",
     label: "Expand",
     icon: ArrowsOutIcon,
-    enabled: (state) => {
-      if (state.selection.length === 0) return "Select one or more elements.";
-      const rows = state.selection.map((id) => rowOf(state.tree, id));
-      if (rows.some((row) => !row || !EXPANDABLE.has(row.kind))) {
-        return "Only rectangles, ellipses, images and groups can expand.";
-      }
-      return true;
-    },
+    enabled: (state) => layoutEnabled(state, "expand"),
     run: () => {
       commitEditor();
       layoutAction({ type: "expand", ids: getState().selection });
@@ -147,7 +117,7 @@ export function registerLayoutActions(getState: () => EditorState): void {
     label: "Group",
     icon: SelectionIcon,
     shortcut: "Ctrl G",
-    enabled: (state) => canGroup(state, false),
+    enabled: (state) => layoutEnabled(state, "group"),
     run: () => layoutAction({ type: "group", ids: getState().selection }),
   });
   register({
@@ -155,7 +125,7 @@ export function registerLayoutActions(getState: () => EditorState): void {
     consoleName: "Column()",
     label: "Wrap in column",
     icon: RowsIcon,
-    enabled: (state) => canGroup(state, true),
+    enabled: (state) => layoutEnabled(state, "wrap_column"),
     run: () => layoutAction({ type: "wrap", ids: getState().selection, direction: "column" }),
   });
   register({
@@ -179,7 +149,7 @@ export function registerLayoutActions(getState: () => EditorState): void {
     consoleName: "Row()",
     label: "Wrap in row",
     icon: ColumnsIcon,
-    enabled: (state) => canGroup(state, true),
+    enabled: (state) => layoutEnabled(state, "wrap_row"),
     run: () => layoutAction({ type: "wrap", ids: getState().selection, direction: "row" }),
   });
 }

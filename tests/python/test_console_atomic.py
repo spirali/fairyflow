@@ -66,7 +66,7 @@ def test_editor_stays_responsive_during_a_loop(editor, console):
 
     console.send(type="select", ids=["rect1"])
     start = time.monotonic()
-    console.wait_for("state", 2)
+    console.wait_for("selection", 2)
     assert console.state["selection"] == ["rect1"]
     assert time.monotonic() - start < 0.5
 

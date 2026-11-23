@@ -10,10 +10,15 @@ const MENU = ["group", "wrap.column", "wrap.row", "grid"];
  * by the overlay, in slide percentages.
  */
 export function GroupMenu({ width, height }: { width: number; height: number }) {
+  // The menu reads the whole store, which changes on every frame, so it is mounted only while
+  // open (feature 024, FR-009a).
   const open = useEditor((s) => s.groupMenuOpen);
+  return open ? <GroupMenuBody width={width} height={height} /> : null;
+}
+
+function GroupMenuBody({ width, height }: { width: number; height: number }) {
   const state = useEditor();
   const bounds = state.geometry?.bounds ?? [];
-  if (!open) return null;
   const right = bounds.length ? Math.max(...bounds.map((b) => b.x + b.w)) : width / 2;
   const top = bounds.length ? Math.min(...bounds.map((b) => b.y)) : height / 2;
   const items = MENU.flatMap((id) => actions().filter((a) => a.id === id));

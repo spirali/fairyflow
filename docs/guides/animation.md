@@ -64,7 +64,8 @@ box.clear_key("x")
 ```
 
 Position (`x`, `y`), `scale`, `rotation`, `opacity`, `fill`, `stroke_color` and `stroke_width` can
-be animated, and so can a path's or arrow's whole `shape` and an arrow's end, as `end_x` and
+be animated, and so can the size (`w`, `h`) of a rectangle, ellipse, image, group or component, a
+path's or arrow's whole `shape` and an arrow's end, as `end_x` and
 `end_y` (its position, or its offset when attached); see [Paths and arrows](paths-arrows.md). The easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `step`; without `ease=`, a key gets the project's default, `ease-in-out` unless changed in the project settings. Values only
 change between keys in the same segment, and otherwise hold.
 
@@ -146,15 +147,15 @@ them, or for every animated element when nothing is selected. Each element has a
 Every edit is one undo step and is echoed as a console command, which does the same:
 
 ```python
-box.shift_keys(0.2, "x", at=1.0)      # move the x key at 1 s by 0.2 s
+box.shift_keys(0.2, "x", at=1)        # move the x key at 1 s by 0.2 s
 box.shift_keys(-0.5)                  # every key of box in this segment
-box.ease_keys("ease-out", "x", at=1.0)
+box.ease_keys("ease-out", "x", at=1)
 box.stretch_keys(1.5, about=0)        # 50% slower, from the segment start
 box.clear_keys("opacity", at=0.3)
 box.key("x", at=0.3)                  # a key holding x where it is at 0.3 s
 box.key("x", at=0.6, hold=True)       # stay at the previous key's x until 0.6 s
 scene.insert_time(0.5)                # wait half a second at the playhead
-scene.remove_time(0.5, at=1.0)        # and take it out again
+scene.remove_time(0.5, at=1)          # and take it out again
 scene.pick("rect1", "rect2").shift_keys(0.5)
 ```
 

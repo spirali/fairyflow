@@ -37,6 +37,11 @@ pub enum Property {
 }
 
 impl Property {
+    /// The property with this console name, as `name()` gives it.
+    pub fn from_name(name: &str) -> Option<Property> {
+        Property::ALL.into_iter().find(|p| p.name() == name)
+    }
+
     pub const ALL: [Property; 16] = [
         Property::X,
         Property::Y,
@@ -65,47 +70,12 @@ impl Property {
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Property::X => "x",
-            Property::Y => "y",
-            Property::ScaleX => "scale_x",
-            Property::ScaleY => "scale_y",
-            Property::Rotation => "rotation",
-            Property::Opacity => "opacity",
-            Property::Fill => "fill",
-            Property::StrokeColor => "stroke_color",
-            Property::StrokeWidth => "stroke_width",
-            Property::Shape => "shape",
-            Property::EndX => "end_x",
-            Property::EndY => "end_y",
-            Property::W => "w",
-            Property::H => "h",
-            Property::AlignX => "align_x",
-            Property::AlignY => "align_y",
-        }
+        crate::member::by_property(self).name
     }
 
     /// Whether an element of this kind has the property.
     pub fn applies_to(self, kind: &ElementKind) -> bool {
-        match self {
-            Property::Fill => matches!(
-                kind,
-                ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Path(_)
-            ),
-            Property::StrokeColor | Property::StrokeWidth => matches!(
-                kind,
-                ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Path(_)
-            ),
-            Property::Shape => matches!(kind, ElementKind::Path(_)),
-            Property::EndX | Property::EndY => {
-                matches!(kind, ElementKind::Path(path) if path.is_pinned())
-            }
-            Property::W | Property::H => {
-                matches!(kind, ElementKind::Group(_) | ElementKind::Component(_))
-            }
-            Property::AlignX | Property::AlignY => matches!(kind, ElementKind::Group(_)),
-            _ => true,
-        }
+        crate::member::by_property(self).applies_to(kind)
     }
 
     fn accepts(self, value: &Value) -> bool {
@@ -165,6 +135,11 @@ pub enum PropKey {
 }
 
 impl PropKey {
+    /// The propkey with this console name, as `name()` gives it.
+    pub fn from_name(name: &str) -> Option<PropKey> {
+        PropKey::ALL.into_iter().find(|p| p.name() == name)
+    }
+
     pub const ALL: [PropKey; 20] = [
         PropKey::X,
         PropKey::Y,
@@ -189,28 +164,7 @@ impl PropKey {
     ];
 
     pub fn name(self) -> &'static str {
-        match self {
-            PropKey::X => "x",
-            PropKey::Y => "y",
-            PropKey::ScaleX => "scale_x",
-            PropKey::ScaleY => "scale_y",
-            PropKey::Rotation => "rotation",
-            PropKey::Opacity => "opacity",
-            PropKey::Fill => "fill",
-            PropKey::StrokeColor => "stroke_color",
-            PropKey::StrokeWidth => "stroke_width",
-            PropKey::EndX => "end_x",
-            PropKey::EndY => "end_y",
-            PropKey::W => "w",
-            PropKey::H => "h",
-            PropKey::AlignX => "align_x",
-            PropKey::AlignY => "align_y",
-            PropKey::Gap => "gap",
-            PropKey::Padding => "padding",
-            PropKey::Pos => "pos",
-            PropKey::End => "end",
-            PropKey::Pivot => "pivot",
-        }
+        crate::member::by_key(self).name
     }
 
     pub fn value_type(self) -> ValueType {
@@ -221,33 +175,9 @@ impl PropKey {
         }
     }
 
-    pub fn is_pair(self) -> bool {
-        self.value_type() == ValueType::Point
-    }
-
     /// Whether an element of this kind has the property.
     pub fn applies_to(self, kind: &ElementKind) -> bool {
-        match self {
-            PropKey::Fill | PropKey::StrokeColor | PropKey::StrokeWidth => matches!(
-                kind,
-                ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Path(_)
-            ),
-            PropKey::W | PropKey::H => matches!(
-                kind,
-                ElementKind::Rect(_)
-                    | ElementKind::Ellipse(_)
-                    | ElementKind::Image(_)
-                    | ElementKind::Group(_)
-                    | ElementKind::Component(_)
-            ),
-            PropKey::AlignX | PropKey::AlignY | PropKey::Gap | PropKey::Padding => {
-                matches!(kind, ElementKind::Group(_))
-            }
-            PropKey::EndX | PropKey::EndY | PropKey::End => {
-                matches!(kind, ElementKind::Path(path) if path.is_pinned())
-            }
-            _ => true,
-        }
+        crate::member::by_key(self).applies_to(kind)
     }
 
     /// The keyable property with the same meaning, if there is one.
@@ -311,6 +241,18 @@ pub enum Ease {
 }
 
 impl Ease {
+    /// An easing by name, with `-` or `_` between words: `ease-in` or `ease_in`.
+    pub fn parse(name: &str) -> Option<Ease> {
+        Some(match name.replace('-', "_").as_str() {
+            "linear" => Ease::Linear,
+            "ease_in" => Ease::EaseIn,
+            "ease_out" => Ease::EaseOut,
+            "ease_in_out" => Ease::EaseInOut,
+            "step" => Ease::Step,
+            _ => return None,
+        })
+    }
+
     /// Maps progress from 0 to 1 onto eased progress.
     pub fn apply(self, u: f64) -> f64 {
         match self {
@@ -417,16 +359,7 @@ fn blend(a: &Value, b: &Value, u: f64, colors: &[(String, Color)]) -> Value {
         (Value::Color(a), Value::Color(b)) => {
             // Project colors take their current values (feature 015).
             let resolve = |c: &ColorRef| c.resolve(colors).unwrap_or(crate::model::UNKNOWN_COLOR);
-            let (from, to) = (resolve(a).rgba8(), resolve(b).rgba8());
-            let channel = |i: usize| {
-                (f64::from(from[i]) + (f64::from(to[i]) - f64::from(from[i])) * u).round() as u8
-            };
-            Value::Color(ColorRef::Literal(Color::from_rgba8(
-                channel(0),
-                channel(1),
-                channel(2),
-                channel(3),
-            )))
+            Value::Color(ColorRef::Literal(resolve(a).mix(resolve(b), u)))
         }
         _ => a.clone(),
     }

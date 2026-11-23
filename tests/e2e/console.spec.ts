@@ -17,10 +17,9 @@ import {
   screen,
   tempProject,
 } from "./support/editor";
+import { log, prompt } from "./support/timeline";
 
-const prompt = (page: Page) => page.getByTestId("console-prompt").locator(".cm-content");
-const log = (page: Page) => page.getByTestId("console-log");
-
+// Unlike the shared `run`, this does not wait for the prompt to clear: some tests submit loops.
 async function run(page: Page, text: string) {
   await prompt(page).click();
   await page.keyboard.insertText(text);

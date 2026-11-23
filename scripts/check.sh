@@ -7,6 +7,7 @@ self="$(realpath "$0")"
 cd "$(dirname "$0")/.."
 
 cargo fmt --check
+scripts/line_report.sh
 uvx ruff check docs-tools tests/docs
 cargo clippy --workspace -- -D warnings
 cargo test --workspace

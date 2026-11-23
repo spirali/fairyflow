@@ -5,6 +5,9 @@ use ff2_core::{
     Transform,
 };
 
+mod support;
+use support::px;
+
 const CONTRACT_EXAMPLE: &str = r##"{
   "schema_version": 8,
   "id": "k3v9q2xa",
@@ -100,10 +103,6 @@ fn zero_width_rectangle_is_rejected() {
 fn op_type_is_usable_from_outside() {
     fn assert_clone<T: Clone>() {}
     assert_clone::<Op>();
-}
-
-fn px(value: i32) -> Coord {
-    Coord::from_pixels(value)
 }
 
 fn white_stroke() -> Stroke {
@@ -244,11 +243,11 @@ fn bound(key: &str, text: &str, fallback: &str) -> String {
 fn a_cycle_among_expressions_loads_and_is_reported_on_apply() {
     let a = format!(
         r#"{{"id": "rect1", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}, {}}}"#,
-        bound("x", "rect2.x", "3")
+        bound("x", "ids.rect2.x", "3")
     );
     let b = format!(
         r#"{{"id": "rect2", "kind": "rect", "x": 0, "y": 0, {RECT_FIELDS}, {}}}"#,
-        bound("x", "rect1.x", "4")
+        bound("x", "ids.rect1.x", "4")
     );
     // A file with a cycle loads (its fallbacks are used); building it with ops is refused.
     let scene = parse_scene("s", &scene_text(&format!("{a},{b}"))).unwrap();
@@ -939,4 +938,28 @@ fn component_snapshot_and_round_trip() {
     let parsed = parse_scene("demo", &text).unwrap();
     assert_eq!(write_scene(&parsed), text);
     assert_eq!(parsed, component_scene());
+}
+
+/// Feature 024 (FR-010a): width and height tracks on a rectangle, an ellipse and an image are
+/// written as a group's are, and read back unchanged.
+#[test]
+fn keyed_sizes_snapshot_and_round_trip() {
+    let key =
+        |at: u32, v: u32| format!(r#"{{"seg": "s1", "at": {at}, "v": {v}, "ease": "linear"}}"#);
+    let tracks = format!(
+        r#""tracks": {{"w": [{}, {}], "h": [{}]}}"#,
+        key(0, 100),
+        key(1000, 200),
+        key(0, 50)
+    );
+    let elements = [
+        format!(r##"{{"id": "rect1", "name": "rect1", "kind": "rect", "x": 0, "y": 0, "w": 100, "h": 50, "fill": "#ffffffff", "corner_radius": 0, {tracks}}}"##),
+        format!(r##"{{"id": "ellipse1", "name": "ellipse1", "kind": "ellipse", "x": 0, "y": 0, "w": 100, "h": 50, "fill": "#ffffffff", {tracks}}}"##),
+        format!(r##"{{"id": "img1", "name": "img1", "kind": "image", "x": 0, "y": 0, "path": "a.png", "w": 100, "h": 50, {tracks}}}"##),
+    ]
+    .join(", ");
+    let parsed = parse_scene("demo", &scene_text(&elements)).unwrap();
+    let text = write_scene(&parsed);
+    insta::assert_snapshot!(text);
+    assert_eq!(write_scene(&parse_scene("demo", &text).unwrap()), text);
 }

@@ -1,10 +1,8 @@
 """Code elements from the console (User Story 2)."""
 
-from conftest import read_scene, wait_saved
+from conftest import ConsoleClient, read_scene, wait_saved
 
-
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def test_code_is_stored_with_its_language(console, editor):

@@ -31,16 +31,6 @@ pub fn program_for(
         .or_else(|| default_program(extension))
 }
 
-/// The system's "open with the default program" command.
-pub fn system_opener() -> Vec<String> {
-    let name = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    vec![name.to_string()]
-}
-
 /// The program's name, as shown to the author.
 pub fn program_name(program: &[String]) -> String {
     program

@@ -37,4 +37,4 @@ pub use transform::{
 
 pub use render::{RasterRenderer, Region, render_scene, render_scene_fitted};
 
-pub use from_resolved::{frame_size, render};
+pub use from_resolved::{frame_size, render, render_regions};

@@ -1,0 +1,155 @@
+{
+  "schema_version": 8,
+  "id": "everykind",
+  "elements": [
+    {
+      "id": "ellipse1",
+      "name": "ellipse1",
+      "kind": "ellipse",
+      "x": 10,
+      "y": 20,
+      "w": 100,
+      "h": 50,
+      "fill": "#968ae0ff"
+    },
+    {
+      "id": "line1",
+      "name": "line1",
+      "kind": "path",
+      "x": 0,
+      "y": 0,
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 100,
+            "y": 50
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      }
+    },
+    {
+      "id": "text1",
+      "name": "text1",
+      "kind": "text",
+      "x": 100,
+      "y": 80,
+      "markup": "Hello <text color='red'>«who:world»</text>",
+      "font": "sans-serif",
+      "size": 48,
+      "weight": 400,
+      "italic": false,
+      "color": "#ffffffff"
+    },
+    {
+      "id": "text2",
+      "name": "text2",
+      "kind": "text",
+      "x": 100,
+      "y": 140,
+      "markup": "plain <text> words",
+      "font": "sans-serif",
+      "size": 48,
+      "weight": 400,
+      "italic": false,
+      "color": "#ffffffff",
+      "rich": false
+    },
+    {
+      "id": "code2",
+      "name": "code2",
+      "kind": "code",
+      "x": 100,
+      "y": 300,
+      "source": "fn <text weight='800'>main</text>() {}",
+      "language": "rust",
+      "theme": "base16-ocean.dark",
+      "font": "monospace",
+      "size": 32,
+      "weight": 400,
+      "italic": false,
+      "color": "#c0c5ceff",
+      "rich": true
+    },
+    {
+      "id": "code1",
+      "name": "code1",
+      "kind": "code",
+      "x": 100,
+      "y": 200,
+      "source": "fn «f:main»() {}",
+      "language": "rust",
+      "theme": "base16-ocean.dark",
+      "font": "monospace",
+      "size": 24,
+      "weight": 400,
+      "italic": false,
+      "color": "#c0c5ceff"
+    },
+    {
+      "id": "img1",
+      "name": "img1",
+      "kind": "image",
+      "x": 0,
+      "y": 0,
+      "path": "assets/photo.png",
+      "w": 640
+    },
+    {
+      "id": "img2",
+      "name": "img2",
+      "kind": "image",
+      "x": 0,
+      "y": 0,
+      "path": "assets/photo.png",
+      "w": 640,
+      "h": 100,
+      "stretch": true
+    },
+    {
+      "id": "group1",
+      "name": "group1",
+      "kind": "group",
+      "x": 0,
+      "y": 0,
+      "scale_x": 1.5,
+      "scale_y": 1,
+      "rotation": 45.5,
+      "opacity": 0.25,
+      "children": [
+        {
+          "id": "rect1",
+          "name": "rect1",
+          "kind": "rect",
+          "x": 1,
+          "y": 2,
+          "w": 3,
+          "h": 4,
+          "fill": "#ff0000ff",
+          "corner_radius": 0
+        }
+      ]
+    },
+    {
+      "id": "column1",
+      "name": "column1",
+      "kind": "group",
+      "x": 100,
+      "y": 100,
+      "direction": "column",
+      "align": [
+        0,
+        0.5
+      ],
+      "gap": 24
+    }
+  ]
+}

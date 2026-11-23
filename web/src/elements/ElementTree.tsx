@@ -187,7 +187,6 @@ function LifetimeBar({ row, selected }: { row: TreeRow; selected: boolean }) {
   );
 }
 
-const GROUP_KINDS = new Set(["group", "row", "column"]);
 
 /** The row ids in tree order, parents before their children. */
 function treeOrder(rows: TreeRow[], into: string[] = []): string[] {
@@ -381,7 +380,7 @@ export function ElementTree() {
           data={tree}
           // A group takes drops even when it is empty.
           childrenAccessor={(row) =>
-            row.children.length > 0 || GROUP_KINDS.has(row.kind) ? row.children : null
+            row.children.length > 0 || row.container ? row.children : null
           }
           width={size.width}
           height={size.height}

@@ -64,8 +64,8 @@ fn a_click_places_the_image_at_its_own_size() {
     press_image(&mut s, 300.0, 200.0);
     release(&mut s, 300.0, 200.0);
     let out = s.take_outbound();
-    assert_eq!(element_ids(&s), ["image1"]);
-    assert_eq!(rect_position(&s, "image1"), (300.0, 200.0));
+    assert_eq!(element_ids(&s), ["img1"]);
+    assert_eq!(rect_position(&s, "img1"), (300.0, 200.0));
     let scene = s.document().scene(s.current_scene()).unwrap();
     let ElementKind::Image(image) = scene.elements()[0].kind() else {
         panic!("an image");
@@ -121,7 +121,7 @@ fn a_locked_image_tool_places_again_on_each_click() {
         press_image(&mut s, x, 100.0);
         release(&mut s, x, 100.0);
     }
-    assert_eq!(element_ids(&s), ["image1", "image2", "image3"]);
+    assert_eq!(element_ids(&s), ["img1", "img2", "img3"]);
 }
 
 #[test]

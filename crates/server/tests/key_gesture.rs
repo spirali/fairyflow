@@ -114,7 +114,7 @@ fn a_drag_previews_then_commits_one_undo_step_with_an_echo() {
     assert_eq!(x_times(&session), vec![0, 500]);
     assert_eq!(
         echoes(&after),
-        vec!["rect1.shift_keys(-0.5, \"x\", at=1.0)".to_string()]
+        vec!["rect1.shift_keys(-0.5, \"x\", at=1)".to_string()]
     );
     let selection = after.iter().find_map(|m| match m {
         ServerMessage::KeySelection { picks } => Some(picks.clone()),
@@ -204,7 +204,7 @@ fn a_stretch_that_merges_keys_keeps_the_document() {
     assert_eq!(x_times(&session), vec![0, 1500]);
     assert_eq!(
         echoes(&messages),
-        vec!["rect1.stretch_keys(1.5, about=0.0)".to_string()]
+        vec!["rect1.stretch_keys(1.5, about=0)".to_string()]
     );
     session.handle(ClientMessage::KeyGestureBegin {
         kind: "stretch".to_string(),

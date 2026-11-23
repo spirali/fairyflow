@@ -8,7 +8,6 @@ expression: text
   "elements": [
     {
       "id": "path1",
-      "name": "path1",
       "kind": "path",
       "x": 400,
       "y": 300,
@@ -124,7 +123,6 @@ expression: text
     },
     {
       "id": "arrow1",
-      "name": "arrow1",
       "kind": "path",
       "x": 100,
       "y": 100,
@@ -156,7 +154,6 @@ expression: text
     },
     {
       "id": "arrow2",
-      "name": "arrow2",
       "kind": "path",
       "x": 100,
       "y": 300,

@@ -217,7 +217,7 @@ fn ops_aimed_at_a_child_of_a_component_are_refused() {
     locked(Op::RenameElement {
         scene: scene.clone(),
         id: child(),
-        name: "other".to_string(),
+        name: Some("other".to_string()),
     });
     locked(Op::SetElementKind {
         scene: scene.clone(),

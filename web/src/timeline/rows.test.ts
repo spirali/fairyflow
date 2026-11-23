@@ -7,6 +7,8 @@ const node = (id: string, kind: string, children: TreeRow[] = []): TreeRow => ({
   id,
   name: null,
   kind,
+  run: kind === "row" || kind === "column",
+  container: kind === "group" || kind === "row" || kind === "column",
   children,
   born: null,
   dies: null,

@@ -7,10 +7,6 @@ use ff2_core::{
     Property, Ratio, Rect, Scene, SceneId, Settings, Transaction, Value, evaluate,
 };
 
-fn px(v: i32) -> Coord {
-    Coord::from_pixels(v)
-}
-
 fn rect(n: u64, name: &str, x: i32, y: i32) -> Element {
     Element::new(
         ElementId::new("rect", n),
@@ -229,6 +225,9 @@ fn references_list_the_elements_an_element_reads() {
 
 use ff2_core::expr::edit::{RenameTarget, rename_ops};
 
+mod support;
+use support::px;
+
 fn expr_text(doc: &Document, element: &ElementId, key: PropKey) -> String {
     doc.scenes()[0]
         .element(element)
@@ -262,7 +261,10 @@ fn renaming_rewrites_siblings_nested_groups_and_nothing_else() {
     // Formatting outside the renamed token is kept byte for byte.
     assert_eq!(expr_text(&doc, &id(2), PropKey::Y), "heading.bottom  +  24");
     assert_eq!(expr_text(&doc, &id(3), PropKey::Y), "title.y + 1");
-    assert_eq!(doc.scenes()[0].element(&id(1)).unwrap().name(), "heading");
+    assert_eq!(
+        doc.scenes()[0].element(&id(1)).unwrap().name(),
+        Some("heading")
+    );
     let resolved = evaluate(
         &doc.scenes()[0],
         doc.settings(),
@@ -322,4 +324,123 @@ fn renaming_an_element_leaves_a_function_of_the_same_name_alone() {
     let ops = rename_ops(&doc.scenes()[0], &RenameTarget::Element(id(1)), "w2").unwrap();
     apply(&mut doc, ops);
     assert_eq!(expr_text(&doc, &id(2), PropKey::Y), "w2.x + wave(1)");
+}
+
+// ---- elements nobody named: reached by their IDs ---------------------------------
+
+fn unnamed_rect(n: u64, x: i32, y: i32) -> Element {
+    Element::new(
+        ElementId::new("rect", n),
+        Placement::at(px(x), px(y)),
+        ElementKind::Rect(Rect::new(
+            (px(100), px(40)),
+            Color::from_rgba8(1, 2, 3, 255),
+            None,
+            Coord::ZERO,
+        )),
+    )
+}
+
+fn clean(doc: &Document) {
+    let resolved = evaluate(
+        &doc.scenes()[0],
+        doc.settings(),
+        0,
+        0.0,
+        &ff2_core::eval::NullMeasurer,
+    );
+    assert!(
+        resolved.diagnostics.is_empty(),
+        "{:?}",
+        resolved.diagnostics
+    );
+}
+
+#[test]
+fn ids_reach_an_element_with_or_without_a_name_from_anywhere() {
+    let mut doc = document(vec![
+        unnamed_rect(1, 0, 40),
+        group(
+            1,
+            "card",
+            vec![rect(2, "inner", 0, 0), unnamed_rect(3, 0, 0)],
+        ),
+        rect(4, "label", 0, 0),
+    ]);
+    // Inside the card, from a sibling, and from the top level.
+    let a = bind(&doc, &id(2), PropKey::Y, "ids.rect1.y + 1");
+    apply(&mut doc, a);
+    let b = bind(&doc, &id(4), PropKey::Y, "ids.rect2.bottom + ids.rect3.y");
+    apply(&mut doc, b);
+    clean(&doc);
+    let scene = &doc.scenes()[0];
+    // A bare ID is not a name: an element nobody named has none to write.
+    assert!(check(scene, doc.settings(), &id(4), PropKey::Y, "rect1.y").is_err());
+    assert!(check(scene, doc.settings(), &id(4), PropKey::Y, "ids.rect99.y").is_err());
+    let found = ff2_core::expr::scope::references(scene, &id(4));
+    assert_eq!(found.len(), 2, "{found:?}");
+}
+
+#[test]
+fn an_element_nobody_named_is_written_as_ids_in_a_reference() {
+    let doc = document(vec![
+        unnamed_rect(1, 0, 0),
+        group(
+            1,
+            "card",
+            vec![unnamed_rect(2, 0, 0), rect(3, "note", 0, 0)],
+        ),
+    ]);
+    let scene = &doc.scenes()[0];
+    assert_eq!(reference_text(scene, &id(3), &id(1)).unwrap(), "ids.rect1");
+    // The unnamed one inside the card is reached by its ID; the named sibling by its path.
+    assert_eq!(
+        relativize(scene, &id(1), "⟨rect2⟩.y + ⟨rect3⟩.y").unwrap(),
+        "ids.rect2.y + card.note.y"
+    );
+}
+
+#[test]
+fn taking_a_name_away_rewrites_what_read_it_to_ids() {
+    let mut doc = document(vec![
+        rect(1, "title", 0, 0),
+        rect(2, "label", 0, 0),
+        group(1, "card", vec![rect(3, "inner", 0, 0)]),
+    ]);
+    let a = bind(&doc, &id(2), PropKey::Y, "title.bottom  +  24");
+    apply(&mut doc, a);
+    let b = bind(&doc, &id(2), PropKey::X, "card.inner.x + 1");
+    apply(&mut doc, b);
+    let ops = ff2_core::expr::edit::clear_name_ops(&doc.scenes()[0], &id(1)).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(doc.scenes()[0].element(&id(1)).unwrap().name(), None);
+    assert_eq!(
+        expr_text(&doc, &id(2), PropKey::Y),
+        "ids.rect1.bottom  +  24"
+    );
+    // A name in the middle of a path takes the whole path in front of it.
+    let ops = ff2_core::expr::edit::clear_name_ops(&doc.scenes()[0], &id(3)).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(expr_text(&doc, &id(2), PropKey::X), "ids.rect3.x + 1");
+    clean(&doc);
+}
+
+#[test]
+fn giving_an_unnamed_element_a_name_leaves_its_ids_references_alone() {
+    let mut doc = document(vec![unnamed_rect(1, 0, 0), rect(2, "label", 0, 0)]);
+    let a = bind(&doc, &id(2), PropKey::Y, "ids.rect1.bottom");
+    apply(&mut doc, a);
+    let ops = rename_ops(&doc.scenes()[0], &RenameTarget::Element(id(1)), "title").unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(expr_text(&doc, &id(2), PropKey::Y), "ids.rect1.bottom");
+    clean(&doc);
+}
+
+#[test]
+fn a_name_that_matches_another_elements_id_is_allowed() {
+    let doc = document(vec![rect(1, "rect2", 0, 0), unnamed_rect(2, 0, 0)]);
+    let scene = &doc.scenes()[0];
+    // `rect2` is a name here; the element with that ID is `ids.rect2`.
+    assert!(check(scene, doc.settings(), &id(2), PropKey::Y, "rect2.y").is_ok());
+    assert!(check(scene, doc.settings(), &id(1), PropKey::Y, "ids.rect2.y").is_ok());
 }

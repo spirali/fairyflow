@@ -1,0 +1,73 @@
+{
+  "schema_version": 8,
+  "id": "component",
+  "elements": [
+    {
+      "id": "component1",
+      "name": "s",
+      "kind": "component",
+      "x": 100,
+      "y": 80,
+      "generator": "stack",
+      "w": 300,
+      "h": 200,
+      "params": [
+        {
+          "name": "items",
+          "type": {
+            "list": "string"
+          },
+          "value": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "name": "gap",
+          "type": "number",
+          "value": 12
+        }
+      ],
+      "ports": [
+        {
+          "name": "input",
+          "child": [
+            "cell0"
+          ],
+          "anchor": "left"
+        },
+        {
+          "name": "origin",
+          "at": [
+            0,
+            100
+          ]
+        }
+      ],
+      "children": [
+        {
+          "id": "rect1",
+          "name": "cell0",
+          "kind": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 100,
+          "h": 40,
+          "fill": "#968ae0ff",
+          "corner_radius": 0
+        },
+        {
+          "id": "rect2",
+          "name": "cell1",
+          "kind": "rect",
+          "x": 112,
+          "y": 0,
+          "w": 100,
+          "h": 40,
+          "fill": "#968ae0ff",
+          "corner_radius": 0
+        }
+      ]
+    }
+  ]
+}

@@ -71,7 +71,7 @@ pub fn check_name(scene: &Scene, name: Option<&str>) -> Result<(), OpError> {
         return Err(OpError::InvalidName(name.to_string()));
     }
     let mut used = false;
-    scene.walk(&mut |element| used |= element.name() == name);
+    scene.walk(&mut |element| used |= element.name() == Some(name));
     if used {
         return Err(OpError::NameCollision(name.to_string()));
     }
@@ -172,8 +172,11 @@ impl Session {
                 Placement::at(cx, cy)
             },
             ElementKind::Image(Image::new(path, Some(cw), Some(ch))),
-        )
-        .with_name(name.clone().unwrap_or_else(|| id.to_string()));
+        );
+        let element = match name.clone() {
+            Some(name) => element.with_name(name),
+            None => element,
+        };
         let op = Op::InsertElement {
             scene: self.current_scene.clone(),
             parent: slot.as_ref().map(|(group, _)| group.clone()),

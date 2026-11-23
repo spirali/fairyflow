@@ -6,6 +6,7 @@ import type { RowPart } from "./RowPart";
 import type { RowSource } from "./RowSource";
 import type { RowState } from "./RowState";
 import type { RowValue } from "./RowValue";
+import type { SizeModeView } from "./SizeModeView";
 
 /**
  * One property, with its value at the playhead and how it is defined.
@@ -70,4 +71,20 @@ sources: Array<RowSource>,
 /**
  * A one-click change the panel suggests for this row (feature 022).
  */
-offer: RowOffer | null, };
+offer: RowOffer | null, 
+/**
+ * An expression can drive the row (from the member table, feature 024).
+ */
+bindable: boolean, 
+/**
+ * The row's member may be left automatic on this kind: "Make automatic" is offered.
+ */
+automatic: boolean, 
+/**
+ * How far one arrow-key press or drag step moves the value.
+ */
+step: number, 
+/**
+ * For the size rows: how the element's size is decided.
+ */
+size_mode: SizeModeView | null, };

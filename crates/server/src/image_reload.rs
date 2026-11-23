@@ -219,6 +219,8 @@ impl Session {
     /// Redraws everything that may show a changed image: the canvas, which
     /// cannot see new pixels by comparing scenes, and every thumbnail.
     fn mark_images_changed(&mut self) {
+        // Image sizes are read by layout.
+        self.eval_cache.invalidate();
         self.diagnostics_dirty = true;
         // Thumbnails are compared by scene, which cannot see new pixels.
         self.thumbnails_reset();

@@ -31,31 +31,97 @@ pub struct PreparedText {
     pub metrics: Arc<TextMetrics>,
 }
 
-#[derive(PartialEq, Eq, Hash)]
-enum Source {
+/// A text or code element, borrowed for a lookup.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Source<'a> {
+    Text(&'a Text),
+    Code(&'a Code),
+}
+
+#[derive(PartialEq, Eq)]
+enum OwnedSource {
     Text(Text),
     Code(Code),
 }
 
-/// A text or code element with its own style, and the project colors its names resolve to.
-#[derive(PartialEq, Eq, Hash)]
-pub(crate) struct PreparedKey {
-    source: Source,
-    colors: Vec<(String, ff2_core::Color)>,
-}
-
-impl PreparedKey {
-    fn new(source: Source, settings: &Settings) -> PreparedKey {
-        PreparedKey {
-            source,
-            colors: settings.colors.clone(),
+impl OwnedSource {
+    fn is(&self, source: Source<'_>) -> bool {
+        match (self, source) {
+            (OwnedSource::Text(a), Source::Text(b)) => a == b,
+            (OwnedSource::Code(a), Source::Code(b)) => a == b,
+            _ => false,
         }
     }
 }
 
+/// A text or code element with its own style, and the project colors its names resolve to.
+struct PreparedEntry {
+    source: OwnedSource,
+    colors: Vec<(String, ff2_core::Color)>,
+    prepared: Arc<PreparedText>,
+}
+
+type Buckets = HashMap<u64, Vec<PreparedEntry>>;
+
+/// Prepared text by a hash of the borrowed element and colors, so a hit copies nothing
+/// (feature 024, FR-009). Two generations: when the newer is full it becomes the older and the
+/// older is dropped, and a hit in the older moves back, so recently used text stays.
 #[derive(Default)]
 pub(crate) struct PreparedCache {
-    entries: HashMap<PreparedKey, Arc<PreparedText>>,
+    current: Buckets,
+    current_len: usize,
+    old: Buckets,
+}
+
+fn key_hash(source: Source<'_>, colors: &[(String, ff2_core::Color)]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    source.hash(&mut hasher);
+    colors.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn take_entry(
+    buckets: &mut Buckets,
+    hash: u64,
+    source: Source<'_>,
+    colors: &[(String, ff2_core::Color)],
+) -> Option<PreparedEntry> {
+    let bucket = buckets.get_mut(&hash)?;
+    let index = bucket
+        .iter()
+        .position(|e| e.source.is(source) && e.colors == colors)?;
+    Some(bucket.swap_remove(index))
+}
+
+impl PreparedCache {
+    fn get(
+        &mut self,
+        hash: u64,
+        source: Source<'_>,
+        colors: &[(String, ff2_core::Color)],
+    ) -> Option<Arc<PreparedText>> {
+        if let Some(bucket) = self.current.get(&hash)
+            && let Some(entry) = bucket
+                .iter()
+                .find(|e| e.source.is(source) && e.colors == colors)
+        {
+            return Some(entry.prepared.clone());
+        }
+        let entry = take_entry(&mut self.old, hash, source, colors)?;
+        let prepared = entry.prepared.clone();
+        self.insert(hash, entry);
+        Some(prepared)
+    }
+
+    fn insert(&mut self, hash: u64, entry: PreparedEntry) {
+        if self.current_len >= MAX_PREPARED / 2 {
+            self.old = std::mem::take(&mut self.current);
+            self.current_len = 0;
+        }
+        self.current.entry(hash).or_default().push(entry);
+        self.current_len += 1;
+    }
 }
 
 /// One same-styled piece of a line.
@@ -204,19 +270,33 @@ fn split_at_boundaries(parsed: &Parsed, pieces: Vec<Piece>) -> Vec<(Range<usize>
 impl RenderContext {
     fn prepared(
         &self,
-        key: PreparedKey,
+        source: Source<'_>,
+        settings: &Settings,
         build: impl FnOnce() -> PreparedText,
     ) -> Arc<PreparedText> {
-        if let Some(found) = self.prepared.lock().unwrap().entries.get(&key) {
-            return found.clone();
+        let hash = key_hash(source, &settings.colors);
+        if let Some(found) = self
+            .prepared
+            .lock()
+            .unwrap()
+            .get(hash, source, &settings.colors)
+        {
+            return found;
         }
         // Laying out takes other locks, so this one is not held meanwhile.
         let built = Arc::new(build());
-        let mut cache = self.prepared.lock().unwrap();
-        if cache.entries.len() >= MAX_PREPARED {
-            cache.entries.clear();
-        }
-        cache.entries.insert(key, built.clone());
+        let owned = match source {
+            Source::Text(text) => OwnedSource::Text(text.clone()),
+            Source::Code(code) => OwnedSource::Code(code.clone()),
+        };
+        self.prepared.lock().unwrap().insert(
+            hash,
+            PreparedEntry {
+                source: owned,
+                colors: settings.colors.clone(),
+                prepared: built.clone(),
+            },
+        );
         built
     }
 
@@ -232,6 +312,7 @@ impl RenderContext {
         }
         diagnostics.push(Diagnostic::MissingFont {
             element: None,
+            member: None,
             font: wanted.to_string(),
         });
         Arc::new(fallback.to_string())
@@ -448,17 +529,15 @@ impl RenderContext {
     }
 
     pub fn prepared_text(&self, text: &Text, settings: &Settings) -> Arc<PreparedText> {
-        self.prepared(
-            PreparedKey::new(Source::Text(text.clone()), settings),
-            || self.build_text(text, settings),
-        )
+        self.prepared(Source::Text(text), settings, || {
+            self.build_text(text, settings)
+        })
     }
 
     pub fn prepared_code(&self, code: &Code, settings: &Settings) -> Arc<PreparedText> {
-        self.prepared(
-            PreparedKey::new(Source::Code(code.clone()), settings),
-            || self.build_code(code, settings),
-        )
+        self.prepared(Source::Code(code), settings, || {
+            self.build_code(code, settings)
+        })
     }
 
     /// The display names of the languages that can be highlighted, sorted.

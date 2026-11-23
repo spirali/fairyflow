@@ -6,9 +6,8 @@ use ff2_core::{
     SceneId, Segment, SegmentId, Settings, Value, VarType, VarValue,
 };
 
-fn px(value: i32) -> Coord {
-    Coord::from_pixels(value)
-}
+mod support;
+use support::px;
 
 fn rect(n: u64, name: &str) -> Element {
     Element::new(

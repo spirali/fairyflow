@@ -498,3 +498,19 @@ fn a_registered_function_without_parentheses_is_not_an_unknown_name() {
         Problem::Unresolved(_)
     ));
 }
+
+/// Feature 024 (FR-017): only the `fill` keyword on its own means stretch.
+#[test]
+fn only_fill_on_its_own_is_stretch() {
+    let is_fill = |text: &str| {
+        ff2_core::Expr::parse(text, ff2_core::PropKey::W)
+            .unwrap()
+            .is_fill()
+    };
+    assert!(is_fill("fill"));
+    assert!(is_fill(" (fill) "));
+    assert!(is_fill("((fill))"));
+    assert!(!is_fill("fill + 0"));
+    assert!(!is_fill("fill - 10"));
+    assert!(!is_fill("fill * 1"));
+}

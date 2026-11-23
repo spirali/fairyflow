@@ -1,16 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./support/test";
-import { elementRow, launch, open, sceneNames, screen } from "./support/editor";
+import { elementRow, launch, open, sceneNames, screen, treeIds } from "./support/editor";
 import { run, selectInTree, undo, value } from "./support/panel";
 import { echoes, lastEcho } from "./support/tools";
 
 // Feature 016, US1: Ctrl+D, `duplicate()` and Ctrl+drag.
-
-async function treeIds(page: Page): Promise<(string | null)[]> {
-  return page
-    .locator("[data-element-row]")
-    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-element-row")));
-}
 
 /** Drags with Ctrl pressed once the press is over, so the press does not extend the selection. */
 async function ctrlDrag(

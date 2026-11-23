@@ -47,7 +47,8 @@ box.rotation = 8
 ```
 
 `stroke` is a `(color, width)` pair, or `None` for no outline. `fill`, `stroke_color`,
-`stroke_width`, `rotation`, `opacity` and `scale` can be animated; see [Animation](animation.md).
+`stroke_width`, `rotation`, `opacity` and `scale` can be animated, and so can the size `w` and
+`h` of a rectangle, ellipse, image, group or component; see [Animation](animation.md).
 
 ## Many at once
 

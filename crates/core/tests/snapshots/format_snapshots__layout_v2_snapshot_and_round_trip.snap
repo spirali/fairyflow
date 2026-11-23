@@ -8,7 +8,6 @@ expression: text
   "elements": [
     {
       "id": "group1",
-      "name": "group1",
       "kind": "group",
       "x": 100,
       "y": 100,
@@ -22,7 +21,6 @@ expression: text
       "children": [
         {
           "id": "rect1",
-          "name": "rect1",
           "kind": "rect",
           "w": 720,
           "h": 320,
@@ -41,7 +39,6 @@ expression: text
         },
         {
           "id": "text1",
-          "name": "text1",
           "kind": "text",
           "align_self": [
             1,
@@ -58,7 +55,6 @@ expression: text
     },
     {
       "id": "column1",
-      "name": "column1",
       "kind": "group",
       "direction": "column",
       "align": [
@@ -70,7 +66,6 @@ expression: text
       "children": [
         {
           "id": "img1",
-          "name": "img1",
           "kind": "image",
           "x": 0,
           "y": 0,

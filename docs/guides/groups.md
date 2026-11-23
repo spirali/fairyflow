@@ -95,7 +95,8 @@ when the group has no fixed size, because that group is made from its children; 
 `h` first.
 
 A group's `w`, `h` and `align` can be animated with `key()`, for example to grow a panel and slide
-its content to one side. `padding` cannot.
+its content to one side, as can the size of rectangles, ellipses, images and components. `padding`
+cannot. Keying an automatic size first fixes it where it is shown, in the same undo step.
 
 ## Relative sizes
 

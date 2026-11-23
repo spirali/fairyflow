@@ -32,14 +32,14 @@ test("the dialog lists assets with previews and places by click and drag (US3)",
   await page.getByRole("button", { name: "Place" }).click();
   await expect(dialog).toHaveCount(0);
   await click(page, 300, 200);
-  await expect(elementRow(page, "image1")).toBeVisible();
+  await expect(elementRow(page, "img1")).toBeVisible();
   await expect.poll(() => lastEcho(page)).toBe('Image("assets/gradient.png", x=300, y=200)');
   expect(await activeTool(page)).toBe("select");
 
   await chooseTool(page, "i");
   await dialog.locator('[data-asset="assets/drawing.kra"]').dblclick();
   await drag(page, [800, 100], [1200, 300]);
-  await expect(elementRow(page, "image2")).toBeVisible();
+  await expect(elementRow(page, "img2")).toBeVisible();
   await expect.poll(() => lastEcho(page)).toMatch(/^Image\("assets\/drawing\.kra", x=800, y=100, [wh]=/);
   await editor.stop();
 });
@@ -72,15 +72,15 @@ test("dropped files are copied without overwriting; undo keeps them; Import… a
   writeFileSync(notes, "not an image");
 
   await dropFiles(page, [logo], [100, 100]);
-  await expect(elementRow(page, "image1")).toBeVisible();
+  await expect(elementRow(page, "img1")).toBeVisible();
   await dropFiles(page, [logo], [100, 500]);
-  await expect(elementRow(page, "image2")).toBeVisible();
+  await expect(elementRow(page, "img2")).toBeVisible();
   expect(existsSync(join(project, "assets/logo.png"))).toBe(true);
   expect(existsSync(join(project, "assets/logo2.png"))).toBe(true);
   // The drop point comes from screen pixels, so it is close to (100, 500).
   await expect.poll(() => lastEcho(page)).toMatch(/^Image\("assets\/logo2\.png", x=(9\d|10\d)/);
   await page.keyboard.press("Control+z");
-  await expect(elementRow(page, "image2")).toHaveCount(0);
+  await expect(elementRow(page, "img2")).toHaveCount(0);
   expect(existsSync(join(project, "assets/logo2.png"))).toBe(true);
 
   await dropFiles(page, [notes], [600, 600]);

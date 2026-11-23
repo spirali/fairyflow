@@ -1,7 +1,7 @@
 import { Tooltip } from "radix-ui";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { KeyInfo } from "../connection/generated/KeyInfo";
-import { FRAMES_PER_SECOND } from "./snapping";
+import { FRAMES_PER_SECOND, formatSeconds } from "./snapping";
 
 /** The outline of each easing's marker in a 10×10 box (design addendum "Easing shapes"). */
 export const EASE_SHAPES: Record<string, string> = {
@@ -59,7 +59,7 @@ export function KeyMarker({
           data-key-property={property}
           data-selected={selected || undefined}
           data-ease={info.ease}
-          aria-label={`Keyframe at ${(info.at / 1000).toFixed(2)} s`}
+          aria-label={`Keyframe at ${formatSeconds(info.at)} s`}
           aria-pressed={selected}
           onPointerDown={onPointerDown}
           onContextMenu={onContextMenu}
@@ -93,7 +93,7 @@ export function KeyMarker({
           <div>
             <span className="text-neutral-200">{property}</span>
             <span className="text-neutral-500"> · </span>
-            <span className="text-neutral-200">{(info.at / 1000).toFixed(2)} s</span>
+            <span className="text-neutral-200">{formatSeconds(info.at)} s</span>
             <span className="text-neutral-500"> · f {frame(info.at)}</span>
           </div>
           <div>

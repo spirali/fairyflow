@@ -245,11 +245,8 @@ impl Session {
                 continue;
             }
             let number = Ratio::from_f64(value.to_f64()).ok()?;
-            // Only a group's size can be keyed; a rectangle's or an image's is always static.
-            let keyable = matches!(
-                element.kind(),
-                ElementKind::Group(_) | ElementKind::Component(_)
-            );
+            // Every sized kind's size can be keyed (feature 024, FR-010a).
+            let keyable = property.applies_to(element.kind());
             if keyable && (self.timeline.record || element.track(property).is_some()) {
                 edits.push((drag.id.clone(), property, Value::Number(number)));
             } else if axis == 0 {
@@ -349,18 +346,6 @@ impl Session {
     ) -> Option<ElementKind> {
         let from = |value: f64| Coord::from_f64(value).ok();
         Some(match element.kind() {
-            ElementKind::Rect(rect) => ElementKind::Rect(
-                rect.clone()
-                    .with_size((w.unwrap_or(rect.w()), h.unwrap_or(rect.h()))),
-            ),
-            ElementKind::Ellipse(ellipse) => ElementKind::Ellipse(
-                ellipse
-                    .clone()
-                    .with_size((w.unwrap_or(ellipse.w()), h.unwrap_or(ellipse.h()))),
-            ),
-            ElementKind::Image(image) => {
-                ElementKind::Image(image.clone().with_size(w.or(image.w()), h.or(image.h())))
-            }
             ElementKind::Group(group) => {
                 let width = w.or(group.w());
                 let height = h.or(group.h());
@@ -376,13 +361,11 @@ impl Session {
                 };
                 ElementKind::Group(group.clone().with_size(width, height))
             }
-            ElementKind::Component(component) => {
-                let mut component = component.clone();
-                component.w = w.unwrap_or(component.w);
-                component.h = h.unwrap_or(component.h);
-                ElementKind::Component(component)
+            // Rectangle, ellipse, image and component: an axis not dragged keeps its size.
+            other => {
+                let (stored_w, stored_h) = other.size()?;
+                other.with_size(w.or(stored_w), h.or(stored_h))?
             }
-            _ => return None,
         })
     }
 

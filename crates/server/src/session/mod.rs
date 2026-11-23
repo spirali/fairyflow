@@ -1,9 +1,15 @@
 //! The session: owns the document and handles every command in order. It does
 //! no I/O of its own, so it can be driven directly by tests.
 
+mod edit;
+mod frame;
+mod playback;
+mod publish;
+
 use crate::autosave::Autosave;
 use crate::console::ConsoleControl;
 use crate::echo;
+use crate::eval_cache::Slot;
 use crate::playback::{Tick, Timeline};
 use crate::protocol::{
     ClientMessage, ConsoleLineKind, ElementBounds, KeyInfo, NoticeAction, NoticeLevel, SceneRow,
@@ -40,11 +46,13 @@ pub(crate) struct Viewport {
 struct LastFrame {
     scene: SceneId,
     device_width: u32,
-    resolved: ResolvedScene,
+    resolved: Arc<ResolvedScene>,
 }
 
 pub struct Session {
-    pub(crate) document: Document,
+    /// Shared with a running console command, which copies it only when it first edits
+    /// (feature 024, FR-009b).
+    pub(crate) document: Arc<Document>,
     pub(crate) files: ProjectFiles,
     pub(crate) history: History,
     pub(crate) current_scene: SceneId,
@@ -82,9 +90,6 @@ pub struct Session {
     pub(crate) context: Arc<RenderContext>,
     context_fonts: ff2_core::FontSettings,
     reported: HashSet<(SceneId, Diagnostic)>,
-    /// Fonts typed into the properties panel, per element: a missing one is shown at the
-    /// field, not as a notice next to the console (feature 015, R-13).
-    pub(crate) panel_font_edits: HashSet<(ElementId, String)>,
     pub(crate) watched: crate::files::WatchedFiles,
     /// The current scene's diagnostics at the last frame, for the problem list.
     scene_diagnostics: Vec<Diagnostic>,
@@ -100,9 +105,10 @@ pub struct Session {
     sent_properties: Option<crate::protocol::PanelView>,
     /// While on, canvas clicks pick a relation's reference instead of selecting.
     pub(crate) pick_mode: bool,
-    /// The first drag of a related element said that it keeps its relation.
     /// A live preview from the properties panel (research R-02).
     pub(crate) panel_gesture: Option<crate::panel_gesture::PanelGesture>,
+    /// What a drag shows of the components it changes, and what the generator worker is asked.
+    pub(crate) live: std::cell::RefCell<crate::components::Live>,
     pub(crate) key_gesture: Option<crate::key_gesture::KeyGesture>,
     /// The present window's place in the talk (feature 013).
     pub(crate) present: crate::present::PresentSession,
@@ -110,6 +116,9 @@ pub struct Session {
     pub(crate) panel_pending: Option<Scene>,
     /// The open popover's dry run (research R-12).
     pub(crate) dry: crate::layout::DryRunView,
+    /// Evaluations shared until something they read changes (feature 024).
+    pub(crate) eval_cache: crate::eval_cache::EvalCache,
+    project_name: std::cell::OnceCell<String>,
     pub(crate) next_server_request: u32,
     /// The window's tool session of the latest press (research R-02).
     pub(crate) tool_session: u32,
@@ -142,18 +151,6 @@ fn alias_warning((generic, font): &(String, String)) -> String {
 }
 
 type Editors = std::collections::BTreeMap<String, Vec<String>>;
-
-/// What the tree calls an element: a group with a direction is a row or a column.
-fn shown_kind(kind: &ff2_core::model::ElementKind) -> &'static str {
-    match kind {
-        ff2_core::model::ElementKind::Group(group) => match group.direction() {
-            Some(ff2_core::Direction::Row) => "row",
-            Some(ff2_core::Direction::Column) => "column",
-            None => "group",
-        },
-        other => other.name(),
-    }
-}
 
 /// A key's value, short enough for a tooltip.
 pub(crate) fn key_value_label(value: &ff2_core::Value) -> String {
@@ -191,8 +188,10 @@ fn tree_row(
     let alive = parent_alive && (first..=last).contains(&segment);
     TreeRow {
         id: element.id().to_string(),
-        name: Some(element.name().to_string()),
-        kind: shown_kind(element.kind()).to_string(),
+        name: element.name().map(str::to_string),
+        kind: element.kind().shown_name().to_string(),
+        run: element.kind().lays_out(),
+        container: matches!(element.kind(), ff2_core::model::ElementKind::Group(_)),
         children: element
             .children()
             .iter()
@@ -243,7 +242,7 @@ impl Session {
         let (context, unresolved) = new_context(project.files.root(), &context_fonts);
         let timeline = Timeline::at_start(&project.document.scenes()[0]);
         let session = Session {
-            document: project.document,
+            document: Arc::new(project.document),
             files: project.files,
             history: History::new(),
             current_scene,
@@ -282,14 +281,16 @@ impl Session {
             watch_problem: None,
             next_confirmation: 0,
             reported: HashSet::new(),
-            panel_font_edits: HashSet::new(),
             sent_properties: None,
             pick_mode: false,
             panel_gesture: None,
+            live: std::cell::RefCell::default(),
             key_gesture: None,
             present: crate::present::PresentSession::default(),
             panel_pending: None,
             dry: Default::default(),
+            eval_cache: Default::default(),
+            project_name: Default::default(),
             next_server_request: 0,
             tool_session: 0,
             background: Vec::new(),
@@ -308,6 +309,7 @@ impl Session {
             ff2_raster::image_cache::carry_images(&self.context, &context);
             self.context = context;
             self.context_fonts = fonts;
+            self.eval_cache.invalidate();
             // Text sizes can change what functions read from elements.
             self.forget_bakes();
             self.reported.clear();
@@ -332,26 +334,15 @@ impl Session {
             self.reported
                 .retain(|(s, d)| s != &scene || resolved.diagnostics.contains(d));
         }
-        // A font typed into the panel stays a panel matter until the element has another font
-        // (or is gone); while its command runs, the element still has the old one.
-        if !self.console_busy() {
-            let current = self.document.scene(&scene);
-            self.panel_font_edits.retain(|(id, font)| {
-                current
-                    .and_then(|s| s.element(id))
-                    .is_some_and(|e| match e.kind() {
-                        ff2_core::ElementKind::Text(t) => t.font() == font,
-                        ff2_core::ElementKind::Code(c) => c.font() == font,
-                        _ => false,
-                    })
-            });
-        }
         for diagnostic in &resolved.diagnostics {
+            // An element's own missing font is shown at its font field while the element is
+            // selected, so it is not also a notice, whoever set the font (FR-018).
             if let Diagnostic::MissingFont {
                 element: Some(id),
-                font,
+                member: Some(_),
+                ..
             } = diagnostic
-                && self.panel_font_edits.contains(&(id.clone(), font.clone()))
+                && self.selection.contains(id)
             {
                 self.reported.insert((scene.clone(), diagnostic.clone()));
                 continue;
@@ -694,436 +685,6 @@ impl Session {
         });
     }
 
-    pub(crate) fn publish_state(&mut self) {
-        let scene = self
-            .document
-            .scene(&self.current_scene)
-            .expect("the current scene exists");
-        let segment = self.timeline.index();
-        let tree = scene
-            .elements()
-            .iter()
-            .map(|e| {
-                let editors = &self.document.settings().editors;
-                tree_row(scene, e, segment, true, false, editors)
-            })
-            .collect();
-        let durations = scene.durations();
-        let segments = scene
-            .segments()
-            .iter()
-            .zip(&durations)
-            .map(|(s, duration)| SegmentRow {
-                id: s.id().to_string(),
-                cue: s.cue().map(str::to_string),
-                duration_ms: *duration,
-            })
-            .collect();
-        let rows = self.track_rows();
-        let (width, height) = self.document.settings().resolution;
-        let project_name = self
-            .files
-            .root()
-            .canonicalize()
-            .ok()
-            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .unwrap_or_default();
-        let message = ServerMessage::State {
-            project_name,
-            scenes: self
-                .document
-                .scenes()
-                .iter()
-                .map(|s| SceneRow {
-                    id: s.id().to_string(),
-                    name: s.name().to_string(),
-                })
-                .collect(),
-            current_scene: self.current_scene.to_string(),
-            tree,
-            selection: self.selection.iter().map(ToString::to_string).collect(),
-            resolution: [width, height],
-            can_undo: self.history.can_undo(),
-            can_redo: self.history.can_redo(),
-            node_edit: self
-                .shape_editing
-                .node_edit
-                .as_ref()
-                .map(|n| n.id.to_string()),
-            segments,
-            current_segment: segment as u32,
-            record: self.timeline.record,
-            palette: self
-                .document
-                .settings()
-                .colors
-                .iter()
-                .map(|(name, color)| crate::protocol::PaletteEntry {
-                    name: name.clone(),
-                    color: color.to_string(),
-                })
-                .collect(),
-            generators: self.generators.names(),
-        };
-        self.send(message);
-        self.send(ServerMessage::Tracks { rows });
-        self.watched.sync(&self.document, &self.context);
-        self.publish_files();
-        self.publish_properties();
-    }
-
-    /// The tag, or the line of a code element, at a point on the slide, as a console expression.
-    fn part_at(&self, resolved: &ResolvedScene, id: &ElementId, x: f64, y: f64) -> Option<String> {
-        use ff2_core::model::Part;
-        let inside =
-            |b: ff2_core::eval::Bounds| x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
-        let metrics = resolved.text_metrics.get(id)?;
-        for tag in &metrics.tags {
-            if resolved
-                .part_bounds(id, &Part::Tag(tag.name.clone()))
-                .is_some_and(inside)
-            {
-                return Some(format!("{id}.tag({})", crate::panel::quoted(&tag.name)));
-            }
-        }
-        let is_code = self
-            .current()
-            .element(id)
-            .is_some_and(|e| matches!(e.kind(), ff2_core::model::ElementKind::Code(_)));
-        if is_code {
-            for line in 1..=metrics.lines.len() as u32 {
-                if resolved
-                    .part_bounds(id, &Part::Lines(line, line))
-                    .is_some_and(inside)
-                {
-                    return Some(format!("{id}.line({line})"));
-                }
-            }
-        }
-        None
-    }
-
-    /// Sends what the properties panel shows, if it changed.
-    pub(crate) fn publish_properties(&mut self) {
-        let resolved = self.resolved();
-        self.publish_properties_with(&resolved);
-    }
-
-    fn publish_properties_with(&mut self, resolved: &ResolvedScene) {
-        let (width, height) = self.document.settings().resolution;
-        let scene = self
-            .document
-            .scene(&self.current_scene)
-            .expect("the current scene exists");
-        let view = crate::properties::panel_view(&crate::properties::PanelInput {
-            scene,
-            resolved,
-            selection: &self.selection,
-            playhead: (self.timeline.index(), self.timeline.ms()),
-            resolution: (f64::from(width), f64::from(height)),
-            playing: self.timeline.is_playing(),
-            busy: self.console_busy(),
-            colors: &self.document.settings().colors,
-            calls: &*self.calls,
-        });
-        if self.sent_properties.as_ref() != Some(&view) {
-            self.sent_properties = Some(view.clone());
-            self.send(ServerMessage::Properties {
-                view: Box::new(view),
-            });
-        }
-    }
-
-    /// Sends the file status and problem list, where they changed.
-    pub(crate) fn publish_files(&mut self) {
-        if let Some(files) = self.watched.changed_rows() {
-            self.send(ServerMessage::FileStatus { files });
-        }
-        self.publish_problems();
-    }
-
-    /// The scene and first element that use a file, preferring the current scene.
-    fn element_using(&self, path: &str) -> Option<(SceneId, ElementId)> {
-        let current = self.document.scene(&self.current_scene).into_iter();
-        let others = self
-            .document
-            .scenes()
-            .iter()
-            .filter(|s| s.id() != &self.current_scene);
-        for scene in current.chain(others) {
-            let mut found = None;
-            scene.walk(&mut |element| {
-                if found.is_none()
-                    && matches!(element.kind(), ff2_core::model::ElementKind::Image(i) if i.path() == path)
-                {
-                    found = Some(element.id().clone());
-                }
-            });
-            if let Some(id) = found {
-                return Some((scene.id().clone(), id));
-            }
-        }
-        None
-    }
-
-    /// Records that files cannot be watched, so the author knows saves will not reload.
-    pub fn set_watch_problem(&mut self, error: impl std::fmt::Display) {
-        self.watch_problem = Some(format!(
-            "Files cannot be watched, so saved images and edited project files will not reload until the editor is restarted: {error}"
-        ));
-        self.publish_problems();
-    }
-
-    pub(crate) fn publish_problems(&mut self) {
-        use crate::protocol::Problem;
-        let mut items = Vec::new();
-        if let Some(problem) = &self.watch_problem {
-            items.push(Problem {
-                text: problem.clone(),
-                element: None,
-                scene: None,
-            });
-        }
-        let mut file_paths = HashSet::new();
-        let file_problems: Vec<(String, String)> = self
-            .watched
-            .iter()
-            .filter_map(|(_, f)| {
-                f.problem()
-                    .map(|p| (f.path.clone(), format!("{}: {p}", f.name())))
-            })
-            .collect();
-        for (path, text) in file_problems {
-            let using = self.element_using(&path);
-            items.push(Problem {
-                text,
-                element: using.as_ref().map(|(_, id)| id.to_string()),
-                scene: using.map(|(scene, _)| scene.to_string()),
-            });
-            file_paths.insert(path);
-        }
-        for diagnostic in &self.scene_diagnostics {
-            if let Diagnostic::MissingImage { path, .. } = diagnostic
-                && file_paths.contains(path)
-            {
-                continue;
-            }
-            let element = match diagnostic {
-                Diagnostic::MissingImage { path, .. } => {
-                    self.element_using(path).map(|(_, id)| id.to_string())
-                }
-                other => other.element().map(ToString::to_string),
-            };
-            let item = Problem {
-                text: diagnostic.to_string(),
-                element,
-                scene: Some(self.current_scene.to_string()),
-            };
-            if !items.contains(&item) {
-                items.push(item);
-            }
-        }
-        for failure in &self.baking.failures {
-            if !items.contains(failure) {
-                items.push(failure.clone());
-            }
-        }
-        if self.sent_problems.as_ref() != Some(&items) {
-            self.sent_problems = Some(items.clone());
-            self.send(ServerMessage::Problems { items });
-        }
-    }
-
-    pub(crate) fn request_frame(&mut self) {
-        self.needs_frame = true;
-    }
-
-    /// Drops a requested frame that would show the same picture, publishing the panel's view
-    /// that it would have carried.
-    pub(crate) fn skip_frame(&mut self) {
-        if self.needs_frame && self.last_frame.is_some() {
-            self.needs_frame = false;
-            self.publish_properties();
-        }
-    }
-
-    /// Whether a frame is wanted and will publish the panel's view with it.
-    pub(crate) fn frame_requested(&self) -> bool {
-        self.needs_frame && self.viewport.is_some()
-    }
-
-    // ---- rendering ------------------------------------------------------
-
-    pub(crate) fn displayed_scene(&self) -> &Scene {
-        self.key_gesture
-            .as_ref()
-            .and_then(|g| g.preview.as_ref())
-            .or_else(|| self.panel_gesture.as_ref().and_then(|g| g.preview.as_ref()))
-            .or(self.panel_pending.as_ref())
-            .or(self.dry.preview.as_ref())
-            .or_else(|| self.gesture.as_ref().and_then(|g| g.preview.as_ref()))
-            .or_else(|| {
-                self.shape_editing
-                    .pen
-                    .as_ref()
-                    .and_then(|p| p.preview.as_ref())
-            })
-            .or_else(|| self.editor.as_ref().and_then(|e| e.preview.as_ref()))
-            .or_else(|| self.document.scene(&self.current_scene))
-            .expect("the current scene exists")
-    }
-
-    pub(crate) fn resolved(&self) -> ResolvedScene {
-        let scene = self.displayed_scene();
-        ff2_core::evaluate_with(
-            scene,
-            self.document.settings(),
-            self.timeline.index(),
-            self.timeline.ms(),
-            &*self.context,
-            &self.calls_for(scene.id()),
-            &self.document.place_for(scene),
-        )
-    }
-
-    /// Handles and guides for the frame: a selected arrow's, and anchor dots
-    /// while Ctrl-dragging an end.
-    fn overlay(&self, resolved: &ResolvedScene) -> Option<crate::protocol::Overlay> {
-        let arrow = match self.selection.as_slice() {
-            [id] => crate::path_ends::overlay(self.displayed_scene(), resolved, id),
-            _ => None,
-        };
-        let anchors = self
-            .gesture
-            .as_ref()
-            .map(|g| g.anchors.clone())
-            .unwrap_or_default();
-        let marquee = self.gesture.as_ref().and_then(|g| g.marquee.clone());
-        let (mode, nodes) = self
-            .shape_overlay(resolved)
-            .unwrap_or((crate::protocol::OverlayMode::Selected, Vec::new()));
-        let layout = self.layout_overlay(resolved);
-        let text_cursor = self.text_cursor();
-        let ghost = self.gesture.as_ref().and_then(|g| g.ghost.clone());
-        let grid = self.dry_run_grid();
-        let hover = self.node_hover_overlay(resolved);
-        let relations =
-            crate::binding_overlay::bindings(self.displayed_scene(), resolved, &self.selection);
-        let moving = self.gesture.as_ref().is_some_and(|g| g.moves());
-        let placeholders = crate::layout_overlay::placeholders(self.displayed_scene(), resolved);
-        let resize = self.resize_overlay(resolved);
-        (arrow.is_some()
-            || resize.is_some()
-            || !relations.is_empty()
-            || hover.is_some()
-            || !anchors.is_empty()
-            || !nodes.is_empty()
-            || marquee.is_some()
-            || layout.is_some()
-            || text_cursor.is_some()
-            || ghost.is_some()
-            || grid.is_some()
-            || !placeholders.is_empty())
-        .then_some(crate::protocol::Overlay {
-            mode,
-            arrow,
-            anchors,
-            nodes,
-            marquee,
-            layout,
-            text_cursor,
-            ghost,
-            grid,
-            hover,
-            relations,
-            moving,
-            placeholders,
-            resize,
-        })
-    }
-
-    /// The next frame to render, if one is wanted and none is in flight. Only
-    /// the region that changed since the previous frame is rendered.
-    pub fn next_render(&mut self) -> Option<RenderJob> {
-        if self.in_flight.is_some() || !self.needs_frame {
-            return None;
-        }
-        let target_width = self.viewport.as_ref()?.device_width;
-        self.needs_frame = false;
-        self.next_seq = self.next_seq.wrapping_add(1);
-        let seq = self.next_seq;
-        self.in_flight = Some(seq);
-
-        let settings = self.document.settings().clone();
-        let resolved = self.resolved();
-        self.report_diagnostics(&resolved);
-        let (frame_width, frame_height) = frame_size(&settings, target_width);
-        let scale = f64::from(target_width) / f64::from(settings.resolution.0);
-        let regions = match &self.last_frame {
-            Some(last) if last.scene == self.current_scene && last.device_width == target_width => {
-                Some(changed_regions(
-                    &resolved,
-                    &last.resolved,
-                    scale,
-                    frame_width,
-                    frame_height,
-                ))
-            }
-            _ => None,
-        };
-
-        let bounds = self
-            .selection
-            .iter()
-            .filter(|id| resolved.get(id).is_some_and(|e| e.alive))
-            .filter_map(|id| {
-                crate::layout_overlay::placeholder_box(self.displayed_scene(), &resolved, id)
-                    .or_else(|| resolved.bounds_of(id))
-                    .map(|b| ElementBounds {
-                        id: id.to_string(),
-                        x: b.x,
-                        y: b.y,
-                        w: b.w,
-                        h: b.h,
-                    })
-            })
-            .collect();
-        let overlay = self.overlay(&resolved).map(Box::new);
-        self.publish_properties_with(&resolved);
-        self.send(ServerMessage::Geometry {
-            seq,
-            frame_width,
-            frame_height,
-            bounds,
-            segment: self.timeline.index() as u32,
-            ms: self.timeline.ms(),
-            playing: self.timeline.is_playing(),
-            preparing: self.preparing(),
-            overlay,
-        });
-        self.last_frame = Some(LastFrame {
-            scene: self.current_scene.clone(),
-            device_width: target_width,
-            resolved: resolved.clone(),
-        });
-        Some(RenderJob {
-            context: self.context.clone(),
-            seq,
-            resolved,
-            settings,
-            target_width,
-            regions,
-        })
-    }
-
-    /// Forgets the last frame after a change that can alter every pixel.
-    pub(crate) fn force_full_frame(&mut self) {
-        self.last_frame = None;
-        self.needs_frame = true;
-    }
-
-    // ---- editing --------------------------------------------------------
-
     /// Applies an edit as one undo step and publishes the result.
     pub(crate) fn commit(&mut self, ops: Vec<Op>) -> Result<(), OpError> {
         self.commit_forced(ops, false)
@@ -1144,7 +705,7 @@ impl Session {
         self.refresh_components(&mut ops, &mut allocator, force)?;
         let transaction = Transaction::new(ops);
         self.history
-            .commit(&mut self.document, transaction.clone())?;
+            .commit(Arc::make_mut(&mut self.document), transaction.clone())?;
         self.id_allocator = allocator;
         self.after_change(&transaction);
         Ok(())
@@ -1153,6 +714,7 @@ impl Session {
     /// The functions expressions may call. The editor sets them from its console backend.
     pub fn set_calls(&mut self, calls: Arc<dyn ff2_core::Calls + Send + Sync>) {
         self.calls = calls;
+        self.eval_cache.invalidate();
     }
 
     /// The generators of programmable components. The editor sets them from its console backend.
@@ -1172,7 +734,14 @@ impl Session {
     /// The current scene as it is evaluated and shown, for tests outside this crate.
     #[doc(hidden)]
     pub fn resolved_for_tests(&self) -> ResolvedScene {
-        self.resolved()
+        (*self.resolved()).clone()
+    }
+
+    /// The scene as it is shown (a drag's preview, or the document's), for tests outside this
+    /// crate.
+    #[doc(hidden)]
+    pub fn displayed_scene_for_tests(&self) -> Scene {
+        self.displayed_scene().clone()
     }
 
     /// Notices that generators changed, as the editor does between events, for tests outside
@@ -1187,205 +756,6 @@ impl Session {
     pub fn commit_for_tests(&mut self, ops: Vec<Op>) -> Result<(), OpError> {
         self.commit(ops)
     }
-
-    pub(crate) fn after_change(&mut self, transaction: &Transaction) {
-        // A popover's preview shows the document as it was.
-        self.dry.preview = None;
-        self.dry.grid = None;
-        self.autosave.mark(transaction);
-        self.diagnostics_dirty = true;
-        if !self.baking.failures.is_empty() {
-            self.baking.failures.clear();
-            self.publish_problems();
-        }
-        self.thumbnails_changed();
-        self.settle_current_scene();
-        self.publish_state();
-        self.request_frame();
-        self.present.document_changed(&self.document);
-        if transaction
-            .ops
-            .iter()
-            .any(|op| matches!(op, Op::SetProjectSettings { .. }))
-        {
-            self.refresh_context();
-            self.force_full_frame();
-            self.present.force_full();
-        }
-    }
-
-    /// Keeps the current scene valid and the selection free of missing elements.
-    fn settle_current_scene(&mut self) {
-        match self
-            .document
-            .scenes()
-            .iter()
-            .position(|s| s.id() == &self.current_scene)
-        {
-            Some(index) => self.current_index = index,
-            None => {
-                let index = self.current_index.min(self.document.scenes().len() - 1);
-                self.current_scene = self.document.scenes()[index].id().clone();
-                self.current_index = index;
-                self.selection.clear();
-            }
-        }
-        let scene = self
-            .document
-            .scene(&self.current_scene)
-            .expect("the current scene exists");
-        self.selection.retain(|id| scene.element(id).is_some());
-        self.timeline.settle(scene);
-    }
-
-    pub(crate) fn switch_scene(&mut self, id: SceneId) {
-        if id != self.current_scene {
-            self.current_scene = id;
-            self.selection.clear();
-            self.dry = Default::default();
-            let scene = self
-                .document
-                .scene(&self.current_scene)
-                .expect("the scene being opened exists");
-            self.timeline = Timeline::at_start(scene);
-            self.next_tick = None;
-            self.thumbnails_reset();
-            self.settle_current_scene();
-            let opened = self.current_scene.clone();
-            self.update_components_of(&opened);
-        }
-    }
-
-    /// Switches to a scene the transaction affected, unless the current one was.
-    fn follow(&mut self, transaction: &Transaction) {
-        let scenes = transaction.scenes();
-        if scenes.is_empty() || scenes.contains(&self.current_scene) {
-            return;
-        }
-        if let Some(id) = scenes.iter().find(|id| self.document.scene(id).is_some()) {
-            self.switch_scene(id.clone());
-        }
-    }
-
-    pub(crate) fn undo(&mut self) {
-        self.cancel_gesture();
-        self.cancel_editor();
-        match self.history.undo(&mut self.document) {
-            Ok(Some(transaction)) => {
-                self.follow(&transaction);
-                self.after_change(&transaction);
-            }
-            Ok(None) => {}
-            Err(error) => self.refuse("undo", error),
-        }
-    }
-
-    pub(crate) fn redo(&mut self) {
-        self.cancel_gesture();
-        self.cancel_editor();
-        match self.history.redo(&mut self.document) {
-            Ok(Some(transaction)) => {
-                self.follow(&transaction);
-                self.after_change(&transaction);
-            }
-            Ok(None) => {}
-            Err(error) => self.refuse("redo", error),
-        }
-    }
-
-    pub(crate) fn delete_selection(&mut self) {
-        self.commit_editor();
-        if self.selection.is_empty() {
-            return;
-        }
-        let text = format!("{}.delete()", echo::target(&self.selection));
-        let scene = self
-            .document
-            .scene(&self.current_scene)
-            .expect("the current scene exists");
-        // Deleting a group already deletes what is inside it.
-        let removed: Vec<ElementId> = self
-            .selection
-            .iter()
-            .filter(|id| {
-                !self
-                    .selection
-                    .iter()
-                    .any(|other| other != *id && scene.is_within(id, other))
-            })
-            .cloned()
-            .collect();
-        // What reads a deleted element keeps its fallback value and a diagnostic.
-        let _ = scene;
-        let mut ops: Vec<Op> = Vec::new();
-        ops.extend(removed.into_iter().map(|id| Op::RemoveElement {
-            scene: self.current_scene.clone(),
-            id,
-        }));
-        match self.commit(ops) {
-            Ok(()) => self.echo(text),
-            Err(error) => self.refuse("delete_selection", error),
-        }
-    }
-
-    pub(crate) fn select(&mut self, ids: &[String]) {
-        self.commit_editor();
-        let scene = self
-            .document
-            .scene(&self.current_scene)
-            .expect("the current scene exists");
-        self.selection = ids
-            .iter()
-            .filter_map(|text| ElementId::parse(text).ok())
-            .filter(|id| scene.element(id).is_some())
-            .collect();
-        self.publish_state();
-        self.request_frame();
-    }
-
-    pub(crate) fn rename_element(&mut self, id: &str, name: Option<String>) {
-        let Ok(id) = ElementId::parse(id) else {
-            return self.refuse("rename_element", "unknown element");
-        };
-        // An empty name goes back to the automatic one, the ID's text.
-        let name = name
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| id.to_string());
-        if !is_available_for_new_name(&name) {
-            return self.refuse("rename_element", OpError::InvalidName(name));
-        }
-        let text = echo::rename_element(&id, Some(&name));
-        let ops = match self.document.scene(&self.current_scene).map(|scene| {
-            ff2_core::expr::edit::rename_ops(
-                scene,
-                &ff2_core::expr::edit::RenameTarget::Element(id.clone()),
-                &name,
-            )
-        }) {
-            Some(Ok(ops)) => ops,
-            Some(Err(error)) => return self.refuse("rename_element", error),
-            None => return self.refuse("rename_element", "unknown scene"),
-        };
-        match self.commit(ops) {
-            Ok(()) => self.echo(text),
-            Err(error) => self.refuse("rename_element", error),
-        }
-    }
-
-    /// The ID the next element of this kind would get in the current scene.
-    pub(crate) fn peek_element_id(&self, prefix: &str) -> ElementId {
-        let scene = self
-            .document
-            .scene(&self.current_scene)
-            .expect("the current scene exists");
-        self.id_allocator.peek(scene, prefix)
-    }
-
-    pub(crate) fn remember_element_id(&mut self, id: &ElementId) {
-        self.id_allocator.remember(&self.current_scene, id);
-    }
-
-    // ---- saving ---------------------------------------------------------
 
     pub fn save_deadline(&self) -> Option<Instant> {
         self.autosave.deadline()
@@ -1542,11 +912,12 @@ impl Session {
         self.cancel_editor();
         self.diagnostics_dirty = true;
         self.thumbnails_changed();
-        match self
-            .history
-            .commit(&mut self.document, reload.transaction.clone())
-        {
+        match self.history.commit(
+            Arc::make_mut(&mut self.document),
+            reload.transaction.clone(),
+        ) {
             Ok(()) => {
+                self.eval_cache.invalidate();
                 self.settle_current_scene();
                 self.refresh_context();
                 self.publish_state();
@@ -1643,7 +1014,7 @@ impl Session {
                 {
                     rows.push(TrackRow {
                         element: element.id().to_string(),
-                        label: element.name().to_string(),
+                        label: element.label().to_string(),
                         property: property.name().to_string(),
                         parent: parent.map(ToString::to_string),
                         depth,
@@ -1670,7 +1041,7 @@ impl Session {
                 if !keys.is_empty() || (selected && !self.selection.is_empty()) {
                     rows.push(TrackRow {
                         element: element.id().to_string(),
-                        label: element.name().to_string(),
+                        label: element.label().to_string(),
                         property: format!("vars.{name}"),
                         parent: parent.map(ToString::to_string),
                         depth,
@@ -1696,303 +1067,4 @@ impl Session {
     }
 
     // ---- present window (feature 013) ---------------------------------
-
-    pub fn present_connected(&mut self) {
-        self.present.connected();
-    }
-
-    pub fn present_disconnected(&mut self) {
-        self.present.disconnected();
-    }
-
-    pub fn handle_present(&mut self, message: crate::present_protocol::PresentClientMessage) {
-        self.present.handle(&self.document, message, Instant::now());
-    }
-
-    pub fn present_deadline(&self) -> Option<Instant> {
-        self.present.deadline()
-    }
-
-    pub fn present_tick(&mut self, now: Instant) {
-        self.present.tick(&self.document, now);
-    }
-
-    pub fn take_present_outbound(&mut self) -> Vec<crate::present_protocol::PresentServerMessage> {
-        self.present.take_outbound(&self.document)
-    }
-
-    pub fn next_present_render(&mut self) -> Option<RenderJob> {
-        let context = self.context.clone();
-        let baking = &self.baking;
-        self.present
-            .next_render(&self.document, &context, &|id| baking.playing(id))
-    }
-
-    /// The present window's state, for tests.
-    pub fn present(&self) -> &crate::present::PresentSession {
-        &self.present
-    }
-
-    /// The present window's state, for tests that drive its clock.
-    pub fn present_mut(&mut self) -> (&mut crate::present::PresentSession, &Document) {
-        (&mut self.present, &self.document)
-    }
-
-    pub fn timeline_deadline(&self) -> Option<Instant> {
-        match (self.next_tick, self.thumbnail_deadline()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
-    }
-
-    pub fn timeline_tick(&mut self, now: Instant) {
-        if !self.timeline.is_playing() {
-            self.next_tick = None;
-            return;
-        }
-        let scene = self.current().clone();
-        match self.timeline.tick(&scene, now) {
-            Tick::Idle => self.next_tick = None,
-            Tick::Moved => {
-                // On a fixed grid, so that timer delays do not add up.
-                let planned = self.next_tick.unwrap_or(now) + TICK;
-                self.next_tick = Some(planned.max(now));
-                self.request_frame();
-            }
-            Tick::Finished => self.playback_ended(),
-        }
-    }
-
-    /// Clears the small differences partial frames can leave on rotated edges.
-    fn playback_ended(&mut self) {
-        self.next_tick = None;
-        self.force_full_frame();
-        self.publish_state();
-        self.apply_pending_images();
-    }
-
-    pub(crate) fn stop_playback(&mut self) {
-        if self.timeline.is_playing() {
-            self.timeline.stop();
-            self.playback_ended();
-        }
-    }
-
-    fn playback_command(&mut self, command: fn(&mut Timeline, &Scene, Instant)) {
-        self.cancel_gesture();
-        self.commit_editor();
-        // A scene whose bindings call Python functions is baked first, so playback runs none.
-        if !self.timeline.is_playing() {
-            let scene = self.current_scene.clone();
-            if !self.bake_before(crate::baking::Intent::Playback(command), &[scene]) {
-                return;
-            }
-        }
-        self.playback_now(command);
-    }
-
-    pub(crate) fn start_present(&mut self, from: crate::present_protocol::PresentStart) {
-        let segment = self.timeline.index();
-        self.present
-            .start(&self.document, from, &self.current_scene, segment);
-    }
-
-    pub(crate) fn playback_now(&mut self, command: fn(&mut Timeline, &Scene, Instant)) {
-        let scene = self.current().clone();
-        let now = Instant::now();
-        let before = self.timeline.index();
-        command(&mut self.timeline, &scene, now);
-        if self.timeline.is_playing() {
-            self.next_tick = Some(now + TICK);
-        } else {
-            self.next_tick = None;
-            self.force_full_frame();
-        }
-        if self.timeline.index() != before {
-            self.publish_state();
-        }
-        self.request_frame();
-    }
-
-    pub(crate) fn move_playhead_within_segment(&mut self, ms: u32) {
-        let scene = self.current().clone();
-        self.timeline
-            .seek(&scene, self.timeline.index(), f64::from(ms));
-        self.request_frame();
-    }
-
-    fn moved_playhead(&mut self, previous_segment: usize) {
-        if self.timeline.index() != previous_segment {
-            self.publish_state();
-        }
-        self.request_frame();
-    }
-
-    fn seek(&mut self, segment: &str, ms: f64) {
-        let scene = self.current().clone();
-        let Some(index) = SegmentId::parse(segment)
-            .ok()
-            .and_then(|id| scene.segment_index(&id))
-        else {
-            return self.refuse("seek", "unknown segment");
-        };
-        let before = self.timeline.index();
-        self.timeline.seek(&scene, index, ms);
-        self.moved_playhead(before);
-    }
-
-    fn go_segment(&mut self, index: usize) {
-        let scene = self.current().clone();
-        let before = self.timeline.index();
-        self.timeline.seek(&scene, index, f64::MAX);
-        self.moved_playhead(before);
-    }
-
-    fn step_frames(&mut self, count: i32) {
-        let scene = self.current().clone();
-        let before = self.timeline.index();
-        self.timeline.step_frames(&scene, count);
-        self.moved_playhead(before);
-    }
-
-    fn go_edge(&mut self, end: bool) {
-        let scene = self.current().clone();
-        let before = self.timeline.index();
-        self.timeline
-            .seek(&scene, before, if end { f64::MAX } else { 0.0 });
-        self.moved_playhead(before);
-    }
-
-    fn go_key(&mut self, forward: bool) {
-        let scene = self.current().clone();
-        let ids = (!self.selection.is_empty()).then(|| self.selection.clone());
-        let index = self.timeline.index();
-        let times = key_times(&scene, ids.as_deref(), index);
-        let ms = self.timeline.ms();
-        let target = if forward {
-            times.iter().copied().find(|t| f64::from(*t) > ms)
-        } else {
-            times.iter().rev().copied().find(|t| f64::from(*t) < ms)
-        };
-        if let Some(target) = target {
-            self.timeline.seek(&scene, index, f64::from(target));
-            self.request_frame();
-        }
-    }
-
-    fn set_record(&mut self, on: bool) {
-        self.timeline.record = on;
-        self.publish_state();
-    }
-
-    fn add_cue(&mut self) {
-        self.commit_editor();
-        let scene = self.current().clone();
-        let colors = self.document.settings().colors.clone();
-        match add_cue(
-            &scene,
-            &colors,
-            self.timeline.index(),
-            self.timeline.ms(),
-            None,
-        ) {
-            Ok(edit) => match self.commit(edit.ops) {
-                Ok(()) => {
-                    self.echo("cue()".to_string());
-                    if let Some(new) = edit.moved_to {
-                        let scene = self.current().clone();
-                        let index = scene.segment_index(&new).unwrap_or(0);
-                        self.timeline.seek(&scene, index, 0.0);
-                        self.publish_state();
-                        self.request_frame();
-                    }
-                }
-                Err(error) => self.refuse("add_cue", error),
-            },
-            Err(error) => self.refuse("add_cue", error),
-        }
-    }
-
-    fn segment_position(&self, segment: &str) -> Option<usize> {
-        SegmentId::parse(segment)
-            .ok()
-            .and_then(|id| self.current().segment_index(&id))
-    }
-
-    fn rename_cue(&mut self, segment: &str, name: Option<String>) {
-        let Some(index) = self.segment_position(segment) else {
-            return self.refuse("rename_cue", "unknown segment");
-        };
-        let name = name.filter(|n| !n.is_empty());
-        let op = Op::RenameCue {
-            scene: self.current_scene.clone(),
-            id: self.current().segments()[index].id().clone(),
-            name: name.clone(),
-        };
-        match self.commit(vec![op]) {
-            Ok(()) => self.echo(echo::rename_cue(index, name.as_deref())),
-            Err(error) => self.refuse("rename_cue", error),
-        }
-    }
-
-    fn delete_cue(&mut self, segment: &str) {
-        let Some(index) = self.segment_position(segment) else {
-            return self.refuse("delete_cue", "unknown segment");
-        };
-        let scene = self.current().clone();
-        let result = delete_cue(&scene, index).and_then(|ops| self.commit(ops));
-        match result {
-            Ok(()) => self.echo(echo::delete_cue(index)),
-            Err(error) => self.refuse("delete_cue", error),
-        }
-    }
-
-    fn set_lifetime(&mut self, id: &str, from: Option<u32>, to: Option<u32>) {
-        let Ok(id) = ElementId::parse(id) else {
-            return self.refuse("set_lifetime", "unknown element");
-        };
-        let scene = self.current();
-        let Some(element) = scene.element(&id) else {
-            return self.refuse("set_lifetime", "unknown element");
-        };
-        let segment = |index: Option<u32>| {
-            index.and_then(|i| scene.segments().get(i as usize).map(|s| s.id().clone()))
-        };
-        let lifetime = Lifetime {
-            from: segment(from),
-            to: segment(to),
-        };
-        let text = echo::lifetime(&id, element.lifetime(), &lifetime, from, to);
-        let op = Op::SetLifetime {
-            scene: self.current_scene.clone(),
-            id,
-            lifetime,
-        };
-        match self.commit(vec![op]) {
-            Ok(()) => self.echo(text),
-            Err(error) => self.refuse("set_lifetime", error),
-        }
-    }
-
-    fn born_here(&mut self, fade: bool) {
-        if self.selection.is_empty() {
-            return;
-        }
-        self.commit_editor();
-        let fade_ms = fade.then_some(DEFAULT_FADE_MS);
-        let scene = self.current().clone();
-        let text = echo::born_here(&self.selection, fade);
-        let result = born_here(
-            &scene,
-            &self.selection,
-            self.timeline.index(),
-            fade_ms,
-            &self.document.settings().defaults,
-        )
-        .and_then(|ops| self.commit(ops));
-        match result {
-            Ok(()) => self.echo(text),
-            Err(error) => self.refuse("born_here", error),
-        }
-    }
 }

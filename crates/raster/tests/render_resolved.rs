@@ -522,7 +522,7 @@ mod paths_and_arrows {
         )
         .with_expr(
             PropKey::End,
-            Expr::parse("rect1.edge_toward((200, 200), 8)", PropKey::End)
+            Expr::parse("ids.rect1.edge_toward((200, 200), 8)", PropKey::End)
                 .unwrap()
                 .with_fallback(ff2_core::Value::Point(px(1300), px(475))),
         );
@@ -1038,5 +1038,70 @@ fn the_theme_bold_and_italic_apply_on_top_of_the_code_style() {
     assert!(
         spans.iter().any(|(_, _, weight, _)| *weight == 300.0),
         "{spans:?}"
+    );
+}
+
+/// Feature 024 (SC-009): every kind with a size keys its width; halfway between keys at 100 and
+/// 200 pixels it is drawn 150 wide, also inside a row.
+#[test]
+fn keyed_size() {
+    use ff2_core::{Component, Direction, Ease, Key, Property, SegmentId, Value};
+    let root =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/content");
+    let context = test_context();
+    context.set_project_root(root);
+    let settings = text_settings();
+    let key = |at: u32, w: f64| Key {
+        seg: SegmentId::new(1),
+        at,
+        v: Value::Number(Ratio::from_f64(w).unwrap()),
+        ease: Ease::Linear,
+    };
+    let keyed =
+        |element: Element| element.with_track(Property::W, vec![key(0, 100.0), key(1000, 200.0)]);
+    let fill = Color::from_rgba8(150, 138, 224, 255);
+    let component = Element::new(
+        ElementId::new("component", 1),
+        at(80, 560),
+        ElementKind::Component(Component::new("stack", px(100), px(100))),
+    )
+    .with_children(vec![rect(10, 0, 0, 100, 100, false, 0)]);
+    let row = Element::new(
+        ElementId::new("group", 2),
+        at(560, 560),
+        ElementKind::Group(Group::default().with_direction(Some(Direction::Row))),
+    )
+    .with_children(vec![
+        keyed(rect(11, 0, 0, 100, 80, false, 0)),
+        rect(12, 0, 0, 80, 80, true, 0),
+    ]);
+    let scene = scene_of(vec![
+        keyed(rect(1, 80, 80, 100, 100, true, 8)),
+        keyed(Element::new(
+            ElementId::new("ellipse", 1),
+            at(400, 80),
+            ElementKind::Ellipse(Ellipse::new((px(100), px(100)), fill, None)),
+        )),
+        keyed(image(1, 720, 80, "gradient.png", 100, 75, true)),
+        keyed(
+            Element::new(
+                ElementId::new("group", 1),
+                at(1040, 80),
+                ElementKind::Group(Group::default().with_size(Some(px(100)), Some(px(100)))),
+            )
+            .with_children(vec![rect(13, 0, 0, 60, 60, false, 0)]),
+        ),
+        keyed(component),
+        row,
+    ]);
+    let resolved = evaluate(&scene, &settings, 0, 500.0, &context);
+    let width = |id: ElementId| resolved.bounds_of(&id).unwrap().w;
+    assert_eq!(width(ElementId::new("rect", 1)), 150.0);
+    assert_eq!(width(ElementId::new("ellipse", 1)), 150.0);
+    assert_eq!(width(ElementId::new("img", 1)), 150.0);
+    assert_eq!(width(ElementId::new("rect", 11)), 150.0);
+    assert_golden(
+        "keyed_size",
+        &render(&context, &resolved, &settings, 960, None),
     );
 }

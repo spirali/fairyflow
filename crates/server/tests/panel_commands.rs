@@ -55,6 +55,7 @@ fn finish(session: &mut Session, status: CommandStatus, ops: Vec<Op>, error: Opt
         allocator: IdAllocator::default(),
         request: CommandRequest::None,
         summary: None,
+        side_effects: Vec::new(),
         copy_history: Vec::new(),
         selection: None,
         playhead: None,
@@ -370,31 +371,40 @@ fn font_warnings(session: &mut Session) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn a_missing_font_typed_in_the_panel_is_not_a_notice() {
+/// Sets the font of `text1` the way the panel does (a panel command, then its result) or the way
+/// the console does (the result alone), and returns the notices about it (FR-018).
+fn notices_after_setting_a_missing_font(from_panel: bool, selected: bool) -> Vec<String> {
     let (_dir, mut s) = setup();
     add_text(&mut s);
-    command(
-        &mut s,
-        &["text1"],
-        set("font", EditValue::Text("Nonexistent Sans".into())),
-    )
-    .unwrap();
-    let op = with_font(&s, "Nonexistent Sans");
-    finish(&mut s, CommandStatus::Ok, vec![op], None);
-    assert!(
-        font_warnings(&mut s).is_empty(),
-        "shown at the field instead (FR-016)"
-    );
+    if selected {
+        s.handle(ClientMessage::Select {
+            ids: vec!["text1".to_string()],
+        });
+    }
+    if from_panel {
+        command(
+            &mut s,
+            &["text1"],
+            set("font", EditValue::Text("Nonexistent Sans".into())),
+        )
+        .unwrap();
+        let op = with_font(&s, "Nonexistent Sans");
+        finish(&mut s, CommandStatus::Ok, vec![op], None);
+    } else {
+        let op = with_font(&s, "Nonexistent Sans");
+        s.commit_for_tests(vec![op]).unwrap();
+    }
+    font_warnings(&mut s)
 }
 
 #[test]
-fn a_missing_font_set_from_the_console_is_a_notice() {
-    let (_dir, mut s) = setup();
-    add_text(&mut s);
-    let op = with_font(&s, "Nonexistent Sans");
-    s.commit_for_tests(vec![op]).unwrap();
-    assert_eq!(font_warnings(&mut s).len(), 1);
+fn a_missing_font_is_the_same_warning_from_the_panel_and_the_console() {
+    // Shown at the font field while the element is selected: no notice, whoever set it.
+    assert!(notices_after_setting_a_missing_font(true, true).is_empty());
+    assert!(notices_after_setting_a_missing_font(false, true).is_empty());
+    // Not selected, nothing shows it at a field: a notice either way.
+    assert_eq!(notices_after_setting_a_missing_font(true, false).len(), 1);
+    assert_eq!(notices_after_setting_a_missing_font(false, false).len(), 1);
 }
 
 #[test]
@@ -578,7 +588,7 @@ fn making_a_size_automatic_sets_none_and_a_rectangle_refuses() {
     finish(&mut s, CommandStatus::Ok, Vec::new(), None);
     assert_eq!(
         command(&mut s, &["rect1"], set("w", EditValue::Null(None))).unwrap_err(),
-        "a rectangle's size cannot be automatic"
+        "w: a rect's size cannot be automatic"
     );
 }
 

@@ -1,19 +1,10 @@
 import { type Page, expect } from "@playwright/test";
 import { test } from "./support/test";
 import { launch, open, pixel, screen, tempProject } from "./support/editor";
+import { log, prompt, run } from "./support/timeline";
 
-const prompt = (page: Page) => page.getByTestId("console-prompt").locator(".cm-content");
-const log = (page: Page) => page.getByTestId("console-log");
 const panel = (page: Page) => page.getByTestId("markup-editor");
 const text = (page: Page) => page.getByTestId("markup-text").locator(".cm-content");
-
-async function run(page: Page, command: string) {
-  await prompt(page).click();
-  await page.keyboard.insertText(command);
-  await page.keyboard.press("Shift+Enter");
-  // A cell clears when it succeeds, and a second run is refused until then.
-  await expect(prompt(page)).not.toContainText(command.split("\n")[0]);
-}
 
 async function start(page: Page, command: string) {
   const editor = await launch(tempProject());

@@ -4,6 +4,7 @@ import { expect } from "@playwright/test";
 import { test } from "./support/test";
 import { open, project200, screen, tempProject } from "./support/editor";
 import { launch, repoRoot } from "./support/launch";
+import { prompt } from "./support/timeline";
 
 test.use({ viewport: { width: 1888, height: 1200 } });
 
@@ -96,8 +97,7 @@ test("dragging on a slide with text, code and an image meets SC-004", { tag: "@t
     'for i in range(10): Image(f"assets/watched{i}.png", x=1760, y=100 + i * 60, w=40)',
     "moving = Rect(x=500, y=800, w=120, h=120)",
   ].join("\n");
-  const prompt = page.getByTestId("console-prompt").locator(".cm-content");
-  await prompt.click();
+  await prompt(page).click();
   await page.keyboard.insertText(command);
   await page.keyboard.press("Shift+Enter");
   await expect(page.getByTestId("console-log")).toContainText("created 64 elements");
@@ -158,14 +158,13 @@ test("dragging a node of a 500-node path stays within the budget (feature 008, S
   test.setTimeout(90_000);
   const editor = await launch(tempProject());
   await open(page, editor);
-  const prompt = page.getByTestId("console-prompt").locator(".cm-content");
-  await prompt.click();
+  await prompt(page).click();
   // A zigzag of 500 nodes across the slide; node 250 sits at (960, 400).
   await page.keyboard.insertText(
     "p = Path([(i * 3.6, 0 if i % 2 else 80) for i in range(500)], x=60, y=400, stroke_width=3)\np.select()",
   );
   await page.keyboard.press("Shift+Enter");
-  await expect(prompt).not.toContainText("Path(");
+  await expect(prompt(page)).not.toContainText("Path(");
   const node = await screen(page, 960, 400);
   await page.mouse.dblclick(node.x, node.y);
   await expect(page.getByTestId("canvas-hint")).toContainText("nodes");

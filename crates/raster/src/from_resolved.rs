@@ -538,3 +538,30 @@ pub fn render(
     });
     RasterRenderer { context }.render_region(&scene, scale, region)
 }
+
+/// Renders several regions of one frame, preparing the scene once for all of them (feature
+/// 024, FR-009). `None` is the whole frame.
+pub fn render_regions(
+    context: &RenderContext,
+    resolved: &ResolvedScene,
+    settings: &Settings,
+    target_width: u32,
+    regions: &[Option<Region>],
+) -> Vec<Pixmap> {
+    let scene = display_scene(context, resolved, settings);
+    let scale = target_width as f32 / settings.resolution.0 as f32;
+    let (width, height) = frame_size(settings, target_width);
+    let renderer = RasterRenderer { context };
+    regions
+        .iter()
+        .map(|region| {
+            let region = region.unwrap_or(Region {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            });
+            renderer.render_region(&scene, scale, region)
+        })
+        .collect()
+}

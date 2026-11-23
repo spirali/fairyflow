@@ -83,6 +83,7 @@ impl Session {
         match outcome {
             Ok(preview) => {
                 if let Some(gesture) = &mut self.key_gesture {
+                    self.eval_cache.preview_changed();
                     gesture.edit = Some(edit);
                     gesture.preview = Some(preview);
                 }

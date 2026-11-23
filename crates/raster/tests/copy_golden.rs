@@ -97,7 +97,7 @@ fn group() -> Element {
                 ElementKind::Text(Text::new(format!("Note {n}"), text_style())),
             ),
             PropKey::Pos,
-            &format!("rect{}.bottom_left + (12, 0)", n - 6),
+            &format!("ids.rect{}.bottom_left + (12, 0)", n - 6),
         ));
     }
     // Two arrows pinned between a text's tag and a box.
@@ -120,12 +120,12 @@ fn group() -> Element {
         let arrow = bound(
             arrow,
             PropKey::Pos,
-            &format!("text{n}.tag(\"t\").bottom_center + (12, 0)"),
+            &format!("ids.text{n}.tag(\"t\").bottom_center + (12, 0)"),
         );
         children.push(bound(
             arrow,
             PropKey::End,
-            &format!("rect{}.bottom_center + (12, 0)", n + 2),
+            &format!("ids.rect{}.bottom_center + (12, 0)", n + 2),
         ));
     }
     // A column of two texts.

@@ -3,6 +3,10 @@ import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
 import { promptControl } from "../console/promptControl";
 import { toSlide } from "./geometry";
+import { createMoveBatcher } from "./moveBatcher";
+
+/** Moves go out once per frame; everything else first sends the pending move (FR-007). */
+const pointer = createMoveBatcher(send);
 
 /** Sends pointer gestures on the slide to the server in slide coordinates. */
 export function usePointerGestures() {
@@ -24,19 +28,19 @@ export function usePointerGestures() {
     // focused, Ctrl+click inserts the element's name; a plain click selects as usual and takes
     // focus out of the prompt (feature 018).
     if (useEditor.getState().pick) {
-      send({ type: "hit_test", ...position(event) });
+      pointer.send({ type: "hit_test", ...position(event) });
       return;
     }
     if (promptControl.focused()) {
       if (event.ctrlKey) {
-        send({ type: "hit_test", ...position(event) });
+        pointer.send({ type: "hit_test", ...position(event) });
         return;
       }
       promptControl.blur();
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     dragging.current = true;
-    send({
+    pointer.send({
       type: "pointer_down",
       ...position(event),
       tool: useEditor.getState().tool,
@@ -52,7 +56,7 @@ export function usePointerGestures() {
     // would grab (feature 012).
     const { tool, nodeEdit } = useEditor.getState();
     if (dragging.current || tool === "pen" || (tool === "node" && nodeEdit))
-      send({
+      pointer.move({
         type: "pointer_move",
         ...position(event),
         snap: event.ctrlKey,
@@ -67,7 +71,7 @@ export function usePointerGestures() {
     dragging.current = false;
     const tool = useEditor.getState().tool;
     if (tool === "text" || tool === "code") useEditor.setState({ markupOpening: true });
-    send({
+    pointer.send({
       type: "pointer_up",
       ...position(event),
       snap: event.ctrlKey,
@@ -80,7 +84,7 @@ export function usePointerGestures() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && dragging.current) {
         dragging.current = false;
-        send({ type: "cancel_gesture" });
+        pointer.send({ type: "cancel_gesture" });
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -94,7 +98,7 @@ export function usePointerGestures() {
   }, []);
 
   const onDoubleClick = useCallback((event: MouseEvent<HTMLElement>) => {
-    if (!promptControl.active()) send({ type: "open_editor_at", ...position(event) });
+    if (!promptControl.active()) pointer.send({ type: "open_editor_at", ...position(event) });
   }, []);
 
   return { onPointerDown, onPointerMove, onPointerUp, onMouseDown, onDoubleClick };

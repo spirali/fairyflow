@@ -16,6 +16,8 @@ pub enum Ty {
     Part,
     /// `scene` or `deck`, which have progress members (feature 022).
     Progress,
+    /// `ids`, whose members are the elements of the scene by ID.
+    Ids,
     /// Not known yet; it is checked when the expression is evaluated.
     Any,
 }
@@ -31,6 +33,7 @@ impl Ty {
             Ty::Element => "element",
             Ty::Part => "part",
             Ty::Progress => "progress",
+            Ty::Ids => "ids",
             Ty::Any => "any",
         }
     }
@@ -169,7 +172,7 @@ impl Checker<'_> {
         match base {
             Ty::Any => Ok(Ty::Any),
             Ty::Point if matches!(name, "x" | "y") && args.is_empty() => Ok(Ty::Number),
-            Ty::Element | Ty::Part => self
+            Ty::Element | Ty::Part | Ty::Ids => self
                 .env
                 .member(base, name, args)
                 .map_or_else(|| fail(span, Problem::Unresolved(name.to_string())), Ok),

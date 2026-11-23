@@ -351,7 +351,7 @@ fn a_caption_follows_the_bottom_of_an_image() {
             ElementKind::Text(Text::new("Caption", golden::text_style())),
         ),
         PropKey::Pos,
-        "img1.bottom_left + (0, 20)",
+        "ids.img1.bottom_left + (0, 20)",
     );
     let scene = Scene::new(
         SceneId::parse("caption").unwrap(),

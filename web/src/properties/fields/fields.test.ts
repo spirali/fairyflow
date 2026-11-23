@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { joinColor, splitColor } from "./ColorField";
 import { boundCommit } from "./BoundField";
-import { displayValue, formatNumber, isColorText, lengthUnit, parseNumber, stepFor, stepped } from "./format";
+import { displayValue, formatNumber, lengthUnit, parseNumber, stepped } from "./format";
 
 describe("number fields", () => {
   it("parse typed numbers and reject anything else", () => {
@@ -12,14 +12,10 @@ describe("number fields", () => {
   });
 
   it("step by 1 px, 1° or 0.01, and Shift makes ten steps", () => {
-    expect(stepFor("w")).toBe(1);
-    expect(stepFor("rotation")).toBe(1);
-    expect(stepFor("opacity")).toBe(0.01);
-    expect(stepFor("scale")).toBe(0.01);
-    expect(stepped(100, "w", 1)).toBe(101);
-    expect(stepped(100, "w", -10)).toBe(90);
-    expect(stepped(0.5, "opacity", 1)).toBe(0.51);
-    expect(stepped(0.5, "opacity", 10)).toBe(0.6);
+    expect(stepped(100, 1, 1)).toBe(101);
+    expect(stepped(100, 1, -10)).toBe(90);
+    expect(stepped(0.5, 0.01, 1)).toBe(0.51);
+    expect(stepped(0.5, 0.01, 10)).toBe(0.6);
   });
 
   it("show two decimals without trailing zeros", () => {
@@ -31,15 +27,6 @@ describe("number fields", () => {
 });
 
 describe("color fields", () => {
-  it("accept the forms the console accepts", () => {
-    expect(isColorText("#ff8800")).toBe(true);
-    expect(isColorText("#ff880080")).toBe(true);
-    expect(isColorText("#f80")).toBe(true);
-    expect(isColorText("red")).toBe(true);
-    expect(isColorText("#ff88")).toBe(false);
-    expect(isColorText("rgb(1,2,3)")).toBe(false);
-  });
-
   it("split and join a color with its opacity", () => {
     expect(splitColor("#ff8800")).toEqual({ hex: "#ff8800", alpha: 1 });
     expect(splitColor("#FF880080").hex).toBe("#ff8800");

@@ -3,6 +3,7 @@
 //! affected component's stored output up to date, so undo restores both together (Principle II).
 //! Nothing here runs when a scene is opened, played or exported.
 
+use crate::generator_worker::{GenerateJob, Generated};
 use crate::session::Session;
 use ff2_core::component::{
     GenerateError, Inputs, Output, ParamArg, RefTarget, Reference, assign_ids, references_in,
@@ -18,6 +19,19 @@ use std::sync::Arc;
 pub struct GenerateEnv {
     pub settings: Settings,
     pub context: Arc<RenderContext>,
+}
+
+/// What a drag shows of the components it changes (feature 024, FR-013): the last output that
+/// succeeded, and the generations still wanted. Cleared when the drag ends.
+#[derive(Default)]
+pub(crate) struct Live {
+    /// The current drag, `0` when none; a result for another drag is ignored.
+    drag: u64,
+    counter: u64,
+    outputs: std::collections::HashMap<ElementId, (Vec<Element>, Vec<ff2_core::Port>)>,
+    /// The latest failure, kept for the drag's end.
+    error: Option<GenerateError>,
+    jobs: Vec<GenerateJob>,
 }
 
 /// The values a component's generator reads, for the base output: constants as they are, and
@@ -122,6 +136,20 @@ fn locked(component: &Component, name: &str) -> OpError {
     ))
 }
 
+/// Whether an op puts a component into its scene.
+fn adds_component(op: &Op) -> bool {
+    fn has_component(element: &Element) -> bool {
+        matches!(element.kind(), ElementKind::Component(_))
+            || element.children().iter().any(has_component)
+    }
+    match op {
+        Op::InsertElement { element, .. } => has_component(element),
+        Op::SetElementKind { kind, .. } => matches!(kind, ElementKind::Component(_)),
+        Op::ReplaceScene { .. } => true,
+        _ => false,
+    }
+}
+
 fn components_of(scene: &Scene) -> Vec<ElementId> {
     let mut found = Vec::new();
     scene.walk(&mut |e| {
@@ -161,6 +189,19 @@ impl Session {
                 scenes.push(scene.clone());
             }
         }
+        // A scene with no components, where the edit adds none, has nothing to regenerate
+        // (feature 024, FR-009c).
+        scenes.retain(|scene_id| {
+            self.document
+                .scene(scene_id)
+                .is_some_and(|scene| !components_of(scene).is_empty())
+                || ops
+                    .iter()
+                    .any(|op| op.scene() == Some(scene_id) && adds_component(op))
+        });
+        if scenes.is_empty() {
+            return Ok(());
+        }
         let env = self.generate_env();
         let mut added = Vec::new();
         for scene_id in scenes {
@@ -199,7 +240,7 @@ impl Session {
                 }
                 if !self.generators.has(&component.generator) {
                     if changed {
-                        return Err(locked(component, element.name()).into());
+                        return Err(locked(component, element.label()).into());
                     }
                     continue;
                 }
@@ -290,15 +331,159 @@ impl Session {
         self.notice(crate::protocol::NoticeLevel::Warning, text, None);
     }
 
-    /// `ops` with the output of the components they change, for a gesture's preview copy. A
-    /// generator that fails leaves the previous output showing: the commit reports the error.
-    pub(crate) fn with_regenerated_components(&self, ops: Vec<Op>) -> Vec<Op> {
-        let mut regenerated = ops.clone();
-        let mut allocator = self.id_allocator.clone();
-        match self.refresh_components(&mut regenerated, &mut allocator, true) {
-            Ok(()) => regenerated,
-            Err(_) => ops,
+    /// Starts a drag's live preview: results of earlier drags no longer count.
+    pub(crate) fn begin_live_drag(&self) {
+        let mut live = self.live.borrow_mut();
+        live.counter += 1;
+        live.drag = live.counter;
+        live.outputs.clear();
+        live.error = None;
+        live.jobs.clear();
+    }
+
+    pub(crate) fn live_drag_active(&self) -> bool {
+        self.live.borrow().drag != 0
+    }
+
+    /// Ends the live preview, and returns the last failure of its generator, if the last
+    /// generation failed. The commit that follows regenerates from the final value itself.
+    pub(crate) fn end_live_drag(&self) -> Option<GenerateError> {
+        let mut live = self.live.borrow_mut();
+        live.drag = 0;
+        live.outputs.clear();
+        live.jobs.clear();
+        live.error.take()
+    }
+
+    /// `ops` with the output the components they change last had from the generator, for a
+    /// gesture's preview copy, without waiting for the generator. When `submit`, the inputs the
+    /// ops give are asked of the generator worker; the answer comes back as `generated`. A
+    /// generator that has not answered, or failed, leaves the previous output showing.
+    pub(crate) fn live_preview_ops(&self, ops: Vec<Op>, submit: bool) -> Vec<Op> {
+        let drag = self.live.borrow().drag;
+        if drag == 0 {
+            return ops;
         }
+        let mut shown = ops.clone();
+        let mut scenes: Vec<SceneId> = Vec::new();
+        for op in &ops {
+            if let Some(scene) = op.scene()
+                && op.is_element_op()
+                && !scenes.contains(scene)
+                && self.document.scene(scene).is_some()
+            {
+                scenes.push(scene.clone());
+            }
+        }
+        let env = || self.generate_env();
+        let mut allocator = self.id_allocator.clone();
+        for scene_id in scenes {
+            let scene_ops: Vec<Op> = ops
+                .iter()
+                .filter(|op| op.scene() == Some(&scene_id) && op.is_element_op())
+                .cloned()
+                .collect();
+            let Ok(after) = self.document.preview_scene(&scene_id, &scene_ops) else {
+                continue;
+            };
+            let before = self.document.scene(&scene_id);
+            for id in components_of(&after) {
+                let Some(element) = after.element(&id) else {
+                    continue;
+                };
+                let ElementKind::Component(component) = element.kind() else {
+                    continue;
+                };
+                let inputs = base_inputs(component);
+                let unchanged =
+                    before
+                        .and_then(|scene| scene.element(&id))
+                        .is_some_and(|e| match e.kind() {
+                            ElementKind::Component(c) => {
+                                base_inputs(c) == inputs && c.generator == component.generator
+                            }
+                            _ => false,
+                        });
+                if unchanged || !self.generators.has(&component.generator) {
+                    continue;
+                }
+                if submit {
+                    let mut live = self.live.borrow_mut();
+                    live.jobs.retain(|job| job.id != id);
+                    live.jobs.push(GenerateJob {
+                        drag,
+                        id: id.clone(),
+                        generator: component.generator.clone(),
+                        inputs,
+                        env: env(),
+                        generators: self.generators.clone(),
+                    });
+                }
+                if let Some((children, ports)) = self.live.borrow().outputs.get(&id).cloned() {
+                    let mut children = children;
+                    assign_ids(&[element.children()], &mut children, &mut allocator, &after);
+                    shown.push(Op::SetComponentOutput {
+                        scene: scene_id.clone(),
+                        id: id.clone(),
+                        children,
+                        ports,
+                        bake: component.bake.clone(),
+                    });
+                }
+            }
+        }
+        shown
+    }
+
+    /// Shows the outputs that just arrived: the previews of the gestures are made again from
+    /// their own ops.
+    fn rebuild_live_previews(&mut self) {
+        let scene_id = self.current_scene.clone();
+        if let Some(gesture) = &self.gesture
+            && gesture.is_resize()
+        {
+            let shown = self.live_preview_ops(gesture.ops().to_vec(), false);
+            let preview = self.document.preview_scene(&scene_id, &shown).ok();
+            if let Some(gesture) = self.gesture.as_mut() {
+                gesture.preview = preview;
+            }
+        }
+        if let Some(gesture) = &self.panel_gesture {
+            let shown = self.live_preview_ops(gesture.ops.clone(), false);
+            let preview = self.document.preview_scene(&scene_id, &shown).ok();
+            if let Some(gesture) = self.panel_gesture.as_mut()
+                && preview.is_some()
+            {
+                gesture.preview = preview;
+            }
+        }
+        self.eval_cache.preview_changed();
+        self.request_frame();
+    }
+
+    /// The generations the last updates asked for, to hand to the worker.
+    pub fn take_generator_jobs(&mut self) -> Vec<GenerateJob> {
+        std::mem::take(&mut self.live.borrow_mut().jobs)
+    }
+
+    /// A generation finished. Its output is what the drag shows from now on; a result for a
+    /// drag that is over is dropped. A failure leaves the last output showing.
+    pub fn generated(&mut self, done: Generated) {
+        {
+            let mut live = self.live.borrow_mut();
+            if live.drag == 0 || live.drag != done.drag {
+                return;
+            }
+            match done.result {
+                Ok(output) => {
+                    live.error = None;
+                    live.outputs
+                        .insert(done.id, (output.children, output.ports));
+                }
+                Err(error) => live.error = Some(error),
+            }
+        }
+        self.rebuild_live_previews();
     }
 
     /// The op that replaces `element`'s stored output with the generator's, if they differ.
@@ -316,13 +501,13 @@ impl Session {
         let mut output: Output = self
             .generators
             .generate(&component.generator, inputs, env)
-            .map_err(|error| failure(element.name(), &error))?;
+            .map_err(|error| failure(element.label(), &error))?;
         assign_ids(&[element.children()], &mut output.children, alloc, scene);
         if !force {
             let broken = broken_references(scene, element, component, &output);
             if !broken.is_empty() {
                 return Err(Refusal::WouldBreak {
-                    component: element.name().to_string(),
+                    component: element.label().to_string(),
                     references: broken,
                 });
             }
@@ -343,7 +528,7 @@ impl Session {
 /// The name paths of every element under `children`, as `a`, `a.b`.
 fn paths(children: &[Element], prefix: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
     for child in children {
-        prefix.push(child.name().to_string());
+        prefix.push(child.label().to_string());
         out.push(prefix.clone());
         paths(child.children(), prefix, out);
         prefix.pop();

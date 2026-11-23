@@ -8,7 +8,6 @@ use crate::ids::{ElementId, SceneId};
 use crate::model::{Document, Element, ElementKind, Param, ParamType, Port, Scene, VarValue};
 use crate::op::OpError;
 use crate::track::Value;
-use std::borrow::Cow;
 use std::collections::HashSet;
 
 pub use bake::ComponentBake;
@@ -121,12 +120,6 @@ impl Generators for NoGenerators {
     }
 }
 
-/// The children of a component at a moment. Until animated output exists this is the stored base
-/// output.
-pub fn materialize(element: &Element) -> Cow<'_, [Element]> {
-    Cow::Borrowed(&element.children)
-}
-
 /// Every name an expression reads as the base of a reference, except call targets.
 fn base_names(ast: &crate::expr::ast::Ast, out: &mut Vec<String>) {
     use crate::expr::ast::Node;
@@ -160,7 +153,9 @@ pub(crate) fn validate_scopes(scene: &Scene) -> Result<(), OpError> {
         let mut inside = HashSet::new();
         for child in e.children() {
             child.walk(&mut |d| {
-                inside.insert(d.name().to_string());
+                if let Some(name) = d.name() {
+                    inside.insert(name.to_string());
+                }
             });
         }
         let outside = |name: &str| {
@@ -173,7 +168,7 @@ pub(crate) fn validate_scopes(scene: &Scene) -> Result<(), OpError> {
                     Some(group) => (group.children(), group.vars()),
                     None => (scene.elements(), scene.vars()),
                 };
-                if vars.contains_key(name) || siblings.iter().any(|c| c.name() == name) {
+                if vars.contains_key(name) || siblings.iter().any(|c| c.name() == Some(name)) {
                     return true;
                 }
                 let Some(group) = parent else {
@@ -218,7 +213,7 @@ pub fn assign_ids(
         out: &mut std::collections::HashMap<Vec<String>, ElementId>,
     ) {
         for element in elements {
-            path.push(element.name().to_string());
+            path.push(element.label().to_string());
             out.entry(path.clone())
                 .or_insert_with(|| element.id().clone());
             collect(element.children(), path, out);
@@ -231,16 +226,18 @@ pub fn assign_ids(
         known: &std::collections::HashMap<Vec<String>, ElementId>,
         alloc: &mut crate::ids::IdAllocator,
         scene: &Scene,
+        renamed: &mut std::collections::HashMap<ElementId, ElementId>,
     ) {
         for element in elements {
-            path.push(element.name().to_string());
+            path.push(element.label().to_string());
             let id = match known.get(path.as_slice()) {
                 Some(id) => id.clone(),
                 None => alloc.peek(scene, element.kind().id_prefix()),
             };
             alloc.remember(scene.id(), &id);
+            renamed.insert(element.id.clone(), id.clone());
             element.id = id;
-            assign(&mut element.children, path, known, alloc, scene);
+            assign(&mut element.children, path, known, alloc, scene, renamed);
             path.pop();
         }
     }
@@ -248,7 +245,19 @@ pub fn assign_ids(
     for output in previous {
         collect(output, &mut Vec::new(), &mut known);
     }
-    assign(children, &mut Vec::new(), &known, alloc, scene);
+    let mut renamed = std::collections::HashMap::new();
+    assign(
+        children,
+        &mut Vec::new(),
+        &known,
+        alloc,
+        scene,
+        &mut renamed,
+    );
+    // `ids.rect1` among the children reads the element that had that ID before.
+    for child in children {
+        crate::copy::remap_ids(child, &renamed);
+    }
 }
 
 /// What a reference into a component names.
@@ -305,7 +314,7 @@ pub fn references_in(home: &Scene, component: &ElementId) -> Vec<Reference> {
                         scene: scene.clone(),
                         owner: owner.map(|e| e.id().clone()),
                         owner_name: owner
-                            .map_or_else(|| "slide".to_string(), |e| e.name().to_string()),
+                            .map_or_else(|| "slide".to_string(), |e| e.label().to_string()),
                         site: site.clone(),
                         text: text.to_string(),
                         target: hit,
@@ -391,7 +400,10 @@ fn reach(
     let mut rest = rest;
     while at.id() != target.id() {
         let (next, tail) = rest.split_first()?;
-        at = at.children().iter().find(|c| c.name() == next)?;
+        at = at
+            .children()
+            .iter()
+            .find(|c| c.name() == Some(next.as_str()))?;
         rest = tail;
     }
     let (next, tail) = rest.split_first()?;
@@ -403,9 +415,13 @@ fn reach(
             let mut level = target
                 .children()
                 .iter()
-                .find(|c| c.name() == next.as_str())?;
+                .find(|c| c.name() == Some(next.as_str()))?;
             for step in tail {
-                match level.children().iter().find(|c| c.name() == step) {
+                match level
+                    .children()
+                    .iter()
+                    .find(|c| c.name() == Some(step.as_str()))
+                {
                     Some(deeper) => {
                         path.push(step.clone());
                         level = deeper;

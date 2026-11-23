@@ -3,6 +3,9 @@
 //!
 //! `cargo run --release -p ff2-bench [-- --out <file.json>] [--dirty]`
 //!
+//! `--slide500 [--compare <before.json>]` runs the editor interactions on a 500-element slide
+//! (feature 024).
+//!
 //! With `--dirty`, each frame after the first re-renders and sends only the
 //! region that changed.
 //!
@@ -16,6 +19,7 @@ mod playback;
 mod present;
 mod reload;
 mod slide;
+mod slide500;
 
 use anyhow::{Context, Result};
 use axum::Router;
@@ -167,7 +171,8 @@ async fn run_socket(mut socket: WebSocket, app: App) {
     }
 }
 
-fn percentile(sorted: &[f64], fraction: f64) -> f64 {
+/// Nearest-rank percentile of sorted values, the one every benchmark reports (feature 024).
+pub(crate) fn percentile(sorted: &[f64], fraction: f64) -> f64 {
     let index = ((sorted.len() as f64 * fraction).ceil() as usize).saturating_sub(1);
     sorted[index.min(sorted.len() - 1)]
 }
@@ -270,6 +275,29 @@ async fn main() -> Result<()> {
     }
     if args.iter().any(|a| a == "--present") {
         let report = present::run(fixtures());
+        println!("{report:#}");
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--out")
+            .and_then(|i| args.get(i + 1))
+        {
+            std::fs::write(path, format!("{report:#}\n"))?;
+        }
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--slide500") {
+        let report = slide500::run(&fixtures());
+        let report = match args
+            .iter()
+            .position(|a| a == "--compare")
+            .and_then(|i| args.get(i + 1))
+        {
+            Some(before) => {
+                let before: Value = serde_json::from_str(&std::fs::read_to_string(before)?)?;
+                json!({ "report": report, "compare": slide500::compare(&before, &report) })
+            }
+            None => report,
+        };
         println!("{report:#}");
         if let Some(path) = args
             .iter()

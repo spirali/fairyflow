@@ -19,6 +19,7 @@ fn result(status: CommandStatus, ops: Vec<Op>) -> CommandResult {
         allocator: IdAllocator::default(),
         request: CommandRequest::None,
         summary: Some("done".to_string()),
+        side_effects: Vec::new(),
         copy_history: Vec::new(),
         selection: None,
         playhead: None,
@@ -318,4 +319,41 @@ fn undo_after_abandon_is_allowed() {
     session.handle(ClientMessage::Undo);
     assert!(element_ids(&session).is_empty());
     let _ = ConsoleStateName::Idle;
+}
+
+fn undo_notices(session: &mut Session) -> usize {
+    session
+        .take_outbound()
+        .iter()
+        .filter(|m| {
+            matches!(
+                m,
+                ServerMessage::Notice {
+                    action: Some(ff2_server::protocol::NoticeAction::Undo),
+                    ..
+                }
+            )
+        })
+        .count()
+}
+
+#[test]
+fn the_undo_notice_is_shown_exactly_when_a_command_dropped_something_unnamed() {
+    let (_dir, mut session) = setup();
+    // A summary that says "removed" (a key, a variable, an element removed by name) is not a
+    // reason by itself: only the structured side effects are (FR-017a).
+    start(&mut session, "rect1.clear_key('x')");
+    let mut removal = result(CommandStatus::Ok, vec![move_op(&session)]);
+    removal.summary = Some("removed key 1 element".to_string());
+    session.console_reply(ConsoleReply::Result(Box::new(removal)));
+    assert_eq!(undo_notices(&mut session), 0);
+
+    start(&mut session, "row.direction = 'row'");
+    let mut dropped = result(CommandStatus::Ok, vec![move_op(&session)]);
+    dropped.side_effects = vec![ff2_core::SideEffect::BindingDropped {
+        element: ElementId::parse("rect1").unwrap(),
+        member: "x".to_string(),
+    }];
+    session.console_reply(ConsoleReply::Result(Box::new(dropped)));
+    assert_eq!(undo_notices(&mut session), 1);
 }

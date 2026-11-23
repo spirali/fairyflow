@@ -177,6 +177,7 @@ class Runtime:
             if self.ctx.request in ("undo", "redo") and doc.op_count() > 0:
                 raise ValueError(f"{self.ctx.request}() cannot be combined with other edits")
             result["summary"] = self.ctx.summary()
+            result["side_effects"] = self.ctx.side_effects
             result["request"] = self.ctx.request
             result["open"] = self.ctx.open_scene
             result["selection"] = self.ctx.finished_selection()

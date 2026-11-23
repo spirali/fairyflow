@@ -284,6 +284,7 @@ impl Session {
 
     /// A bake finished. Runs the Play or Present that waited for it, or says why it cannot.
     pub fn bake_finished(&mut self, done: BakeDone) {
+        self.eval_cache.invalidate();
         let name = self
             .document
             .scene(done.scene.id())
@@ -341,5 +342,6 @@ impl Session {
     /// checked against the scene, so this only frees them).
     pub(crate) fn forget_bakes(&mut self) {
         self.baking.forget();
+        self.eval_cache.invalidate();
     }
 }

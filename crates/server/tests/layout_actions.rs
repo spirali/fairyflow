@@ -42,6 +42,7 @@ pub fn finish(session: &mut Session, status: CommandStatus, ops: Vec<Op>, error:
         allocator: IdAllocator::default(),
         request: CommandRequest::None,
         summary: None,
+        side_effects: Vec::new(),
         copy_history: Vec::new(),
         selection: None,
         playhead: None,
@@ -412,4 +413,63 @@ fn expand_becomes_the_console_command_on_the_selection() {
     finish(&mut s, CommandStatus::Ok, Vec::new(), None);
     let none = command(&mut s, LayoutAction::Expand { ids: Vec::new() }).unwrap_err();
     assert_eq!(none, "Select one or more elements.");
+}
+
+/// What the panel says about each layout action for a selection (feature 024, FR-012).
+fn enabled_for(
+    session: &mut Session,
+    selection: &[&str],
+) -> std::collections::BTreeMap<String, bool> {
+    // An unchanged view is not sent again, so start from another selection.
+    session.handle(ClientMessage::Select {
+        ids: ids(&["rect2"]),
+    });
+    session.take_outbound();
+    session.handle(ClientMessage::Select {
+        ids: ids(selection),
+    });
+    let view = session
+        .take_outbound()
+        .into_iter()
+        .filter_map(|m| match m {
+            ServerMessage::Properties { view } => Some(*view),
+            _ => None,
+        })
+        .last()
+        .expect("a properties message after selecting");
+    view.layout_actions
+        .into_iter()
+        .map(|action| (action.id, action.enabled))
+        .collect()
+}
+
+#[test]
+fn layout_actions_are_enabled_exactly_when_the_core_would_accept_the_edit() {
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    draw(&mut s, 400.0, 100.0);
+    support::layout::run(
+        &mut s,
+        "column1",
+        ff2_core::Direction::Column,
+        10,
+        true,
+        &[None, None],
+    );
+    // Two top-level rectangles: every action works.
+    let top = enabled_for(&mut s, &["rect1", "rect2"]);
+    assert_eq!(top["group"], true);
+    assert_eq!(top["expand"], true);
+    // Children of a column cannot be grouped, but can be wrapped in their slot.
+    let children = enabled_for(&mut s, &["item11", "item12"]);
+    assert_eq!(children["group"], false);
+    assert_eq!(children["wrap_column"], true);
+    // A mixed selection (different parents) cannot be grouped either.
+    let mixed = enabled_for(&mut s, &["rect1", "item11"]);
+    assert_eq!(mixed["group"], false);
+    // Nothing selected: nothing to group, wrap or expand.
+    let none = enabled_for(&mut s, &[]);
+    assert_eq!(none["group"], false);
+    assert_eq!(none["expand"], false);
+    assert_eq!(none["wrap_row"], false);
 }

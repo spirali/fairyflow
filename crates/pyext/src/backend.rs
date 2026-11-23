@@ -253,6 +253,7 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         allocator,
         request: CommandRequest::None,
         summary: None,
+        side_effects: Vec::new(),
         copy_history: Vec::new(),
         selection: None,
         playhead: None,
@@ -261,6 +262,32 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         clipboard: None,
         force: false,
     }
+}
+
+/// The side effects a command reported: dicts with a `kind`, the `element` and the `member`.
+fn side_effects(dict: &Bound<'_, PyDict>) -> PyResult<Vec<ff2_core::SideEffect>> {
+    let Some(list) = dict.get_item("side_effects")?.filter(|v| !v.is_none()) else {
+        return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    for item in list.try_iter()? {
+        let item = item?;
+        let item = item.cast::<PyDict>()?;
+        let field = |name: &str| -> PyResult<String> {
+            item.get_item(name)?
+                .ok_or_else(|| pyo3::exceptions::PyKeyError::new_err(name.to_string()))?
+                .extract()
+        };
+        if field("kind")? == "binding_dropped" {
+            let element = ff2_core::ElementId::parse(&field("element")?)
+                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            found.push(ff2_core::SideEffect::BindingDropped {
+                element,
+                member: field("member")?,
+            });
+        }
+    }
+    Ok(found)
 }
 
 fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
@@ -294,6 +321,7 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
         allocator: IdAllocator::default(),
         request,
         summary: text("summary")?,
+        side_effects: side_effects(dict)?,
         copy_history: Vec::new(),
         selection: match dict.get_item("selection")? {
             Some(value) if !value.is_none() => Some(value.extract()?),

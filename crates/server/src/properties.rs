@@ -3,9 +3,10 @@
 
 use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
-    ChildPlacement, ChildRow, Fade, GroupView, KindCount, LifetimeView, MultiView, PanelTab,
-    PanelView, PositionView, PropertyRow, RelationView, RowOffer, RowPart, RowSource, RowState,
-    RowValue, SegmentRef, SingleView, StripState,
+    ChildPlacement, ChildRow, CrossAxis, Fade, GroupDirection, GroupView, KindCount, LifetimeView,
+    MultiView, PanelTab, PanelView, PlacementMode, PositionMode, PositionView, PropertyRow,
+    RelationView, RowOffer, RowPart, RowSource, RowState, RowValue, SegmentRef, SingleView,
+    SizeModeView, StripState,
 };
 use ff2_core::eval::{Diagnostic, ResolvedKind};
 use ff2_core::model::{ElementKind, Placement};
@@ -27,18 +28,6 @@ pub struct PanelInput<'a> {
     pub colors: &'a [(String, ff2_core::Color)],
     /// The registered functions, to say where a bound function was defined.
     pub calls: &'a dyn ff2_core::Calls,
-}
-
-/// What the tree calls an element: a group with a direction is a row or a column.
-pub fn shown_kind(kind: &ElementKind) -> &'static str {
-    match kind {
-        ElementKind::Group(group) => match group.direction() {
-            Some(Direction::Row) => "row",
-            Some(Direction::Column) => "column",
-            None => "group",
-        },
-        other => other.name(),
-    }
 }
 
 /// Two decimals, as files store values.
@@ -137,6 +126,10 @@ fn row(member: &str, label: &str, section: &str, value: RowValue) -> PropertyRow
         any_bound: false,
         sources: Vec::new(),
         offer: None,
+        bindable: false,
+        automatic: false,
+        step: 1.0,
+        size_mode: None,
     }
 }
 
@@ -223,6 +216,10 @@ fn head_row(member: &str, label: &str, head: ff2_core::Head) -> PropertyRow {
         RowValue::Head {
             style: head.style.name().to_string(),
             size: round2(head.size.to_f64()),
+            options: ff2_core::HeadStyle::ALL
+                .iter()
+                .map(|style| style.name().to_string())
+                .collect(),
         },
     )
 }
@@ -234,6 +231,7 @@ fn style_rows(ctx: &Ctx<'_>, element: &Element, style: &ff2_core::TextStyle) -> 
     font.problem = ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
         Diagnostic::MissingFont {
             element: Some(id),
+            member: Some("font"),
             font: name,
         } if id == element.id() && *name == style.font => Some(d.to_string()),
         _ => None,
@@ -353,9 +351,9 @@ fn group_view(
     px: (f64, f64),
 ) -> GroupView {
     let direction = match group.direction() {
-        Some(Direction::Row) => "row",
-        Some(Direction::Column) => "column",
-        None => "none",
+        Some(Direction::Row) => GroupDirection::Row,
+        Some(Direction::Column) => GroupDirection::Column,
+        None => GroupDirection::None,
     };
     let (fx, fy) = (
         ctx.number(element, Property::AlignX),
@@ -376,9 +374,13 @@ fn group_view(
     );
     align.section = "layout".into();
     let runs = group.direction().is_some();
-    let sourced = |row: PropertyRow| bind_rows(ctx, element, vec![row]).remove(0);
+    let sourced = |row: PropertyRow| {
+        let mut row = bind_rows(ctx, element, vec![row]).remove(0);
+        describe(&mut row, element.kind());
+        row
+    };
     GroupView {
-        direction: direction.to_string(),
+        direction,
         w: sourced(animated(
             length_row("w", group.w(), px.0, true, true),
             w_state,
@@ -410,20 +412,14 @@ fn group_view(
             .iter()
             .map(|child| ChildRow {
                 id: child.id().to_string(),
-                name: Some(child.name().to_string()),
-                kind: shown_kind(child.kind()).to_string(),
+                name: child.name().map(str::to_string),
+                kind: child.kind().shown_name().to_string(),
             })
             .collect(),
     }
 }
 
-/// The alignment an expression amounts to; none until `align_to` writes expressions.
-fn relation_alignment(_element: &Element) -> Option<([f64; 2], String)> {
-    None
-}
-
 fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
-    let aligned = relation_alignment(element);
     let Some(parent) = parent_of(scene, element.id()) else {
         // At the top level the parent is the slide, which always has a size. Arrows are placed
         // by their ends instead.
@@ -432,12 +428,11 @@ fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
         }
         return Some(ChildPlacement {
             parent: "slide".into(),
-            mode: "explicit".into(),
+            mode: PlacementMode::Explicit,
             cross_axis: None,
             cross: None,
-            align_self: aligned.as_ref().map(|(fractions, _)| *fractions),
+            align_self: None,
             parent_sized: true,
-            aligned_to: aligned.map(|(_, to)| to),
         });
     };
     let ElementKind::Group(group) = parent.kind() else {
@@ -458,21 +453,19 @@ fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
             Direction::Column => PropKey::W,
             Direction::Row => PropKey::H,
         };
-        let stretched = element
-            .expr(across)
-            .is_some_and(|expr| expr.text().trim() == "fill");
+        let stretched = element.expr(across).is_some_and(|expr| expr.is_fill());
         let cross_axis = match fraction {
-            _ if stretched => "stretch",
-            None => "group",
-            Some(f) if close(f, 0.0) => "start",
-            Some(f) if close(f, 0.5) => "center",
-            Some(f) if close(f, 1.0) => "end",
-            Some(_) => "custom",
+            _ if stretched => CrossAxis::Stretch,
+            None => CrossAxis::Group,
+            Some(f) if close(f, 0.0) => CrossAxis::Start,
+            Some(f) if close(f, 0.5) => CrossAxis::Center,
+            Some(f) if close(f, 1.0) => CrossAxis::End,
+            Some(_) => CrossAxis::Custom,
         };
         return Some(ChildPlacement {
             parent: parent.id().to_string(),
-            mode: "in_run".into(),
-            cross_axis: Some(cross_axis.into()),
+            mode: PlacementMode::InRun,
+            cross_axis: Some(cross_axis),
             cross: Some(
                 match direction {
                     Direction::Column => "x",
@@ -482,20 +475,20 @@ fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
             ),
             align_self: None,
             parent_sized: sized,
-            aligned_to: None,
         });
     }
     let automatic = matches!(element.placement(), Placement::Auto { .. });
     Some(ChildPlacement {
         parent: parent.id().to_string(),
-        mode: if automatic { "automatic" } else { "explicit" }.into(),
+        mode: if automatic {
+            PlacementMode::Automatic
+        } else {
+            PlacementMode::Explicit
+        },
         cross_axis: None,
         cross: None,
-        align_self: own
-            .map(|(fx, fy)| [round4(fx.to_f64()), round4(fy.to_f64())])
-            .or_else(|| aligned.as_ref().map(|(fractions, _)| *fractions)),
+        align_self: own.map(|(fx, fy)| [round4(fx.to_f64()), round4(fy.to_f64())]),
         parent_sized: sized,
-        aligned_to: aligned.map(|(_, to)| to),
     })
 }
 
@@ -513,22 +506,22 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
     // Position.
     let relation: Option<RelationView> = None;
     let mode = match element.placement() {
-        Placement::Auto { .. } if run.is_none() => "automatic",
-        _ if run.is_some() => "in_run",
-        _ => "absolute",
+        Placement::Auto { .. } if run.is_none() => PositionMode::Automatic,
+        _ if run.is_some() => PositionMode::InRun,
+        _ => PositionMode::Absolute,
     };
     for (member, value, property) in [("x", slide_x, Property::X), ("y", slide_y, Property::Y)] {
         let own = ctx.state(element, &[property]);
         let state = match mode {
-            "automatic" => (RowState::Automatic, 0),
-            "in_run" => (RowState::Static, 0),
-            _ => own,
+            PositionMode::Automatic => (RowState::Automatic, 0),
+            PositionMode::InRun => (RowState::Static, 0),
+            PositionMode::Absolute => own,
         };
         let mut position = animated(number_row(member, member, "position", value), state);
         if let Some((parent, _)) = &run {
             position.editable = false;
             position.hint = Some(format!("placed by {parent}"));
-        } else if mode == "automatic" {
+        } else if mode == PositionMode::Automatic {
             position.hint = Some("automatic".into());
         }
         rows.push(position);
@@ -548,6 +541,10 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
                 "appearance",
                 rect.corner_radius().to_f64(),
             ));
+        }
+        ElementKind::Component(component) => {
+            rows.push(length_row("w", Some(component.w), px.0, false, true));
+            rows.push(length_row("h", Some(component.h), px.1, false, true));
         }
         ElementKind::Ellipse(ellipse) => {
             rows.push(length_row("w", Some(ellipse.w()), px.0, false, true));
@@ -755,7 +752,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
     (
         rows,
         PositionView {
-            mode: mode.to_string(),
+            mode,
             relation,
             end_relation,
         },
@@ -805,38 +802,61 @@ fn tabs_of(kind: &ElementKind) -> Vec<PanelTab> {
 fn with_tabs(mut rows: Vec<PropertyRow>, kind: &ElementKind) -> Vec<PropertyRow> {
     for row in &mut rows {
         row.tab = tab_of(&row.member, kind);
+        describe(row, kind);
     }
     rows
+}
+
+/// What the member table says about a row: whether an expression can drive it, whether it may be
+/// automatic on this kind, how far a step moves it, and how the size is decided.
+fn describe(row: &mut PropertyRow, kind: &ElementKind) {
+    // Rows that hold a pair are named for the pair; the table names the first member.
+    let name = match row.member.as_str() {
+        "scale" => "scale_x",
+        "align" => "align_x",
+        other => other,
+    };
+    let spec = ff2_core::member::by_name(name);
+    row.step = match (spec, row.member.as_str()) {
+        (Some(spec), _) => spec.step,
+        (None, "weight") => 100.0,
+        _ => 1.0,
+    };
+    // Parts are bound through their own rows, and the panel leaves the pivot to the console.
+    row.bindable = spec.is_some_and(|s| s.bindable)
+        && row.parts.is_empty()
+        && row.member != "pivot"
+        && matches!(
+            row.value,
+            RowValue::Number { .. }
+                | RowValue::Length { .. }
+                | RowValue::Color { .. }
+                | RowValue::Pair { .. }
+                | RowValue::Mixed
+        );
+    row.automatic = spec.is_some_and(|s| s.automatic.contains(kind)) && row.parts.is_empty();
+    if matches!(row.member.as_str(), "w" | "h") {
+        row.size_mode = kind.size_mode().map(|mode| match mode {
+            ff2_core::SizeMode::Fixed => SizeModeView::Fixed,
+            ff2_core::SizeMode::Optional => SizeModeView::Optional,
+            ff2_core::SizeMode::FromContent => SizeModeView::FromContent,
+        });
+    }
 }
 
 /// The expression key a row's member is bound through, if the element binds it. `x` and `y` show
 /// the pair's expression when `pos` is bound, `scale` shows either axis's.
 fn bound_key(element: &Element, member: &str) -> Option<ff2_core::PropKey> {
     use ff2_core::PropKey;
-    let candidates: &[PropKey] = match member {
-        "x" | "y" => &[
-            if member == "x" {
-                PropKey::X
-            } else {
-                PropKey::Y
-            },
-            PropKey::Pos,
-        ],
-        "w" => &[PropKey::W],
-        "h" => &[PropKey::H],
-        "rotation" => &[PropKey::Rotation],
-        "opacity" => &[PropKey::Opacity],
-        "fill" => &[PropKey::Fill],
-        "scale" => &[PropKey::ScaleX, PropKey::ScaleY],
-        "pivot" => &[PropKey::Pivot],
-        "end" => &[PropKey::End],
-        "gap" => &[PropKey::Gap],
-        "padding" => &[PropKey::Padding],
-        _ => &[],
+    let key_of = |name: &str| ff2_core::member::by_name(name).and_then(|m| m.key);
+    let candidates: Vec<PropKey> = match member {
+        // `x` and `y` also show the pair's expression when `pos` is bound.
+        "x" | "y" => key_of(member).into_iter().chain([PropKey::Pos]).collect(),
+        "scale" => vec![PropKey::ScaleX, PropKey::ScaleY],
+        _ => key_of(member).into_iter().collect(),
     };
     candidates
-        .iter()
-        .copied()
+        .into_iter()
         .find(|key| element.expr(*key).is_some())
 }
 
@@ -885,48 +905,45 @@ fn source_of(state: RowState, binding: Option<&crate::protocol::BindingView>) ->
 type PartSpec = (
     &'static str,
     &'static str,
-    &'static [Property],
+    Vec<Property>,
     Option<ff2_core::PropKey>,
 );
 
-fn part_specs(member: &str) -> &'static [PartSpec] {
-    use ff2_core::PropKey;
+/// A part of a combined row, with the tracks and expression key of the member `name`.
+fn part_of(part: &'static str, label: &'static str, name: &str) -> PartSpec {
+    let member = ff2_core::member::by_name(name).expect("a part names a member");
+    (
+        part,
+        label,
+        member.property.into_iter().collect(),
+        member.key,
+    )
+}
+
+fn part_specs(member: &str) -> Vec<PartSpec> {
     match member {
-        "stroke" => &[
-            (
-                "stroke_color",
-                "Colour",
-                &[Property::StrokeColor],
-                Some(PropKey::StrokeColor),
-            ),
-            (
-                "stroke_width",
-                "Width",
-                &[Property::StrokeWidth],
-                Some(PropKey::StrokeWidth),
-            ),
+        "stroke" => vec![
+            part_of("stroke_color", "Colour", "stroke_color"),
+            part_of("stroke_width", "Width", "stroke_width"),
         ],
-        "start_head" => &[
-            ("start_head", "Style", &[], None),
-            ("start_head_size", "Size", &[], None),
+        "start_head" => vec![
+            ("start_head", "Style", vec![], None),
+            ("start_head_size", "Size", vec![], None),
         ],
-        "end_head" => &[
-            ("end_head", "Style", &[], None),
-            ("end_head_size", "Size", &[], None),
+        "end_head" => vec![
+            ("end_head", "Style", vec![], None),
+            ("end_head_size", "Size", vec![], None),
         ],
-        "scale" => &[
-            ("scale", "x", &[Property::ScaleX], Some(PropKey::ScaleX)),
-            ("scale", "y", &[Property::ScaleY], Some(PropKey::ScaleY)),
+        "scale" => vec![
+            part_of("scale", "x", "scale_x"),
+            part_of("scale", "y", "scale_y"),
         ],
-        "align" => &[
-            ("align", "x", &[Property::AlignX], Some(PropKey::AlignX)),
-            ("align", "y", &[Property::AlignY], Some(PropKey::AlignY)),
+        "align" => vec![
+            part_of("align", "x", "align_x"),
+            part_of("align", "y", "align_y"),
         ],
-        "end" => &[
-            ("end", "x", &[Property::EndX], Some(PropKey::EndX)),
-            ("end", "y", &[Property::EndY], Some(PropKey::EndY)),
-        ],
-        _ => &[],
+        "end" => vec![part_of("end", "x", "end_x"), part_of("end", "y", "end_y")],
+        _ => vec![],
     }
 }
 
@@ -972,7 +989,7 @@ fn single_source(ctx: &Ctx<'_>, element: &Element, key: ff2_core::PropKey) -> Op
 /// there is one, and gives every row its source (feature 019).
 fn bind_rows(ctx: &Ctx<'_>, element: &Element, mut rows: Vec<PropertyRow>) -> Vec<PropertyRow> {
     for row in &mut rows {
-        row.keyable = crate::panel::KEYABLE.contains(&row.member.as_str());
+        row.keyable = crate::panel::keyable_row(&row.member);
         if let Some(key) = bound_key(element, &row.member)
             && let Some(expr) = element.expr(key)
         {
@@ -1041,8 +1058,8 @@ fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
     };
     SingleView {
         id: element.id().to_string(),
-        name: Some(element.name().to_string()),
-        kind: shown_kind(element.kind()).to_string(),
+        name: element.name().map(str::to_string),
+        kind: element.kind().shown_name().to_string(),
         alive: resolved.is_none_or(|r| r.alive),
         tabs: tabs_of(element.kind()),
         source,
@@ -1121,7 +1138,7 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
     let scene = ctx.scene();
     let mut kinds: Vec<KindCount> = Vec::new();
     for element in elements {
-        let kind = shown_kind(element.kind());
+        let kind = element.kind().shown_name();
         match kinds.iter_mut().find(|k| k.kind == kind) {
             Some(entry) => entry.count += 1,
             None => kinds.push(KindCount {
@@ -1269,6 +1286,7 @@ pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
         locked_by,
         busy: input.busy,
         slide_variables: variable_views(&ctx, None, input.scene.vars()),
+        layout_actions: crate::layout_actions::states(input.scene, input.selection),
     }
 }
 

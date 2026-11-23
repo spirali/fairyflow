@@ -14,8 +14,7 @@ def results(lines):
     return [line["text"] for line in lines if line["kind"] == "result"]
 
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def test_a_selector_moves_exactly_the_matches_and_reports_how_many(console):
@@ -44,7 +43,7 @@ def test_one_undo_reverses_one_command(console):
 def test_sel_moves_only_the_selection(console):
     make_rects(console)
     console.send(type="select", ids=["rect2"])
-    console.wait_for("state")
+    console.wait_for("selection")
     console.ok("sel.move(10, 0)")
     assert console.value("rect1.x") == "100"
     assert console.value("rect2.x") == "910"
@@ -366,3 +365,43 @@ def test_the_project_background_is_written_to_project_toml(console, editor):
     assert console.value("project.background") == "'#ffffffff'"
     wait_saved()
     assert 'background = "#ffffffff"' in (editor.project / "project.toml").read_text()
+
+
+def test_reading_a_big_group_and_editing_many_elements(console):
+    """Feature 024 (FR-009b): attribute reads on a group with many children, and one command that
+    edits many elements, give the right values and stay one undo step."""
+    console.ok("g = Group(*[Rect(x=i, y=0, w=5, h=5) for i in range(1000)], name='big')")
+    assert console.value("big.kind") == "'group'"
+    assert console.value("big.x") == "0"
+    assert console.value("big.rect500.x") == "499"
+    console.ok("for r in big.children: r.fill = 'red'")
+    assert console.value("big.rect1000.fill") == "'#ff0000ff'"
+    console.ok("undo()")
+    assert console.value("big.rect1000.fill") != "'#ff0000ff'"
+
+
+# The names `ff2.console.api` offers, captured before the module became a package (feature 024,
+# FR-024): the split must not take one away or add one.
+PUBLIC_NAMES = [
+    "Bound", "CONTAINERS", "Collection", "ColorValue", "Const", "Constants", "Context", "Element",
+    "Expr", "GROUPS", "HEAD_STYLES", "Keys", "Node", "NodeList", "NodeRef", "Params", "Part",
+    "Playhead", "Point", "PortPoint", "Ports", "Project", "RUNS", "SLIDE", "SceneRef", "Scenes",
+    "Segment", "Segments", "Slide", "Var", "Vars", "bindings", "element_names", "expr", "ff2", "fill",
+    "rel",
+]
+
+
+def test_the_console_api_offers_the_same_public_names_as_before_the_split():
+    import inspect
+
+    import ff2.console.api as api
+
+    names = sorted(
+        name
+        for name, value in vars(api).items()
+        if not name.startswith("_")
+        and not inspect.ismodule(value)
+        and name != "annotations"
+        and getattr(value, "__module__", "") != "collections"
+    )
+    assert names == sorted(PUBLIC_NAMES)

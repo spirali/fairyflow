@@ -1,21 +1,7 @@
 import { type Page, expect } from "@playwright/test";
 import { test } from "./support/test";
 import { drag, launch, open, tempProject } from "./support/editor";
-
-const prompt = (page: Page) => page.getByTestId("console-prompt").locator(".cm-content");
-const log = (page: Page) => page.getByTestId("console-log");
-
-async function run(page: Page, command: string) {
-  await prompt(page).click();
-  await page.keyboard.insertText(command);
-  await page.keyboard.press("Shift+Enter");
-  await expect(prompt(page)).not.toContainText(command.split("\n")[0]);
-}
-
-async function value(page: Page, expression: string) {
-  await run(page, `print(${expression})`);
-  return log(page).locator('[data-kind="output"]').last();
-}
+import { log, run, value } from "./support/timeline";
 
 /** The end handle's centre in slide units. */
 async function endHandle(page: Page) {

@@ -188,6 +188,12 @@ impl Expr {
         &self.fallback
     }
 
+    /// Whether this is the `fill` keyword on its own, which stretches a size to its room (feature
+    /// 024, FR-017). Parentheses and spaces don't matter; `fill + 0` is an ordinary expression.
+    pub fn is_fill(&self) -> bool {
+        matches!(&self.ast.node, Node::Name(name) if name == "fill")
+    }
+
     pub fn ast(&self) -> &Ast {
         &self.ast
     }

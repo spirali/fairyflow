@@ -17,7 +17,7 @@ discarded. The console is unavailable until it ends.";
 /// What a command works from. Everything is a copy.
 #[derive(Clone)]
 pub struct ConsoleInput {
-    pub document: Document,
+    pub document: std::sync::Arc<Document>,
     pub context: std::sync::Arc<ff2_raster::RenderContext>,
     pub allocator: IdAllocator,
     pub current_scene: SceneId,
@@ -89,6 +89,9 @@ pub struct CommandResult {
     pub allocator: IdAllocator,
     pub request: CommandRequest,
     pub summary: Option<String>,
+    /// What the command removed without being asked to; the editor offers Undo when it is not
+    /// empty (feature 024, FR-017a).
+    pub side_effects: Vec<ff2_core::SideEffect>,
     /// Scenes whose history should be copied, as (from, to).
     pub copy_history: Vec<(SceneId, SceneId)>,
     /// What the command selected, if it selected anything.
@@ -615,7 +618,6 @@ impl Session {
         }
         let ok = match result.status {
             CommandStatus::Ok => {
-                let summary = result.summary.clone();
                 let output = result.output.clone();
                 let ops = result.ops.clone();
                 let mut plain = result;
@@ -658,18 +660,6 @@ impl Session {
                     }
                     if let (Some(tool), Some(id)) = (after.tool, self.selection.first().cloned()) {
                         self.tool_finished(&id, tool);
-                    }
-                    // A side effect worth knowing about, such as relations removed when a
-                    // direction is turned on, is shown as a notice with Undo.
-                    if let Some(summary) = summary
-                        && !ops.is_empty()
-                        && summary.contains("removed")
-                    {
-                        self.notice(
-                            crate::protocol::NoticeLevel::Info,
-                            &summary,
-                            Some(crate::protocol::NoticeAction::Undo),
-                        );
                     }
                 } else {
                     self.send(ServerMessage::PropertyError {
@@ -731,7 +721,10 @@ impl Session {
                 return false;
             }
             let transaction = Transaction::new(ops);
-            match self.history.commit(&mut self.document, transaction.clone()) {
+            match self
+                .history
+                .commit(Arc::make_mut(&mut self.document), transaction.clone())
+            {
                 Ok(()) => {
                     self.id_allocator = allocator;
                     self.after_change(&transaction);
@@ -786,6 +779,15 @@ impl Session {
         }
         if let Some(summary) = result.summary {
             self.console_line(ConsoleLineKind::Result, format!("✓ {summary}"));
+        }
+        // Undo is offered exactly when the command removed something it did not name.
+        if !result.side_effects.is_empty() {
+            let text = side_effects_text(&result.side_effects);
+            self.notice(
+                crate::protocol::NoticeLevel::Info,
+                &text,
+                Some(crate::protocol::NoticeAction::Undo),
+            );
         }
         if let Some((text, scene)) = active
             && let Err(error) = history::append(self.files.root(), &scene, &text, seconds_now())
@@ -859,4 +861,17 @@ impl Session {
         }
         self.finish_console_activity();
     }
+}
+
+/// What a command dropped without being asked, for the notice that offers Undo.
+fn side_effects_text(effects: &[ff2_core::SideEffect]) -> String {
+    let elements: std::collections::BTreeSet<String> = effects
+        .iter()
+        .map(|ff2_core::SideEffect::BindingDropped { element, .. }| element.to_string())
+        .collect();
+    let count = elements.len();
+    format!(
+        "Removed the binding of {count} element{}",
+        if count == 1 { "" } else { "s" }
+    )
 }

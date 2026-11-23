@@ -1,0 +1,501 @@
+//! Resolved.
+
+use super::*;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ResolvedKind {
+    Rect {
+        fill: Option<Color>,
+        stroke: Option<ResolvedStroke>,
+        corner_radius: f64,
+    },
+    Ellipse {
+        fill: Option<Color>,
+        stroke: Option<ResolvedStroke>,
+    },
+    Text {
+        text: Text,
+    },
+    Code {
+        code: Code,
+    },
+    Image {
+        path: String,
+        found: bool,
+        stretch: bool,
+    },
+    Group,
+    Path {
+        /// The curve in the element's own coordinates: for a pinned path or one with heads,
+        /// after mapping and trimming for clipped ends and heads.
+        segments: Vec<kurbo::CubicBez>,
+        closed: bool,
+        fill: Option<Color>,
+        stroke: Option<ResolvedStroke>,
+        heads: Vec<crate::path_end::HeadShape>,
+        /// The resolved ends of an open path; `None` when closed.
+        ends: Option<PathEnds>,
+    },
+}
+
+/// The ends of an open path as resolved, in the element's coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PathEnds {
+    /// The start and end points after clipping and gaps, before heads.
+    pub start: (f64, f64),
+    pub end: (f64, f64),
+    /// The aim points the body is mapped between (research R-02).
+    pub chord: ((f64, f64), (f64, f64)),
+    /// Whether the body is mapped between its ends (a pinned path).
+    pub pinned: bool,
+}
+
+impl ResolvedKind {
+    pub fn is_container(&self) -> bool {
+        matches!(self, ResolvedKind::Group)
+    }
+}
+
+/// How an element sits inside its parent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LocalPlacement {
+    pub x: f64,
+    pub y: f64,
+    pub scale_x: f64,
+    pub scale_y: f64,
+    pub rotation: f64,
+    pub pivot_x: f64,
+    pub pivot_y: f64,
+    pub opacity: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedElement {
+    pub id: ElementId,
+    /// Index in `ResolvedScene::elements`. Parents come before their children.
+    pub parent: Option<usize>,
+    /// The top-level element containing this one, or the element itself.
+    pub outermost: ElementId,
+    pub local: LocalPlacement,
+    /// The element's bounds in its own coordinates.
+    pub local_bounds: Bounds,
+    /// Maps the element's own coordinates to the slide.
+    pub transform: Affine,
+    /// The axis-aligned box around the element on the slide.
+    pub bounds: Bounds,
+    /// Everything this element can paint, on the slide.
+    pub painted: Bounds,
+    /// This element's opacity multiplied by that of its ancestors.
+    pub opacity: f64,
+    /// False outside the element's lifetime. It is still placed, but not drawn.
+    pub alive: bool,
+    pub kind: ResolvedKind,
+}
+
+/// A scene with everything resolved, in painting order (later on top).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ResolvedScene {
+    pub elements: Vec<ResolvedElement>,
+    pub diagnostics: Vec<Diagnostic>,
+    /// The segment position and milliseconds this was evaluated at.
+    pub at: (usize, f64),
+    /// Tags and line boxes on the slide are computed from these.
+    pub text_metrics: HashMap<ElementId, Arc<TextMetrics>>,
+    /// The scene's own background, or `None` for the project's.
+    pub background: Option<Color>,
+    /// Every variable's value at this moment, by owner (`None` for the slide) and name.
+    pub variables: Vec<(Option<ElementId>, String, crate::Value)>,
+    /// Where each element is in `elements`, so looking one up doesn't scan (feature 024).
+    pub(super) index: HashMap<ElementId, usize>,
+    /// How many elements there were when `index` was built.
+    pub(super) indexed: usize,
+}
+
+pub(super) fn point_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length_squared = dx * dx + dy * dy;
+    let t = if length_squared == 0.0 {
+        0.0
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length_squared).clamp(0.0, 1.0)
+    };
+    ((p.0 - a.0 - t * dx).powi(2) + (p.1 - a.1 - t * dy).powi(2)).sqrt()
+}
+
+impl ResolvedElement {
+    /// The position `x` and `y` report: a pinned path's origin, which is its start, otherwise
+    /// the top left. Lines and arrows have always reported their start.
+    pub fn slide_position(&self) -> (f64, f64) {
+        match &self.kind {
+            ResolvedKind::Path {
+                ends: Some(ends), ..
+            } if ends.pinned || ends.chord.0 == (0.0, 0.0) => self.transform.apply(0.0, 0.0),
+            _ => (self.bounds.x, self.bounds.y),
+        }
+    }
+
+    pub(super) fn hit<M: Measurer + ?Sized>(&self, x: f64, y: f64, measurer: &M) -> bool {
+        let Some((lx, ly)) = self.transform.inverse().map(|i| i.apply(x, y)) else {
+            return false;
+        };
+        let local = kurbo::Point::new(lx, ly);
+        if let ResolvedKind::Path {
+            segments,
+            closed,
+            fill,
+            stroke,
+            heads,
+            ..
+        } = &self.kind
+        {
+            let width = stroke.map_or(0.0, |s| s.width.to_f64());
+            let reach = LINE_HIT_DISTANCE.max(width / 2.0);
+            if *closed && fill.is_some() && crate::shape::winding_of(segments, local) != 0 {
+                return true;
+            }
+            let near_body =
+                crate::shape::nearest_on(segments, local).is_some_and(|n| n.distance <= reach);
+            return near_body || heads.iter().any(|h| head_contains(h, local, reach));
+        }
+        if !self.local_bounds.contains(lx, ly) {
+            return false;
+        }
+        // Clicks pass through the transparent parts of an image (FR-010a).
+        if let ResolvedKind::Image {
+            path,
+            found: true,
+            stretch,
+        } = &self.kind
+        {
+            let b = &self.local_bounds;
+            let (dx, dy, dw, dh) = match measurer.image_size(path) {
+                Ok((nw, nh)) => fit_rect(b.w, b.h, nw, nh, *stretch),
+                Err(_) => (0.0, 0.0, b.w, b.h),
+            };
+            let (px, py) = (lx - b.x, ly - b.y);
+            // The bands around a fitted image belong to the element.
+            if px < dx || py < dy || px > dx + dw || py > dy + dh {
+                return true;
+            }
+            let (u, v) = ((px - dx) / dw, (py - dy) / dh);
+            return measurer.image_opaque_at(path, u, v).unwrap_or(true);
+        }
+        if matches!(self.kind, ResolvedKind::Ellipse { .. }) {
+            let (cx, cy) = self.local_bounds.center();
+            let nx = (lx - cx) / (self.local_bounds.w / 2.0);
+            let ny = (ly - cy) / (self.local_bounds.h / 2.0);
+            return nx * nx + ny * ny <= 1.0;
+        }
+        true
+    }
+}
+
+/// Whether a point is on a head, or within `reach` of an open one.
+pub(super) fn head_contains(
+    head: &crate::path_end::HeadShape,
+    p: kurbo::Point,
+    reach: f64,
+) -> bool {
+    use crate::path_end::HeadShape;
+    let outline = |points: &[(f64, f64)]| -> Vec<kurbo::Point> {
+        points
+            .iter()
+            .map(|(x, y)| kurbo::Point::new(*x, *y))
+            .collect()
+    };
+    match head {
+        HeadShape::Polygon { points, .. } => Outline {
+            polygon: outline(points),
+        }
+        .contains(p),
+        HeadShape::Polyline { points } => outline(points)
+            .windows(2)
+            .any(|w| point_to_segment((p.x, p.y), (w[0].x, w[0].y), (w[1].x, w[1].y)) <= reach),
+        HeadShape::Circle { center, radius } => (p.x - center.0).hypot(p.y - center.1) <= *radius,
+    }
+}
+
+impl ResolvedScene {
+    pub(super) fn hit_element<M: Measurer + ?Sized>(
+        &self,
+        x: f64,
+        y: f64,
+        measurer: &M,
+    ) -> Option<&ResolvedElement> {
+        self.elements
+            .iter()
+            .rev()
+            .find(|e| e.alive && !e.kind.is_container() && e.hit(x, y, measurer))
+    }
+
+    /// The top-level element shown at a point, which is what a click selects.
+    /// The measurer says which image pixels are painted.
+    pub fn hit_test<M: Measurer + ?Sized>(
+        &self,
+        x: f64,
+        y: f64,
+        measurer: &M,
+    ) -> Option<&ElementId> {
+        self.hit_element(x, y, measurer).map(|e| &e.outermost)
+    }
+
+    /// The innermost element at a point, which is what a double-click reaches.
+    pub fn hit_leaf<M: Measurer + ?Sized>(
+        &self,
+        x: f64,
+        y: f64,
+        measurer: &M,
+    ) -> Option<&ElementId> {
+        self.hit_element(x, y, measurer).map(|e| &e.id)
+    }
+
+    pub fn get(&self, id: &ElementId) -> Option<&ResolvedElement> {
+        // The index is built when the scene is evaluated; a list changed since then is scanned.
+        if self.indexed == self.elements.len() && !self.index.is_empty() {
+            self.index.get(id).map(|&i| &self.elements[i])
+        } else {
+            self.elements.iter().find(|e| &e.id == id)
+        }
+    }
+
+    pub fn bounds_of(&self, id: &ElementId) -> Option<Bounds> {
+        self.get(id).map(|e| e.bounds)
+    }
+
+    /// The transform from an element's parent to the slide.
+    pub fn parent_transform(&self, element: &ResolvedElement) -> Affine {
+        element
+            .parent
+            .map_or(Affine::IDENTITY, |p| self.elements[p].transform)
+    }
+
+    /// Converts a distance on the slide to the coordinates of `id`'s parent.
+    pub fn delta_to_parent(&self, id: &ElementId, dx: f64, dy: f64) -> (f64, f64) {
+        let Some(element) = self.get(id) else {
+            return (dx, dy);
+        };
+        let Some(inverse) = self.parent_transform(element).inverse() else {
+            return (dx, dy);
+        };
+        (
+            inverse.a * dx + inverse.c * dy,
+            inverse.b * dx + inverse.d * dy,
+        )
+    }
+
+    /// The area of a tag or of some lines, on the slide.
+    pub fn part_bounds(&self, id: &ElementId, part: &Part) -> Option<Bounds> {
+        let element = self.get(id)?;
+        let metrics = self.text_metrics.get(id)?;
+        let (bounds, _) = part_rect(metrics, part)?;
+        Some(element.transform.apply_bounds(bounds))
+    }
+
+    /// The baseline point of a tag, on the slide.
+    pub fn tag_baseline(&self, id: &ElementId, tag: &str) -> Option<(f64, f64)> {
+        let element = self.get(id)?;
+        let metrics = self.text_metrics.get(id)?;
+        let found = metrics.tags.iter().find(|t| t.name == tag)?;
+        Some(element.transform.apply(found.bounds.x, found.baseline))
+    }
+
+    /// The logical area that differs from `previous`, or `None` if nothing differs.
+    pub fn changed_area(&self, previous: &ResolvedScene) -> Option<Bounds> {
+        self.changed_rects(previous)
+            .into_iter()
+            .reduce(Bounds::union)
+    }
+
+    /// The logical rectangles that differ from `previous`, at most `MAX_CHANGED_RECTS`.
+    pub fn changed_areas(&self, previous: &ResolvedScene) -> Vec<Bounds> {
+        merge_rects(self.changed_rects(previous))
+    }
+
+    pub(super) fn changed_rects(&self, previous: &ResolvedScene) -> Vec<Bounds> {
+        let paints = |e: &&ResolvedElement| !e.kind.is_container();
+        let index = |scene: &'_ ResolvedScene| -> HashMap<ElementId, usize> {
+            scene
+                .elements
+                .iter()
+                .enumerate()
+                .map(|(i, e)| (e.id.clone(), i))
+                .collect()
+        };
+        let (now, before) = (index(self), index(previous));
+        let mut rects = Vec::new();
+        for element in self.elements.iter().filter(paints) {
+            match before.get(&element.id).map(|i| &previous.elements[*i]) {
+                Some(old) if same_appearance(old, element) => {}
+                Some(old) if let Some(parts) = changed_segments(old, element) => {
+                    rects.extend(parts)
+                }
+                Some(old) => {
+                    if old.alive {
+                        rects.push(old.painted);
+                    }
+                    if element.alive {
+                        rects.push(element.painted);
+                    }
+                }
+                None => {
+                    if element.alive {
+                        rects.push(element.painted);
+                    }
+                }
+            }
+        }
+        for old in previous.elements.iter().filter(paints) {
+            if old.alive && !now.contains_key(&old.id) {
+                rects.push(old.painted);
+            }
+        }
+        // Elements in a different relative order paint differently where they
+        // overlap, so include all of them.
+        let order = |scene: &ResolvedScene, other: &HashMap<ElementId, usize>| -> Vec<ElementId> {
+            scene
+                .elements
+                .iter()
+                .filter(paints)
+                .filter(|e| other.contains_key(&e.id))
+                .map(|e| e.id.clone())
+                .collect()
+        };
+        if order(self, &before) != order(previous, &now) {
+            rects.extend(
+                self.elements
+                    .iter()
+                    .chain(&previous.elements)
+                    .filter(paints)
+                    .filter(|e| e.alive)
+                    .map(|e| e.painted),
+            );
+        }
+        rects
+    }
+}
+
+/// When only some segments of a path or arrow body changed, and nothing else
+/// about it, the boxes of those segments before and after, on the slide. The
+/// area between an old and a new segment lies inside their boxes, so this also
+/// covers a closed path's fill (SC-003: a node drag on a long path stays cheap).
+pub(super) fn changed_segments(
+    old: &ResolvedElement,
+    new: &ResolvedElement,
+) -> Option<Vec<Bounds>> {
+    let (old_segments, new_segments, stroke) = match (&old.kind, &new.kind) {
+        (
+            ResolvedKind::Path {
+                segments: a,
+                closed: ca,
+                fill: fa,
+                stroke: sa,
+                heads: ha,
+                ends: ea,
+            },
+            ResolvedKind::Path {
+                segments: b,
+                closed: cb,
+                fill: fb,
+                stroke: sb,
+                heads: hb,
+                ends: eb,
+            },
+        ) if ca == cb
+            && fa == fb
+            && sa == sb
+            && ha.is_empty()
+            && hb.is_empty()
+            && !ea.is_some_and(|e| e.pinned)
+            && !eb.is_some_and(|e| e.pinned) =>
+        {
+            (a, b, sa.map_or(0.0, |s| s.width.to_f64()))
+        }
+        // Paths with heads or pinned ends move their heads with the body's ends, so they are
+        // redrawn whole.
+        _ => return None,
+    };
+    // The world transform covers position, scale, rotation and pivot.
+    let unchanged =
+        old.transform == new.transform && old.opacity == new.opacity && old.alive == new.alive;
+    if !unchanged || old_segments.len() != new_segments.len() {
+        return None;
+    }
+    let margin = stroke / 2.0 + 1.0;
+    let mut parts = Vec::new();
+    for (a, b) in old_segments.iter().zip(new_segments) {
+        if a == b {
+            continue;
+        }
+        for segment in [a, b] {
+            let r = kurbo::ParamCurveExtrema::bounding_box(segment);
+            let local = Bounds::new(r.x0, r.y0, r.width(), r.height()).expanded(margin);
+            if old.alive {
+                parts.push(new.transform.apply_bounds(local));
+            }
+        }
+    }
+    Some(parts)
+}
+
+pub(super) fn area(b: &Bounds) -> f64 {
+    b.w * b.h
+}
+
+/// Joins rectangles while that costs little, until at most `MAX_CHANGED_RECTS` remain.
+pub(super) fn merge_rects(mut rects: Vec<Bounds>) -> Vec<Bounds> {
+    if rects.len() > MAX_RECTS_BEFORE_JOINING {
+        return rects
+            .into_iter()
+            .reduce(Bounds::union)
+            .into_iter()
+            .collect();
+    }
+    loop {
+        let mut best: Option<(usize, usize, f64)> = None;
+        for i in 0..rects.len() {
+            for j in i + 1..rects.len() {
+                let wasted = area(&rects[i].union(rects[j])) - area(&rects[i]) - area(&rects[j]);
+                if best.is_none_or(|(_, _, w)| wasted < w) {
+                    best = Some((i, j, wasted));
+                }
+            }
+        }
+        let Some((i, j, wasted)) = best else {
+            return rects;
+        };
+        if wasted > 0.0 && rects.len() <= MAX_CHANGED_RECTS {
+            return rects;
+        }
+        let joined = rects[i].union(rects[j]);
+        rects.remove(j);
+        rects[i] = joined;
+    }
+}
+
+/// Parent indices may shift while the picture stays the same.
+pub(super) fn same_appearance(a: &ResolvedElement, b: &ResolvedElement) -> bool {
+    a.alive == b.alive
+        && a.transform == b.transform
+        && a.local_bounds == b.local_bounds
+        && a.opacity == b.opacity
+        && a.kind == b.kind
+}
+
+pub(super) fn part_rect(metrics: &TextMetrics, part: &Part) -> Option<(Bounds, Option<f64>)> {
+    match part {
+        Part::Tag(name) => metrics
+            .tags
+            .iter()
+            .find(|t| &t.name == name)
+            .map(|t| (t.bounds, Some(t.baseline))),
+        Part::Lines(first, last) => {
+            let start = (*first as usize).checked_sub(1)?;
+            let selected = metrics.lines.get(start..(*last as usize))?;
+            selected
+                .iter()
+                .copied()
+                .reduce(Bounds::union)
+                .map(|b| (b, None))
+        }
+    }
+}

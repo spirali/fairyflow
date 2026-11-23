@@ -168,7 +168,7 @@ def test_selection_scene_switch_and_reload_are_not_echoed(tmp_path):
     wait_saved()
     client.messages.clear()
     client.send(type="select", ids=["rect1"])
-    client.wait_for("state")
+    client.wait_for("selection")
     client.send(type="open_scene", id=by_name(client, "two"))
     client.wait_for("state")
 
@@ -194,7 +194,7 @@ def _echoes(client):
 
 def _drag_related(client):
     client.send(type="select", ids=["rect2"])
-    client.wait_for("state")
+    client.wait_for("selection")
     client.messages.clear()
     client.send(type="pointer_down", x=320, y=150, tool="select", extend=False)
     client.send(type="pointer_move", x=420, y=250)
@@ -208,7 +208,7 @@ def test_a_drag_inside_a_scaled_group_echoes_a_distance_that_reproduces_it(conso
     console.ok("g = Group(a, b)")
     console.ok("g.scale = 2")
     console.send(type="select", ids=["rect1"])
-    console.wait_for("state")
+    console.wait_for("selection")
     console.messages.clear()
     # The child now spans -50 to 150 on the slide.
     console.send(type="pointer_down", x=50, y=50, tool="select", extend=False)
@@ -223,3 +223,14 @@ def test_a_drag_inside_a_scaled_group_echoes_a_distance_that_reproduces_it(conso
     assert console.value("a.x") == "-50"
     console.ok("rect1.move(40, 0)")
     assert console.value("a.x") == dragged
+
+
+def test_echoed_seconds_are_trimmed(console):
+    """Feature 024 (FR-004): a whole second is echoed as 1, as the console writes it."""
+    console.ok("r = Rect(x=100, y=100, w=100, h=100)\nr.key(x=100, at=0)\nr.key(x=200, at=2)")
+    segment = console.state["segments"][0]["id"]
+    console.messages.clear()
+    console.send(type="key_add_here", element="rect1", property="opacity", segment=segment, ms=1000)
+    while not echo_lines(console):
+        console._next(5)
+    assert echo_lines(console) == ['rect1.key("opacity", at=1)']

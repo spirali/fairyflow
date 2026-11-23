@@ -303,7 +303,7 @@ fn a_group_and_its_child_make_one_root() {
 }
 
 #[test]
-fn automatic_names_follow_the_new_id_and_chosen_names_get_a_suffix_when_taken() {
+fn unnamed_copies_stay_unnamed_and_chosen_names_get_a_suffix_when_taken() {
     let a = scene(
         "a",
         1,
@@ -311,11 +311,11 @@ fn automatic_names_follow_the_new_id_and_chosen_names_get_a_suffix_when_taken() 
     );
     let clip = snap(&a, &["rect1", "rect2"]);
 
-    // Next to the originals, "box" is taken and the automatic name follows the new ID.
+    // Next to the originals, "box" is taken; the unnamed one stays unnamed.
     let made = copy_into(&clip, &a, &options("a")).unwrap();
-    assert_eq!(made.roots[0].name(), "box_2");
-    assert_eq!(made.roots[1].name(), made.roots[1].id().as_str());
-    assert_ne!(made.roots[1].name(), "rect2");
+    assert_eq!(made.roots[0].name(), Some("box_2"));
+    assert_eq!(made.roots[1].name(), None);
+    assert_ne!(made.roots[1].id().as_str(), "rect2");
     assert_eq!(
         made.report.names_changed,
         vec![("box".to_string(), "box_2".to_string())]
@@ -328,7 +328,7 @@ fn automatic_names_follow_the_new_id_and_chosen_names_get_a_suffix_when_taken() 
     // A scene where "box" is free keeps it.
     let b = scene("b", 1, vec![]);
     let made = copy_into(&clip, &b, &options("b")).unwrap();
-    assert_eq!(made.roots[0].name(), "box");
+    assert_eq!(made.roots[0].name(), Some("box"));
     assert!(made.report.is_empty());
 }
 
@@ -346,11 +346,11 @@ fn a_name_only_clashes_among_siblings() {
     let mut into_other_group = options("a");
     into_other_group.parent = Some(id("group2"));
     let made = copy_into(&clip, &a, &into_other_group).unwrap();
-    assert_eq!(made.roots[0].name(), "box");
+    assert_eq!(made.roots[0].name(), Some("box"));
     let mut beside = options("a");
     beside.parent = Some(id("group1"));
     let made = copy_into(&clip, &a, &beside).unwrap();
-    assert_eq!(made.roots[0].name(), "box_2");
+    assert_eq!(made.roots[0].name(), Some("box_2"));
 }
 
 #[test]
@@ -382,7 +382,7 @@ fn random_scene(
         let n = index as u64 + 1;
         let bound = target
             .filter(|t| *t < index)
-            .map(|t| format!("{}.y + 5", elements[t].name()));
+            .map(|t| format!("ids.{}.y + 5", elements[t].id()));
         let mut element = match kind % 4 {
             0 => rect(n, 10.0 * n as f64, 5.0),
             1 => text(n, Placement::at(c(1.0), c(2.0))),
@@ -522,9 +522,29 @@ fn a_copied_component_keeps_its_generator_parameters_ports_and_children() {
     // Ports name children by path, which a copy keeps.
     assert_eq!(copy.ports, original.ports);
     assert_eq!(root.children().len(), 2);
-    assert_eq!(root.children()[0].name(), "cell0");
+    assert_eq!(root.children()[0].name(), Some("cell0"));
     // Fresh IDs all through.
     assert_eq!(root.id().as_str(), "component1");
     assert_eq!(root.children()[0].id().as_str(), "rect1");
     assert_eq!(made.id_map.len(), 3);
+}
+
+#[test]
+fn ids_references_inside_a_copy_follow_the_copied_elements() {
+    let reader = rect(2, 0.0, 0.0).with_expr(
+        PropKey::Y,
+        Expr::parse("ids.rect1.y + 5 + ids.rect9.y", PropKey::Y)
+            .unwrap()
+            .with_fallback(Value::Number(Ratio::ZERO)),
+    );
+    let a = scene("a", 1, vec![rect(1, 0.0, 0.0), reader]);
+    let clip = snap(&a, &["rect1", "rect2"]);
+    let made = copy_into(&clip, &a, &options("a")).unwrap();
+    let new_rect = made.roots[0].id().to_string();
+    assert_ne!(new_rect, "rect1");
+    // What was copied is read from its copy; what was not stays as it was.
+    assert_eq!(
+        made.roots[1].expr(PropKey::Y).unwrap().text(),
+        format!("ids.{new_rect}.y + 5 + ids.rect9.y")
+    );
 }

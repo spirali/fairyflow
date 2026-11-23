@@ -49,6 +49,8 @@ def compare(console, messages: list[dict]) -> str:
     by_console = element(console, by_console_id)
     console.ok("undo()")
     assert by_tool == by_console, f"{echo}: tool and console differ"
+    # The ID prefix is defined once, so the tool and the console name a new element alike.
+    assert by_tool_id.rstrip("0123456789") == by_console_id.rstrip("0123456789"), (by_tool_id, by_console_id)
     return echo
 
 
@@ -88,6 +90,7 @@ SHAPE_CASES = {
     "line by drag": [press(100, 100, "line"), move(250, 150), move(400, 200), up(400, 200)],
     "line at 45 degrees": [press(100, 100, "line"), move(250, 240, True), move(400, 380, True), up(400, 380, True)],
     "line by click": [press(600, 600, "line"), up(600, 600)],
+    "arrow by drag": [press(100, 100, "arrow"), move(250, 150), move(400, 200), up(400, 200)],
     "square with shift": [press(100, 100, "rect"), move(200, 130, True), move(300, 160, True), up(300, 160, True)],
 }
 
@@ -95,7 +98,7 @@ SHAPE_CASES = {
 @pytest.mark.parametrize("case", list(SHAPE_CASES))
 def test_shape_tools_match_their_echo(console, case):
     echo = compare(console, SHAPE_CASES[case])
-    assert echo.startswith(("Ellipse(", "Line(", "Rect("))
+    assert echo.startswith(("Ellipse(", "Line(", "Rect(", "Arrow("))
 
 
 @pytest.mark.parametrize("case", ["click", "drag"])

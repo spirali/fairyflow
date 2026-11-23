@@ -20,7 +20,7 @@ test("the palette finds actions by console name and label, and shows reasons", a
   await expect(palette(page).locator('[data-action="wrap.column"]')).toBeVisible();
   // Nothing is selected, so wrapping is refused with its reason.
   await expect(palette(page).locator('[data-action="wrap.column"]')).toHaveAttribute("aria-disabled", "true");
-  await expect(palette(page).locator('[data-action="wrap.column"]')).toContainText("Select two or more");
+  await expect(palette(page).locator('[data-action="wrap.column"]')).toContainText("Select one or more");
   await palette(page).getByLabel("Command").fill("Ellipse(");
   await page.keyboard.press("Enter");
   await expect(palette(page)).toHaveCount(0);

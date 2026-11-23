@@ -16,7 +16,7 @@ const TICK: Duration = Duration::from_micros(33_333);
 struct LastFrame {
     scene: SceneId,
     width: u32,
-    resolved: ResolvedScene,
+    resolved: Arc<ResolvedScene>,
 }
 
 /// The present window's state. Session-only: never saved, never an undo step.
@@ -38,10 +38,6 @@ pub struct PresentSession {
 }
 
 impl PresentSession {
-    pub fn is_connected(&self) -> bool {
-        self.connected
-    }
-
     /// The presented scene, segment position and milliseconds into it.
     pub fn moment(&self) -> Option<(&SceneId, usize, f64)> {
         self.place
@@ -248,14 +244,15 @@ impl PresentSession {
 
     /// Advances playback to `now`, on a fixed grid so timer delays do not add up.
     pub fn tick(&mut self, document: &Document, now: Instant) {
-        let Some(scene) = self.scene(document).cloned() else {
+        // The scene is borrowed from the document, not copied, on every tick (FR-008).
+        let Some(scene) = self.scene(document) else {
             self.next_tick = None;
             return;
         };
         let Some((_, _, timeline)) = &mut self.place else {
             return;
         };
-        match timeline.tick(&scene, now) {
+        match timeline.tick(scene, now) {
             Tick::Idle => self.next_tick = None,
             Tick::Moved => {
                 let planned = self.next_tick.unwrap_or(now) + TICK;
@@ -305,8 +302,8 @@ impl PresentSession {
         let width = self.device_width?;
         let (id, _, timeline) = self.place.as_ref()?;
         let scene = document.scene(id)?;
-        let settings = document.settings().clone();
-        let resolved = ff2_core::evaluate_with(
+        let settings = document.shared_settings();
+        let resolved = Arc::new(ff2_core::evaluate_with(
             scene,
             &settings,
             timeline.index(),
@@ -314,7 +311,7 @@ impl PresentSession {
             &**context,
             &calls_for(id),
             &document.place_for(scene),
-        );
+        ));
         self.needs_frame = false;
         self.next_seq = self.next_seq.wrapping_add(1);
         let seq = self.next_seq;

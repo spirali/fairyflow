@@ -78,7 +78,7 @@ impl Session {
         let (w, h) = (400.0, 300.0);
         let text = format!(
             "Component({}, x={}, y={}, w={}, h={})",
-            crate::panel::quoted(&name),
+            crate::python::literal(&name),
             crate::panel::number((f64::from(width) - w) / 2.0),
             crate::panel::number((f64::from(height) - h) / 2.0),
             crate::panel::number(w),
@@ -279,6 +279,7 @@ impl Session {
             }),
             _ => None,
         };
+        self.eval_cache.preview_changed();
         self.dry.preview = Some(preview);
         self.request_frame();
         self.send(ServerMessage::DryRunResult {

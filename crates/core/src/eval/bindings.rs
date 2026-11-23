@@ -28,7 +28,7 @@ pub(super) enum Shown {
 pub(super) const SLIDE: usize = usize::MAX;
 
 /// The anchor points of a box, as fractions of its width and height.
-const ANCHORS: [(&str, f64, f64); 9] = [
+pub(crate) const ANCHORS: [(&str, f64, f64); 9] = [
     ("top_left", 0.0, 0.0),
     ("top_center", 0.5, 0.0),
     ("top_right", 1.0, 0.0),
@@ -307,7 +307,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 
     fn note_cycle(&mut self, node: usize, key: PropKey) {
-        let name = format!("{}.{}", self.nodes[node].element.name(), key.name());
+        let name = format!("{}.{}", self.nodes[node].element.label(), key.name());
         if !self.expr_cycles.contains(&name) {
             self.expr_cycles.push(name);
         }
@@ -524,9 +524,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     fn var_label(&self, owner: Option<usize>, name: &str) -> String {
         match owner {
             Some(node) if name.starts_with("params.") => {
-                format!("{}.{name}", self.nodes[node].element.name())
+                format!("{}.{name}", self.nodes[node].element.label())
             }
-            Some(node) => format!("{}.vars.{name}", self.nodes[node].element.name()),
+            Some(node) => format!("{}.vars.{name}", self.nodes[node].element.label()),
             None => format!("slide.vars.{name}"),
         }
     }
@@ -546,7 +546,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         };
         let map: HashMap<&'a str, usize> = children
             .into_iter()
-            .map(|child| (self.nodes[child].element.name(), child))
+            .filter_map(|child| Some((self.nodes[child].element.name()?, child)))
             .collect();
         let map = Arc::new(map);
         self.names.insert(group, map.clone());
@@ -585,7 +585,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 .map(|id| {
                     self.by_id
                         .get(id)
-                        .map_or_else(|| id.to_string(), |n| self.nodes[*n].element.name().into())
+                        .map_or_else(|| id.to_string(), |n| self.nodes[*n].element.label().into())
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -768,7 +768,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                         let _ = whole;
                         Err(Problem::Domain(format!(
                             "{} has {what}",
-                            self.nodes[*node].element.name()
+                            self.nodes[*node].element.label()
                         )))
                     }
                 }
@@ -819,12 +819,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
 
     fn stored_fill(&self, node: usize) -> Option<Color> {
         let settings = self.settings;
-        match self.nodes[node].element.kind() {
-            ElementKind::Rect(r) => r.fill().map(|c| settings.resolve(c)),
-            ElementKind::Ellipse(e) => e.fill().map(|c| settings.resolve(c)),
-            ElementKind::Path(p) => p.fill().map(|c| settings.resolve(c)),
-            _ => None,
-        }
+        let kind = self.nodes[node].element.kind();
+        kind.fill().map(|c| settings.resolve(c))
     }
 
     fn element_member(
@@ -877,7 +873,10 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     animated.fill.or_else(|| self.stored_fill(node))
                 } else {
                     animated.stroke_color.or_else(|| {
-                        stroke_of(element.kind()).map(|s| self.settings.resolve(&s.color))
+                        element
+                            .kind()
+                            .stroke()
+                            .map(|s| self.settings.resolve(&s.color))
                     })
                 };
                 return Ok(EvalValue::Color(
@@ -1001,7 +1000,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                             ElementKind::Ellipse(_)
                         ))
                 );
-                let into = kurbo::Affine::new([to.a, to.b, to.c, to.d, to.e, to.f]);
+                let into = kurbo::Affine::from(to);
                 let outline =
                     crate::path_end::Outline::of_box(rect.x, rect.y, rect.w, rect.h, ellipse, into);
                 let center = into * kurbo::Point::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
@@ -1025,17 +1024,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 }
 
-fn stroke_of(kind: &ElementKind) -> Option<&crate::model::Stroke> {
-    match kind {
-        ElementKind::Rect(r) => r.stroke(),
-        ElementKind::Ellipse(e) => e.stroke(),
-        ElementKind::Path(p) => p.stroke(),
-        _ => None,
-    }
-}
-
 fn stroke_width_of(kind: &ElementKind) -> f64 {
-    stroke_of(kind).map_or(0.0, |s| s.width.to_f64())
+    kind.stroke().map_or(0.0, |s| s.width.to_f64())
 }
 
 /// A bound value must be what its property holds.
@@ -1116,7 +1106,7 @@ impl<M: Measurer> super::Reader for ResolverReader<'_, '_, M> {
         if args.is_empty() && matches!(member, "name" | "visible") {
             let r = &*self.resolver;
             return Ok(match (node_of(element), member) {
-                (Some(node), "name") => EvalValue::Str(r.nodes[node].element.name().to_string()),
+                (Some(node), "name") => EvalValue::Str(r.nodes[node].element.label().to_string()),
                 (Some(node), _) => EvalValue::Bool(r.alive[node]),
                 (None, "name") => EvalValue::Str("slide".to_string()),
                 (None, _) => EvalValue::Bool(true),
@@ -1143,7 +1133,7 @@ impl<M: Measurer> super::Reader for ResolverReader<'_, '_, M> {
             .map(|node| super::ChildInfo {
                 index: index_of(Some(node)),
                 id: r.nodes[node].element.id().clone(),
-                name: r.nodes[node].element.name().to_string(),
+                name: r.nodes[node].element.label().to_string(),
                 visible: r.alive[node],
             })
             .collect())
@@ -1176,6 +1166,7 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
                 return Ok(EvalValue::Element(index_of(parent)));
             }
             "slide" => return Ok(EvalValue::Element(SLIDE)),
+            "ids" => return Ok(EvalValue::Ids),
             "scene" => return Ok(EvalValue::Progress(Level::Scene)),
             "deck" => return Ok(EvalValue::Progress(Level::Deck)),
             "fill" => {
@@ -1355,6 +1346,15 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
                 r.box_member(context, base, member, args)
             }
             EvalValue::Progress(level) => r.progress_member(*level, member, args),
+            EvalValue::Ids => {
+                let found = crate::ids::ElementId::parse(member)
+                    .ok()
+                    .and_then(|id| r.by_id.get(&id).copied());
+                match found {
+                    Some(node) if args.is_empty() => Ok(EvalValue::Element(index_of(Some(node)))),
+                    _ => Err(Problem::Unresolved(member.to_string())),
+                }
+            }
             other => Err(Problem::Type(format!(
                 "a {} has no `{member}`",
                 other.type_name()

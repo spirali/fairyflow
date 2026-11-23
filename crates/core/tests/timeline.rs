@@ -1,28 +1,13 @@
 //! Adding and deleting cues keeps the animation around them.
 
-use ff2_core::eval::Measurer;
+use ff2_core::NullMeasurer as NoText;
 use ff2_core::model::Defaults;
 use ff2_core::timeline::{add_cue, delete_cue};
 use ff2_core::{
-    Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Lifetime, Op,
-    OpError, Placement, Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings,
-    TextMetrics, Value, evaluate,
+    Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Lifetime, Op, OpError,
+    Placement, Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Value,
+    evaluate,
 };
-use std::sync::Arc;
-
-struct NoText;
-
-impl Measurer for NoText {
-    fn text(&self, _: &ff2_core::Text, _: &ff2_core::Settings) -> Arc<TextMetrics> {
-        Arc::default()
-    }
-    fn code(&self, _: &Code, _: &ff2_core::Settings) -> Arc<TextMetrics> {
-        Arc::default()
-    }
-    fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
-        Ok((1.0, 1.0))
-    }
-}
 
 fn key(segment: u64, at: u32, value: f64) -> Key {
     Key {

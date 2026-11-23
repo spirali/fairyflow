@@ -37,7 +37,7 @@ fn images(session: &Session) -> Vec<(Option<String>, String, f64, f64, f64, f64)
         .iter()
         .filter_map(|e| match (e.kind(), e.placement()) {
             (ElementKind::Image(image), ff2_core::Placement::Absolute { x, y }) => Some((
-                (e.name() != e.id().as_str()).then(|| e.name().to_string()),
+                e.name().map(str::to_string),
                 image.path().to_string(),
                 x.to_f64(),
                 y.to_f64(),

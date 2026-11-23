@@ -8,6 +8,9 @@ use ff2_core::{
 };
 use std::sync::Arc;
 
+mod support;
+use support::px;
+
 struct Fake;
 
 impl Measurer for Fake {
@@ -34,10 +37,6 @@ impl Measurer for Fake {
     fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
         Ok((10.0, 10.0))
     }
-}
-
-fn px(value: i32) -> Coord {
-    Coord::from_pixels(value)
 }
 
 fn at(x: i32, y: i32) -> Placement {

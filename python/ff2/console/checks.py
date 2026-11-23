@@ -11,6 +11,13 @@ which case the argument name is left out: `arrow1.end: must be ...`.
 
 from __future__ import annotations
 
+import re
+
+from ff2 import _native
+
+# A Python identifier: a function or generator name, or an element's.
+NAME = re.compile(r"^[^\W\d]\w*$")
+
 
 
 def _where(member: str, argument: str | None) -> str:
@@ -108,9 +115,8 @@ def weight(member: str, argument: str | None, value) -> int:
         return names[value]
     if isinstance(value, bool) or not isinstance(value, int):
         raise wrong_type(member, argument, 'a weight from 1 to 1000, "normal" or "bold"', value)
-    if not 1 <= value <= 1000:
-        raise wrong_value(member, argument, "from 1 to 1000", value)
-    return value
+    # The range is the core's rule, so the message is the panel's too.
+    return _native.check_weight(value)
 
 
 def text(member: str, argument: str | None, value) -> str:

@@ -6,9 +6,8 @@ use ff2_core::{
     Ratio, Rect, Scene, SceneId, Settings, Transaction, evaluate,
 };
 
-fn px(v: i32) -> Coord {
-    Coord::from_pixels(v)
-}
+mod support;
+use support::px;
 
 fn rect(n: u64, placement: Placement) -> Element {
     Element::new(
@@ -49,7 +48,7 @@ fn apply(doc: &mut Document, direction: Option<Direction>) -> Result<usize, OpEr
     );
     let (ops, dropped) = direction_ops(&scene, &resolved, &id("group1"), direction)?;
     doc.apply_transaction(Transaction::new(ops))?;
-    Ok(dropped)
+    Ok(dropped.len())
 }
 
 fn bounds(doc: &Document, element: &str) -> (f64, f64) {

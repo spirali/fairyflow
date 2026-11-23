@@ -49,7 +49,7 @@ impl Session {
             return;
         }
         let resolved = self.resolved_document();
-        if let Ok(clip) = ff2_core::copy::snapshot(self.current(), &self.selection, &resolved) {
+        if let Ok(clip) = ff2_core::copy::snapshot(self.current(), &self.selection, &*resolved) {
             self.clipboard = Some(clip);
         }
     }

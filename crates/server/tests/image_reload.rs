@@ -144,7 +144,10 @@ fn a_file_used_in_ten_scenes_is_read_once_and_thumbnails_update() {
     for scene in session.document().scenes() {
         evaluate(scene, session.document().settings(), 0, 0.0, &*context);
     }
-    session.take_thumbnail_jobs(std::time::Instant::now() + Duration::from_secs(5));
+    let mut worker = ff2_server::thumbnails::ThumbnailWorker::default();
+    for job in session.take_thumbnail_jobs(std::time::Instant::now() + Duration::from_secs(5)) {
+        worker.changed(&job);
+    }
 
     write_png(&path, 8, 8, BLUE);
     let before = image_load_count(&context);
@@ -153,10 +156,13 @@ fn a_file_used_in_ten_scenes_is_read_once_and_thumbnails_update() {
         evaluate(scene, session.document().settings(), 0, 0.0, &*context);
     }
     assert_eq!(image_load_count(&context) - before, 1, "SC-006");
-    let jobs = session.take_thumbnail_jobs(std::time::Instant::now() + Duration::from_secs(5));
+    let redrawn: usize = session
+        .take_thumbnail_jobs(std::time::Instant::now() + Duration::from_secs(5))
+        .iter()
+        .map(|job| worker.changed(job).len())
+        .sum();
     assert_eq!(
-        jobs.len(),
-        1,
+        redrawn, 1,
         "the segment thumbnail is redrawn with the new pixels"
     );
 }
@@ -420,7 +426,7 @@ fn an_image_with_no_size_takes_the_new_size_and_bound_elements_follow() {
     let elements = format!(
         r##"{}, {{ "id": "rect1", "kind": "rect",
             "x": 0, "y": 0, "w": 10, "h": 10, "fill": "#112233ff", "corner_radius": 0,
-            "exprs": {{ "x": {{ "=": "img1.right", "fallback": 8 }} }} }}"##,
+            "exprs": {{ "x": {{ "=": "ids.img1.right", "fallback": 8 }} }} }}"##,
         image_json("img1", "a.png", 0, None)
     );
     let (_dir, root, mut session) = project(&elements);

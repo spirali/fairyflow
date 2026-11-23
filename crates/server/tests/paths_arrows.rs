@@ -691,7 +691,7 @@ fn releasing_an_arrow_end_over_an_element_attaches_it_by_an_expression() {
         })
         .expect("a command attaches the end");
     assert!(
-        text.starts_with("path1.end = expr(\"") && text.contains("edge_toward(path1.start, 8)"),
+        text.starts_with("path1.end = expr(\"") && text.contains("edge_toward(ids.path1.start, 8)"),
         "{text}"
     );
 }

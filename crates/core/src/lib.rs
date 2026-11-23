@@ -6,6 +6,9 @@ pub mod color;
 pub mod component;
 pub mod coord;
 pub mod copy;
+#[cfg(feature = "test-counters")]
+pub mod counters;
+pub mod edit;
 pub mod eval;
 pub mod expr;
 
@@ -15,7 +18,9 @@ pub mod ids;
 pub mod key_edit;
 pub mod layout;
 pub mod markup;
+pub mod member;
 pub mod model;
+pub mod number;
 pub mod op;
 pub mod palette;
 pub mod path_end;
@@ -39,10 +44,10 @@ pub use key_edit::{KeyEdit, KeyEditResult, KeyPick};
 pub use model::{
     Anchor, Code, Component, ConstValue, Defaults, Direction, Document, Element, ElementKind,
     Ellipse, FontSettings, Group, Image, Lifetime, Origin, Param, ParamType, ParamValue, Part,
-    Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, Stroke, StyleDefaults, Text,
-    TextStyle, Transform, VarType, VarValue, Variable,
+    Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, SizeMode, Stroke, StyleDefaults,
+    Text, TextStyle, Transform, VarType, VarValue, Variable, check_weight,
 };
-pub use op::{Op, OpError};
+pub use op::{Op, OpError, SideEffect};
 pub use path_end::{Head, HeadStyle, PathEnd};
 pub use shape::{Node, Shape};
 pub use track::{Ease, Key, PropKey, Property, Track, Value, ValueType};

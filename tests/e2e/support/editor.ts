@@ -128,3 +128,10 @@ export function snapshot(root: string): Record<string, string> {
 export async function expectFiles(root: string, expected: Record<string, string>) {
   await expect.poll(() => snapshot(root), { timeout: 5000 }).toEqual(expected);
 }
+
+/** The element IDs of the tree's rows, top to bottom. */
+export async function treeIds(page: Page): Promise<(string | null)[]> {
+  return page
+    .locator("[data-element-row]")
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-element-row")));
+}

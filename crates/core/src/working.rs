@@ -5,19 +5,22 @@
 use crate::ids::{ElementId, IdAllocator, SceneId};
 use crate::model::Document;
 use crate::op::{Op, OpError};
+use std::sync::Arc;
 
-#[derive(Debug, Clone)]
+/// The document is shared with the editor until the command's first edit, which copies it
+/// once (feature 024, FR-009b).
+#[derive(Debug, Clone, Default)]
 pub struct WorkingDocument {
-    document: Document,
+    document: Arc<Document>,
     ops: Vec<Op>,
     allocator: IdAllocator,
     read_only: bool,
 }
 
 impl WorkingDocument {
-    pub fn new(document: Document, allocator: IdAllocator) -> WorkingDocument {
+    pub fn new(document: impl Into<Arc<Document>>, allocator: IdAllocator) -> WorkingDocument {
         WorkingDocument {
-            document,
+            document: document.into(),
             ops: Vec::new(),
             allocator,
             read_only: false,
@@ -41,7 +44,7 @@ impl WorkingDocument {
         if self.read_only {
             return Err(OpError::ReadOnly);
         }
-        self.document.apply(op.clone())?;
+        Arc::make_mut(&mut self.document).apply(op.clone())?;
         self.ops.push(op);
         Ok(())
     }

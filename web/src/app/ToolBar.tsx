@@ -56,6 +56,8 @@ function LayoutButtons() {
   // Only what the buttons depend on, so that frames and drags do not re-render the toolbar.
   useEditor((s) => s.selection);
   useEditor((s) => s.tree);
+  // What the core would accept for the selection (feature 024).
+  useEditor((s) => s.panel?.layout_actions);
   const state = useEditor.getState();
   return (
     <>

@@ -4,6 +4,7 @@ and the rule that a function cannot touch the document."""
 import contextlib
 import time
 
+import pytest
 from test_console_api import errors
 
 WAVE = "import math\n@ff2.function\ndef wave(t, n):\n    return 300 + 100 * math.sin(n * t)\n"
@@ -369,3 +370,42 @@ def test_the_field_check_accepts_a_function_name_being_typed(console):
     assert bare is not None and "unknown name" not in bare["message"]
     assert "call it as my_ff(...)" in bare["message"]
     assert "unknown name" in checked("my_f")["message"]
+
+
+BUILTIN_CASES = [
+    "sin(1)",
+    "cos(2)",
+    "sqrt(2)",
+    "round(2.5)",
+    "round(-2.5)",
+    "floor(-1.5)",
+    "ceil(1.2)",
+    "clamp(5, 0, 3)",
+    "min(2, 3)",
+    "max(2, 3)",
+    "atan2(1, 2)",
+    "pow(2, 0.5)",
+    "lerp(0, 10, 0.25)",
+    "deg(1)",
+    "rad(90)",
+    "distance((0, 0), (3, 4))",
+    "length((3, 4))",
+]
+
+
+@pytest.mark.parametrize("text", BUILTIN_CASES)
+def test_a_builtin_gives_the_same_value_in_the_console_and_in_an_expression(console, text):
+    """Feature 024 (FR-016): one implementation for `ff2.<fn>` and bound expressions. Variables
+    store four decimals, so values are compared at that precision."""
+    console.ok("g = Group(Rect(x=0, y=0, w=10, h=10), name='g')")
+    console.ok(f"g.vars.v = expr({text!r})")
+    bound = float(console.value("g.vars.v"))
+    plain = float(console.value(f"ff2.{text}"))
+    assert abs(bound - plain) < 1e-4, (text, bound, plain)
+
+
+def test_builtin_errors_are_the_expression_errors(console):
+    """Feature 024 (FR-016): a non-finite result and a wrong argument count fail as in expressions."""
+    assert "not a finite number" in " ".join(console.errors("ff2.sqrt(-1)"))
+    assert "takes 2 or more numbers" in " ".join(console.errors("ff2.min(1)"))
+    assert console.value("ff2.mix('#000000', '#ffffff', 0.5)") == "'#808080ff'"

@@ -1,25 +1,10 @@
 //! How keys turn into values over a scene's segments.
 
-use ff2_core::eval::Measurer;
+use ff2_core::NullMeasurer as NoText;
 use ff2_core::{
-    Code, Color, Coord, Ease, Element, ElementId, ElementKind, Key, Placement, Property, Ratio,
-    Rect, Scene, SceneId, Segment, SegmentId, Settings, TextMetrics, Value, evaluate,
+    Color, Coord, Ease, Element, ElementId, ElementKind, Key, Placement, Property, Ratio, Rect,
+    Scene, SceneId, Segment, SegmentId, Settings, Value, evaluate,
 };
-use std::sync::Arc;
-
-struct NoText;
-
-impl Measurer for NoText {
-    fn text(&self, _: &ff2_core::Text, _: &ff2_core::Settings) -> Arc<TextMetrics> {
-        Arc::default()
-    }
-    fn code(&self, _: &Code, _: &ff2_core::Settings) -> Arc<TextMetrics> {
-        Arc::default()
-    }
-    fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
-        Ok((1.0, 1.0))
-    }
-}
 
 fn key(segment: u64, at: u32, value: f64, ease: Ease) -> Key {
     Key {
@@ -186,4 +171,20 @@ fn a_value_the_property_cannot_take_is_refused() {
 fn a_key_in_a_missing_segment_is_refused() {
     let scene = scene_with(Property::X, vec![key(9, 0, 1.0, Ease::Linear)]);
     assert!(scene.validate().is_err());
+}
+
+/// Feature 024: every property and binding key is found by its own name, and easings by either
+/// spelling.
+#[test]
+fn names_find_their_properties_keys_and_easings() {
+    use ff2_core::{Ease, PropKey, Property};
+    for property in Property::ALL {
+        assert_eq!(Property::from_name(property.name()), Some(property));
+    }
+    for key in PropKey::ALL {
+        assert_eq!(PropKey::from_name(key.name()), Some(key));
+    }
+    assert_eq!(Ease::parse("ease-in"), Some(Ease::EaseIn));
+    assert_eq!(Ease::parse("ease_in_out"), Some(Ease::EaseInOut));
+    assert_eq!(Ease::parse("bouncy"), None);
 }

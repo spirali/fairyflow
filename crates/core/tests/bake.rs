@@ -10,6 +10,9 @@ use ff2_core::{
 };
 use std::cell::{Cell, RefCell};
 
+mod support;
+use support::px;
+
 type Rule = dyn Fn(&str, &[EvalValue], Moment, &mut dyn Reader) -> Result<EvalValue, Problem>;
 
 /// A host made of one closure that counts its calls.
@@ -53,10 +56,6 @@ impl Calls for Host {
     fn has(&self, _: &str) -> bool {
         true
     }
-}
-
-fn px(value: i32) -> Coord {
-    Coord::from_pixels(value)
 }
 
 fn number(value: f64) -> Value {

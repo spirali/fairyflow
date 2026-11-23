@@ -4,10 +4,10 @@
 `PyCalls`, which looks names up in the one `REGISTRY` and runs them with `Registry.invoke`.
 """
 
-import re
 import threading
 
-NAME = re.compile(r"^[^\W\d]\w*$")
+from .checks import NAME
+
 ORIGINS = ("prologue", "console")
 KEYWORDS = frozenset({"and", "or", "not", "true", "false"})
 GUARD_MESSAGE = (

@@ -5,6 +5,7 @@ Each way is applied to the same starting document and undone again before the ne
 results start from identical states (constitution II: undo restores the document exactly).
 """
 
+import ast
 import contextlib
 import json
 import time
@@ -117,3 +118,94 @@ def test_showing_the_panel_changes_no_file(console, editor):
     console.view("rect1", "ellipse1")
     time.sleep(1.5)
     assert files_of(editor.project) == before
+
+
+@pytest.mark.parametrize(
+    "font",
+    [
+        'Odd "quoted" family',
+        "back\\slash family",
+        "two\nlines",
+        "tab\tand bell\x07",
+        "emoji 🎞 family",
+    ],
+)
+def test_panel_text_is_stored_exactly(console, font):
+    """Feature 024 (FR-002): free text typed in the panel reaches the console escaped, so it is
+    stored exactly as typed (after the panel's trim)."""
+    console.ok('t = Text("hello")')
+    outcome = console.panel_edit(["text1"], {"type": "set", "member": "font", "value": font})
+    assert outcome["type"] == "property_applied", outcome
+    assert ast.literal_eval(console.value("text1.font")) == font.strip()
+
+
+# ---- The preview is the commit (feature 024, FR-013) ---------------------------------------------
+# `preview_member` is the core function the panel's preview uses. For each member, what it leaves
+# the element as must be what the console's assignment leaves it as.
+
+PREVIEW_SETUP = """
+r = Rect(x=100, y=100, w=200, h=100, name="r")
+e = Ellipse(x=400, y=100, w=200, h=100, name="e")
+t = Text("hello", x=100, y=400, name="t")
+c = Code("x = 1", x=500, y=400, name="c")
+g = Group(Rect(x=10, y=10, w=50, h=50), name="g")
+s1 = Rect(x=100, y=700, w=50, h=50, stroke="#00ff00", stroke_width=3, name="s1")
+s0 = Rect(x=300, y=700, w=50, h=50, name="s0")
+"""
+
+# (element, member, JSON value, console assignment)
+PREVIEWED = [
+    ("r", "x", "250", "r.x = 250"),
+    ("r", "y", "420.5", "r.y = 420.5"),
+    ("r", "w", "320", "r.w = 320"),
+    ("r", "h", "40", "r.h = 40"),
+    ("r", "opacity", "0.5", "r.opacity = 0.5"),
+    ("r", "rotation", "30", "r.rotation = 30"),
+    ("r", "scale", "[1.5, 2]", "r.scale = (1.5, 2)"),
+    ("r", "fill", '"#00ff00"', 'r.fill = "#00ff00"'),
+    # The panel changes one part of the stroke; an element without one starts from the default.
+    ("s1", "stroke_color", '"#ff0000"', 's1.stroke = ("#ff0000", 3)'),
+    ("s1", "stroke_width", "5", 's1.stroke = ("#00ff00", 5)'),
+    ("s0", "stroke_color", '"#ff0000"', 's0.stroke = ("#ff0000", 2)'),
+    ("s0", "stroke_width", "5", 's0.stroke = ("#968ae0", 5)'),
+    ("r", "corner_radius", "12", "r.corner_radius = 12"),
+    ("e", "w", "320", "e.w = 320"),
+    ("e", "fill", '"#112233"', 'e.fill = "#112233"'),
+    ("t", "size", "60", "t.size = 60"),
+    ("t", "weight", "700", "t.weight = 700"),
+    ("t", "italic", "true", "t.italic = True"),
+    ("t", "color", '"#ff0000"', 't.color = "#ff0000"'),
+    ("c", "size", "20", "c.size = 20"),
+    ("g", "padding", "10", "g.padding = 10"),
+    ("g", "w", "300", "g.w = 300"),
+]
+
+
+def stored(console, name: str) -> dict:
+    text = ast.literal_eval(console.value(f"scene._ctx.doc.element_json(scene.id, {name}.id)"))
+    return json.loads(text)
+
+
+@pytest.mark.parametrize("case", PREVIEWED, ids=lambda c: f"{c[0]}.{c[1]}")
+def test_the_preview_of_a_member_is_what_its_commit_leaves(console, case):
+    name, member, value, assignment = case
+    console.ok("import json")
+    console.ok(PREVIEW_SETUP)
+    previewed = ast.literal_eval(
+        console.value(f"scene._ctx.doc.preview_member(scene.id, [{name}.id], {member!r}, {value!r})")
+    )
+    console.ok(assignment)
+    assert json.loads(previewed[0]) == stored(console, name)
+
+
+def test_one_target_that_refuses_the_value_does_not_cancel_the_others_preview(console):
+    console.ok("import json")
+    console.ok(PREVIEW_SETUP)
+    # A text has no fill, so it is left out and the rectangle and ellipse are still previewed.
+    shown = ast.literal_eval(
+        console.value(
+            "scene._ctx.doc.preview_member(scene.id, [r.id, t.id, e.id], 'fill', '\"#00ff00\"')"
+        )
+    )
+    assert json.loads(shown[0])["fill"] == json.loads(shown[2])["fill"] == "#00ff00ff"
+    assert json.loads(shown[1]) == stored(console, "t")

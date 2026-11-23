@@ -79,7 +79,7 @@ test("Wrap in column works across parents, Group is disabled with its reason", a
   const menu = page.getByTestId("group-menu");
   const group = menu.locator('[data-action="group"]');
   await expect(group).toHaveAttribute("data-disabled", "");
-  await expect(group).toHaveAttribute("title", "Select two or more elements in the same parent.");
+  await expect(group).toHaveAttribute("title", "group: elements with different parents cannot be grouped");
   await menu.locator('[data-action="wrap.column"]').click();
   await expect.poll(() => lastEcho(page)).toMatch(/^Column\(rect1, rect2/);
   await expect(await value(page, "rect2.parent")).toHaveText("<group column1>");

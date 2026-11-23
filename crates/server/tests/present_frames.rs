@@ -74,6 +74,8 @@ fn animated() -> (tempfile::TempDir, Session) {
         .commit_for_tests(vec![
             keys(Property::X, [100.0, 900.0, 900.0, 300.0]),
             keys(Property::Opacity, [1.0, 0.4, 0.4, 1.0]),
+            // A keyed size (feature 024, SC-009): the editor and the present window agree on it.
+            keys(Property::W, [100.0, 300.0, 300.0, 150.0]),
             Op::InsertElement {
                 scene: scene.clone(),
                 parent: None,

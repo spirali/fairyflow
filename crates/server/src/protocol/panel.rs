@@ -1,0 +1,459 @@
+//! Panel.
+
+use super::*;
+
+/// What the properties panel shows: one element, several, or nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, TS, Default)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct PanelView {
+    pub single: Option<SingleView>,
+    pub multi: Option<MultiView>,
+    /// During playback: values follow the playhead and cannot be edited.
+    pub read_only: bool,
+    /// The name of the component whose inside the selection is part of: its elements change only
+    /// through the component's parameters, so the panel shows them read-only.
+    pub locked_by: Option<String>,
+    /// A console command is running, so changes are refused.
+    pub busy: bool,
+    /// The slide's own variables (feature 017), shown when nothing is selected.
+    pub slide_variables: Vec<VariableView>,
+    /// Whether each layout action would be accepted for the selection (feature 024, FR-012).
+    pub layout_actions: Vec<LayoutActionState>,
+}
+
+/// One layout action and whether the console would accept it for the selection now.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct LayoutActionState {
+    /// `group`, `wrap_column`, `wrap_row` or `expand`.
+    pub id: String,
+    pub enabled: bool,
+    /// Why not, when it is not enabled.
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SingleView {
+    pub id: String,
+    pub name: Option<String>,
+    /// As the tree shows it: `rect`, `row`, `column`, `group`, …
+    pub kind: String,
+    pub alive: bool,
+    /// The panel's tabs for this element, in order (feature 012, research R-11).
+    pub tabs: Vec<PanelTab>,
+    /// A text or code element's source, shown in the Text tab until its editor opens.
+    pub source: Option<String>,
+    pub rows: Vec<PropertyRow>,
+    pub position: PositionView,
+    pub lifetime: LifetimeView,
+    pub group: Option<GroupView>,
+    pub child: Option<ChildPlacement>,
+    /// A group's variables, in name order (feature 017).
+    pub variables: Vec<VariableView>,
+}
+
+/// One variable of a group.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct VariableView {
+    pub name: String,
+    /// `number`, `color`, `bool`, `string` or `point`.
+    #[serde(rename = "type")]
+    #[ts(rename = "type")]
+    pub ty: String,
+    /// `const`, `keys` or `expr`.
+    pub kind: String,
+    /// The expression text, for `expr`.
+    pub text: Option<String>,
+    /// The value at the playhead, as the console would print it.
+    pub value: String,
+    pub keys: u32,
+    /// Why its expression fails at the playhead, if it does.
+    pub error: Option<String>,
+    /// Where the value comes from at the playhead (feature 019).
+    pub source: RowSource,
+}
+
+/// One property, with its value at the playhead and how it is defined.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct PropertyRow {
+    /// The console member: `w`, `fill`, `start_head`, …
+    pub member: String,
+    pub label: String,
+    /// `position`, `size`, `appearance` or `transform`; a divider separates them.
+    pub section: String,
+    /// The tab the row is shown in.
+    pub tab: PanelTab,
+    pub value: RowValue,
+    pub state: RowState,
+    /// Keys on this property's track in the scene.
+    pub keys: u32,
+    pub hint: Option<String>,
+    pub editable: bool,
+    /// Has an on/off switch.
+    pub optional: bool,
+    /// For lengths: the units the menu offers.
+    pub units: Vec<String>,
+    /// A problem shown at the field, such as a font that was not found (feature 015).
+    pub problem: Option<String>,
+    /// The expression this property is bound to, if it is (feature 017).
+    pub binding: Option<BindingView>,
+    /// Where the value comes from at the playhead (feature 019).
+    pub source: RowSource,
+    /// The values of a combined row, each with its own source; empty for single-value rows.
+    pub parts: Vec<RowPart>,
+    /// The member accepts key actions.
+    pub keyable: bool,
+    /// Multi view only: the shared formatted value of the bound targets; `None` is mixed.
+    pub bound_value: Option<String>,
+    /// Bound on at least one target.
+    pub any_bound: bool,
+    /// The distinct sources of the targets; `[source]` for one element.
+    pub sources: Vec<RowSource>,
+    /// A one-click change the panel suggests for this row (feature 022).
+    pub offer: Option<RowOffer>,
+    /// An expression can drive the row (from the member table, feature 024).
+    pub bindable: bool,
+    /// The row's member may be left automatic on this kind: "Make automatic" is offered.
+    pub automatic: bool,
+    /// How far one arrow-key press or drag step moves the value.
+    pub step: f64,
+    /// For the size rows: how the element's size is decided.
+    pub size_mode: Option<SizeModeView>,
+}
+
+/// How the size of an element is decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+#[serde(rename_all = "snake_case")]
+pub enum SizeModeView {
+    /// Always stored: rectangle, ellipse and component.
+    Fixed,
+    /// Stored or automatic: image and group.
+    Optional,
+    /// Measured from the content: text and code.
+    FromContent,
+}
+
+/// A suggested change shown as a link under a field: setting `member` to nothing.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct RowOffer {
+    pub label: String,
+    pub member: String,
+}
+
+/// Where a row's value comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum RowSource {
+    Static,
+    OnKey,
+    Interpolated,
+    Bound,
+    BoundError,
+    Mixed,
+}
+
+/// One value inside a combined row, such as a stroke's colour or width.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct RowPart {
+    pub member: String,
+    pub label: String,
+    pub source: RowSource,
+    pub keyable: bool,
+    pub bindable: bool,
+}
+
+/// A property bound to an expression: the text as stored, and why it fails now, if it does.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct BindingView {
+    /// The property key that holds the expression: `y`, `pos`, `w`, …
+    pub key: String,
+    pub text: String,
+    /// What is wrong with it at the playhead; the field then shows the fallback value.
+    pub error: Option<String>,
+    /// The one element the expression reads, if it reads exactly one (feature 019).
+    pub source: Option<String>,
+    /// A remark about the binding, such as that its function exists only in the console
+    /// (feature 021).
+    pub note: Option<String>,
+}
+
+/// Where an expression typed in a field goes wrong, as byte offsets into the text.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ExpressionError {
+    pub start: u32,
+    pub end: u32,
+    pub message: String,
+    pub unknown_name: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum RowValue {
+    Number {
+        value: f64,
+    },
+    Text {
+        value: String,
+    },
+    Color {
+        value: String,
+    },
+    /// Pixels, `rel(f, offset)` or `fill`; `px` is the size now.
+    Length {
+        px: f64,
+        rel: Option<[f64; 2]>,
+        fill: bool,
+    },
+    Pair {
+        value: [f64; 2],
+    },
+    Choice {
+        value: String,
+        options: Vec<String>,
+    },
+    Bool {
+        value: bool,
+    },
+    Stroke {
+        color: String,
+        width: f64,
+    },
+    Head {
+        style: String,
+        size: f64,
+        /// The head styles to choose from, as the core defines them.
+        options: Vec<String>,
+    },
+    /// An optional property that is not set.
+    Off,
+    /// Several elements with different values.
+    Mixed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum RowState {
+    Static,
+    OnKey,
+    Interpolated,
+    Relation,
+    Automatic,
+    Mixed,
+    ErrorCycle,
+    ErrorDeadRef,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct PositionView {
+    pub mode: PositionMode,
+    pub relation: Option<RelationView>,
+    /// For arrows: the end's relation, when attached.
+    pub end_relation: Option<RelationView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct RelationView {
+    /// `left`, `center`, …, or `start`/`end` for an arrow end.
+    pub own_anchor: String,
+    /// `rect1`, `code1 › «ret»`, `code1 › line 3`, `slide`.
+    pub reference: String,
+    /// The reference as a console expression: `rect1`, `code1.tag("ret")`, `slide`.
+    pub reference_expression: String,
+    pub reference_id: Option<String>,
+    pub anchor: String,
+    pub allowed_anchors: Vec<String>,
+    pub offset: [f64; 2],
+    pub offset_state: RowState,
+    /// As the console writes it: `rect1.right + (10, 0)`.
+    pub expression: String,
+    pub error: Option<RelationError>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum RelationError {
+    Cycle { path: Vec<String> },
+    DeadReference,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SegmentRef {
+    pub index: u32,
+    pub cue: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum Fade {
+    None,
+    Seconds {
+        value: f64,
+    },
+    /// Opacity is animated in another way.
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct LifetimeView {
+    pub born: Option<SegmentRef>,
+    pub dies: Option<SegmentRef>,
+    pub fade_in: Fade,
+    pub fade_out: Fade,
+    pub segments: Vec<SegmentRef>,
+    pub playhead_segment: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct GroupView {
+    pub direction: GroupDirection,
+    pub w: PropertyRow,
+    pub h: PropertyRow,
+    pub padding: PropertyRow,
+    pub align: PropertyRow,
+    pub gap: Option<PropertyRow>,
+    pub reserve: Option<PropertyRow>,
+    pub children: Vec<ChildRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ChildRow {
+    pub id: String,
+    pub name: Option<String>,
+    pub kind: String,
+}
+
+/// How a child is placed in its parent (feature 024: typed instead of free strings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum PlacementMode {
+    /// Placed by its row or column.
+    InRun,
+    Automatic,
+    Explicit,
+}
+
+/// A row or column child's alignment across the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum CrossAxis {
+    Stretch,
+    /// No alignment of its own: the group's.
+    Group,
+    Start,
+    Center,
+    End,
+    Custom,
+}
+
+/// How an element's position is defined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum PositionMode {
+    Absolute,
+    Automatic,
+    /// Placed by a row or column.
+    InRun,
+}
+
+/// Whether a group lays out its children.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum GroupDirection {
+    None,
+    Row,
+    Column,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ChildPlacement {
+    pub parent: String,
+    pub mode: PlacementMode,
+    /// In a row or column.
+    pub cross_axis: Option<CrossAxis>,
+    /// In a row or column: which axis the cross axis is, `x` (column) or `y` (row).
+    pub cross: Option<String>,
+    /// For an automatic child of a sized group: its own alignment, if any.
+    pub align_self: Option<[f64; 2]>,
+    /// The parent has a fixed size, so the child can be aligned in it.
+    pub parent_sized: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct KindCount {
+    pub kind: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct MultiView {
+    pub ids: Vec<String>,
+    pub count: u32,
+    pub kinds: Vec<KindCount>,
+    /// The properties every selected element has.
+    pub rows: Vec<PropertyRow>,
+    /// The tabs those rows are in, in order.
+    pub tabs: Vec<PanelTab>,
+    pub strip: StripState,
+}
+
+/// A project file the editor edits as text (feature 012, research R-14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum ProjectFile {
+    Settings,
+    Prologue,
+}
+
+/// A tab of the Properties panel (feature 012, research R-11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum PanelTab {
+    Text,
+    Position,
+    Style,
+    Layout,
+    Variables,
+    Image,
+    Lifetime,
+}
+
+/// Why each group of strip buttons is disabled, or `None` when enabled.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct StripState {
+    pub align: Option<String>,
+    pub distribute: Option<String>,
+    pub center: Option<String>,
+}
+
+pub(super) fn yes() -> bool {
+    true
+}

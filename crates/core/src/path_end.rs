@@ -23,6 +23,24 @@ pub enum HeadStyle {
 }
 
 impl HeadStyle {
+    pub const ALL: [HeadStyle; 4] = [
+        HeadStyle::None,
+        HeadStyle::Triangle,
+        HeadStyle::Chevron,
+        HeadStyle::Dot,
+    ];
+
+    /// The style with this name, or the error naming the member (`start_head` or `end_head`).
+    pub fn parse(member: &'static str, name: &str) -> Result<HeadStyle, crate::op::OpError> {
+        HeadStyle::ALL
+            .into_iter()
+            .find(|style| style.name() == name)
+            .ok_or_else(|| crate::op::OpError::InvalidValue {
+                member,
+                reason: "must be none, triangle, chevron or dot".to_string(),
+            })
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             HeadStyle::None => "none",
@@ -128,6 +146,20 @@ pub fn chord_frame(start: Point, end: Point) -> Option<Affine> {
 /// `from.0` onto `to.0` and the stored last node `from.1` onto `to.1` (research R-02). Bodies
 /// stored in the chord frame use `chord_frame` exactly, so old arrows draw as before. `None`
 /// when either pair of points coincides.
+/// The frame a pinned path's stored `shape` is drawn in, for its resolved `chord` (start and end
+/// on its parent): `stored_frame` from the shape's first and last nodes (feature 024).
+pub fn frame_of(shape: &crate::shape::Shape, chord: ((f64, f64), (f64, f64))) -> Option<Affine> {
+    let nodes = shape.nodes();
+    let (first, last) = (nodes.first()?, nodes.last()?);
+    stored_frame(
+        (first.point(), last.point()),
+        (
+            Point::new(chord.0.0, chord.0.1),
+            Point::new(chord.1.0, chord.1.1),
+        ),
+    )
+}
+
 pub fn stored_frame(from: (Point, Point), to: (Point, Point)) -> Option<Affine> {
     let chord_end = Point::new(CHORD, 0.0);
     if from.0 == Point::ZERO && from.1 == chord_end {

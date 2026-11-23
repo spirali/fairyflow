@@ -162,6 +162,7 @@ fn finish_ok(s: &mut Session) {
             allocator: Default::default(),
             request: Default::default(),
             summary: None,
+            side_effects: Vec::new(),
             copy_history: Vec::new(),
             selection: None,
             playhead: None,

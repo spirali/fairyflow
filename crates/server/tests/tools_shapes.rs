@@ -167,3 +167,63 @@ fn a_zoomed_canvas_still_maps_to_slide_units() {
     drag_with(&mut s, Tool::Ellipse, (100.0, 100.0), (400.0, 250.0), false);
     assert_eq!(size(first(&s).kind()), (300.0, 150.0));
 }
+
+fn click(session: &mut Session, at: (f64, f64), tool: Tool) {
+    drag_with(session, tool, at, at, false);
+}
+
+fn echoes(out: &[ServerMessage]) -> Vec<String> {
+    out.iter()
+        .filter_map(|m| match m {
+            ServerMessage::ConsoleLine {
+                kind: ff2_server::protocol::ConsoleLineKind::Echo,
+                text,
+            } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn undo_steps(s: &mut Session) -> usize {
+    let mut steps = 0;
+    while s.can_undo() {
+        s.handle(ClientMessage::Undo);
+        steps += 1;
+    }
+    steps
+}
+
+/// Feature 024, FR-014: completing a draw commits exactly one undo step and sends exactly one
+/// echo, whatever the tool: a draw is never dropped for lack of an echo (Principle II).
+#[test]
+fn every_draw_tool_commits_one_undo_step_and_sends_one_echo() {
+    for tool in [Tool::Rect, Tool::Ellipse, Tool::Line, Tool::Arrow] {
+        // An arrow needs two ends, so a click alone draws none.
+        for by_click in [false, true] {
+            if by_click && tool == Tool::Arrow {
+                continue;
+            }
+            let (_dir, mut s) = project();
+            s.take_outbound();
+            if by_click {
+                click(&mut s, (200.0, 200.0), tool);
+            } else {
+                drag_with(&mut s, tool, (100.0, 100.0), (400.0, 300.0), false);
+            }
+            let out = s.take_outbound();
+            assert_eq!(element_ids(&s).len(), 1, "{tool:?} click={by_click}");
+            assert_eq!(echoes(&out).len(), 1, "{tool:?} click={by_click}: {out:?}");
+            assert_eq!(undo_steps(&mut s), 1, "{tool:?} click={by_click}");
+        }
+    }
+    // The pen draws a path from several clicks and a finish.
+    let (_dir, mut s) = project();
+    s.take_outbound();
+    click(&mut s, (100.0, 100.0), Tool::Pen);
+    click(&mut s, (300.0, 100.0), Tool::Pen);
+    s.handle(ClientMessage::PenFinish { close: false });
+    let out = s.take_outbound();
+    assert_eq!(element_ids(&s).len(), 1);
+    assert_eq!(echoes(&out).len(), 1, "{out:?}");
+    assert_eq!(undo_steps(&mut s), 1);
+}

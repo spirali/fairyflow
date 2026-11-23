@@ -80,27 +80,28 @@ fn with_source(kind: &ElementKind, source: &str) -> Result<ElementKind, MarkupEr
     })
 }
 
-/// Text as a Python string literal, for echoed commands.
-fn python_string(text: &str) -> String {
-    serde_json::to_string(text).expect("strings always serialize")
-}
-
 fn commit_echo(id: &ElementId, original: &ElementKind, finished: &ElementKind) -> String {
     let mut lines = Vec::new();
     match (original, finished) {
         (ElementKind::Text(before), ElementKind::Text(after)) => {
             if before.markup() != after.markup() {
-                lines.push(format!("{id}.markup = {}", python_string(after.markup())));
+                lines.push(format!(
+                    "{id}.markup = {}",
+                    crate::python::literal(after.markup())
+                ));
             }
         }
         (ElementKind::Code(before), ElementKind::Code(after)) => {
             if before.source() != after.source() {
-                lines.push(format!("{id}.source = {}", python_string(after.source())));
+                lines.push(format!(
+                    "{id}.source = {}",
+                    crate::python::literal(after.source())
+                ));
             }
             if before.language() != after.language() {
                 lines.push(format!(
                     "{id}.language = {}",
-                    python_string(after.language())
+                    crate::python::literal(after.language())
                 ));
             }
         }
@@ -290,6 +291,7 @@ impl Session {
         match preview {
             Ok(scene) => {
                 if let Some(session) = &mut self.editor {
+                    self.eval_cache.preview_changed();
                     session.preview = Some(scene);
                     session.last_valid = kind;
                 }
@@ -400,7 +402,7 @@ impl Session {
         };
         match pending.commit {
             PendingCommit::Console { prefix, error_at } => {
-                let text = format!("{prefix}({})", crate::echo::literal(source));
+                let text = format!("{prefix}({})", crate::python::literal(source));
                 let request = self.server_request();
                 self.run_gui_command(
                     text,

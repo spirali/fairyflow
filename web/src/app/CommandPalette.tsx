@@ -32,7 +32,14 @@ function useActions(): Action[] {
 
 /** The minimal command palette (Ctrl+K), per design-addendum.md "Command palette". */
 export function CommandPalette() {
+  // Mounted only while open: the list reads the whole store, which changes on every frame
+  // (feature 024, FR-009a).
   const open = useEditor((s) => s.paletteOpen);
+  return open ? <PaletteBody /> : null;
+}
+
+function PaletteBody() {
+  const open = true;
   const state = useEditor();
   const list = useActions();
   const [query, setQuery] = useState("");
@@ -45,13 +52,6 @@ export function CommandPalette() {
         : finder.find(query).map((r) => ({ item: r.item, positions: r.positions })),
     [finder, list, query],
   );
-
-  useEffect(() => {
-    if (open) {
-      setQuery("");
-      setHighlight(0);
-    }
-  }, [open]);
 
   const close = () => useEditor.setState({ paletteOpen: false });
   const runAt = (index: number) => {

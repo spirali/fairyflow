@@ -89,10 +89,13 @@ export function NumberField({
   hint,
   testId,
   commitMember,
+  step,
 }: {
   targets: string[];
-  /** The step size and test name; also the member set, unless `commitMember` is given. */
+  /** The test name; also the member set, unless `commitMember` is given. */
   member: string;
+  /** How far one arrow-key press moves the value; Shift makes it ten times as far. */
+  step: number;
   commitMember?: string;
   value: number | null;
   state?: string;
@@ -129,8 +132,8 @@ export function NumberField({
   const problem = state.error ?? typingProblem;
   const result = typing !== null && !problem && checked.value !== null ? `→ ${checked.value}` : null;
 
-  const step = (count: number) => {
-    const next = stepped(current(), member, count);
+  const nudge = (count: number) => {
+    const next = stepped(current(), step, count);
     dispatch({ type: "type", text: String(next) });
     gesture.update(toValue(next));
   };
@@ -172,7 +175,7 @@ export function NumberField({
             if (!editable) return;
             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
               event.preventDefault();
-              step((event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1));
+              nudge((event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 10 : 1));
               return;
             }
             if (event.key === "Escape" && gesture.active.current) {

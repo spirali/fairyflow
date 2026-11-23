@@ -11,7 +11,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { type Page, expect } from "@playwright/test";
 import { repoRoot, tempProject } from "./editor";
 
 /** Bytes of a PNG filled with one opaque color. */
@@ -59,15 +58,7 @@ export function projectWithPng(): string {
 
 export const fakeEditor = join(repoRoot, "tests/fixtures/editors/fake_editor.py");
 
-export const prompt = (page: Page) => page.getByTestId("console-prompt").locator(".cm-content");
-export const log = (page: Page) => page.getByTestId("console-log");
-
-export async function run(page: Page, command: string) {
-  await prompt(page).click();
-  await page.keyboard.insertText(command);
-  await page.keyboard.press("Shift+Enter");
-  await expect(prompt(page)).not.toContainText(command.split("\n")[0]);
-}
+export { log, prompt, run } from "./timeline";
 
 /** Programs named like real editors that run the stand-in and log their arguments. */
 export class Programs {

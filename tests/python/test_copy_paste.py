@@ -1,10 +1,8 @@
 """Copy, cut, paste and `copy_to()` (feature 016, US2)."""
 
-from conftest import files_of, wait_saved
+from conftest import ConsoleClient, files_of, wait_saved
 
-
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def output(lines):

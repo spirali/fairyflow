@@ -4,9 +4,7 @@ import json
 
 from conftest import ConsoleClient, read_scene, start_editor, stop_editor, wait_saved
 
-
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 MANIFEST = """schema_version = 8

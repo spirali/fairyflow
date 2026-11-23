@@ -128,7 +128,7 @@ fn number_of(value: &Value) -> Result<f64, OpError> {
 }
 
 fn coord(value: f64) -> Result<Coord, OpError> {
-    Coord::from_f64(value).map_err(|_| OpError::InvalidGeometry)
+    Coord::from_f64(value).map_err(OpError::from)
 }
 
 /// The ops that remove a binding and store its current value in its place.
@@ -347,7 +347,7 @@ pub fn refresh_fallbacks<M: crate::eval::Measurer>(
         if matches!(problem, super::Problem::Clamped | super::Problem::Cycle) {
             continue;
         }
-        let Some(key) = PropKey::ALL.into_iter().find(|k| k.name() == property) else {
+        let Some(key) = PropKey::from_name(property) else {
             continue;
         };
         if !seen.insert((id.clone(), key)) {
@@ -424,13 +424,7 @@ fn literal(ast: &super::ast::Ast) -> Option<f64> {
 }
 
 fn shown(value: f64) -> String {
-    let text = format!("{:.2}", (value * 100.0).round() / 100.0);
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text.is_empty() || text == "-0" {
-        "0".to_string()
-    } else {
-        text.to_string()
-    }
+    crate::number::decimal(value, 2)
 }
 
 /// An expression that is only a reference: a name with members, such as `box.right_center`.
@@ -612,6 +606,7 @@ fn name_spans(
     scope: Option<&ElementId>,
     ast: &super::ast::Ast,
     target: &RenameTarget,
+    whole: bool,
     out: &mut Vec<super::ast::Span>,
 ) {
     use super::ast::Node;
@@ -631,11 +626,19 @@ fn name_spans(
                             out.push(base.span);
                         }
                         for (member, span) in chain {
-                            match at.children().iter().find(|c| c.name() == member) {
+                            match at.children().iter().find(|c| c.name() == Some(member)) {
                                 Some(next) => {
                                     at = next;
                                     if at.id() == id {
-                                        out.push(span);
+                                        // A name that goes away takes the path in front of it.
+                                        out.push(if whole {
+                                            super::ast::Span {
+                                                start: base.span.start,
+                                                end: span.end,
+                                            }
+                                        } else {
+                                            span
+                                        });
                                     }
                                 }
                                 None => break,
@@ -675,23 +678,24 @@ fn name_spans(
                             }
                             break;
                         }
-                        here = here.and_then(|e| e.children().iter().find(|c| c.name() == *member));
+                        here = here
+                            .and_then(|e| e.children().iter().find(|c| c.name() == Some(*member)));
                     }
                 }
             }
         }
         Node::Point(a, b) | Node::Binary(_, a, b) => {
-            name_spans(scene, scope, a, target, out);
-            name_spans(scene, scope, b, target, out);
+            name_spans(scene, scope, a, target, whole, out);
+            name_spans(scene, scope, b, target, whole, out);
         }
-        Node::Unary(_, a) => name_spans(scene, scope, a, target, out),
+        Node::Unary(_, a) => name_spans(scene, scope, a, target, whole, out),
         Node::Call(callee, args) => {
             // A bare callee names a function, never an element (feature 021, R-04).
             if !matches!(callee.node, Node::Name(_)) {
-                name_spans(scene, scope, callee, target, out);
+                name_spans(scene, scope, callee, target, whole, out);
             }
             for arg in args {
-                name_spans(scene, scope, arg, target, out);
+                name_spans(scene, scope, arg, target, whole, out);
             }
         }
         _ => {}
@@ -732,15 +736,38 @@ pub fn rename_ops(
     target: &RenameTarget,
     new_name: &str,
 ) -> Result<Vec<Op>, OpError> {
+    rewrite_ops(scene, target, Some(new_name))
+}
+
+/// The ops that take a name away from an element, so it is reached by its ID again, and rewrite
+/// every expression that named it to `ids.<id>`.
+pub fn clear_name_ops(scene: &Scene, id: &ElementId) -> Result<Vec<Op>, OpError> {
+    rewrite_ops(scene, &RenameTarget::Element(id.clone()), None)
+}
+
+/// `new_name` is `None` only to clear an element's name.
+fn rewrite_ops(
+    scene: &Scene,
+    target: &RenameTarget,
+    new_name: Option<&str>,
+) -> Result<Vec<Op>, OpError> {
+    let replacement = match (new_name, target) {
+        (Some(name), _) => name.to_string(),
+        (None, RenameTarget::Element(id)) => format!("{}.{id}", crate::ids::IDS),
+        (None, RenameTarget::Variable(..)) => {
+            return Err(invalid("a variable always has a name".to_string()));
+        }
+    };
+    let whole = new_name.is_none();
     let mut ops: Vec<Op> = Vec::new();
     let work = |scope: Option<&ElementId>, text: &str| -> Option<String> {
         let ast = super::parse_ast(text).ok()?;
         let mut spans = Vec::new();
-        name_spans(scene, scope, &ast, target, &mut spans);
+        name_spans(scene, scope, &ast, target, whole, &mut spans);
         if spans.is_empty() {
             return None;
         }
-        Some(splice(text, &mut spans, new_name))
+        Some(splice(text, &mut spans, &replacement))
     };
     let scene_id = scene.id().clone();
     let visit_element = |element: &Element, parent: Option<&ElementId>, ops: &mut Vec<Op>| {
@@ -873,7 +900,7 @@ pub fn rename_ops(
             Op::RenameElement {
                 scene: scene_id,
                 id: id.clone(),
-                name: new_name.to_string(),
+                name: new_name.map(str::to_string),
             },
         ),
         RenameTarget::Variable(owner, name) => {
@@ -896,7 +923,7 @@ pub fn rename_ops(
                 Op::SetVariable {
                     scene: scene_id,
                     owner: owner.clone(),
-                    name: new_name.to_string(),
+                    name: replacement.clone(),
                     var: Some(existing.clone()),
                 },
             );

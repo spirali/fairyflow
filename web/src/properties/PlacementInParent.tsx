@@ -60,25 +60,19 @@ function Section({ parent, children }: { parent: string; children: ReactNode }) 
   );
 }
 
-/** The target an alignment relation already uses, or `null` for the parent. */
-function shownTarget(view: ChildPlacement): string | null {
-  const to = view.aligned_to;
-  return to === null || to === view.parent ? null : to;
-}
-
 function AlignInside({ id, view, readOnly }: { id: string; view: ChildPlacement; readOnly: boolean }) {
-  const [to, setTo] = useState<string | null>(shownTarget(view));
+  // The element aligned inside: `null` for the parent, or one picked here.
+  const [to, setTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const picking = useEditor((s) => s.pick !== null);
   useEffect(() => {
-    setTo(shownTarget(view));
+    setTo(null);
     setError(null);
-    // A new element, or an alignment changed elsewhere, shows its own target.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, view.aligned_to]);
+    // A new element starts aligned inside its parent.
+  }, [id]);
 
-  // The fractions shown belong to the target chosen; another target has none yet.
-  const value = shownTarget(view) === to ? view.align_self : null;
+  // The fractions shown belong to the parent; another target has none yet.
+  const value = to === null ? view.align_self : null;
   // Without a target, a group whose box is made from its children cannot be aligned in.
   const blocked = to === null && !view.parent_sized;
   const editable = !readOnly && !blocked;

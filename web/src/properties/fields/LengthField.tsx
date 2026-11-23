@@ -75,6 +75,7 @@ export function LengthField({
             <NumberField
               targets={targets}
               member="fraction"
+              step={0.01}
               commitMember={member}
               testId={`field-${member}-fraction`}
               value={value.rel?.[0] ?? 1}
@@ -84,6 +85,7 @@ export function LengthField({
             <NumberField
               targets={targets}
               member={`${member}-offset`}
+              step={1}
               commitMember={member}
               testId={`field-${member}-offset`}
               value={value.rel?.[1] ?? 0}
@@ -98,6 +100,7 @@ export function LengthField({
             <NumberField
               targets={targets}
               member={member}
+              step={row.step}
               value={value ? Number(formatNumber(value.px)) : null}
               placeholder={row.value.type === "off" ? "auto" : undefined}
               state={row.state}

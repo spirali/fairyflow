@@ -1,8 +1,8 @@
 """Rows, columns, sized groups and automatic placement from the console (feature 011)."""
 
+from conftest import ConsoleClient
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def box(console, name):

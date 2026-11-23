@@ -12,13 +12,14 @@ use ff2_core::{
 /// How near a dot the pointer must be to snap, in screen pixels (R-11).
 pub const SNAP_PIXELS: f64 = 12.0;
 
-/// The dotted path of an element from the top level, as an expression can name it: `card.box`.
-pub fn reference_path(scene: &Scene, id: &ElementId) -> String {
+/// The dotted path of names of an element from the top level: `card.box`. `None` when an element
+/// on the way has no name.
+fn named_path(scene: &Scene, id: &ElementId) -> Option<String> {
     let mut names = Vec::new();
     let mut current = scene.element(id);
     let mut cursor = id.clone();
     while let Some(element) = current {
-        names.push(element.name().to_string());
+        names.push(element.name()?.to_string());
         match scene.locate(&cursor) {
             Some((Some(parent), _)) => {
                 cursor = parent.id().clone();
@@ -28,7 +29,19 @@ pub fn reference_path(scene: &Scene, id: &ElementId) -> String {
         }
     }
     names.reverse();
-    names.join(".")
+    Some(names.join("."))
+}
+
+/// How an expression names an element from the top level: `card.box`, or `ids.rect4` when an
+/// element on the way has no name.
+pub fn reference_path(scene: &Scene, id: &ElementId) -> String {
+    named_path(scene, id).unwrap_or_else(|| format!("{}.{id}", ff2_core::ids::IDS))
+}
+
+/// How a console command names an element: `card.box`, or its ID, which the console accepts, when
+/// an element on the way has no name.
+pub fn console_path(scene: &Scene, id: &ElementId) -> String {
+    named_path(scene, id).unwrap_or_else(|| id.to_string())
 }
 
 /// A point in console notation.

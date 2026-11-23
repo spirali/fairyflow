@@ -1,7 +1,43 @@
 //! Formats GUI edits as equivalent console commands.
 
+use crate::python::literal;
+use ff2_core::edit::{CallArg, CallTarget, CallValue, ConsoleCall};
 use ff2_core::key_edit::{KeyEdit, KeyPick};
-use ff2_core::{Coord, Direction, Ease, ElementId, Lifetime, Property, Rect, Scene};
+use ff2_core::number::seconds;
+use ff2_core::{Coord, Ease, ElementId, Lifetime, Property, Scene};
+
+/// A console call as Python text. Total: every target and argument has a rendering, and text goes
+/// through `literal`, so what is echoed runs and gives back the same values (feature 024).
+pub fn render(call: &ConsoleCall) -> String {
+    let value = |value: &CallValue| -> String {
+        match value {
+            CallValue::Number(number) => number.to_string(),
+            CallValue::Text(text) => literal(text),
+            CallValue::Bool(true) => "True".to_string(),
+            CallValue::Bool(false) => "False".to_string(),
+            CallValue::None => "None".to_string(),
+            CallValue::Call(inner) => render(inner),
+        }
+    };
+    let args: Vec<String> = call
+        .args
+        .iter()
+        .map(|arg| match arg {
+            CallArg::Positional(v) => value(v),
+            CallArg::Named(name, v) => format!("{name}={}", value(v)),
+        })
+        .collect();
+    match &call.target {
+        CallTarget::Function { name } => format!("{name}({})", args.join(", ")),
+        CallTarget::Method { path, name } => format!("{path}.{name}({})", args.join(", ")),
+        CallTarget::Member { path, name } => {
+            format!(
+                "{path}.{name} = {}",
+                args.first().map_or("None", String::as_str)
+            )
+        }
+    }
+}
 
 /// The expression naming these elements of the current scene.
 pub fn target(ids: &[ElementId]) -> String {
@@ -50,91 +86,8 @@ pub fn move_elements(ids: &[ElementId], dx: Coord, dy: Coord) -> String {
     format!("{}.move({dx}, {dy})", target(ids))
 }
 
-/// Putting elements into a new group, row or column.
-#[allow(dead_code)] // For the GUI's grouping actions (feature 010), which echo through it.
-pub fn group(direction: Option<Direction>, ids: &[ElementId]) -> String {
-    let constructor = match direction {
-        Some(Direction::Row) => "Row",
-        Some(Direction::Column) => "Column",
-        None => "Group",
-    };
-    let names: Vec<String> = ids.iter().map(ElementId::to_string).collect();
-    format!("{constructor}({})", names.join(", "))
-}
-
-pub fn draw(x: Coord, y: Coord, rect: &Rect) -> String {
-    format!("Rect(x={x}, y={y}, w={}, h={})", rect.w(), rect.h())
-}
-
-pub fn ellipse(x: Coord, y: Coord, w: impl std::fmt::Display, h: impl std::fmt::Display) -> String {
-    format!("Ellipse(x={x}, y={y}, w={w}, h={h})")
-}
-
-/// `Line(x=…, y=…, x2=…, y2=…)`, with the end on the slide as the console takes it.
-pub fn line(x: Coord, y: Coord, dx: Coord, dy: Coord) -> String {
-    format!("Line(x={x}, y={y}, x2={}, y2={})", x + dx, y + dy)
-}
-
 pub fn image(path: &str, x: Coord, y: Coord, w: Option<Coord>, h: Option<Coord>) -> String {
-    let mut text = format!("Image({}, x={x}, y={y}", literal(path));
-    if let Some(w) = w {
-        text.push_str(&format!(", w={w}"));
-    }
-    if let Some(h) = h {
-        text.push_str(&format!(", h={h}"));
-    }
-    text.push(')');
-    text
-}
-
-/// The console constructor for an element a draw gesture made (R-05).
-pub fn shape(element: &ff2_core::Element) -> Option<String> {
-    let ff2_core::Placement::Absolute { x, y } = element.placement() else {
-        return None;
-    };
-    let (x, y) = (*x, *y);
-    Some(match element.kind() {
-        ff2_core::ElementKind::Rect(rect) => draw(x, y, rect),
-        ff2_core::ElementKind::Ellipse(e) => ellipse(x, y, e.w(), e.h()),
-        // A straight two-node path from its origin is what the line tool draws.
-        ff2_core::ElementKind::Path(p) if !p.is_pinned() && !p.shows_heads() => {
-            let [first, last] = p.shape().nodes() else {
-                return None;
-            };
-            let corner = |n: &ff2_core::Node| n.in_handle().is_none() && n.out_handle().is_none();
-            if p.shape().is_closed()
-                || (first.x(), first.y()) != (ff2_core::Coord::ZERO, ff2_core::Coord::ZERO)
-                || !corner(first)
-                || !corner(last)
-            {
-                return None;
-            }
-            line(x, y, last.x(), last.y())
-        }
-        ff2_core::ElementKind::Image(i) => image(i.path(), x, y, i.w(), i.h()),
-        _ => return None,
-    })
-}
-
-/// `column1.add(Rect(w=…, h=…), 1)` for a shape a draw gesture made inside a row or column.
-pub fn shape_in(group: &ElementId, index: usize, element: &ff2_core::Element) -> Option<String> {
-    let made = match element.kind() {
-        ff2_core::ElementKind::Rect(rect) => format!("Rect(w={}, h={})", rect.w(), rect.h()),
-        ff2_core::ElementKind::Ellipse(e) => format!("Ellipse(w={}, h={})", e.w(), e.h()),
-        ff2_core::ElementKind::Image(i) => {
-            let mut text = format!("Image({}", literal(i.path()));
-            if let Some(w) = i.w() {
-                text.push_str(&format!(", w={w}"));
-            }
-            if let Some(h) = i.h() {
-                text.push_str(&format!(", h={h}"));
-            }
-            text.push(')');
-            text
-        }
-        _ => return None,
-    };
-    Some(format!("{group}.add({made}, {index})"))
+    render(&ff2_core::edit::image_call(path, x, y, w, h))
 }
 
 /// `column1.add(Text("Hello"), 1)` for a text or code the tool made inside a row or column.
@@ -147,36 +100,26 @@ pub fn text_in(group: &ElementId, index: usize, source: &str, language: Option<&
     format!("{group}.add({made}, {index})")
 }
 
-/// Text as a Python string literal.
-pub fn literal(text: &str) -> String {
-    serde_json::to_string(text).expect("strings always serialize")
-}
-
 /// `Text("Hello", x=120, y=80)` for the text tool.
 pub fn text(markup: &str, x: Coord, y: Coord) -> String {
-    format!("Text({}, x={x}, y={y})", literal(markup))
+    render(&ff2_core::edit::text_call(markup, x, y))
 }
 
 /// `Code("x = 1", x=…, y=…)`, with `language=` unless it is `text`.
 pub fn code(source: &str, language: &str, x: Coord, y: Coord) -> String {
-    let language = if language == "text" {
-        String::new()
-    } else {
-        format!(", language={}", literal(language))
-    };
-    format!("Code({}{language}, x={x}, y={y})", literal(source))
+    render(&ff2_core::edit::code_call(source, language, x, y))
 }
 
 pub fn rename_element(id: &ElementId, name: Option<&str>) -> String {
     match name {
-        Some(name) => format!("{id}.name = \"{name}\""),
+        Some(name) => format!("{id}.name = {}", literal(name)),
         None => format!("{id}.name = None"),
     }
 }
 
 pub fn rename_cue(index: usize, name: Option<&str>) -> String {
     match name {
-        Some(name) => format!("scene.segments[{index}].cue = \"{name}\""),
+        Some(name) => format!("scene.segments[{index}].cue = {}", literal(name)),
         None => format!("scene.segments[{index}].cue = None"),
     }
 }
@@ -210,20 +153,20 @@ pub fn born_here(ids: &[ElementId], fade: bool) -> String {
 }
 
 pub fn add_scene(name: &str) -> String {
-    format!("project.add_scene(\"{name}\")")
+    format!("project.add_scene({})", literal(name))
 }
 
 fn scene(name: &str) -> String {
-    format!("project.scenes[\"{name}\"]")
+    format!("project.scenes[{}]", literal(name))
 }
 
 pub fn duplicate_scene(source: &str, name: &str, with_history: bool) -> String {
     let history = if with_history { ", history=True" } else { "" };
-    format!("{}.duplicate(\"{name}\"{history})", scene(source))
+    format!("{}.duplicate({}{history})", scene(source), literal(name))
 }
 
 pub fn rename_scene(old: &str, new: &str) -> String {
-    format!("{}.name = \"{new}\"", scene(old))
+    format!("{}.name = {}", scene(old), literal(new))
 }
 
 pub fn move_scene(name: &str, index: usize) -> String {
@@ -247,19 +190,8 @@ pub fn new_drawing(name: Option<&str>, w: f64, h: f64) -> String {
         Coord::from_f64(h).unwrap_or_default()
     );
     match name {
-        Some(name) => format!("Drawing(\"{name}\", {size})"),
+        Some(name) => format!("Drawing({}, {size})", literal(name)),
         None => format!("Drawing({size})"),
-    }
-}
-
-/// Seconds as the console takes them: at least one decimal, at most three.
-fn seconds(ms: f64) -> String {
-    let text = format!("{:.3}", ms / 1000.0);
-    let trimmed = text.trim_end_matches('0');
-    if trimmed.ends_with('.') {
-        format!("{trimmed}0")
-    } else {
-        trimmed.to_string()
     }
 }
 
@@ -501,7 +433,7 @@ mod key_edit_tests {
         let picks = [pick(1, Property::X, 500), pick(1, Property::X, 1000)];
         assert_eq!(
             key_edit(&scene(), &KeyEdit::Shift { by_ms: 200 }, &picks),
-            "rect1.shift_keys(0.2, \"x\", at=[0.5, 1.0])"
+            "rect1.shift_keys(0.2, \"x\", at=[0.5, 1])"
         );
     }
 
@@ -529,7 +461,7 @@ mod key_edit_tests {
                 },
                 &[pick(1, Property::X, 1000)]
             ),
-            "rect1.ease_keys(\"ease-out\", \"x\", at=1.0)"
+            "rect1.ease_keys(\"ease-out\", \"x\", at=1)"
         );
         let picks = [
             pick(1, Property::X, 500),
@@ -568,7 +500,7 @@ mod key_edit_tests {
                 },
                 &picks
             ),
-            "rect1.stretch_keys(1.5, \"x\", \"y\", about=0.0, at=[0.0, 0.5])"
+            "rect1.stretch_keys(1.5, \"x\", \"y\", about=0, at=[0, 0.5])"
         );
     }
 
@@ -588,21 +520,8 @@ mod key_edit_tests {
                 &KeyEdit::Shift { by_ms: -500 },
                 &[pick(1, Property::X, 1000)]
             ),
-            "rect1.shift_keys(-0.5, \"x\", at=1.0)"
+            "rect1.shift_keys(-0.5, \"x\", at=1)"
         );
-    }
-}
-
-#[cfg(test)]
-mod group_tests {
-    use super::*;
-
-    #[test]
-    fn groups_echo_as_their_constructor() {
-        let ids = [ElementId::new("rect", 1), ElementId::new("text", 2)];
-        assert_eq!(group(None, &ids), "Group(rect1, text2)");
-        assert_eq!(group(Some(Direction::Row), &ids), "Row(rect1, text2)");
-        assert_eq!(group(Some(Direction::Column), &ids), "Column(rect1, text2)");
     }
 }
 
@@ -702,5 +621,81 @@ fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String
                 .collect();
             format!("# moved the keys of {}", names.join(", "))
         }
+    }
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+    use ff2_core::edit::{CallArg, CallTarget, CallValue, ConsoleCall};
+
+    fn arg(value: CallValue) -> CallArg {
+        CallArg::Positional(value)
+    }
+
+    #[test]
+    fn every_target_and_argument_has_a_rendering() {
+        let inner = ConsoleCall::function(
+            "Rect",
+            vec![CallArg::Named(
+                "w",
+                CallValue::Number(Coord::from_pixels(40)),
+            )],
+        );
+        let args = vec![
+            arg(CallValue::Number(Coord::from_pixels(3))),
+            arg(CallValue::Text("a \"quoted\" \\ line\nbreak".to_string())),
+            arg(CallValue::Bool(true)),
+            arg(CallValue::Bool(false)),
+            arg(CallValue::None),
+            arg(CallValue::Call(Box::new(inner))),
+            CallArg::Named("at", CallValue::Number(Coord::from_pixels(1))),
+        ];
+        let function = render(&ConsoleCall::function("Make", args.clone()));
+        assert_eq!(
+            function,
+            "Make(3, \"a \\\"quoted\\\" \\\\ line\\nbreak\", True, False, None, Rect(w=40), at=1)"
+        );
+        let method = render(&ConsoleCall {
+            target: CallTarget::Method {
+                path: "column1".to_string(),
+                name: "add",
+            },
+            args: args.clone(),
+        });
+        assert!(method.starts_with("column1.add(3, "), "{method}");
+        let member = render(&ConsoleCall {
+            target: CallTarget::Member {
+                path: "rect1".to_string(),
+                name: "fill",
+            },
+            args: vec![arg(CallValue::Text("red".to_string()))],
+        });
+        assert_eq!(member, "rect1.fill = \"red\"");
+        // Even a member call with no value renders to something that runs.
+        let empty = render(&ConsoleCall {
+            target: CallTarget::Member {
+                path: "rect1".to_string(),
+                name: "fill",
+            },
+            args: Vec::new(),
+        });
+        assert_eq!(empty, "rect1.fill = None");
+    }
+
+    #[test]
+    fn a_shape_in_a_run_names_the_run_and_the_slot() {
+        let call = ff2_core::edit::add_call(
+            "column1",
+            ff2_core::edit::rect_call(
+                Coord::ZERO,
+                Coord::ZERO,
+                Coord::from_pixels(5),
+                Coord::from_pixels(6),
+            )
+            .without(&["x", "y"]),
+            2,
+        );
+        assert_eq!(render(&call), "column1.add(Rect(w=5, h=6), 2)");
     }
 }

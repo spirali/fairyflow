@@ -35,8 +35,7 @@ def approve(client):
     wait_idle(client)
 
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def close(editor, client):

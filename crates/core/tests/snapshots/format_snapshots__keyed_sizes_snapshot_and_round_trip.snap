@@ -1,0 +1,113 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 8,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "rect1",
+      "name": "rect1",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 50,
+      "fill": "#ffffffff",
+      "corner_radius": 0,
+      "tracks": {
+        "w": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 100,
+            "ease": "linear"
+          },
+          {
+            "seg": "s1",
+            "at": 1000,
+            "v": 200,
+            "ease": "linear"
+          }
+        ],
+        "h": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 50,
+            "ease": "linear"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ellipse1",
+      "name": "ellipse1",
+      "kind": "ellipse",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 50,
+      "fill": "#ffffffff",
+      "tracks": {
+        "w": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 100,
+            "ease": "linear"
+          },
+          {
+            "seg": "s1",
+            "at": 1000,
+            "v": 200,
+            "ease": "linear"
+          }
+        ],
+        "h": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 50,
+            "ease": "linear"
+          }
+        ]
+      }
+    },
+    {
+      "id": "img1",
+      "name": "img1",
+      "kind": "image",
+      "x": 0,
+      "y": 0,
+      "path": "a.png",
+      "w": 100,
+      "h": 50,
+      "tracks": {
+        "w": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 100,
+            "ease": "linear"
+          },
+          {
+            "seg": "s1",
+            "at": 1000,
+            "v": 200,
+            "ease": "linear"
+          }
+        ],
+        "h": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 50,
+            "ease": "linear"
+          }
+        ]
+      }
+    }
+  ]
+}

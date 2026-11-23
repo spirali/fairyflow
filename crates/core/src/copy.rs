@@ -302,7 +302,7 @@ pub fn instantiate(
     for clip_root in &clip.roots {
         let mut copy = clip_root.element.clone();
         let mut failure = None;
-        // Automatic names follow the new ID. A chosen name is kept where it is free.
+        // A chosen name is kept where it is free. An element nobody named stays unnamed.
         walk_mut(&mut copy, &mut |e| {
             if failure.is_some() {
                 return;
@@ -315,9 +315,6 @@ pub fn instantiate(
                 }
             };
             id_map.insert(e.id.clone(), fresh.clone());
-            if e.name == e.id.to_string() {
-                e.name = fresh.to_string();
-            }
             e.id = fresh;
         });
         if let Some(error) = failure {
@@ -325,22 +322,28 @@ pub fn instantiate(
         }
         let parent = landing_parent(clip_root);
         let taken = used_names.entry(parent.clone()).or_default();
-        let wanted = copy.name.clone();
-        let mut name = wanted.clone();
-        let mut n = 2;
-        while taken.contains(&name) || target.name_taken(parent.as_ref(), &name, None) {
-            name = format!("{wanted}_{n}");
-            n += 1;
+        if let Some(wanted) = copy.name.clone() {
+            let mut name = wanted.clone();
+            let mut n = 2;
+            while taken.contains(&name) || target.name_taken(parent.as_ref(), &name, None) {
+                name = format!("{wanted}_{n}");
+                n += 1;
+            }
+            taken.insert(name.clone());
+            if name != wanted {
+                // Expressions inside the copy that spelled the old name read the copy (R-10).
+                rewrite_own_name(&mut copy, &wanted, &name);
+                report.names_changed.push((wanted, name.clone()));
+            }
+            copy.name = Some(name);
         }
-        taken.insert(name.clone());
-        if name != wanted {
-            // Expressions inside the copy that spelled the old name read the copy (R-10).
-            rewrite_own_name(&mut copy, &wanted, &name);
-            report.names_changed.push((wanted, name.clone()));
-        }
-        copy.name = name;
         make_names_unique(&mut copy);
         roots.push(copy);
+    }
+
+    // `ids.rect4` inside the copy reads the copy of `rect4` when that was copied too.
+    for root in &mut roots {
+        remap_ids(root, &id_map);
     }
 
     for (root, clip_root) in roots.iter_mut().zip(&clip.roots) {
@@ -494,19 +497,68 @@ fn rewrite_own_name(element: &mut Element, old: &str, new: &str) {
     });
 }
 
+/// Rewrites `ids.<old>` to `ids.<new>` in the expressions of `element` and its descendants, for
+/// every element that was copied and so got a new ID.
+pub(crate) fn remap_ids(element: &mut Element, id_map: &HashMap<ElementId, ElementId>) {
+    fn replaced(text: &str, id_map: &HashMap<ElementId, ElementId>) -> String {
+        let root = format!("{}.", crate::ids::IDS);
+        let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let mut out = String::new();
+        let mut i = 0;
+        while i < text.len() {
+            let rest = &text[i..];
+            let boundary = text[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !word(c) && c != '.');
+            if boundary && rest.starts_with(&root) {
+                let after = &rest[root.len()..];
+                let end = after.find(|c: char| !word(c)).unwrap_or(after.len());
+                if let Some(new) = ElementId::parse(&after[..end])
+                    .ok()
+                    .and_then(|old| id_map.get(&old))
+                {
+                    out.push_str(&root);
+                    out.push_str(new.as_str());
+                    i += root.len() + end;
+                    continue;
+                }
+            }
+            let ch = rest.chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        out
+    }
+    walk_mut(element, &mut |e| {
+        let keys: Vec<_> = e.exprs.keys().copied().collect();
+        for key in keys {
+            let expr = &e.exprs[&key];
+            let text = replaced(expr.text(), id_map);
+            if text != expr.text()
+                && let Ok(parsed) = crate::expr::Expr::parse(&text, key)
+            {
+                let fallback = expr.fallback().clone();
+                e.exprs.insert(key, parsed.with_fallback(fallback));
+            }
+        }
+    });
+}
+
 /// Makes the names of an element's children unique, below `element` and at every level, by
-/// suffixing the later one. Only needed when an automatic name met a chosen one.
+/// suffixing the later one. Only needed when two chosen names meet.
 fn make_names_unique(element: &mut Element) {
     let mut seen: HashSet<String> = element.vars.keys().cloned().collect();
     for child in &mut element.children {
-        let wanted = child.name.clone();
-        let mut name = wanted.clone();
-        let mut n = 2;
-        while !seen.insert(name.clone()) {
-            name = format!("{wanted}_{n}");
-            n += 1;
+        if let Some(wanted) = child.name.clone() {
+            let mut name = wanted.clone();
+            let mut n = 2;
+            while !seen.insert(name.clone()) {
+                name = format!("{wanted}_{n}");
+                n += 1;
+            }
+            child.name = Some(name);
         }
-        child.name = name;
         make_names_unique(child);
     }
 }

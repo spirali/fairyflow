@@ -7,13 +7,13 @@ import {
   ScissorsIcon,
   StopIcon,
 } from "@phosphor-icons/react";
+import { FRAMES_PER_SECOND, formatSeconds } from "./snapping";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
 import { LABEL_WIDTH, TRACK_END_MARGIN, Tracks } from "./Tracks";
 import { type TimelineView, fit, follow, pan, rulerStep, zoom } from "./timelineView";
 
-const FRAMES_PER_SECOND = 30;
 const RECORDING = "oklch(0.72 0.14 25)";
 const HINT = "oklch(0.82 0.11 80)";
 
@@ -264,7 +264,7 @@ export function TimelinePanel() {
             f {pad(frameOf(ms))} / {pad(frameOf(duration))}
           </span>
           <span data-testid="timeline-seconds" className="font-mono text-[11px] whitespace-nowrap text-neutral-500 @max-[560px]:hidden">
-            {(ms / 1000).toFixed(2)}s
+            {formatSeconds(ms)}s
           </span>
         </div>
       </header>

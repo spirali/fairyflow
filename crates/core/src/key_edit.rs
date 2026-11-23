@@ -94,13 +94,7 @@ fn segment_index(scene: &Scene, segment: &SegmentId) -> Result<usize, OpError> {
 }
 
 fn seconds(ms: u32) -> String {
-    let text = format!("{:.3}", f64::from(ms) / 1000.0);
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text.is_empty() {
-        "0".to_string()
-    } else {
-        text.to_string()
-    }
+    crate::number::seconds(f64::from(ms))
 }
 
 fn unknown_key(scene: &Scene, pick: &KeyPick) -> OpError {

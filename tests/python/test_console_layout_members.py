@@ -1,8 +1,8 @@
 """Console members added for the creation tools and layout GUI (feature 010, research R-08)."""
 
+from conftest import ConsoleClient
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def segments(console) -> int:

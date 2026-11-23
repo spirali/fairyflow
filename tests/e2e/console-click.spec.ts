@@ -1,9 +1,8 @@
 import { type Page, expect } from "@playwright/test";
 import { test } from "./support/test";
 import { click, drag, elementRow, launch, open, overlay } from "./support/editor";
+import { log, prompt } from "./support/timeline";
 
-const prompt = (page: Page) => page.getByTestId("console-prompt").locator(".cm-content");
-const log = (page: Page) => page.getByTestId("console-log");
 const slideCursor = (page: Page) =>
   page.getByTestId("slide").evaluate((node) => getComputedStyle(node).cursor);
 const promptHasFocus = (page: Page) =>

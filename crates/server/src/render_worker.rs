@@ -1,14 +1,14 @@
 //! Renders frames on a dedicated thread.
 
 use ff2_core::{ResolvedScene, Settings};
-use ff2_raster::{Region, RenderContext, frame_size, render};
+use ff2_raster::{Region, RenderContext, frame_size, render_regions};
 use std::sync::{Arc, mpsc};
 
 pub struct RenderJob {
     pub context: Arc<RenderContext>,
     pub seq: u32,
-    pub resolved: ResolvedScene,
-    pub settings: Settings,
+    pub resolved: Arc<ResolvedScene>,
+    pub settings: Arc<Settings>,
     pub target_width: u32,
     /// The rectangles to redraw. `None` renders the whole frame.
     pub regions: Option<Vec<Region>>,
@@ -22,17 +22,18 @@ pub fn render_frame(job: &RenderJob) -> Vec<Vec<u8>> {
         _ => vec![None],
     };
     let count = regions.len() as u32;
+    let pixmaps = render_regions(
+        &job.context,
+        &job.resolved,
+        &job.settings,
+        job.target_width,
+        &regions,
+    );
     regions
         .into_iter()
+        .zip(pixmaps)
         .enumerate()
-        .map(|(index, region)| {
-            let pixmap = render(
-                &job.context,
-                &job.resolved,
-                &job.settings,
-                job.target_width,
-                region,
-            );
+        .map(|(index, (region, pixmap))| {
             let (x, y) = region.map_or((0, 0), |r| (r.x, r.y));
             let remaining = count - 1 - index as u32;
             let mut bytes = Vec::with_capacity(24 + pixmap.data().len());

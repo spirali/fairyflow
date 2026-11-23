@@ -72,6 +72,7 @@ impl Session {
             return;
         }
         self.calls_generation = generation;
+        self.eval_cache.invalidate();
         self.diagnostics_dirty = true;
         self.thumbnails_changed();
         self.publish_state();
@@ -120,7 +121,7 @@ impl Session {
         let named = |id: &ElementId| {
             scene
                 .element(id)
-                .map_or_else(|| id.to_string(), |e| e.name().to_string())
+                .map_or_else(|| id.to_string(), |e| e.label().to_string())
         };
         match owner {
             SiteOwner::Prop(id, key) => format!("{}.{}", named(id), key.name()),

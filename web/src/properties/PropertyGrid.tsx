@@ -12,8 +12,6 @@ import { type Navigation, rowActions } from "./rowActions";
 import { SourceGlyph } from "./SourceGlyph";
 import { panelEdit } from "./usePanelEdit";
 
-const HEAD_STYLES = ["none", "triangle", "chevron", "dot"];
-
 /** The value cell of one row. */
 function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow; readOnly: boolean }) {
   const editable = row.editable && !readOnly;
@@ -32,6 +30,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
         <NumberField
           targets={targets}
           member={row.member}
+          step={row.step}
           value={v.value}
           state={row.source}
           editable={editable}
@@ -43,6 +42,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
         <NumberField
           targets={targets}
           member={row.member}
+          step={row.step}
           value={null}
           placeholder="mixed"
           editable={editable}
@@ -65,6 +65,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
           <NumberField
             targets={targets}
             member="stroke_width"
+            step={1}
             value={v.width}
             state={row.source}
             editable={editable}
@@ -78,10 +79,10 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
             targets={targets}
             member={row.member}
             value={v.style}
-            options={HEAD_STYLES}
+            options={v.options}
             editable={editable}
           />
-          <NumberField targets={targets} member={`${row.member}_size`} value={v.size} editable={editable} />
+          <NumberField targets={targets} member={`${row.member}_size`} step={1} value={v.size} editable={editable} />
         </div>
       );
     case "text":
@@ -108,6 +109,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
               targets={targets}
               member={`${row.member}-${i ? "y" : "x"}`}
               commitMember={row.member}
+              step={row.step}
               testId={`field-${row.member}-${i}`}
               value={v.value[i]}
               state={row.source}
@@ -188,8 +190,6 @@ export function PropertyGrid({
         break;
     }
   };
-  // Only an image has a stretch row; its sizes can be automatic.
-  const isImage = rows.some((row) => row.member === "stretch");
   let section = "";
   return (
     <div
@@ -205,7 +205,6 @@ export function PropertyGrid({
           editable,
           multi: targets.length > 1,
           boundPairY: row.member === "y" && row.binding?.key === "pos",
-          image: isImage,
         });
         return (
           <Fragment key={row.member}>

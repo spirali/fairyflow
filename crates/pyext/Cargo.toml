@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 ff2-server = { workspace = true }
-pyo3 = { version = "0.30", features = ["abi3-py312"] }
+pyo3 = { version = "0.30", features = ["abi3-py312", "multiple-pymethods"] }
 ff2-core = { workspace = true }
 kurbo = { workspace = true }
 ff2-raster = { workspace = true }

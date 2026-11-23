@@ -89,7 +89,10 @@ fn a_rectangle_shows_its_header_and_rows_in_order() {
     assert!(w.units.is_empty());
     let stroke = single.rows.iter().find(|r| r.member == "stroke").unwrap();
     assert!(stroke.optional);
-    assert_eq!(single.position.mode, "absolute");
+    assert_eq!(
+        single.position.mode,
+        ff2_server::protocol::PositionMode::Absolute
+    );
 }
 
 #[test]
@@ -591,11 +594,9 @@ fn a_child_whose_size_across_is_fill_shows_as_stretched() {
             .cross_axis
             .clone()
     };
-    assert_eq!(
-        cross(&select(&mut s, &["rect2"])).as_deref(),
-        Some("stretch")
-    );
-    assert_eq!(cross(&select(&mut s, &["rect1"])).as_deref(), Some("group"));
+    use ff2_server::protocol::CrossAxis;
+    assert_eq!(cross(&select(&mut s, &["rect2"])), Some(CrossAxis::Stretch));
+    assert_eq!(cross(&select(&mut s, &["rect1"])), Some(CrossAxis::Group));
 }
 
 #[test]

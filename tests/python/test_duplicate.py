@@ -1,8 +1,8 @@
 """`duplicate()` on elements and collections (feature 016, US1)."""
 
+from conftest import ConsoleClient
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def ids(console, expression):

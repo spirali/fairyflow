@@ -77,5 +77,4 @@ def krita_console(krita_editor):
     client.close()
 
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts

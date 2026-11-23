@@ -62,15 +62,173 @@ fn is_css_color(text: &str) -> bool {
     ff2_core::Color::parse(text).is_ok()
 }
 
+fn refusal(error: ff2_core::OpError) -> PyErr {
+    pyo3::exceptions::PyValueError::new_err(error.to_string())
+}
+
+/// The member names a refusal can carry, as the core's errors hold them.
+fn member_name(member: &str) -> PyResult<&'static str> {
+    [
+        "size",
+        "font",
+        "theme",
+        "color",
+        "weight",
+        "w",
+        "h",
+        "start_head",
+        "end_head",
+        "italic",
+        "language",
+    ]
+    .into_iter()
+    .find(|m| *m == member)
+    .ok_or_else(|| pyo3::exceptions::PyValueError::new_err(format!("unknown member {member}")))
+}
+
+/// Checks a font weight; raises the core's message (feature 024, FR-011).
+#[pyfunction]
+fn check_weight(weight: f64) -> PyResult<u16> {
+    ff2_core::check_weight(weight).map_err(refusal)
+}
+
+/// Checks a head style name for the member `start_head` or `end_head`.
+#[pyfunction]
+fn parse_head_style(member: &str, name: &str) -> PyResult<&'static str> {
+    ff2_core::HeadStyle::parse(member_name(member)?, name)
+        .map(ff2_core::HeadStyle::name)
+        .map_err(refusal)
+}
+
+/// Raises the core's refusal of a missing value for a text or code style member.
+#[pyfunction]
+fn missing_value(member: &str) -> PyResult<()> {
+    Err(refusal(ff2_core::OpError::missing_value(member_name(
+        member,
+    )?)))
+}
+
+/// Raises the core's refusal of an automatic size for `member` (`w` or `h`) of a kind.
+#[pyfunction]
+fn automatic_size(member: &str, kind: &str) -> PyResult<()> {
+    Err(refusal(ff2_core::OpError::automatic_size(
+        member_name(member)?,
+        kind,
+    )))
+}
+
+/// The member table (feature 024): one dict per member with `name`, `keyable`, `bindable`,
+/// `step`, `kinds` and `automatic` (the kinds that may leave it automatic).
+#[pyfunction]
+fn members(py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
+    use pyo3::types::PyDict;
+    ff2_core::member::MEMBERS
+        .iter()
+        .map(|member| {
+            let item = PyDict::new(py);
+            item.set_item("name", member.name)?;
+            item.set_item("keyable", member.property.is_some())?;
+            item.set_item("bindable", member.bindable)?;
+            item.set_item("step", member.step)?;
+            item.set_item("kinds", member.kinds.names())?;
+            item.set_item("automatic", member.automatic.names())?;
+            Ok(item.into_any().unbind())
+        })
+        .collect()
+}
+
+/// What the author calls an element given its JSON: a group with a direction is a row or a
+/// column (feature 024).
+#[pyfunction]
+fn shown_name(element_json: &str) -> PyResult<&'static str> {
+    let element: ff2_core::Element = serde_json::from_str(element_json)
+        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+    Ok(element.kind().shown_name())
+}
+
+/// A built-in expression function on plain values, as expressions compute it (feature 024):
+/// numbers, `(x, y)` points, colors as text, and text. Errors are the expression's own.
+#[pyfunction]
+fn call_builtin(py: Python<'_>, name: &str, args: Vec<Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
+    use ff2_core::expr::EvalValue;
+    use pyo3::types::{PyBool, PyFloat, PyInt, PyString};
+    let value = |arg: &Bound<'_, PyAny>| -> PyResult<EvalValue> {
+        if arg.is_instance_of::<PyBool>() {
+            return Ok(EvalValue::Bool(arg.extract()?));
+        }
+        if arg.is_instance_of::<PyInt>() || arg.is_instance_of::<PyFloat>() {
+            return Ok(EvalValue::Number(arg.extract()?));
+        }
+        if arg.is_instance_of::<PyString>() {
+            let text: String = arg.extract()?;
+            return Ok(match ff2_core::Color::parse(&text) {
+                Ok(color) => EvalValue::Color(color),
+                Err(_) => EvalValue::Str(text),
+            });
+        }
+        let (x, y): (f64, f64) = arg
+            .extract()
+            .or_else(|_| {
+                Ok::<_, PyErr>((arg.getattr("x")?.extract()?, arg.getattr("y")?.extract()?))
+            })
+            .map_err(|_: PyErr| {
+                pyo3::exceptions::PyTypeError::new_err(format!(
+                    "`{name}` cannot take {}",
+                    arg.get_type()
+                        .name()
+                        .map(|n| n.to_string())
+                        .unwrap_or_default()
+                ))
+            })?;
+        Ok(EvalValue::Point(x, y))
+    };
+    let args = args.iter().map(value).collect::<PyResult<Vec<_>>>()?;
+    let result = ff2_core::expr::interp::call_builtin(name, &args)
+        .map_err(|problem| pyo3::exceptions::PyValueError::new_err(problem.to_string()))?;
+    Ok(match result {
+        EvalValue::Number(n) => n.into_pyobject(py)?.into_any().unbind(),
+        EvalValue::Point(x, y) => (x, y).into_pyobject(py)?.into_any().unbind(),
+        EvalValue::Color(color) => color.to_string().into_pyobject(py)?.into_any().unbind(),
+        EvalValue::Str(text) => text.into_pyobject(py)?.into_any().unbind(),
+        EvalValue::Bool(b) => pyo3::types::PyBool::new(py, b)
+            .to_owned()
+            .into_any()
+            .unbind(),
+        other => {
+            return Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                "`{name}` gave a {} the console cannot hold",
+                other.type_name()
+            )));
+        }
+    })
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add(
         "BUILTIN_FUNCTIONS",
         ff2_core::expr::parser::FUNCTIONS.to_vec(),
     )?;
+    module.add(
+        "HEAD_STYLES",
+        ff2_core::HeadStyle::ALL
+            .map(ff2_core::HeadStyle::name)
+            .to_vec(),
+    )?;
+    module.add(
+        "DEFAULT_HEAD_SIZE",
+        ff2_core::path_end::DEFAULT_HEAD_SIZE.to_f64(),
+    )?;
     module.add_class::<working::ConsoleDocument>()?;
+    module.add_function(wrap_pyfunction!(check_weight, module)?)?;
+    module.add_function(wrap_pyfunction!(parse_head_style, module)?)?;
+    module.add_function(wrap_pyfunction!(missing_value, module)?)?;
+    module.add_function(wrap_pyfunction!(automatic_size, module)?)?;
     module.add_function(wrap_pyfunction!(render::render_moments, module)?)?;
     module.add_function(wrap_pyfunction!(is_css_color, module)?)?;
+    module.add_function(wrap_pyfunction!(call_builtin, module)?)?;
+    module.add_function(wrap_pyfunction!(shown_name, module)?)?;
+    module.add_function(wrap_pyfunction!(members, module)?)?;
     module.add_function(wrap_pyfunction!(init_project, module)?)?;
     module.add_function(wrap_pyfunction!(serve, module)?)
 }

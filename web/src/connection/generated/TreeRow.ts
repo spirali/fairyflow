@@ -3,7 +3,15 @@
 /**
  * A display projection of one element, not a scene model.
  */
-export type TreeRow = { id: string, name: string | null, kind: string, children: Array<TreeRow>, 
+export type TreeRow = { id: string, name: string | null, kind: string, 
+/**
+ * A row or a column: it lays out its children.
+ */
+run: boolean, 
+/**
+ * A group, row or column: it holds children an element can be dropped into.
+ */
+container: boolean, children: Array<TreeRow>, 
 /**
  * The segment positions it is born in and dies at the end of, if not the scene's ends.
  */

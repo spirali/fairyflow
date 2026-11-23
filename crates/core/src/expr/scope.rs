@@ -3,7 +3,7 @@
 
 use super::types::{Ty, TypeEnv, check as check_types};
 use super::{Expr, Problem};
-use crate::ids::ElementId;
+use crate::ids::{ElementId, IDS};
 use crate::model::{ConstValue, Element, ElementKind, Scene, Settings, VarType};
 
 fn is_component(element: &Element) -> bool {
@@ -95,6 +95,9 @@ impl TypeEnv for SceneTypes<'_> {
         if matches!(name, "self" | "parent" | "slide") {
             return Some(Ty::Element);
         }
+        if name == IDS {
+            return Some(Ty::Ids);
+        }
         if matches!(name, "scene" | "deck") {
             return Some(Ty::Progress);
         }
@@ -120,7 +123,7 @@ impl TypeEnv for SceneTypes<'_> {
             if let Some(variable) = vars.get(name) {
                 return Some(var_type(variable.ty));
             }
-            if children.iter().any(|c| c.name() == name) {
+            if children.iter().any(|c| c.name() == Some(name)) {
                 return Some(Ty::Element);
             }
             match scope {
@@ -140,6 +143,10 @@ impl TypeEnv for SceneTypes<'_> {
     }
 
     fn member(&self, base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
+        if base == Ty::Ids {
+            let id = ElementId::parse(member).ok()?;
+            return self.scene.element(&id).map(|_| Ty::Element);
+        }
         member_type(base, member, args)
     }
 
@@ -282,7 +289,7 @@ pub(crate) fn resolve_first<'a>(
         if vars.contains_key(name) {
             return None;
         }
-        if let Some(found) = children.iter().find(|c| c.name() == name) {
+        if let Some(found) = children.iter().find(|c| c.name() == Some(name)) {
             return Some(found);
         }
         let id = scope?;
@@ -295,13 +302,13 @@ pub(crate) fn resolve_first<'a>(
     }
 }
 
-/// The names from the top level down to `id`, outermost first.
-fn path_names(scene: &Scene, id: &ElementId) -> Option<Vec<String>> {
+/// The names from the top level down to `id`, outermost first. An element nobody named has none.
+fn path_names(scene: &Scene, id: &ElementId) -> Option<Vec<Option<String>>> {
     let mut names = Vec::new();
     let mut cursor = id.clone();
     loop {
         let element = scene.element(&cursor)?;
-        names.push(element.name().to_string());
+        names.push(element.name().map(str::to_string));
         match scene.locate(&cursor)? {
             (Some(parent), _) => cursor = parent.id().clone(),
             (None, _) => break,
@@ -312,14 +319,21 @@ fn path_names(scene: &Scene, id: &ElementId) -> Option<Vec<String>> {
 }
 
 /// The shortest name or dotted path that reaches `target` from `reader`'s scope. Names are
-/// lexical (FR-034), so a shorter form is used only where it reaches the same element.
+/// lexical (FR-034), so a shorter form is used only where it reaches the same element. An
+/// element that no run of names reaches is reached by its ID: `ids.rect4`.
 pub fn reference_text(scene: &Scene, reader: &ElementId, target: &ElementId) -> Option<String> {
     let names = path_names(scene, target)?;
     let scope = scene
         .locate(reader)
         .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
     for take in 1..=names.len() {
-        let tail = &names[names.len() - take..];
+        let Some(tail) = names[names.len() - take..]
+            .iter()
+            .cloned()
+            .collect::<Option<Vec<String>>>()
+        else {
+            continue;
+        };
         let Some(first) = resolve_first(scene, scope.as_ref(), &tail[0]) else {
             continue;
         };
@@ -327,7 +341,11 @@ pub fn reference_text(scene: &Scene, reader: &ElementId, target: &ElementId) -> 
         let mut at = first;
         let mut ok = true;
         for name in &tail[1..] {
-            match at.children().iter().find(|c| c.name() == name) {
+            match at
+                .children()
+                .iter()
+                .find(|c| c.name() == Some(name.as_str()))
+            {
                 Some(next) => at = next,
                 None => {
                     ok = false;
@@ -339,7 +357,7 @@ pub fn reference_text(scene: &Scene, reader: &ElementId, target: &ElementId) -> 
             return Some(tail.join("."));
         }
     }
-    None
+    Some(format!("{IDS}.{target}"))
 }
 
 /// Replaces the internal tokens `⟨id⟩` in `text` by names the reader can use, and checks that
@@ -355,14 +373,8 @@ pub fn relativize(scene: &Scene, reader: &ElementId, text: &str) -> Result<Strin
         };
         let id = ElementId::parse(&after[..close])
             .map_err(|_| format!("{} is not an element", &after[..close]))?;
-        let name = reference_text(scene, reader, &id).ok_or_else(|| {
-            format!(
-                "{} cannot be reached by name from here",
-                scene
-                    .element(&id)
-                    .map_or(id.to_string(), |e| e.name().to_string())
-            )
-        })?;
+        let name = reference_text(scene, reader, &id)
+            .ok_or_else(|| format!("{id} is not in this scene"))?;
         out.push_str(&name);
         rest = &after[close + '⟩'.len_utf8()..];
     }
@@ -401,9 +413,20 @@ pub fn references(scene: &Scene, element: &ElementId) -> Vec<(PropKey, ElementId
             chain.reverse();
             match &base.node {
                 Node::Name(name) => {
-                    if let Some(mut at) = resolve_first(scene, scope, name) {
+                    let (first, chain) = if name == IDS {
+                        match chain.split_first() {
+                            Some((id, rest)) => (
+                                ElementId::parse(id).ok().and_then(|id| scene.element(&id)),
+                                rest.to_vec(),
+                            ),
+                            None => (None, Vec::new()),
+                        }
+                    } else {
+                        (resolve_first(scene, scope, name), chain)
+                    };
+                    if let Some(mut at) = first {
                         for member in chain {
-                            match at.children().iter().find(|c| c.name() == member) {
+                            match at.children().iter().find(|c| c.name() == Some(member)) {
                                 Some(next) => at = next,
                                 None => break,
                             }

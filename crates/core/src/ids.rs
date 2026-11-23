@@ -36,17 +36,15 @@ impl SceneId {
 
 /// A type prefix plus a number, such as `rect3`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ElementId {
-    text: String,
-    prefix_len: usize,
-}
+pub struct ElementId(String);
 
 impl ElementId {
     pub fn new(prefix: &str, number: u64) -> ElementId {
-        ElementId {
-            text: format!("{prefix}{number}"),
-            prefix_len: prefix.len(),
-        }
+        debug_assert!(
+            !prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_lowercase()),
+            "element id prefix must be lowercase ASCII letters: {prefix:?}"
+        );
+        ElementId(format!("{prefix}{number}"))
     }
 
     pub fn parse(text: &str) -> Result<ElementId, IdError> {
@@ -57,25 +55,26 @@ impl ElementId {
             && digits.bytes().all(|b| b.is_ascii_digit())
             && digits.parse::<u64>().is_ok();
         if valid {
-            Ok(ElementId {
-                text: text.to_string(),
-                prefix_len,
-            })
+            Ok(ElementId(text.to_string()))
         } else {
             Err(IdError(text.to_string()))
         }
     }
 
     pub fn as_str(&self) -> &str {
-        &self.text
+        &self.0
+    }
+
+    fn prefix_len(&self) -> usize {
+        self.0.bytes().take_while(u8::is_ascii_lowercase).count()
     }
 
     pub fn prefix(&self) -> &str {
-        &self.text[..self.prefix_len]
+        &self.0[..self.prefix_len()]
     }
 
     pub fn number(&self) -> u64 {
-        self.text[self.prefix_len..].parse().unwrap_or(0)
+        self.0[self.prefix_len()..].parse().unwrap_or(0)
     }
 }
 
@@ -169,6 +168,9 @@ impl IdAllocator {
     }
 }
 
+/// The root name of the expression namespace that reaches an element by its ID: `ids.rect4`.
+pub const IDS: &str = "ids";
+
 const PYTHON_KEYWORDS: &[&str] = &[
     "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
     "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
@@ -184,6 +186,7 @@ pub const RESERVED: &[&str] = &[
     "self",
     "parent",
     "slide",
+    "ids",
     "vars",
     "params",
     "ports",
@@ -359,11 +362,6 @@ pub fn is_available_for_new_name(name: &str) -> bool {
     is_valid_element_name(name)
 }
 
-/// The name a new element has until someone chooses another: its ID's text.
-pub fn auto_name(id: &ElementId) -> String {
-    id.to_string()
-}
-
 /// 1–64 of letters, digits, `_`, `-`. Cannot start with `-`.
 pub fn is_valid_scene_name(name: &str) -> bool {
     let count = name.chars().count();
@@ -474,8 +472,30 @@ mod tests {
     }
 
     #[test]
-    fn a_new_elements_automatic_name_is_its_id_text() {
-        let id = ElementId::new("rect", 7);
-        assert_eq!(auto_name(&id), "rect7");
+    fn the_namespace_that_reaches_elements_by_id_is_not_a_name() {
+        assert!(!is_valid_element_name(IDS));
+    }
+}
+
+#[cfg(test)]
+mod reserved_tests {
+    use super::RESERVED;
+
+    /// Feature 024: the expression language's functions, methods and anchors stay reserved when
+    /// one is added to the parser or the evaluator.
+    #[test]
+    fn functions_methods_and_anchors_are_reserved() {
+        let names = crate::expr::parser::FUNCTIONS
+            .iter()
+            .chain(crate::expr::parser::METHODS)
+            .copied()
+            .chain(
+                crate::eval::bindings::ANCHORS
+                    .iter()
+                    .map(|(name, _, _)| *name),
+            );
+        for name in names {
+            assert!(RESERVED.contains(&name), "{name} is not reserved");
+        }
     }
 }

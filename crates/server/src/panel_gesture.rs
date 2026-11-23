@@ -4,10 +4,8 @@
 use crate::panel::{self, CommandContext};
 use crate::protocol::{Change, EditValue, ServerMessage};
 use crate::session::Session;
-use ff2_core::model::{Element, ElementKind, Group};
-use ff2_core::timeline::{EditContext, edit_properties, value_at};
-use ff2_core::track::{Property, Value};
-use ff2_core::{Coord, ElementId, Op, Ratio, ResolvedScene, Scene};
+use ff2_core::edit::{MemberValue, SetContext, set_member};
+use ff2_core::{ElementId, ResolvedScene, Scene};
 
 /// A live preview of one property from the panel.
 pub struct PanelGesture {
@@ -16,6 +14,8 @@ pub struct PanelGesture {
     pub value: Option<EditValue>,
     /// The scene as it would be, shown instead of the document's.
     pub preview: Option<Scene>,
+    /// The ops of the latest value, before components show their generated output.
+    pub ops: Vec<ff2_core::Op>,
 }
 
 fn ids(targets: &[String]) -> Result<Vec<ElementId>, String> {
@@ -25,138 +25,35 @@ fn ids(targets: &[String]) -> Result<Vec<ElementId>, String> {
         .collect()
 }
 
-fn number_of(value: &EditValue) -> Option<f64> {
+/// The member names the core sets, as it holds them.
+fn static_member(member: &str) -> Option<&'static str> {
+    const PANEL_ONLY: &[&str] = &[
+        "scale",
+        "align",
+        "corner_radius",
+        "padding",
+        "font",
+        "color",
+        "size",
+        "weight",
+        "italic",
+        "stretch",
+    ];
+    PANEL_ONLY
+        .iter()
+        .copied()
+        .find(|m| *m == member)
+        .or_else(|| ff2_core::member::by_name(member).map(|m| m.name))
+}
+
+fn member_value(value: &EditValue) -> MemberValue {
     match value {
-        EditValue::Number(v) if v.is_finite() => Some(*v),
-        EditValue::Text(text) => text.trim().parse::<f64>().ok().filter(|v| v.is_finite()),
-        _ => None,
+        EditValue::Bool(on) => MemberValue::Bool(*on),
+        EditValue::Number(v) => MemberValue::Number(*v),
+        EditValue::Pair([a, b]) => MemberValue::Pair(*a, *b),
+        EditValue::Text(text) => MemberValue::Text(text.clone()),
+        EditValue::Null(_) => MemberValue::Null,
     }
-}
-
-fn ratio(value: f64) -> Option<Value> {
-    Ratio::from_f64(value).ok().map(Value::Number)
-}
-
-/// The tracked properties a panel member edits, with their values, for the editing rules.
-fn track_edits(
-    scene: &Scene,
-    resolved: &ResolvedScene,
-    at: (usize, f64),
-    element: &Element,
-    member: &str,
-    value: &EditValue,
-) -> Option<Vec<(Property, Value)>> {
-    let id = element.id();
-    match member {
-        "x" | "y" => {
-            let target = number_of(value)?;
-            let now = resolved.get(id)?.slide_position();
-            let (dx, dy) = if member == "x" {
-                (target - now.0, 0.0)
-            } else {
-                (0.0, target - now.1)
-            };
-            let (local_dx, local_dy) = resolved.delta_to_parent(id, dx, dy);
-            let stored = |p| {
-                value_at(scene, element, p, at, &[])
-                    .as_number()
-                    .unwrap_or_default()
-            };
-            let mut edits = Vec::new();
-            if local_dx != 0.0 || member == "x" {
-                edits.push((Property::X, ratio(stored(Property::X) + local_dx)?));
-            }
-            if local_dy != 0.0 || member == "y" {
-                edits.push((Property::Y, ratio(stored(Property::Y) + local_dy)?));
-            }
-            Some(edits)
-        }
-        "rotation" => Some(vec![(Property::Rotation, ratio(number_of(value)?)?)]),
-        "opacity" => Some(vec![(Property::Opacity, ratio(number_of(value)?)?)]),
-        "scale" => {
-            let (sx, sy) = match value {
-                EditValue::Pair([a, b]) => (*a, *b),
-                other => {
-                    let v = number_of(other)?;
-                    (v, v)
-                }
-            };
-            Some(vec![
-                (Property::ScaleX, ratio(sx)?),
-                (Property::ScaleY, ratio(sy)?),
-            ])
-        }
-        "fill" | "stroke_color" => {
-            let EditValue::Text(text) = value else {
-                return None;
-            };
-            let color = ff2_core::ColorRef::parse(text.trim()).ok()?;
-            let property = if member == "fill" {
-                Property::Fill
-            } else {
-                Property::StrokeColor
-            };
-            Some(vec![(property, Value::Color(color))])
-        }
-        "stroke_width" => Some(vec![(Property::StrokeWidth, ratio(number_of(value)?)?)]),
-        "w" | "h" if matches!(element.kind(), ElementKind::Group(_)) => {
-            let property = if member == "w" {
-                Property::W
-            } else {
-                Property::H
-            };
-            Some(vec![(property, ratio(number_of(value)?.max(1.0))?)])
-        }
-        "align" => match value {
-            EditValue::Pair([fx, fy]) => Some(vec![
-                (Property::AlignX, ratio(*fx)?),
-                (Property::AlignY, ratio(*fy)?),
-            ]),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// A kind with one plain (not animatable) field changed, for previews.
-fn changed_kind(element: &Element, member: &str, value: &EditValue) -> Option<ElementKind> {
-    let v = number_of(value)?;
-    let coord = Coord::from_f64(v).ok()?;
-    let px = Coord::from_f64(v.max(0.01)).ok()?;
-    Some(match (element.kind(), member) {
-        (ElementKind::Rect(r), "w") => ElementKind::Rect(ff2_core::Rect::new(
-            (px, r.h()),
-            r.fill().cloned(),
-            r.stroke().cloned(),
-            r.corner_radius(),
-        )),
-        (ElementKind::Rect(r), "h") => ElementKind::Rect(ff2_core::Rect::new(
-            (r.w(), px),
-            r.fill().cloned(),
-            r.stroke().cloned(),
-            r.corner_radius(),
-        )),
-        (ElementKind::Rect(r), "corner_radius") => ElementKind::Rect(ff2_core::Rect::new(
-            (r.w(), r.h()),
-            r.fill().cloned(),
-            r.stroke().cloned(),
-            coord.max(Coord::ZERO),
-        )),
-        (ElementKind::Ellipse(e), "w") => ElementKind::Ellipse(ff2_core::Ellipse::new(
-            (px, e.h()),
-            e.fill().cloned(),
-            e.stroke().cloned(),
-        )),
-        (ElementKind::Ellipse(e), "h") => ElementKind::Ellipse(ff2_core::Ellipse::new(
-            (e.w(), px),
-            e.fill().cloned(),
-            e.stroke().cloned(),
-        )),
-        (ElementKind::Group(g), "padding") => {
-            ElementKind::Group(Group::clone(g).with_padding(coord.max(Coord::ZERO)))
-        }
-        _ => return None,
-    })
 }
 
 impl Session {
@@ -222,24 +119,16 @@ impl Session {
         let text = panel::command(&self.panel_context(&scene, &resolved), &targets, change);
         match text {
             Ok(text) => {
-                if let Change::Set {
-                    member,
-                    value: EditValue::Text(font),
-                } = change
-                    && member == "font"
-                {
-                    let font = font.trim().to_string();
-                    self.panel_font_edits
-                        .extend(targets.iter().map(|id| (id.clone(), font.clone())));
-                }
                 let busy = self.console_stuck();
                 self.console_run_panel(text, request);
                 // Shown at once with the same editing rules; the console's result replaces it
                 // (research R-14).
                 if !busy
                     && let Change::Set { member, value } = change
-                    && let Some((scene, _)) = self.panel_preview(&targets, member, value, &resolved)
+                    && let Some((scene, _, _)) =
+                        self.panel_preview(&targets, member, value, &resolved)
                 {
+                    self.eval_cache.preview_changed();
                     self.panel_pending = Some(scene);
                     self.request_frame();
                 }
@@ -251,52 +140,40 @@ impl Session {
         }
     }
 
-    /// The scene with a panel value previewed, and the hint the edit would show.
+    /// The scene with a panel value previewed, and the hint the edit would show. The same core
+    /// function that the commit's rules come from sets the member; a target that cannot take
+    /// the value is left out and the others are still previewed (FR-013).
     fn panel_preview(
         &self,
         targets: &[ElementId],
         member: &str,
         value: &EditValue,
         resolved: &ResolvedScene,
-    ) -> Option<(Scene, Option<String>)> {
-        let scene = self.current().clone();
-        let at = (self.timeline.index(), self.timeline.ms());
-        let mut edits = Vec::new();
-        let mut kinds = Vec::new();
-        for id in targets {
-            let element = scene.element(id)?;
-            if let Some(values) = track_edits(&scene, resolved, at, element, member, value) {
-                edits.extend(values.into_iter().map(|(p, v)| (id.clone(), p, v)));
-            } else {
-                let kind = changed_kind(element, member, value)?;
-                kinds.push(Op::SetElementKind {
-                    scene: scene.id().clone(),
-                    id: id.clone(),
-                    kind,
-                });
-            }
+    ) -> Option<(Scene, Option<String>, Vec<ff2_core::Op>)> {
+        let scene = self.current();
+        let member = static_member(member)?;
+        let context = SetContext {
+            playhead: (self.timeline.index(), self.timeline.ms()),
+            record: self.timeline.record,
+            defaults: &self.document.settings().defaults,
+            colors: &self.document.settings().colors,
+            resolved: Some(resolved),
+            preview: true,
+        };
+        let outcome = set_member(scene, targets, member, &member_value(value), &context).ok()?;
+        // A component shows the last output its generator gave, and the generator is asked for
+        // this value without the drag waiting for it (feature 024).
+        let shown = self.live_preview_ops(outcome.edit.ops.clone(), self.panel_gesture.is_some());
+        // Only the edited scene is copied, not the whole document (FR-006).
+        let previewed = self.document.preview_scene(scene.id(), &shown).ok()?;
+        // A color name the project doesn't have is refused, as the commit refuses it.
+        if previewed
+            .unknown_color(&self.document.settings().colors)
+            .is_some()
+        {
+            return None;
         }
-        let mut ops = kinds;
-        let mut hint = None;
-        if !edits.is_empty() {
-            let context = EditContext {
-                playhead: at,
-                record: self.timeline.record,
-                defaults: &self.document.settings().defaults,
-                colors: &self.document.settings().colors,
-                preview: true,
-                resolved: Some(resolved),
-            };
-            let edit = edit_properties(&scene, &edits, context).ok()?;
-            hint = edit.hint;
-            ops.extend(edit.ops);
-        }
-        let mut document = self.document.clone();
-        for op in ops {
-            document.apply(op).ok()?;
-        }
-        let previewed = document.scene(scene.id())?.clone();
-        Some((previewed, hint))
+        Some((previewed, outcome.hint, outcome.edit.ops))
     }
 
     pub(crate) fn panel_gesture_begin(&mut self, targets: &[String], member: String) {
@@ -306,11 +183,13 @@ impl Session {
         if self.console_busy() || self.timeline.is_playing() {
             return;
         }
+        self.begin_live_drag();
         self.panel_gesture = Some(PanelGesture {
             targets,
             member,
             value: None,
             preview: None,
+            ops: Vec::new(),
         });
     }
 
@@ -321,11 +200,13 @@ impl Session {
         let (targets, member) = (gesture.targets.clone(), gesture.member.clone());
         let resolved = self.resolved_document();
         let preview = self.panel_preview(&targets, &member, &value, &resolved);
-        let hint = preview.as_ref().and_then(|(_, hint)| hint.clone());
+        let hint = preview.as_ref().and_then(|(_, hint, _)| hint.clone());
         if let Some(gesture) = &mut self.panel_gesture {
             gesture.value = Some(value);
-            if let Some((scene, _)) = preview {
+            if let Some((scene, _, ops)) = preview {
+                self.eval_cache.preview_changed();
                 gesture.preview = Some(scene);
+                gesture.ops = ops;
             }
         }
         self.send(ServerMessage::EditHint { text: hint });
@@ -336,6 +217,8 @@ impl Session {
         let Some(gesture) = self.panel_gesture.take() else {
             return;
         };
+        // The commit regenerates from the final value itself, and reports a failure once.
+        let _ = self.end_live_drag();
         self.send(ServerMessage::EditHint { text: None });
         self.request_frame();
         let Some(value) = gesture.value else {
@@ -351,6 +234,7 @@ impl Session {
 
     pub(crate) fn panel_gesture_cancel(&mut self) {
         if self.panel_gesture.take().is_some() {
+            let _ = self.end_live_drag();
             self.send(ServerMessage::EditHint { text: None });
             self.request_frame();
         }
@@ -363,21 +247,8 @@ impl Session {
         let resolved = self.resolved_document();
         let hint = self
             .panel_preview(&targets, member, value, &resolved)
-            .and_then(|(_, hint)| hint);
+            .and_then(|(_, hint, _)| hint);
         self.send(ServerMessage::EditHint { text: hint });
-    }
-
-    /// The scene evaluated from the document, ignoring any preview.
-    pub(crate) fn resolved_document(&self) -> ResolvedScene {
-        ff2_core::evaluate_with(
-            self.current(),
-            self.document.settings(),
-            self.timeline.index(),
-            self.timeline.ms(),
-            &*self.context,
-            &self.calls_for(&self.current_scene),
-            &self.document.place_for(self.current()),
-        )
     }
 
     pub(crate) fn go_property_key(&mut self, id: &str, member: &str, forward: bool) {

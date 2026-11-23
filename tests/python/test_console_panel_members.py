@@ -1,8 +1,8 @@
 """Console members added for the properties panel (feature 009, research R-06)."""
 
+from conftest import ConsoleClient
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def close(a, b, tolerance=0.15):

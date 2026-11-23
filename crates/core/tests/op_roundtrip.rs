@@ -7,9 +7,9 @@ use ff2_core::model::Defaults;
 use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
 use ff2_core::{
     Code, Color, Component, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group,
-    History, Image, Key, Lifetime, Op, Param, ParamType, ParamValue, Placement, Port, PortAt,
-    PropKey, Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text,
-    Transaction, Transform, Value, ValueType, VarType, VarValue, Variable,
+    History, Image, Key, Lifetime, Op, Param, Placement, Port, PortAt, PropKey, Property, Ratio,
+    Rect, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text, Transaction, Transform,
+    Value, ValueType, VarType, VarValue, Variable,
 };
 use ff2_core::{Node, Path, Shape};
 use proptest::prelude::*;
@@ -212,33 +212,6 @@ fn any_component_output() -> impl Strategy<Value = (Vec<Element>, Vec<Port>)> {
         };
         (children, ports)
     })
-}
-
-fn any_param() -> impl Strategy<Value = Option<Param>> {
-    prop_oneof![
-        Just(None),
-        (0i32..400).prop_map(|n| Some(Param::constant(
-            "gap",
-            VarType::Number,
-            Value::Number(Ratio::from_ten_thousandths(n * 10_000)),
-        ))),
-        proptest::sample::select(vec![vec![], vec!["x"], vec!["x", "y"]]).prop_map(|items| {
-            Some(Param::list(
-                "items",
-                VarType::Str,
-                items
-                    .into_iter()
-                    .map(|s| Value::Str(s.to_string()))
-                    .collect(),
-            ))
-        }),
-        any::<bool>().prop_map(|b| Some(Param::constant("on", VarType::Bool, Value::Bool(b)))),
-        Just(Some(Param {
-            name: "gap".to_string(),
-            ty: ParamType::Number,
-            value: ParamValue::Scalar(VarValue::Keys(vec![])),
-        })),
-    ]
 }
 
 fn any_element_id() -> impl Strategy<Value = ElementId> + Clone {
@@ -687,25 +660,6 @@ fn any_op() -> impl Strategy<Value = Op> {
         ),
         (
             scene.clone(),
-            any_param(),
-            proptest::sample::select(vec!["gap", "items", "on"]),
-            0usize..4
-        )
-            .prop_map(|(scene, param, name, index)| Op::SetParam {
-                scene,
-                id: ElementId::new("component", 1),
-                name: name.to_string(),
-                index,
-                param,
-            }),
-        (scene.clone(), number_keys()).prop_map(|(scene, track)| Op::SetParamTrack {
-            scene,
-            id: ElementId::new("component", 1),
-            name: "gap".to_string(),
-            track,
-        }),
-        (
-            scene.clone(),
             any_parent(),
             0usize..8,
             0u64..8,
@@ -788,7 +742,7 @@ fn any_op() -> impl Strategy<Value = Op> {
         (scene.clone(), element, name).prop_map(|(scene, id, name)| Op::RenameElement {
             scene,
             id,
-            name
+            name: Some(name)
         }),
         any_set_expression(scene.clone()),
         (

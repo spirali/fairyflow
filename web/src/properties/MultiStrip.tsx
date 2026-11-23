@@ -83,8 +83,9 @@ export function MultiStrip({ view, readOnly }: { view: MultiView; readOnly: bool
   const send = (action: string, extra: { gap?: number | null; keep?: boolean | null } = {}) =>
     panelEdit(view.ids, { type: "strip", action, gap: extra.gap ?? null, keep: extra.keep ?? null });
   const gapValue = gap.trim() === "" ? null : Number(gap);
-  const state = useEditor();
-  const arranged = canArrange(state, view.ids);
+  // Arranging depends on the tree only, so that is all this subscribes to (FR-009a).
+  useEditor((s) => s.tree);
+  const arranged = canArrange(useEditor.getState(), view.ids);
   const arrangeReason = arranged === true ? null : arranged;
   const staggered = canStagger(view.ids);
   const staggerReason = staggered === true ? null : staggered;

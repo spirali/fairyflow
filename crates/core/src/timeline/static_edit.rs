@@ -1,0 +1,264 @@
+//! Static edit.
+
+use super::*;
+
+pub(super) fn number(value: f64) -> Value {
+    Value::Number(Ratio::from_f64(value).unwrap_or(Ratio::ZERO))
+}
+
+/// A property's value when it has no keys. For a position, the numbers the
+/// placement stores: `x` and `y`.
+pub fn static_value(element: &Element, property: Property) -> Value {
+    let transform = element.transform();
+    let placement = match element.placement() {
+        Placement::Absolute { x, y } => (*x, *y),
+        Placement::Auto { .. } => (Coord::ZERO, Coord::ZERO),
+    };
+    let transparent = Value::Color(Color::from_rgba8(0, 0, 0, 0).into());
+    match property {
+        Property::X => number(placement.0.to_f64()),
+        Property::Y => number(placement.1.to_f64()),
+        Property::ScaleX => Value::Number(transform.scale_x()),
+        Property::ScaleY => Value::Number(transform.scale_y()),
+        Property::Rotation => number(transform.rotation().to_f64()),
+        Property::Opacity => Value::Number(transform.opacity()),
+        Property::Fill => element
+            .kind()
+            .fill()
+            .map_or(transparent, |c| Value::Color(c.clone())),
+        Property::StrokeColor => element
+            .kind()
+            .stroke()
+            .map_or(transparent, |s| Value::Color(s.color.clone())),
+        Property::StrokeWidth => number(element.kind().stroke().map_or(0.0, |s| s.width.to_f64())),
+        Property::Shape => match element.kind() {
+            ElementKind::Path(path) => Value::Shape(Arc::new(path.shape().clone())),
+            _ => number(0.0),
+        },
+        Property::W | Property::H => {
+            let Some((w, h)) = element.kind().size() else {
+                return number(0.0);
+            };
+            let length = if property == Property::W { w } else { h };
+            number(length.map_or(0.0, Coord::to_f64))
+        }
+        Property::AlignX | Property::AlignY => {
+            let ElementKind::Group(group) = element.kind() else {
+                return number(0.5);
+            };
+            let (fx, fy) = group.align();
+            Value::Number(if property == Property::AlignX { fx } else { fy })
+        }
+        Property::EndX | Property::EndY => {
+            let ElementKind::Path(path) = element.kind() else {
+                return number(0.0);
+            };
+            let Some(end) = path.end() else {
+                return number(0.0);
+            };
+            number(
+                if property == Property::EndX {
+                    end.x
+                } else {
+                    end.y
+                }
+                .to_f64(),
+            )
+        }
+    }
+}
+
+/// A property's value at a moment.
+pub fn value_at(
+    scene: &Scene,
+    element: &Element,
+    property: Property,
+    at: (usize, f64),
+    colors: &[(String, Color)],
+) -> Value {
+    element
+        .track(property)
+        .and_then(|track| sample(track, &scene.segment_order(), at.0, at.1, colors))
+        .unwrap_or_else(|| static_value(element, property))
+}
+
+pub(super) fn coord_of(value: &Value) -> Result<Coord, OpError> {
+    let number = value.as_number().ok_or(OpError::InvalidGeometry)?;
+    Coord::from_f64(number).map_err(OpError::from)
+}
+
+/// The op that sets a property's static value, the one it has when it has no keys.
+pub fn static_op(
+    scene: &Scene,
+    element: &Element,
+    property: Property,
+    value: Value,
+) -> Result<Op, OpError> {
+    let plain = Stroke {
+        color: Color::from_rgba8(255, 255, 255, 255).into(),
+        width: Coord::from_pixels(2),
+    };
+    static_op_with(scene, element, property, value, &plain)
+}
+
+/// `static_op`, where an element without a stroke that gets a stroke color or width starts from
+/// `default_stroke` (the project's, so the preview and the commit agree).
+pub fn static_op_with(
+    scene: &Scene,
+    element: &Element,
+    property: Property,
+    value: Value,
+    default_stroke: &Stroke,
+) -> Result<Op, OpError> {
+    let (scene_id, id) = (scene.id().clone(), element.id().clone());
+    let color = || value.as_color().cloned().ok_or(OpError::InvalidGeometry);
+    let set_kind = |kind| {
+        Ok(Op::SetElementKind {
+            scene: scene_id.clone(),
+            id: id.clone(),
+            kind,
+        })
+    };
+    let set_transform = |change: &dyn Fn(&mut Transform)| {
+        let mut transform = *element.transform();
+        change(&mut transform);
+        Ok(Op::SetTransform {
+            scene: scene_id.clone(),
+            id: id.clone(),
+            transform,
+        })
+    };
+    let ratio = || match &value {
+        Value::Number(n) => Ok(*n),
+        _ => Err(OpError::InvalidGeometry),
+    };
+    let not_on_kind = |kind: &ElementKind| {
+        Err(OpError::PropertyNotOnKind(
+            property.name().to_string(),
+            kind.name().to_string(),
+        ))
+    };
+    match property {
+        Property::W | Property::H => {
+            let Some((w, h)) = element.kind().size() else {
+                return not_on_kind(element.kind());
+            };
+            let size = Some(coord_of(&value)?);
+            let (w, h) = if property == Property::W {
+                (size, h)
+            } else {
+                (w, size)
+            };
+            match element.kind().with_size(w, h) {
+                Some(kind) => set_kind(kind),
+                None => not_on_kind(element.kind()),
+            }
+        }
+        Property::AlignX | Property::AlignY => {
+            let ElementKind::Group(group) = element.kind() else {
+                return not_on_kind(element.kind());
+            };
+            let (fx, fy) = group.align();
+            let n = ratio()?;
+            let align = if property == Property::AlignX {
+                (n, fy)
+            } else {
+                (fx, n)
+            };
+            set_kind(ElementKind::Group(group.clone().with_align(align)))
+        }
+        Property::Shape => {
+            let shape = value.as_shape().ok_or(OpError::InvalidGeometry)?;
+            match element.kind() {
+                ElementKind::Path(p) => {
+                    let mut path = p.clone();
+                    path.shape = (**shape).clone();
+                    set_kind(ElementKind::Path(path))
+                }
+                other => not_on_kind(other),
+            }
+        }
+        Property::EndX | Property::EndY => {
+            let ElementKind::Path(a) = element.kind() else {
+                return not_on_kind(element.kind());
+            };
+            if a.end().is_none() {
+                return not_on_kind(element.kind());
+            }
+            let number = coord_of(&value)?;
+            let mut arrow = a.clone();
+            let is_x = property == Property::EndX;
+            let Some(end) = &mut arrow.end else {
+                return not_on_kind(element.kind());
+            };
+            *(if is_x { &mut end.x } else { &mut end.y }) = number;
+            set_kind(ElementKind::Path(arrow))
+        }
+        Property::X | Property::Y => {
+            let number = coord_of(&value)?;
+            let placement = match element.placement().clone() {
+                Placement::Absolute { x, y } => {
+                    if property == Property::X {
+                        Placement::at(number, y)
+                    } else {
+                        Placement::at(x, number)
+                    }
+                }
+                Placement::Auto { .. } => {
+                    if property == Property::X {
+                        Placement::at(number, Coord::ZERO)
+                    } else {
+                        Placement::at(Coord::ZERO, number)
+                    }
+                }
+            };
+            Ok(Op::SetPlacement {
+                scene: scene_id,
+                id,
+                placement,
+            })
+        }
+        Property::ScaleX => {
+            let n = ratio()?;
+            set_transform(&|t| t.scale_x = n)
+        }
+        Property::ScaleY => {
+            let n = ratio()?;
+            set_transform(&|t| t.scale_y = n)
+        }
+        Property::Rotation => {
+            let n = coord_of(&value)?;
+            set_transform(&|t| t.rotation = n)
+        }
+        Property::Opacity => {
+            let n = ratio()?;
+            set_transform(&|t| t.opacity = n)
+        }
+        Property::Fill => match element.kind().with_fill(Some(color()?)) {
+            Some(kind) => set_kind(kind),
+            None => not_on_kind(element.kind()),
+        },
+        Property::StrokeColor | Property::StrokeWidth => {
+            let current = element
+                .kind()
+                .stroke()
+                .cloned()
+                .unwrap_or_else(|| default_stroke.clone());
+            let stroke = if property == Property::StrokeColor {
+                Stroke {
+                    color: color()?,
+                    ..current
+                }
+            } else {
+                Stroke {
+                    width: coord_of(&value)?,
+                    ..current
+                }
+            };
+            match element.kind().with_stroke(Some(stroke)) {
+                Some(kind) => set_kind(kind),
+                None => not_on_kind(element.kind()),
+            }
+        }
+    }
+}

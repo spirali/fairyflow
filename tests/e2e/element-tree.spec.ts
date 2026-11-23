@@ -112,9 +112,13 @@ async function twoRects(page: Page) {
   await page.keyboard.press("r"); // again: locked for several rectangles
   await drag(page, [100, 100], [300, 300]);
   await drag(page, [500, 100], [700, 300]);
+  // Only a name somebody chose can be taken; an element without one is reached by its ID.
+  await elementRow(page, "rect1").dblclick();
+  await page.getByLabel("Name", { exact: true }).fill("first");
+  await page.keyboard.press("Enter");
   await elementRow(page, "rect2").dblclick();
   const field = page.getByLabel("Name", { exact: true });
-  await field.fill("rect1");
+  await field.fill("first");
   await field.press("Enter");
   return { editor, field };
 }
@@ -130,7 +134,7 @@ test("a name already in use is refused next to its row", async ({ page }) => {
   expect(shown.y).toBeLessThan(row.y + row.height + 12);
   expect(shown.x).toBeLessThan(row.x + row.width);
   await expect(field).toBeFocused();
-  await expect(field).toHaveValue("rect1");
+  await expect(field).toHaveValue("first");
   await editor.stop();
 });
 

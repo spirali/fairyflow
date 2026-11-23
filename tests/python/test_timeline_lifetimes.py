@@ -1,11 +1,9 @@
 """Lifetimes (User Story 2)."""
 
 import pytest
-from conftest import read_scene, wait_saved
+from conftest import ConsoleClient, read_scene, wait_saved
 
-
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 @pytest.fixture

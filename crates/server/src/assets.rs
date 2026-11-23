@@ -308,12 +308,9 @@ impl Session {
                 .document
                 .preview_scene(&self.current_scene, &ops)
                 .unwrap_or_else(|_| scene.clone());
-            let id = self.id_allocator.peek(&preview, "image");
-            let element = ff2_core::Element::new(
-                id.clone(),
-                ff2_core::Placement::at(cx, cy),
-                ff2_core::ElementKind::Image(ff2_core::Image::new(path.clone(), None, None)),
-            );
+            let kind = ff2_core::ElementKind::Image(ff2_core::Image::new(path.clone(), None, None));
+            let id = self.id_allocator.peek(&preview, kind.id_prefix());
+            let element = ff2_core::Element::new(id.clone(), ff2_core::Placement::at(cx, cy), kind);
             ops.push(ff2_core::Op::InsertElement {
                 scene: self.current_scene.clone(),
                 parent: None,

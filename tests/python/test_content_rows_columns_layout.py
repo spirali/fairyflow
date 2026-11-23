@@ -3,11 +3,9 @@
 import contextlib
 
 import pytest
-from conftest import read_scene, wait_saved
+from conftest import ConsoleClient, read_scene, wait_saved
 
-
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 @pytest.fixture
@@ -82,7 +80,7 @@ def test_dragging_a_child_out_takes_it_out_where_it_is_dropped(column):
     """Feature 010 (FR-015): a selected child dragged out of its column leaves it, as an
     ordinary element at the drop point. It used to be refused."""
     column.send(type="select", ids=["rect1"])
-    column.wait_for("state")
+    column.wait_for("selection")
     column.send(type="pointer_down", x=150, y=110, tool="select", extend=False)
     column.send(type="pointer_move", x=300, y=250)
     column.send(type="pointer_move", x=500, y=400)

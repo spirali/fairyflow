@@ -12,7 +12,6 @@ native = []
 [dependencies]
 ff2-assets = { workspace = true }
 ff2-core = { workspace = true }
-serde = { workspace = true }
 csscolorparser = { workspace = true }
 tracing = { workspace = true }
 tiny-skia = { workspace = true }

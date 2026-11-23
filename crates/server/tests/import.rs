@@ -106,7 +106,7 @@ fn placed_images_go_side_by_side_as_one_step_and_undo_keeps_the_files() {
         y: 200.0,
     });
     let out = s.take_outbound();
-    assert_eq!(element_ids(&s), ["image1", "image2"]);
+    assert_eq!(element_ids(&s), ["img1", "img2"]);
     let echo = out
         .iter()
         .find_map(|m| match m {
@@ -118,8 +118,8 @@ fn placed_images_go_side_by_side_as_one_step_and_undo_keeps_the_files() {
     let ElementKind::Image(_) = scene.elements()[0].kind() else {
         panic!("an image");
     };
-    assert_eq!(rect_position(&s, "image1"), (100.0, 200.0));
-    let second = rect_position(&s, "image2");
+    assert_eq!(rect_position(&s, "img1"), (100.0, 200.0));
+    let second = rect_position(&s, "img2");
     assert!(second.0 > 100.0 + 20.0 && second.1 == 200.0, "{second:?}");
     assert_eq!(echo.lines().count(), 2);
     assert!(echo.starts_with("Image(\"assets/a.png\", x=100, y=200)"));

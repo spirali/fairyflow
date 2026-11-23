@@ -1,16 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./support/test";
-import { launch, open, sceneRow } from "./support/editor";
+import { launch, open, sceneRow, treeIds } from "./support/editor";
 import { run, selectInTree, undo, value } from "./support/panel";
 import { lastEcho } from "./support/tools";
 
 // Feature 016, US2: Ctrl+C, Ctrl+X and Ctrl+V.
-
-async function treeIds(page: Page): Promise<(string | null)[]> {
-  return page
-    .locator("[data-element-row]")
-    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-element-row")));
-}
 
 async function focusCanvas(page: Page) {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

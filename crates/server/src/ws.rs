@@ -61,6 +61,8 @@ pub enum Event {
     /// A program the editor started has exited.
     EditorExited,
     Console(ConsoleReply),
+    /// A component's output for a drag's preview has been generated (feature 024).
+    Generated(Box<crate::generator_worker::Generated>),
     Thumbnail(Box<ServerMessage>),
     /// A file uploaded with `POST /import`, answered on `reply`.
     Import {

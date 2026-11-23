@@ -1,9 +1,9 @@
 """Painting order: `send_forward()`, `send_backward()`, `send_to_front()`, `send_to_back()`,
 `index` and `scene.add()` (feature 016, US3 and US4)."""
 
+from conftest import ConsoleClient
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def order(console, expression="scene.elements"):

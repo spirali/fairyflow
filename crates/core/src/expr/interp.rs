@@ -28,6 +28,8 @@ pub enum EvalValue {
     Ports(usize),
     /// `scene` or `deck`: where playback is, for `scene.progress` and the like (feature 022).
     Progress(Level),
+    /// `ids`: every element of the scene by its ID, for `ids.rect4`.
+    Ids,
 }
 
 /// What a `Progress` value counts over.
@@ -54,6 +56,7 @@ impl EvalValue {
             EvalValue::Params(_) => "parameters",
             EvalValue::Ports(_) => "ports",
             EvalValue::Progress(_) => "progress",
+            EvalValue::Ids => "ids",
         }
     }
 }
@@ -313,8 +316,10 @@ fn rel(env: &mut dyn Env, args: &[EvalValue]) -> Result<EvalValue, Problem> {
     }
 }
 
-fn mix_channel(from: u8, to: u8, u: f64) -> u8 {
-    (f64::from(from) + (f64::from(to) - f64::from(from)) * u).round() as u8
+/// A built-in function of the expression language on plain values, exactly as an expression
+/// calls it: the console's `ff2.sin`, `ff2.mix`, … use this (feature 024, FR-016).
+pub fn call_builtin(name: &str, args: &[EvalValue]) -> Result<EvalValue, Problem> {
+    call(name, args)
 }
 
 fn call(name: &str, args: &[EvalValue]) -> Result<EvalValue, Problem> {
@@ -398,15 +403,7 @@ fn call(name: &str, args: &[EvalValue]) -> Result<EvalValue, Problem> {
         "mix" => {
             arity(3)?;
             match (&args[0], &args[1], &args[2]) {
-                (C(a), C(b), N(t)) => {
-                    let (a, b, u) = (a.rgba8(), b.rgba8(), t.clamp(0.0, 1.0));
-                    Ok(C(Color::from_rgba8(
-                        mix_channel(a[0], b[0], u),
-                        mix_channel(a[1], b[1], u),
-                        mix_channel(a[2], b[2], u),
-                        mix_channel(a[3], b[3], u),
-                    )))
-                }
+                (C(a), C(b), N(t)) => Ok(C(a.mix(*b, t.clamp(0.0, 1.0)))),
                 _ => Err(wrong()),
             }
         }
@@ -476,13 +473,7 @@ fn call(name: &str, args: &[EvalValue]) -> Result<EvalValue, Problem> {
 }
 
 fn trim_number(value: f64) -> String {
-    let text = format!("{value:.4}");
-    let trimmed = text.trim_end_matches('0').trim_end_matches('.');
-    if trimmed == "-0" || trimmed.is_empty() {
-        "0".to_string()
-    } else {
-        trimmed.to_string()
-    }
+    crate::number::decimal(value, 4)
 }
 
 /// Formats a value for text substitution: `fmt` is the part after `:` in `{expr:fmt}`.

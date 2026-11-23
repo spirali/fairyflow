@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Test-only evaluation and scene-clone counters (feature 024).
+test-counters = ["ff2-core/test-counters"]
+
 [dependencies]
 kurbo = { workspace = true }
 ff2-core = { workspace = true }
@@ -11,7 +15,6 @@ ff2-project = { workspace = true }
 ff2-assets = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 ff2-raster = { path = "../raster", features = ["native"] }
-anyhow = { workspace = true }
 axum = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

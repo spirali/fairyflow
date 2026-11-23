@@ -105,6 +105,9 @@ class ConsoleClient:
         parsed = json.loads(message)
         if parsed["type"] == "state":
             self.state = parsed
+        if parsed["type"] == "selection" and self.state is not None:
+            # Only the selection changed (feature 024): sent instead of a whole state.
+            self.state = {**self.state, "selection": parsed["selection"]}
         if parsed["type"] == "notice":
             self.notices.append(parsed["text"])
         if parsed["type"] == "properties":
@@ -145,9 +148,18 @@ class ConsoleClient:
         lines = self.ok(f"print(repr({text}))")
         return [line["text"] for line in lines if line["kind"] == "output"][-1]
 
+    @staticmethod
+    def error_texts(lines: list[dict]) -> list[str]:
+        """The texts of the error lines among a cell's log lines."""
+        return [line["text"] for line in lines if line["kind"] == "error"]
+
+    def errors(self, text: str, timeout: float = 10) -> list[str]:
+        """Runs a cell and returns the texts of its error lines."""
+        return self.error_texts(self.run(text, timeout))
+
     def ok(self, text: str) -> list[dict]:
         lines = self.run(text)
-        errors = [line["text"] for line in lines if line["kind"] == "error"]
+        errors = self.error_texts(lines)
         assert not errors, errors
         return lines
 

@@ -21,6 +21,8 @@ struct Stack {
     calls: AtomicU64,
     /// Bumped to stand for the author editing the generator's code: it changes every cell.
     version: AtomicU64,
+    /// How long a generation takes, in milliseconds.
+    delay_ms: AtomicU64,
 }
 
 impl Generators for Stack {
@@ -37,6 +39,10 @@ impl Generators for Stack {
         _env: &dyn std::any::Any,
     ) -> Result<Output, GenerateError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        let delay = self.delay_ms.load(Ordering::SeqCst);
+        if delay > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
         if self.fails.load(Ordering::SeqCst) {
             return Err(GenerateError {
                 generator: name.to_string(),
@@ -152,14 +158,27 @@ fn insert(s: &mut Session, element: Element) {
     .unwrap();
 }
 
-fn set_gap(s: &Session, value: f64) -> Vec<Op> {
-    vec![Op::SetParam {
+/// Sets or adds a parameter of `component1`, as the console does: by replacing the element's
+/// kind.
+fn set_param(s: &Session, param: Param) -> Op {
+    let id = ElementId::new("component", 1);
+    let scene = s.document().scene(s.current_scene()).unwrap();
+    let ElementKind::Component(mut component) = scene.element(&id).unwrap().kind().clone() else {
+        panic!("component1 is a component");
+    };
+    match component.params.iter().position(|p| p.name == param.name) {
+        Some(at) => component.params[at] = param,
+        None => component.params.insert(0, param),
+    }
+    Op::SetElementKind {
         scene: s.current_scene().clone(),
-        id: ElementId::new("component", 1),
-        name: "gap".to_string(),
-        index: 0,
-        param: Some(gap(value)),
-    }]
+        id,
+        kind: ElementKind::Component(component),
+    }
+}
+
+fn set_gap(s: &Session, value: f64) -> Vec<Op> {
+    vec![set_param(s, gap(value))]
 }
 
 #[test]
@@ -372,14 +391,8 @@ fn changing_one_cell_changes_only_its_lines_in_the_scene_file() {
     let text =
         |s: &Session| ff2_core::format::write_scene(s.document().scene(s.current_scene()).unwrap());
     let before = text(&s);
-    s.commit_for_tests(vec![Op::SetParam {
-        scene: s.current_scene().clone(),
-        id: ElementId::new("component", 1),
-        name: "nudge".to_string(),
-        index: 0,
-        param: Some(Param::constant("nudge", VarType::Number, number(15.0))),
-    }])
-    .unwrap();
+    let op = set_param(&s, Param::constant("nudge", VarType::Number, number(15.0)));
+    s.commit_for_tests(vec![op]).unwrap();
     let after = text(&s);
     let (before, after): (Vec<_>, Vec<_>) = (before.lines().collect(), after.lines().collect());
     assert_eq!(before.len(), after.len());
@@ -557,4 +570,118 @@ fn the_inside_of_a_component_is_shown_read_only_and_the_component_itself_is_not(
     let own = select(&mut s, "component1");
     assert!(!own.read_only);
     assert_eq!(own.locked_by, None);
+}
+
+fn shown_widths(s: &Session) -> Vec<f64> {
+    let scene = s.displayed_scene_for_tests();
+    let element = scene.element(&ElementId::new("component", 1)).unwrap();
+    element
+        .children()
+        .iter()
+        .map(|c| match c.kind() {
+            ElementKind::Rect(r) => r.w().to_f64(),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+/// Feature 024, FR-013: while a value is dragged the generator runs on a worker. The drag keeps
+/// moving, a request still waiting is replaced by the newer one, the preview shows the last
+/// output that worked, and the commit regenerates from the final value as one undo step.
+#[test]
+fn a_slow_generator_does_not_stall_a_panel_drag() {
+    use ff2_server::generator_worker::GeneratorWorker;
+    use ff2_server::protocol::EditValue;
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().unwrap();
+    let generators = Arc::new(Stack::default());
+    generators.delay_ms.store(200, Ordering::SeqCst);
+    let mut s = session(&dir, generators.clone());
+    insert(&mut s, stack_component(vec![items(2), gap(10.0)]));
+    let calls_before = generators.calls.load(Ordering::SeqCst);
+    let (sender, results) = std::sync::mpsc::channel();
+    let worker = GeneratorWorker::spawn(move |done| {
+        let _ = sender.send(done);
+    });
+    s.handle(ClientMessage::PanelGestureBegin {
+        targets: vec!["component1".to_string()],
+        member: "w".to_string(),
+    });
+    let started = Instant::now();
+    for width in [310.0, 320.0, 330.0, 340.0, 350.0] {
+        s.handle(ClientMessage::PanelGestureUpdate {
+            value: EditValue::Number(width),
+        });
+        for job in s.take_generator_jobs() {
+            worker.submit(job);
+        }
+    }
+    assert!(
+        started.elapsed() < Duration::from_millis(150),
+        "five updates took {:?}, so the drag waited for the generator",
+        started.elapsed()
+    );
+    // Until the generator answers, the preview shows the output it had.
+    assert_eq!(shown_widths(&s), vec![300.0, 300.0]);
+
+    // Results arrive; the last one is for the last width.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while shown_widths(&s) != vec![350.0, 350.0] {
+        let done = results
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .expect("the generator answers for the last width");
+        s.generated(done);
+    }
+    let run = generators.calls.load(Ordering::SeqCst) - calls_before;
+    assert!(
+        run < 5,
+        "{run} generations: the waiting requests were not replaced"
+    );
+
+    // A generator that fails leaves the last good output showing.
+    generators.fails.store(true, Ordering::SeqCst);
+    s.handle(ClientMessage::PanelGestureUpdate {
+        value: EditValue::Number(360.0),
+    });
+    for job in s.take_generator_jobs() {
+        worker.submit(job);
+    }
+    let failed = results.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(failed.result.is_err());
+    s.generated(failed);
+    assert_eq!(shown_widths(&s), vec![350.0, 350.0]);
+
+    // The drag ends, and a result that arrives late belongs to nothing.
+    generators.fails.store(false, Ordering::SeqCst);
+    s.handle(ClientMessage::PanelGestureUpdate {
+        value: EditValue::Number(370.0),
+    });
+    for job in s.take_generator_jobs() {
+        worker.submit(job);
+    }
+    s.handle(ClientMessage::PanelGestureCancel);
+    let late = results.recv_timeout(Duration::from_secs(5)).unwrap();
+    s.generated(late);
+    assert_eq!(
+        shown_widths(&s),
+        vec![300.0, 300.0],
+        "the document is as it was"
+    );
+
+    // The commit regenerates from the final value, as one undo step.
+    let before = widths(&s);
+    let id = ElementId::new("component", 1);
+    let mut component = Component::new("stack", Coord::from_pixels(350), Coord::from_pixels(400));
+    component.params = vec![items(2), gap(10.0)];
+    s.commit_for_tests(vec![Op::SetElementKind {
+        scene: s.current_scene().clone(),
+        id,
+        kind: ElementKind::Component(component),
+    }])
+    .unwrap();
+    assert_eq!(widths(&s), vec![350.0, 350.0]);
+    s.handle(ClientMessage::Undo);
+    assert_eq!(widths(&s), before);
+    drop(worker);
 }

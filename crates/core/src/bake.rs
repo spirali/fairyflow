@@ -78,14 +78,7 @@ impl BakedValue {
                 BakedValue::Point(mix(*ax, *bx), mix(*ay, *by))
             }
             (BakedValue::Color(a), BakedValue::Color(b)) if a != b => {
-                let (from, to) = (a.rgba8(), b.rgba8());
-                let channel = |i: usize| mix(f64::from(from[i]), f64::from(to[i])).round() as u8;
-                BakedValue::Color(Color::from_rgba8(
-                    channel(0),
-                    channel(1),
-                    channel(2),
-                    channel(3),
-                ))
+                BakedValue::Color(a.mix(*b, u))
             }
             _ => self.clone(),
         }
@@ -335,7 +328,7 @@ fn segment_points(duration: u32, steps: &BTreeSet<u32>) -> Vec<TimePoint> {
 fn path_of(scene: &Scene, id: &ElementId) -> String {
     fn find(elements: &[Element], id: &ElementId, path: &mut Vec<String>) -> bool {
         for element in elements {
-            path.push(element.name().to_string());
+            path.push(element.label().to_string());
             if element.id() == id || find(element.children(), id, path) {
                 return true;
             }

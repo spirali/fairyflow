@@ -2,9 +2,9 @@ import { type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { screen } from "./editor";
-import { echoes } from "./panel";
+import { echoes, lastEcho } from "./panel";
 
-export { echoes };
+export { echoes, lastEcho };
 
 /** Chooses a tool with its key, with the canvas focused. */
 export async function chooseTool(page: Page, key: string): Promise<void> {
@@ -25,10 +25,6 @@ export async function activeTool(page: Page): Promise<string | null> {
   return page.locator('[data-tool][aria-pressed="true"]').getAttribute("data-tool");
 }
 
-/** The last echo line, without the `# `. */
-export async function lastEcho(page: Page): Promise<string | undefined> {
-  return (await echoes(page)).at(-1);
-}
 
 /**
  * How many undo steps there are: presses Ctrl+Z until the editor reports nothing left to undo,

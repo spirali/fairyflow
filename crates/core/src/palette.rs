@@ -58,11 +58,11 @@ fn kind_without(kind: &ElementKind, name: &str, value: Color) -> Option<ElementK
             fill | stroke
         }
         ElementKind::Text(t) => {
-            let color = swap(&mut t.color, name, value);
+            let color = swap(&mut t.style.color, name, value);
             let spans = swap_markup(&mut t.markup, name, value);
             color | spans
         }
-        ElementKind::Code(c) => swap(&mut c.color, name, value),
+        ElementKind::Code(c) => swap(&mut c.style.color, name, value),
         ElementKind::Image(_) | ElementKind::Group(_) | ElementKind::Component(_) => false,
     };
     changed.then_some(kind)

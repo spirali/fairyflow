@@ -503,3 +503,63 @@ fn recording_a_move_of_an_automatic_element_animates_from_where_it_was() {
     let first = &element.track(Property::X).unwrap()[0];
     assert_eq!(first.v, number(955.0), "the animation starts where it was");
 }
+
+/// Feature 024 (FR-001): setting a path's fill outside record mode changes only the fill. Its
+/// heads, pinned end, shape and stroke stay.
+#[test]
+fn path_fill_keeps_heads() {
+    use ff2_core::model::{Path, Stroke};
+    use ff2_core::{Head, HeadStyle, Node, PathEnd, Shape};
+    let px = Coord::from_pixels;
+    let stroke = Stroke {
+        color: Color::from_rgba8(255, 255, 255, 255).into(),
+        width: px(3),
+    };
+    let head = |style| Head {
+        style,
+        size: px(20),
+    };
+    let arrow = Path::arrow(
+        PathEnd::at(px(300), px(100)),
+        Shape::new(
+            vec![Node::corner(px(0), px(0)), Node::corner(px(300), px(0))],
+            false,
+        ),
+        stroke.clone(),
+        head(HeadStyle::Dot),
+        head(HeadStyle::Triangle),
+    );
+    let id = ElementId::new("path", 1);
+    let element = Element::new(
+        id.clone(),
+        Placement::at(px(10), px(20)),
+        ElementKind::Path(arrow.clone()),
+    );
+    let mut doc = document(element);
+    let defaults = Defaults::default();
+    let context = EditContext {
+        playhead: (0, 0.0),
+        record: false,
+        defaults: &defaults,
+        colors: &[],
+        preview: false,
+        resolved: None,
+    };
+    let red = Color::from_rgba8(255, 0, 0, 255);
+    let done = edit_properties(
+        &doc.scenes()[0],
+        &[(id, Property::Fill, Value::Color(red.into()))],
+        context,
+    )
+    .unwrap();
+    doc.apply_transaction(Transaction::new(done.ops)).unwrap();
+    let ElementKind::Path(after) = doc.scenes()[0].elements()[0].kind() else {
+        panic!("still a path");
+    };
+    assert_eq!(after.fill(), Some(&red.into()));
+    assert_eq!(after.start_head(), arrow.start_head());
+    assert_eq!(after.end_head(), arrow.end_head());
+    assert_eq!(after.end(), arrow.end());
+    assert_eq!(after.shape(), arrow.shape());
+    assert_eq!(after.stroke(), arrow.stroke());
+}

@@ -364,7 +364,7 @@ fn heads_need_a_stroke() {
     );
     assert_eq!(
         OpError::HeadsNeedStroke.to_string(),
-        "a path with arrow heads needs a stroke"
+        "heads: a path with arrow heads needs a stroke"
     );
 }
 

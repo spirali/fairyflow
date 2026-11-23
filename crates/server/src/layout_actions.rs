@@ -5,9 +5,9 @@
 //! is exactly what ran.
 
 use crate::echo;
-use crate::panel::{number, quoted};
-use crate::protocol::LayoutAction;
-use ff2_core::model::ElementKind;
+use crate::panel::number;
+use crate::protocol::{LayoutAction, LayoutActionState};
+use crate::python::literal;
 use ff2_core::{ElementId, PropKey, ResolvedScene, Scene};
 
 fn parse_ids(texts: &[String]) -> Result<Vec<ElementId>, String> {
@@ -84,10 +84,52 @@ pub fn relation_notice_targets(scene: &Scene, ids: &[ElementId]) -> bool {
 
 /// Whether an element is a row or a column.
 pub fn is_run(scene: &Scene, id: &ElementId) -> bool {
-    scene.element(id).is_some_and(|e| match e.kind() {
-        ElementKind::Group(group) => group.direction().is_some(),
-        _ => false,
-    })
+    scene.element(id).is_some_and(|e| e.kind().lays_out())
+}
+
+/// Whether each layout action would be accepted for the selection, asked of the core rather than
+/// repeated (feature 024, FR-012).
+pub fn states(scene: &Scene, selection: &[ElementId]) -> Vec<LayoutActionState> {
+    let state = |id: &str, verdict: Result<(), String>| LayoutActionState {
+        id: id.to_string(),
+        enabled: verdict.is_ok(),
+        reason: verdict.err(),
+    };
+    let group = if selection.is_empty() {
+        Err("A group needs at least one element — select some first.".to_string())
+    } else {
+        ff2_core::layout::group_ops(scene, selection, ElementId::new("group", 0), None)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    };
+    // Wrapping takes any elements, children of a row in their slot.
+    let wrap = if selection.is_empty() {
+        Err("Select one or more elements.".to_string())
+    } else {
+        known(scene, selection)
+    };
+    let expand = if selection.is_empty() {
+        Err("Select one or more elements.".to_string())
+    } else {
+        known(scene, selection).and_then(|()| {
+            let all = selection.iter().all(|id| {
+                scene
+                    .element(id)
+                    .is_some_and(|e| ff2_core::layout::can_expand(e.kind()))
+            });
+            if all {
+                Ok(())
+            } else {
+                Err("Only rectangles, ellipses, images and groups can expand.".to_string())
+            }
+        })
+    };
+    vec![
+        state("group", group),
+        state("wrap_column", wrap.clone()),
+        state("wrap_row", wrap),
+        state("expand", expand),
+    ]
 }
 
 /// The console text for a layout action.
@@ -190,12 +232,12 @@ pub fn command(
             }
             match order.as_str() {
                 "rows" => {}
-                "columns" => arguments.push(format!("order={}", quoted(order))),
+                "columns" => arguments.push(format!("order={}", literal(order))),
                 _ => return Err(format!("unknown order {order}")),
             }
             match by.as_str() {
                 "position" => {}
-                "id" => arguments.push(format!("by={}", quoted(by))),
+                "id" => arguments.push(format!("by={}", literal(by))),
                 _ => return Err(format!("unknown order {by}")),
             }
             if *group {
@@ -218,7 +260,10 @@ pub fn command(
             if !matches!(order.as_str(), "top" | "left" | "id") {
                 return Err(format!("unknown order {order}"));
             }
-            let mut arguments = vec![format!("start={start}"), format!("order={}", quoted(order))];
+            let mut arguments = vec![
+                format!("start={start}"),
+                format!("order={}", literal(order)),
+            ];
             if *fade {
                 arguments.push("fade=0.3".to_string());
             }

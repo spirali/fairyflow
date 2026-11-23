@@ -8,7 +8,6 @@ expression: write_scene(&scene)
   "elements": [
     {
       "id": "rect7",
-      "name": "rect7",
       "kind": "rect",
       "x": 0.01,
       "y": -10.5,

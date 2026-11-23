@@ -19,4 +19,9 @@ describe("shortestReference", () => {
     expect(shortestReference(tree, "rect1")).toBe("card.rect1");
     expect(shortestReference(tree, "rect3")).toBe("card_2.rect1");
   });
+  it("uses the ID of an element nobody named", () => {
+    const unnamed = [row("rect5", null), row("rect6", "rect5")];
+    expect(shortestReference(unnamed, "rect5")).toBe("rect5");
+    expect(shortestReference(unnamed, "rect6")).toBe("rect5");
+  });
 });

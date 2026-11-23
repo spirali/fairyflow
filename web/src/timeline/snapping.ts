@@ -1,6 +1,11 @@
 /** Snapping for keyframe drags in the timeline (feature 013, research R-04). */
 
 export const FRAMES_PER_SECOND = 30;
+
+/** Milliseconds as seconds with two decimals, as the timeline shows times. */
+export function formatSeconds(ms: number): string {
+  return (ms / 1000).toFixed(2);
+}
 /** How close, in pixels, a key must come to the playhead or another key to snap to it. */
 export const SNAP_PX = 6;
 

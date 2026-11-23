@@ -56,6 +56,8 @@ Typing an expression into it binds them all.
 
 - Elements by name, and children through their group: `card.title.y`. A bare name is looked up in
   the enclosing groups and then the scene.
+- Any element by its ID, wherever it is: `ids.rect3.y`. This is how an expression reads an element
+  you have not named, and it keeps working when the element is renamed or moved to another group.
 - Members of a box: `x y w h left right top bottom center_x center_y`, and the anchors `center`,
   `top_left`, `top_right`, `bottom_left`, `bottom_right`, `left_center`, `right_center`,
   `top_center`, `bottom_center`. They are in the reader's own coordinates.
@@ -63,6 +65,13 @@ Typing an expression into it binds them all.
   leaves the outline, a tag's or line's box: `code1.tag("ret").right`, `code1.line(3).bottom`.
 - Open paths: `start`, `end`, `at(t)` and `tangent(t)` for a point `t` of the way along.
 - `slide`, `parent`, `self`, the project's constants and the group variables ([Variables](variables.md)).
+
+The functions (`sin`, `round`, `clamp`, `mix`, `polar`, …) are also in the console as `ff2.sin()`
+and so on. Given plain numbers, points or colors they compute the value with the same code as
+expressions, so a result is the same in both places, and so are the errors: `ff2.sqrt(-1)` fails
+because the result is not a finite number, and `ff2.min(1)` because `min` takes two or more
+numbers. `ff2.mix("#000000", "#ffffff", 0.5)` mixes colors. Given a reference such as `box.ref.x`
+they build an expression instead.
 
 ## Sizes: `fill` and `rel`
 
@@ -102,7 +111,7 @@ bar.w = expr("deck.progress * slide.w")
 label = Text("{deck.scene + 1} / {deck.scenes}")
 ```
 
-`deck` is a reserved name, like `scene`: no element can be called that.
+`deck` is a reserved name, like `scene`: no element can be called that. So is `ids`.
 
 ## Dragging a bound element
 
@@ -114,7 +123,8 @@ Dragging changes the number at the end of the expression: `title.y + 50` dragged
 
 A command that would make properties depend on each other fails and changes nothing. A name that
 stops resolving (a deleted element) keeps the value the property had, and the panel shows why.
-Renaming an element or variable rewrites every expression that names it.
+Renaming an element or variable rewrites every expression that names it. Taking an element's name
+away (`rect3.name = None`) rewrites them to `ids.rect3`.
 
 ## Python functions
 

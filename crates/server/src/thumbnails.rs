@@ -2,7 +2,7 @@
 
 use crate::protocol::ServerMessage;
 use crate::session::Session;
-use ff2_core::{ResolvedScene, SceneId, SegmentId, Settings};
+use ff2_core::{Calls, Place, ResolvedScene, Scene, SceneId, SegmentId, Settings};
 use ff2_raster::{RenderContext, thumbnail::thumbnail_png};
 use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
@@ -13,19 +13,58 @@ const QUIET: Duration = Duration::from_millis(250);
 /// Device pixels across: the design's 72 pixels, at twice the density.
 const WIDTH: u32 = 144;
 
+/// What the worker needs to bring every segment's thumbnail of one scene up to date. Evaluated
+/// and compared there, so thumbnails never delay input or frames (feature 024, FR-008).
 pub struct ThumbnailJob {
     context: Arc<RenderContext>,
-    scene: SceneId,
-    segment: SegmentId,
-    resolved: ResolvedScene,
-    settings: Settings,
+    scene: Scene,
+    settings: Arc<Settings>,
+    calls: Arc<dyn Calls + Send + Sync>,
+    place: Place,
+    /// Forget what was sent: a new window, another scene, or new pixels in an image.
+    reset: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct Thumbnails {
     due: Option<Instant>,
-    /// What each segment's thumbnail last showed.
-    shown: HashMap<SegmentId, ResolvedScene>,
+    reset: bool,
+}
+
+/// The worker's side: what each segment's thumbnail last showed.
+#[derive(Default)]
+pub struct ThumbnailWorker {
+    shown: HashMap<(SceneId, SegmentId), ResolvedScene>,
+}
+
+impl ThumbnailWorker {
+    /// Evaluates each segment's closing state and returns those that differ from what was sent.
+    pub fn changed(&mut self, job: &ThumbnailJob) -> Vec<(SegmentId, ResolvedScene)> {
+        if job.reset {
+            self.shown.clear();
+        }
+        let scene = &job.scene;
+        let durations = scene.durations();
+        let mut changed = Vec::new();
+        for (index, segment) in scene.segments().iter().enumerate() {
+            let resolved = ff2_core::evaluate_with(
+                scene,
+                &job.settings,
+                index,
+                f64::from(durations[index]),
+                &*job.context,
+                &*job.calls,
+                &job.place,
+            );
+            let key = (scene.id().clone(), segment.id().clone());
+            if self.shown.get(&key) == Some(&resolved) {
+                continue;
+            }
+            self.shown.insert(key, resolved.clone());
+            changed.push((segment.id().clone(), resolved));
+        }
+        changed
+    }
 }
 
 impl Session {
@@ -36,7 +75,7 @@ impl Session {
 
     /// Forgets what was sent, for a new window or another scene.
     pub(crate) fn thumbnails_reset(&mut self) {
-        self.thumbnails.shown.clear();
+        self.thumbnails.reset = true;
         self.thumbnails_changed();
     }
 
@@ -44,7 +83,7 @@ impl Session {
         self.thumbnails.due.filter(|_| !self.timeline.is_playing())
     }
 
-    /// The thumbnails that differ from what the window has, once they are due.
+    /// The work of bringing thumbnails up to date, once it is due: at most one job.
     pub fn take_thumbnail_jobs(&mut self, now: Instant) -> Vec<ThumbnailJob> {
         if self.timeline.is_playing() || self.thumbnails.due.is_none_or(|due| now < due) {
             return Vec::new();
@@ -54,35 +93,14 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        let settings = self.document.settings();
-        let durations = scene.durations();
-        let mut jobs = Vec::new();
-        for (index, segment) in scene.segments().iter().enumerate() {
-            let closing = f64::from(durations[index]);
-            let resolved = ff2_core::evaluate_with(
-                scene,
-                settings,
-                index,
-                closing,
-                &*self.context,
-                &self.calls_for(scene.id()),
-                &self.document.place_for(scene),
-            );
-            if self.thumbnails.shown.get(segment.id()) == Some(&resolved) {
-                continue;
-            }
-            self.thumbnails
-                .shown
-                .insert(segment.id().clone(), resolved.clone());
-            jobs.push(ThumbnailJob {
-                context: self.context.clone(),
-                scene: scene.id().clone(),
-                segment: segment.id().clone(),
-                resolved,
-                settings: settings.clone(),
-            });
-        }
-        jobs
+        vec![ThumbnailJob {
+            context: self.context.clone(),
+            scene: scene.clone(),
+            settings: self.document.shared_settings(),
+            calls: self.calls.clone(),
+            place: self.document.place_for(scene),
+            reset: std::mem::take(&mut self.thumbnails.reset),
+        }]
     }
 }
 
@@ -90,13 +108,16 @@ impl Session {
 pub fn spawn(deliver: impl Fn(ServerMessage) + Send + 'static) -> mpsc::Sender<ThumbnailJob> {
     let (sender, receiver) = mpsc::channel::<ThumbnailJob>();
     std::thread::spawn(move || {
+        let mut worker = ThumbnailWorker::default();
         while let Ok(job) = receiver.recv() {
-            let png = thumbnail_png(&job.context, &job.resolved, &job.settings, WIDTH);
-            deliver(ServerMessage::Thumbnail {
-                scene: job.scene.to_string(),
-                segment: job.segment.to_string(),
-                png,
-            });
+            for (segment, resolved) in worker.changed(&job) {
+                let png = thumbnail_png(&job.context, &resolved, &job.settings, WIDTH);
+                deliver(ServerMessage::Thumbnail {
+                    scene: job.scene.id().to_string(),
+                    segment: segment.to_string(),
+                    png,
+                });
+            }
         }
     });
     sender

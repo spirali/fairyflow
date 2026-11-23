@@ -55,54 +55,14 @@ pub struct ShapeEditing {
 /// pinned path, the similarity of research R-02 followed by the element's transform.
 pub fn shape_frame(resolved: &ResolvedScene, id: &ElementId, shape: &Shape) -> Option<Affine> {
     let element = resolved.get(id)?;
-    let t = element.transform;
-    let world = Affine::new([t.a, t.b, t.c, t.d, t.e, t.f]);
+    let world = Affine::from(element.transform);
     match &element.kind {
         ResolvedKind::Path {
             ends: Some(ends), ..
-        } if ends.pinned => {
-            let point = |n: &ff2_core::Node| Point::new(n.x().to_f64(), n.y().to_f64());
-            let nodes = shape.nodes();
-            let stored = (point(&nodes[0]), point(&nodes[nodes.len() - 1]));
-            let frame = ff2_core::path_end::stored_frame(
-                stored,
-                (
-                    Point::new(ends.chord.0.0, ends.chord.0.1),
-                    Point::new(ends.chord.1.0, ends.chord.1.1),
-                ),
-            )?;
-            Some(world * frame)
-        }
+        } if ends.pinned => Some(world * ff2_core::path_end::frame_of(shape, ends.chord)?),
         ResolvedKind::Path { .. } => Some(world),
         _ => None,
     }
-}
-
-/// A shape passed through `map`: positions fully, handles by its linear part.
-pub fn mapped(shape: &Shape, map: Affine) -> Option<Shape> {
-    let origin = map * Point::ORIGIN;
-    let c = |v: f64| Coord::from_f64(v).ok();
-    let vector = |(x, y): (Coord, Coord)| {
-        let v = map * Point::new(x.to_f64(), y.to_f64()) - origin;
-        Some((c(v.x)?, c(v.y)?))
-    };
-    let nodes = shape
-        .nodes()
-        .iter()
-        .map(|n| {
-            let p = map * n.point();
-            let in_ = match n.in_handle() {
-                Some(h) => Some(vector(h)?),
-                None => None,
-            };
-            let out = match n.out_handle() {
-                Some(h) => Some(vector(h)?),
-                None => None,
-            };
-            Some(Node::new((c(p.x)?, c(p.y)?), in_, out, n.is_smooth()))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(Shape::new(nodes, shape.is_closed()))
 }
 
 /// An element's shape at a moment, in its own frame.
@@ -293,7 +253,7 @@ pub fn pen_element(
 ) -> Option<Element> {
     let first = nodes.first()?.point;
     let slide = pen_shape(nodes, closed)?;
-    let local = mapped(&slide, Affine::translate((-first.0, -first.1)))?;
+    let local = slide.mapped(Affine::translate((-first.0, -first.1)))?;
     Some(Element::new(
         id,
         Placement::at(
@@ -404,7 +364,7 @@ impl Session {
         let at = (self.timeline.index(), self.timeline.ms());
         let local = current_shape(scene, &element, at)?;
         let frame = shape_frame(resolved, &editing.id, &local)?;
-        let slide = mapped(&local, frame)?;
+        let slide = local.mapped(frame)?;
         Some((element, slide, frame))
     }
 
@@ -577,6 +537,7 @@ impl Session {
             None
         };
         if let Some(pen) = self.shape_editing.pen.as_mut() {
+            self.eval_cache.preview_changed();
             pen.preview = preview;
         }
         self.request_frame();

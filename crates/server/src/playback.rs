@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 /// A second Back within this long of a reverse ending jumps instead of playing.
 pub const BACK_AGAIN: Duration = Duration::from_secs(1);
 /// How the UI divides a second.
-pub const FRAMES_PER_SECOND: f64 = 30.0;
+pub use ff2_core::timeline::FRAMES_PER_SECOND;
 
 #[derive(Debug, Clone)]
 struct Playing {

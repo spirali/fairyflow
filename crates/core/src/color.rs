@@ -12,6 +12,16 @@ pub struct Color([u8; 4]);
 pub struct ColorError(String);
 
 impl Color {
+    /// The color a fraction `u` of the way from `self` to `to`, each channel rounded (feature
+    /// 024: the one formula for tracks, bakes and the `mix` function).
+    pub fn mix(self, to: Color, u: f64) -> Color {
+        let (from, to) = (self.rgba8(), to.rgba8());
+        let channel = |i: usize| {
+            (f64::from(from[i]) + (f64::from(to[i]) - f64::from(from[i])) * u).round() as u8
+        };
+        Color::from_rgba8(channel(0), channel(1), channel(2), channel(3))
+    }
+
     pub const fn from_rgba8(r: u8, g: u8, b: u8, a: u8) -> Color {
         Color([r, g, b, a])
     }

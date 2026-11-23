@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
 import type { KeyPickRow } from "../connection/generated/KeyPickRow";
 import { useEditor } from "../connection/store";
-import { type TrackKey, replacedKeys, roundToFrame, snapOffset } from "./snapping";
+import { type TrackKey, formatSeconds, replacedKeys, roundToFrame, snapOffset } from "./snapping";
 
 /** Pixels the pointer must move before a press becomes a drag. */
 const DRAG_THRESHOLD = 3;
@@ -34,7 +34,7 @@ interface Drag {
 }
 
 function seconds(ms: number): string {
-  return `${ms >= 0 ? "+" : "−"}${(Math.abs(ms) / 1000).toFixed(2)} s`;
+  return `${ms >= 0 ? "+" : "−"}${formatSeconds(Math.abs(ms))} s`;
 }
 
 /** Drags of picked keys: a move (shift) or an Alt-drag of a selection's edge (stretch),

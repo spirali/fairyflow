@@ -1,10 +1,9 @@
 import { Dialog } from "radix-ui";
 import { send } from "../connection/client";
+import type { CopyDrawingsChoice as Choice } from "../connection/generated/CopyDrawingsChoice";
 import { useEditor } from "../connection/store";
 
 const BUTTON = { height: 26, padding: "0 12px", fontSize: 11.5 };
-
-type Choice = "copy" | "share" | "cancel";
 
 function answer(request: number, choice: Choice) {
   send({ type: "copy_drawings_answer", request, choice });

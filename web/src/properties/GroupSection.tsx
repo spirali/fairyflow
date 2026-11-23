@@ -65,6 +65,7 @@ export function AlignGrid({
             targets={targets}
             member={i ? "fy" : "fx"}
             commitMember={member}
+            step={0.01}
             testId={`${testId}-${i ? "fy" : "fx"}`}
             label={i ? "fy" : "fx"}
             value={value[i]}

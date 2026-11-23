@@ -5,14 +5,17 @@ mod autosave;
 pub mod baking;
 mod binding_overlay;
 mod clipboard;
+mod coalesce;
 pub mod components;
 pub mod console;
 pub mod drawing;
 mod echo;
 mod editor;
+mod eval_cache;
 pub mod external_editor;
 pub mod files;
 mod function_gate;
+pub mod generator_worker;
 mod gesture;
 pub mod image_reload;
 pub mod import;
@@ -34,6 +37,7 @@ pub mod present_protocol;
 pub mod project_files;
 pub mod properties;
 pub mod protocol;
+mod python;
 pub mod render_worker;
 mod scene_commands;
 pub mod session;
@@ -217,6 +221,12 @@ async fn run_session<B: ConsoleBackend>(
         let _ = thumbnail_events.send(Event::Thumbnail(Box::new(message)));
     });
 
+    // Component previews while a value is dragged run here, so the drag keeps moving.
+    let generated_events = events.clone();
+    let generator_worker = generator_worker::GeneratorWorker::spawn(move |done| {
+        let _ = generated_events.send(Event::Generated(Box::new(done)));
+    });
+
     let interrupter = backend.interrupter();
     let console_events = events.clone();
     let (console, console_done) = spawn_console(backend, move |reply| {
@@ -224,6 +234,8 @@ async fn run_session<B: ConsoleBackend>(
     });
 
     let mut client: Option<(u64, mpsc::UnboundedSender<Outgoing>)> = None;
+    // An event taken from the queue while collapsing pointer moves, handled next (FR-007).
+    let mut pending: Option<Event> = None;
     let mut present: Option<(u64, mpsc::UnboundedSender<Outgoing>)> = None;
 
     loop {
@@ -244,7 +256,7 @@ async fn run_session<B: ConsoleBackend>(
             _ = sleep_until(session.present_deadline()) => {
                 session.present_tick(Instant::now());
             }
-            event = received.recv() => {
+            event = async { match pending.take() { Some(e) => Some(e), None => received.recv().await } } => {
                 let Some(event) = event else { break };
                 match event {
                     Event::Connected { connection, role: ws::Role::Editor, sender } => {
@@ -279,6 +291,29 @@ async fn run_session<B: ConsoleBackend>(
                     }
                     Event::Client { connection, message } => {
                         if client.as_ref().is_some_and(|(id, _)| *id == connection) {
+                            let message = if matches!(message, crate::protocol::ClientMessage::PointerMove { .. }) {
+                                let (latest, next) = coalesce::latest_move(
+                                    message,
+                                    || match received.try_recv() {
+                                        Ok(Event::Client { connection: c, message })
+                                            if c == connection
+                                                && matches!(message, crate::protocol::ClientMessage::PointerMove { .. }) =>
+                                        {
+                                            Some(message)
+                                        }
+                                        Ok(other) => {
+                                            pending = Some(other);
+                                            None
+                                        }
+                                        Err(_) => None,
+                                    },
+                                    |_| true,
+                                );
+                                debug_assert!(next.is_none());
+                                latest
+                            } else {
+                                message
+                            };
                             session.handle(message);
                         }
                     }
@@ -294,6 +329,7 @@ async fn run_session<B: ConsoleBackend>(
                     }
                     Event::FilesChanged(paths) => session.files_changed(&paths),
                     Event::ImagesChanged(paths) => {
+                        session.image_files_changed();
                         let _ = reloader.send(image_reload::Request {
                             paths,
                             context: session.render_context(),
@@ -302,6 +338,7 @@ async fn run_session<B: ConsoleBackend>(
                     Event::ImagesLoaded(loaded) => session.images_loaded(loaded),
                     Event::EditorExited => session.poll_editor_exits(),
                     Event::Console(reply) => session.console_reply(reply),
+                    Event::Generated(done) => session.generated(*done),
                     Event::Baked(done) => session.bake_finished(*done),
                     Event::Thumbnail(message) => {
                         if let Some((_, sender)) = &client {
@@ -327,6 +364,9 @@ async fn run_session<B: ConsoleBackend>(
         }
         for job in session.take_thumbnail_jobs(Instant::now()) {
             let _ = thumbnails.send(job);
+        }
+        for job in session.take_generator_jobs() {
+            generator_worker.submit(job);
         }
         for job in session.take_bake_jobs() {
             let events = events.clone();
@@ -379,6 +419,8 @@ async fn run_session<B: ConsoleBackend>(
         // Returning to Python would wait for the command that is still running.
         std::process::exit(0);
     }
+    // The generator worker runs Python too: it finishes its generation before Python goes.
+    drop(generator_worker);
     // The console thread runs Python. Returning while it is still inside (for example, still
     // starting when a stop signal arrives at once) would let Python shut down under it, which
     // aborts the process, so it is given a moment to finish first.

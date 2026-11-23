@@ -28,8 +28,8 @@ scene.name = "intro"      # the current scene
 ## Elements and IDs
 
 Every element gets a short, automatic ID by kind: `rect3`, `text1`, `img2`. The ID never changes
-and is unique within its scene. You can also give an element a name, and use either in the
-console:
+and is unique within its scene. A name is optional: it is only there when you give one, and an
+element without a name is shown and reached by its ID. In the console you can use either:
 
 ```ff2
 box = Rect(x=200, y=300, w=400, h=240, name="box")

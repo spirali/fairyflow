@@ -2,23 +2,9 @@ import { type Page, expect } from "@playwright/test";
 import { test } from "./support/test";
 import { drag, launch, open, tempProject } from "./support/editor";
 import { field, showTab } from "./support/panel";
+import { log, run, value } from "./support/timeline";
 
 // Feature 012, User Story 1: one path kind, edited with the node tool (quickstart §2).
-
-const prompt = (page: Page) => page.getByTestId("console-prompt").locator(".cm-content");
-const log = (page: Page) => page.getByTestId("console-log");
-
-async function run(page: Page, command: string) {
-  await prompt(page).click();
-  await page.keyboard.insertText(command);
-  await page.keyboard.press("Shift+Enter");
-  await expect(prompt(page)).not.toContainText(command.split("\n")[0]);
-}
-
-async function value(page: Page, expression: string) {
-  await run(page, `print(${expression})`);
-  return log(page).locator('[data-kind="output"]').last();
-}
 
 async function slideClick(page: Page, x: number, y: number) {
   const box = (await page.getByTestId("slide").boundingBox())!;

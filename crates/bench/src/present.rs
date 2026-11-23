@@ -16,9 +16,7 @@ const WIDTH: f64 = 1920.0;
 const SEGMENT_MS: f64 = 3000.0;
 const RUNS: usize = 5;
 
-fn percentile(sorted: &[f64], fraction: f64) -> f64 {
-    sorted[((sorted.len() as f64 * fraction) as usize).min(sorted.len() - 1)]
-}
+use crate::percentile;
 
 /// Runs the benchmark and returns its report as JSON.
 pub fn run(fixtures: PathBuf) -> serde_json::Value {

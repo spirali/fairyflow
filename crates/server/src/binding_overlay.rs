@@ -106,7 +106,7 @@ impl Session {
     fn expression_value(&self, id: &str, key: &str, text: &str) -> Option<String> {
         use ff2_core::track::Value;
         let element = ElementId::parse(id).ok()?;
-        let key = PropKey::ALL.into_iter().find(|k| k.name() == key)?;
+        let key = PropKey::from_name(key)?;
         let scene_id = self.current_scene.clone();
         let scene = self.document.scene(&scene_id)?;
         let expr = check_with_functions(
@@ -119,18 +119,22 @@ impl Session {
         )
         .ok()?;
         let ops = ff2_core::expr::edit::set_expression_ops(scene, &element, key, expr).ok()?;
-        let mut copy = self.document.clone();
-        for op in ops {
-            copy.apply(op).ok()?;
+        // Only this scene is copied (FR-006); an unknown color name is refused as a commit would.
+        let copy = self.document.preview_scene(&scene_id, &ops).ok()?;
+        if copy
+            .unknown_color(&self.document.settings().colors)
+            .is_some()
+        {
+            return None;
         }
         let value = ff2_core::eval::evaluate_binding_with(
-            copy.scene(&scene_id)?,
-            copy.settings(),
+            &copy,
+            self.document.settings(),
             self.timeline.index(),
             self.timeline.ms(),
             &*self.context,
             &self.calls_for(&scene_id),
-            &copy.place_for(copy.scene(&scene_id)?),
+            &self.document.place_for(&copy),
             &element,
             key,
         )?;
@@ -150,7 +154,7 @@ impl Session {
         let Ok(element) = ElementId::parse(id) else {
             return Some(plain_error("no such element"));
         };
-        let Some(key) = PropKey::ALL.into_iter().find(|k| k.name() == key) else {
+        let Some(key) = PropKey::from_name(key) else {
             return Some(plain_error(&format!("{key} cannot be bound")));
         };
         let scene = self.document.scene(&self.current_scene)?;

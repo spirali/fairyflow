@@ -51,7 +51,7 @@ function CanvasHint() {
 export function FrameView() {
   const areaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  // Compared by value: every state message carries a new but equal array.
+  // The client keeps the same array while the resolution doesn't change (mergeState.ts).
   const [resolutionW, resolutionH] = useEditor((s) => s.resolution);
   const setFocusArea = useEditor((s) => s.setFocusArea);
   const [slide, setSlide] = useState({ width: 1, height: 1 });

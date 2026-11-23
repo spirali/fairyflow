@@ -102,9 +102,9 @@ test("a rename failing in a command is reported in the console, not at the item"
   page,
 }) => {
   await start(page);
-  await run(page, 'cue("one")\ncue("two")\nRect()\nRect()');
+  await run(page, 'cue("one")\ncue("two")\nRect(name="first")\nRect()');
   await prompt(page).click();
-  await page.keyboard.insertText('rect2.name = "rect1"');
+  await page.keyboard.insertText('rect2.name = "first"');
   await page.keyboard.press("Shift+Enter");
   await expect(log(page).locator('[data-kind="error"]').last()).toContainText("already used");
   await expect(page.getByTestId("rename-error")).toHaveCount(0);

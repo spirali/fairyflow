@@ -11,6 +11,7 @@ import math
 import re
 
 from ff2 import _native
+from ff2.console import checks as _checks
 from ff2.console import components as _components
 from ff2.console import functions as _functions
 
@@ -107,7 +108,7 @@ class Expr:
 
     def __add__(self, other):
         # `x + -5` reads better as `x - 5`.
-        if isinstance(other, (int, float)) and not isinstance(other, bool) and other < 0:
+        if _checks.is_number(other) and other < 0:
             return self._binary("-", _SUM, self, -other)
         return self._binary("+", _SUM, self, other)
 
@@ -284,12 +285,33 @@ def _is_plain(value) -> bool:
     return True
 
 
-def _function(name: str, plain=None):
+def _builtin(name: str):
+    """The expression language's own implementation of `name` on plain values (feature 024):
+    the console and bound expressions give the same results and errors."""
+
+    def plain(*arguments):
+        result = _native.call_builtin(name, list(arguments))
+        if isinstance(result, tuple):
+            return _point(*result)
+        if isinstance(result, str) and name == "mix":
+            return ColorValue(result)
+        if name in ("floor", "ceil", "round") and isinstance(result, float) and result.is_integer():
+            return int(result)
+        return result
+
+    return plain
+
+
+def _function(name: str):
     """A language function: a number or `Point` when every argument is plain, else an `Expr`."""
+    plain = _builtin(name)
 
     def call(*arguments):
-        if plain is not None and all(_is_plain(a) for a in arguments):
-            return plain(*arguments)
+        if all(_is_plain(a) for a in arguments):
+            try:
+                return plain(*arguments)
+            except ValueError as error:
+                raise ValueError(f"ff2.{name}(): {error}") from None
         return Expr(f"{name}({', '.join(_text(a) for a in arguments)})", _ATOM)
 
     call.__name__ = name
@@ -301,26 +323,6 @@ def _point(x, y):
     from ff2.console.api import Point
 
     return Point(x, y)
-
-
-def _rotate(p, around, angle):
-    (px, py), (cx, cy) = p, around
-    s, c = math.sin(angle), math.cos(angle)
-    dx, dy = px - cx, py - cy
-    return _point(cx + dx * c - dy * s, cy + dx * s + dy * c)
-
-
-def _lerp(a, b, t):
-    if isinstance(a, (tuple, list)) or hasattr(a, "x"):
-        return _point(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
-    return a + (b - a) * t
-
-
-def _normalize(p):
-    length = math.hypot(*p)
-    if length == 0:
-        raise ValueError("cannot normalize (0, 0)")
-    return _point(p[0] / length, p[1] / length)
 
 
 class ColorValue(str):
@@ -335,31 +337,31 @@ class _Namespace:
     pi = math.pi
     tau = math.tau
 
-    sin = staticmethod(_function("sin", math.sin))
-    cos = staticmethod(_function("cos", math.cos))
-    tan = staticmethod(_function("tan", math.tan))
-    asin = staticmethod(_function("asin", math.asin))
-    acos = staticmethod(_function("acos", math.acos))
-    atan = staticmethod(_function("atan", math.atan))
-    sqrt = staticmethod(_function("sqrt", math.sqrt))
-    abs = staticmethod(_function("abs", abs))
-    floor = staticmethod(_function("floor", math.floor))
-    ceil = staticmethod(_function("ceil", math.ceil))
-    round = staticmethod(_function("round", lambda v: math.floor(v + 0.5) if v >= 0 else -math.floor(-v + 0.5)))
-    atan2 = staticmethod(_function("atan2", math.atan2))
-    pow = staticmethod(_function("pow", math.pow))
-    min = staticmethod(_function("min", min))
-    max = staticmethod(_function("max", max))
-    clamp = staticmethod(_function("clamp", lambda v, lo, hi: min(max(v, lo), hi)))
-    lerp = staticmethod(_function("lerp", _lerp))
+    sin = staticmethod(_function("sin"))
+    cos = staticmethod(_function("cos"))
+    tan = staticmethod(_function("tan"))
+    asin = staticmethod(_function("asin"))
+    acos = staticmethod(_function("acos"))
+    atan = staticmethod(_function("atan"))
+    sqrt = staticmethod(_function("sqrt"))
+    abs = staticmethod(_function("abs"))
+    floor = staticmethod(_function("floor"))
+    ceil = staticmethod(_function("ceil"))
+    round = staticmethod(_function("round"))
+    atan2 = staticmethod(_function("atan2"))
+    pow = staticmethod(_function("pow"))
+    min = staticmethod(_function("min"))
+    max = staticmethod(_function("max"))
+    clamp = staticmethod(_function("clamp"))
+    lerp = staticmethod(_function("lerp"))
     mix = staticmethod(_function("mix"))
-    deg = staticmethod(_function("deg", math.degrees))
-    rad = staticmethod(_function("rad", math.radians))
-    polar = staticmethod(_function("polar", lambda r, a: _point(r * math.cos(a), r * math.sin(a))))
-    rotate = staticmethod(_function("rotate", _rotate))
-    distance = staticmethod(_function("distance", lambda a, b: math.hypot(a[0] - b[0], a[1] - b[1])))
-    length = staticmethod(_function("length", lambda p: math.hypot(*p)))
-    normalize = staticmethod(_function("normalize", _normalize))
+    deg = staticmethod(_function("deg"))
+    rad = staticmethod(_function("rad"))
+    polar = staticmethod(_function("polar"))
+    rotate = staticmethod(_function("rotate"))
+    distance = staticmethod(_function("distance"))
+    length = staticmethod(_function("length"))
+    normalize = staticmethod(_function("normalize"))
 
     @staticmethod
     def color(text):

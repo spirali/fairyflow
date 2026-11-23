@@ -1,8 +1,8 @@
 """`expand()` makes an element fill its parent."""
 
+from conftest import ConsoleClient
 
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 def test_a_top_level_rectangle_fills_the_slide(console):

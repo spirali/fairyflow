@@ -14,11 +14,11 @@ pub(crate) fn variable_row(property: &str) -> Option<&str> {
 }
 
 pub(crate) fn property_named(name: &str) -> Option<Property> {
-    Property::ALL.into_iter().find(|p| p.name() == name)
+    Property::from_name(name)
 }
 
 pub(crate) fn ease_named(name: &str) -> Option<Ease> {
-    serde_json::from_value(serde_json::Value::String(name.replace('-', "_"))).ok()
+    Ease::parse(name)
 }
 
 pub(crate) fn pick_row(pick: &KeyPick) -> KeyPickRow {

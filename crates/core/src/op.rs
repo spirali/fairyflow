@@ -6,8 +6,8 @@ use crate::expr::Expr;
 use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
 use crate::markup::MarkupError;
 use crate::model::{
-    Document, Element, ElementKind, Lifetime, Param, ParamValue, Placement, Port, Scene, Segment,
-    Settings, Transform, VarValue, Variable,
+    Document, Element, ElementKind, Lifetime, Placement, Port, Scene, Segment, Settings, Transform,
+    VarValue, Variable,
 };
 use crate::track::{PropKey, Property, Track};
 use thiserror::Error;
@@ -38,10 +38,11 @@ pub enum Op {
         id: ElementId,
         placement: Placement,
     },
+    /// Gives an element the name the user chose, or removes it with `None`.
     RenameElement {
         scene: SceneId,
         id: ElementId,
-        name: String,
+        name: Option<String>,
     },
     /// Binds a property to an expression, or unbinds it with `None`. The caller removes the
     /// property's keys first (in the same transaction): a property has keys or an expression.
@@ -73,22 +74,6 @@ pub enum Op {
         children: Vec<Element>,
         ports: Vec<Port>,
         bake: Option<ComponentBake>,
-    },
-    /// Sets, replaces or removes (`None`) a parameter of a component. A new parameter goes at
-    /// `index` (or last), because declaration order is kept (FR-021).
-    SetParam {
-        scene: SceneId,
-        id: ElementId,
-        name: String,
-        index: usize,
-        param: Option<Param>,
-    },
-    /// Replaces the keys of a keyed parameter, as `SetTrack` does for a property.
-    SetParamTrack {
-        scene: SceneId,
-        id: ElementId,
-        name: String,
-        track: Track,
     },
     SetElementKind {
         scene: SceneId,
@@ -177,8 +162,15 @@ pub enum OpError {
     LastScene,
     #[error("the geometry is not valid")]
     InvalidGeometry,
-    #[error("a path with arrow heads needs a stroke")]
+    #[error("heads: a path with arrow heads needs a stroke")]
     HeadsNeedStroke,
+    /// A value a member cannot take; the message starts with the member's name, whichever entry
+    /// point the edit came from (feature 024, FR-011).
+    #[error("{member}: {reason}")]
+    InvalidValue {
+        member: &'static str,
+        reason: String,
+    },
     #[error("a scene with ID {0} already exists")]
     DuplicateScene(String),
     #[error("expressions depend on each other in a cycle: {0}")]
@@ -238,6 +230,32 @@ pub enum OpError {
     NothingToCopy,
 }
 
+/// Something a command removed that its author did not name, because the thing it belonged to
+/// changed (feature 024, FR-017a). The editor offers Undo exactly when a command has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SideEffect {
+    /// An expression binding of `element`'s `member` was dropped.
+    BindingDropped { element: ElementId, member: String },
+}
+
+impl OpError {
+    /// A member that must have a value was given none: `None` for a text or code style field.
+    pub fn missing_value(member: &'static str) -> OpError {
+        OpError::InvalidValue {
+            member,
+            reason: "a value is needed".to_string(),
+        }
+    }
+
+    /// A size set to automatic on a kind whose size cannot be.
+    pub fn automatic_size(member: &'static str, kind: &str) -> OpError {
+        OpError::InvalidValue {
+            member,
+            reason: format!("a {kind}'s size cannot be automatic"),
+        }
+    }
+}
+
 impl Op {
     /// The scene this op changes, if it targets a single existing scene.
     pub fn scene(&self) -> Option<&SceneId> {
@@ -251,8 +269,6 @@ impl Op {
             | Op::SetVariable { scene, .. }
             | Op::SetVariableTrack { scene, .. }
             | Op::SetComponentOutput { scene, .. }
-            | Op::SetParam { scene, .. }
-            | Op::SetParamTrack { scene, .. }
             | Op::SetElementKind { scene, .. }
             | Op::SetTransform { scene, .. }
             | Op::SetLifetime { scene, .. }
@@ -285,8 +301,6 @@ impl Op {
                 | Op::SetVariable { .. }
                 | Op::SetVariableTrack { .. }
                 | Op::SetComponentOutput { .. }
-                | Op::SetParam { .. }
-                | Op::SetParamTrack { .. }
                 | Op::SetElementKind { .. }
                 | Op::SetTransform { .. }
                 | Op::SetLifetime { .. }
@@ -300,30 +314,13 @@ impl Op {
 
     /// Whether this op changes the content of a scene file.
     pub fn changes_scene_content(&self) -> bool {
-        matches!(
-            self,
-            Op::InsertElement { .. }
-                | Op::RemoveElement { .. }
-                | Op::ReparentElement { .. }
-                | Op::SetPlacement { .. }
-                | Op::RenameElement { .. }
-                | Op::SetExpression { .. }
-                | Op::SetVariable { .. }
-                | Op::SetVariableTrack { .. }
-                | Op::SetComponentOutput { .. }
-                | Op::SetParam { .. }
-                | Op::SetParamTrack { .. }
-                | Op::SetElementKind { .. }
-                | Op::SetTransform { .. }
-                | Op::SetLifetime { .. }
-                | Op::SetTrack { .. }
-                | Op::InsertSegment { .. }
-                | Op::RemoveSegment { .. }
-                | Op::RenameCue { .. }
-                | Op::SetSegmentLength { .. }
-                | Op::ReplaceScene { .. }
-                | Op::SetSceneBackground { .. }
-        )
+        // The element ops, plus the two that replace a scene's content or background (feature
+        // 024: derived from `is_element_op` instead of a second list).
+        self.is_element_op()
+            || matches!(
+                self,
+                Op::ReplaceScene { .. } | Op::SetSceneBackground { .. }
+            )
     }
 }
 
@@ -354,6 +351,67 @@ fn element_using_segment(scene: &Scene, id: &SegmentId) -> Option<ElementId> {
 }
 
 /// The name of the component that `id` is inside of (`include_self`: or is), if any.
+/// What part of a scene an op can have given a new color name. Color names are read from
+/// element kinds and tracks (`model::color_names`).
+enum ColorCheck {
+    Nothing,
+    /// The element, and with `true` everything inside it.
+    Element(ElementId, bool),
+    Scene,
+}
+
+fn color_check(op: &Op) -> ColorCheck {
+    match op {
+        Op::InsertElement { element, .. } => ColorCheck::Element(element.id().clone(), true),
+        Op::SetComponentOutput { id, .. } => ColorCheck::Element(id.clone(), true),
+        Op::SetElementKind { id, .. } | Op::SetTrack { id, .. } => {
+            ColorCheck::Element(id.clone(), false)
+        }
+        Op::RemoveElement { .. }
+        | Op::ReparentElement { .. }
+        | Op::SetPlacement { .. }
+        | Op::RenameElement { .. }
+        | Op::SetExpression { .. }
+        | Op::SetVariable { .. }
+        | Op::SetVariableTrack { .. }
+        | Op::SetTransform { .. }
+        | Op::SetLifetime { .. }
+        | Op::InsertSegment { .. }
+        | Op::RemoveSegment { .. }
+        | Op::RenameCue { .. }
+        | Op::SetSegmentLength { .. } => ColorCheck::Nothing,
+        _ => ColorCheck::Scene,
+    }
+}
+
+fn unknown_color_in(
+    element: &crate::model::Element,
+    subtree: bool,
+    colors: &[(String, crate::Color)],
+) -> Option<String> {
+    let mut found = None;
+    let mut check = |e: &crate::model::Element| {
+        crate::model::color_names(e, |name| {
+            if found.is_none() && !colors.iter().any(|(n, _)| n == name) {
+                found = Some(name.to_string());
+            }
+        });
+    };
+    if subtree {
+        element.walk(&mut check);
+    } else {
+        check(element);
+    }
+    found
+}
+
+impl From<crate::coord::CoordError> for OpError {
+    /// A coordinate out of range is invalid geometry.
+    fn from(_: crate::coord::CoordError) -> OpError {
+        OpError::InvalidGeometry
+    }
+}
+
 pub fn component_above(scene: &Scene, id: &ElementId, include_self: bool) -> Option<String> {
     let mut found = None;
     let mut at = id.clone();
@@ -361,11 +419,11 @@ pub fn component_above(scene: &Scene, id: &ElementId, include_self: bool) -> Opt
         && let Some(element) = scene.element(&at)
         && matches!(element.kind, ElementKind::Component(_))
     {
-        found = Some(element.name.clone());
+        found = Some(element.label().to_string());
     }
     while let Some((Some(parent), _)) = scene.locate(&at) {
         if matches!(parent.kind, ElementKind::Component(_)) {
-            found = Some(parent.name.clone());
+            found = Some(parent.label().to_string());
         }
         at = parent.id.clone();
     }
@@ -421,7 +479,7 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
             let ElementKind::Component(component) = &mut element.kind else {
                 return Err(OpError::InvalidBinding(format!(
                     "{} is not a component",
-                    element.name
+                    element.label()
                 )));
             };
             let previous_ports = std::mem::replace(&mut component.ports, ports);
@@ -437,94 +495,27 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
                 bake: previous_bake,
             })
         }
-        Op::SetParam {
-            id,
-            name,
-            index,
-            param,
-            ..
-        } => {
-            let mut after = scene.clone();
-            let element = after.element_mut(&id)?;
-            let ElementKind::Component(component) = &mut element.kind else {
-                return Err(OpError::InvalidBinding(format!(
-                    "{} is not a component",
-                    element.name
-                )));
-            };
-            let at = component.params.iter().position(|p| p.name == name);
-            let previous = match (at, param) {
-                (Some(at), Some(param)) => {
-                    if param.name != name {
-                        return Err(OpError::InvalidName(param.name));
-                    }
-                    Some(std::mem::replace(&mut component.params[at], param))
-                }
-                (Some(at), None) => Some(component.params.remove(at)),
-                (None, Some(param)) => {
-                    if param.name != name {
-                        return Err(OpError::InvalidName(param.name));
-                    }
-                    let at = index.min(component.params.len());
-                    component.params.insert(at, param);
-                    None
-                }
-                (None, None) => None,
-            };
-            let index = at.unwrap_or(index.min(component.params.len().saturating_sub(1)));
-            after.validate()?;
-            *scene = after;
-            Ok(Op::SetParam {
-                scene: scene_id,
-                id,
-                name,
-                index,
-                param: previous,
-            })
-        }
-        Op::SetParamTrack {
-            id, name, track, ..
-        } => {
-            let mut after = scene.clone();
-            let element = after.element_mut(&id)?;
-            let ElementKind::Component(component) = &mut element.kind else {
-                return Err(OpError::InvalidBinding(format!(
-                    "{} is not a component",
-                    element.name
-                )));
-            };
-            let Some(param) = component.params.iter_mut().find(|p| p.name == name) else {
-                return Err(OpError::UnknownVariable(name));
-            };
-            let previous = match &param.value {
-                ParamValue::Scalar(VarValue::Keys(keys)) => keys.clone(),
-                _ => return Err(OpError::InvalidBinding(format!("{name} has no keys"))),
-            };
-            param.value = ParamValue::Scalar(VarValue::Keys(track));
-            after.validate()?;
-            *scene = after;
-            Ok(Op::SetParamTrack {
-                scene: scene_id,
-                id,
-                name,
-                track: previous,
-            })
-        }
         Op::InsertElement {
             parent,
             index,
             element,
             ..
         } => {
-            let mut after = scene.clone();
-            let siblings = after.children_mut(parent.as_ref())?;
+            // Inserted in place and taken out again if the scene is then invalid, rather than
+            // validating a copy (feature 024).
+            let siblings = scene.children_mut(parent.as_ref())?;
             if index > siblings.len() {
                 return Err(OpError::IndexOutOfRange);
             }
             let id = element.id.clone();
             siblings.insert(index, element);
-            after.validate()?;
-            *scene = after;
+            if let Err(error) = scene.validate() {
+                scene
+                    .children_mut(parent.as_ref())
+                    .expect("the parent was just found")
+                    .remove(index);
+                return Err(error);
+            }
             Ok(Op::RemoveElement {
                 scene: scene_id,
                 id,
@@ -585,12 +576,14 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
         }
         Op::RenameElement { id, name, .. } => {
             scene.element_mut(&id)?;
-            if !is_valid_element_name(&name) {
-                return Err(OpError::InvalidName(name));
-            }
-            let (parent, _) = position_of(scene, &id)?;
-            if scene.name_taken(parent.as_ref(), &name, Some(&id)) {
-                return Err(OpError::NameCollision(name));
+            if let Some(name) = &name {
+                if !is_valid_element_name(name) {
+                    return Err(OpError::InvalidName(name.clone()));
+                }
+                let (parent, _) = position_of(scene, &id)?;
+                if scene.name_taken(parent.as_ref(), name, Some(&id)) {
+                    return Err(OpError::NameCollision(name.clone()));
+                }
             }
             let previous = std::mem::replace(&mut scene.element_mut(&id)?.name, name);
             Ok(Op::RenameElement {
@@ -864,11 +857,20 @@ impl Document {
             Op::SetProjectSettings { .. } => None,
             other => Some(other.scene().cloned()),
         };
+        let op_target = color_check(&op);
         let inverse = self.apply_unchecked(op)?;
         let unknown = match touched {
-            Some(Some(id)) => self
-                .scene(&id)
-                .and_then(|scene| scene.unknown_color(&self.settings.colors)),
+            // Only what the op can have changed is checked, not the whole scene (FR-009b).
+            Some(Some(id)) => match &op_target {
+                ColorCheck::Nothing => None,
+                ColorCheck::Element(element, subtree) => self
+                    .scene(&id)
+                    .and_then(|scene| scene.element(element))
+                    .and_then(|e| unknown_color_in(e, *subtree, &self.settings.colors)),
+                ColorCheck::Scene => self
+                    .scene(&id)
+                    .and_then(|scene| scene.unknown_color(&self.settings.colors)),
+            },
             Some(None) => None,
             None => self.settings.unknown_color().or_else(|| {
                 self.scenes
@@ -895,8 +897,6 @@ impl Document {
             | Op::SetVariable { .. }
             | Op::SetVariableTrack { .. }
             | Op::SetComponentOutput { .. }
-            | Op::SetParam { .. }
-            | Op::SetParamTrack { .. }
             | Op::SetElementKind { .. }
             | Op::SetTransform { .. }
             | Op::SetLifetime { .. }
@@ -973,8 +973,10 @@ impl Document {
                 Ok(Op::ReplaceScene { scene: previous })
             }
             Op::SetProjectSettings { settings } => {
-                let previous = std::mem::replace(&mut self.settings, settings);
-                Ok(Op::SetProjectSettings { settings: previous })
+                let previous = std::mem::replace(&mut self.settings, std::sync::Arc::new(settings));
+                Ok(Op::SetProjectSettings {
+                    settings: std::sync::Arc::unwrap_or_clone(previous),
+                })
             }
         }
     }

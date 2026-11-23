@@ -21,6 +21,10 @@ function row(over: Partial<PropertyRow> = {}): PropertyRow {
     source: "static",
     parts: [],
     keyable: true,
+    bindable: true,
+    automatic: false,
+    step: 1,
+    size_mode: null,
     bound_value: null,
     any_bound: false,
     sources: ["static"],
@@ -118,10 +122,9 @@ describe("rowActions", () => {
 describe("make automatic", () => {
   const size = (over: Partial<PropertyRow> = {}) =>
     row({ member: "w", value: { type: "length", px: 300, rel: null, fill: false }, ...over });
-  it("is offered on an image's size unless it is automatic already", () => {
-    const image = { ...ctx, image: true };
-    expect(ids(rowActions(size(), image))).toContain("make-automatic");
-    expect(ids(rowActions(size({ state: "automatic" }), image))).not.toContain("make-automatic");
+  it("is offered where the row says the size may be automatic, unless it is already", () => {
+    expect(ids(rowActions(size({ automatic: true }), ctx))).toContain("make-automatic");
+    expect(ids(rowActions(size({ automatic: true, state: "automatic" }), ctx))).not.toContain("make-automatic");
     expect(ids(rowActions(size(), ctx))).not.toContain("make-automatic");
   });
 });

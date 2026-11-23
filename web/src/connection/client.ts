@@ -1,4 +1,5 @@
 import { parseFrame } from "../canvas/frameDecoder";
+import { changedFields } from "./mergeState";
 import type { ClientMessage } from "./generated/ClientMessage";
 import type { ServerMessage } from "./generated/ServerMessage";
 import { shortestReference } from "../elements/reference";
@@ -171,6 +172,13 @@ function handleMessage(message: ServerMessage): void {
     case "key_selection":
       useEditor.setState({ keySelection: message.picks });
       break;
+    case "selection":
+      if (editor.selection.join() !== message.selection.join()) {
+        useEditor.setState({ selection: message.selection });
+        // A popover belongs to the element it was opened on (research R-10).
+        if (!editor.pick) useEditor.setState({ relationOpen: null });
+      }
+      break;
     case "state":
       if (message.current_scene !== editor.currentScene) useEditor.setState({ thumbnails: {} });
       // The key selection belongs to one segment of one scene.
@@ -180,22 +188,25 @@ function handleMessage(message: ServerMessage): void {
       ) {
         useEditor.setState({ keySelection: [] });
       }
-      useEditor.setState({
-        segments: message.segments,
-        currentSegment: message.current_segment,
-        record: message.record,
-        projectName: message.project_name,
-        scenes: message.scenes,
-        currentScene: message.current_scene,
-        tree: message.tree,
-        selection: message.selection,
-        resolution: message.resolution,
-        canUndo: message.can_undo,
-        canRedo: message.can_redo,
-        palette: message.palette,
-        generators: message.generators,
-        nodeEdit: message.node_edit,
-      });
+      // Only what changed is set, so unchanged trees and lists keep their objects (FR-009a).
+      useEditor.setState(
+        changedFields(useEditor.getState(), {
+          segments: message.segments,
+          currentSegment: message.current_segment,
+          record: message.record,
+          projectName: message.project_name,
+          scenes: message.scenes,
+          currentScene: message.current_scene,
+          tree: message.tree,
+          selection: message.selection,
+          resolution: message.resolution,
+          canUndo: message.can_undo,
+          canRedo: message.can_redo,
+          palette: message.palette,
+          generators: message.generators,
+          nodeEdit: message.node_edit,
+        }),
+      );
       // A popover belongs to the element it was opened on (research R-10).
       if (editor.selection.join() !== message.selection.join() && !editor.pick) {
         useEditor.setState({ relationOpen: null });

@@ -6,9 +6,10 @@
 //! console offers; only the relation popover's raw expression is passed through as typed.
 
 use crate::protocol::{Change, EditValue};
+use crate::python::literal;
 use ff2_core::model::ElementKind;
 use ff2_core::track::Property;
-use ff2_core::{Defaults, Direction, ElementId, PropKey, ResolvedScene, Scene};
+use ff2_core::{Defaults, Direction, ElementId, HeadStyle, OpError, PropKey, ResolvedScene, Scene};
 
 /// What a command is built from: the scene as it is and how it is shown.
 pub struct CommandContext<'a> {
@@ -23,26 +24,31 @@ pub struct CommandContext<'a> {
 
 /// Whether the panel can key a member: a row, or one part of the stroke row.
 pub(crate) fn keyable_member(member: &str) -> bool {
-    KEYABLE.contains(&member) || matches!(member, "stroke_color" | "stroke_width")
+    key_properties(member).is_some() && !matches!(member, "offset" | "end" | "end_offset")
 }
 
-/// The tracks a panel member keys, as the console keys them together.
-pub(crate) fn key_properties(member: &str) -> Option<&'static [Property]> {
-    Some(match member {
-        "x" | "y" | "offset" => &[Property::X, Property::Y],
-        "scale" => &[Property::ScaleX, Property::ScaleY],
-        "rotation" => &[Property::Rotation],
-        "opacity" => &[Property::Opacity],
-        "fill" => &[Property::Fill],
-        "stroke" => &[Property::StrokeColor, Property::StrokeWidth],
-        "stroke_color" => &[Property::StrokeColor],
-        "stroke_width" => &[Property::StrokeWidth],
-        "w" => &[Property::W],
-        "h" => &[Property::H],
-        "align" => &[Property::AlignX, Property::AlignY],
-        "end" | "end_offset" => &[Property::EndX, Property::EndY],
-        _ => return None,
-    })
+/// Whether a panel row (not one part of a row) can be keyed.
+pub(crate) fn keyable_row(member: &str) -> bool {
+    keyable_member(member) && !matches!(member, "stroke_color" | "stroke_width")
+}
+
+/// The tracks a panel member keys, as the console keys them together. Rows that hold two
+/// members name them here; the rest is the member table's.
+pub(crate) fn key_properties(member: &str) -> Option<Vec<Property>> {
+    let pair = |a: &str, b: &str| {
+        Some(vec![
+            ff2_core::member::by_name(a)?.property?,
+            ff2_core::member::by_name(b)?.property?,
+        ])
+    };
+    match member {
+        "offset" => pair("x", "y"),
+        "scale" => pair("scale_x", "scale_y"),
+        "stroke" => pair("stroke_color", "stroke_width"),
+        "align" => pair("align_x", "align_y"),
+        "end" | "end_offset" => pair("end_x", "end_y"),
+        _ => Some(vec![ff2_core::member::by_name(member)?.property?]),
+    }
 }
 
 /// The group holding `id`, if it is not at the top level.
@@ -76,20 +82,7 @@ pub fn parent_content_size(
 
 /// A number as the console writes it: up to four decimals, no trailing zeros, no `-0`.
 pub fn number(value: f64) -> String {
-    let rounded = (value * 10_000.0).round() / 10_000.0;
-    let text = format!("{rounded:.4}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text == "-0" {
-        "0".to_string()
-    } else {
-        text.to_string()
-    }
-}
-
-/// A Python string literal.
-pub fn quoted(text: &str) -> String {
-    let escaped = text.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{escaped}\"")
+    ff2_core::number::decimal(value, 4)
 }
 
 fn pair(a: f64, b: f64) -> String {
@@ -101,27 +94,34 @@ pub fn target(ids: &[ElementId]) -> String {
     crate::echo::target(ids)
 }
 
-const NUMBERS: &[&str] = &[
-    "x",
-    "y",
-    "rotation",
-    "opacity",
-    "corner_radius",
-    "x2",
-    "y2",
-    "size",
-    "start_gap",
-    "end_gap",
-    "padding",
-    "gap",
-];
-const LENGTHS: &[&str] = &["w", "h"];
+/// Number members only the panel names; the rest come from the member table.
+const PANEL_NUMBERS: &[&str] = &["corner_radius", "x2", "y2", "size", "start_gap", "end_gap"];
+fn is_number(member: &str) -> bool {
+    PANEL_NUMBERS.contains(&member)
+        || ff2_core::member::by_name(member)
+            .is_some_and(|m| m.ty == ff2_core::member::MemberType::Number)
+}
+fn is_length(member: &str) -> bool {
+    ff2_core::member::by_name(member).is_some_and(|m| m.ty == ff2_core::member::MemberType::Length)
+}
 const TEXTS: &[&str] = &["font", "theme", "language", "path"];
-const HEAD_STYLES: &[&str] = &["none", "triangle", "chevron", "dot"];
-/// Members `clear_key()` accepts, as the panel names its rows.
-pub(crate) const KEYABLE: &[&str] = &[
-    "x", "y", "scale", "rotation", "opacity", "fill", "stroke", "w", "h", "align",
-];
+/// The member name as the core's errors carry it.
+fn static_member(member: &str) -> &'static str {
+    [
+        "size",
+        "font",
+        "theme",
+        "color",
+        "weight",
+        "w",
+        "h",
+        "start_head",
+        "end_head",
+    ]
+    .into_iter()
+    .find(|m| *m == member)
+    .unwrap_or("value")
+}
 
 fn wrong(member: &str, what: &str) -> String {
     format!("{member}: expected {what}")
@@ -184,7 +184,7 @@ fn length_literal(member: &str, value: &EditValue) -> Result<String, String> {
                 return Ok("None".to_string());
             }
             if text == "fill" {
-                return Ok(quoted("fill"));
+                return Ok(literal("fill"));
             }
             if let Some((fraction, offset)) = parse_rel(text) {
                 return Ok(rel_text(fraction, offset));
@@ -209,15 +209,6 @@ fn find<'a>(
         .ok_or_else(|| format!("no element with ID {id}"))
 }
 
-fn stroke_of(kind: &ElementKind) -> Option<&ff2_core::Stroke> {
-    match kind {
-        ElementKind::Rect(r) => r.stroke(),
-        ElementKind::Ellipse(e) => e.stroke(),
-        ElementKind::Path(p) => p.stroke(),
-        _ => None,
-    }
-}
-
 fn default_stroke(context: &CommandContext<'_>) -> (String, f64) {
     let defaults = context.defaults;
     let color = defaults.stroke.as_ref().unwrap_or(&defaults.fill);
@@ -239,7 +230,7 @@ fn stroke_command(
     };
     let element = find(context, id)?;
     let (default_color, default_width) = default_stroke(context);
-    let current = stroke_of(element.kind());
+    let current = element.kind().stroke();
     let color = color.unwrap_or_else(|| {
         current
             .map(|s| color_ref_text(&s.color))
@@ -248,7 +239,7 @@ fn stroke_command(
     let width = width.unwrap_or_else(|| current.map(|s| s.width.to_f64()).unwrap_or(default_width));
     Ok(format!(
         "{id}.stroke = ({}, {})",
-        quoted(&color),
+        literal(&color),
         number(width)
     ))
 }
@@ -313,10 +304,11 @@ fn set_command(
     {
         // Only some kinds can have an automatic size (feature 022, FR-001).
         for id in ids {
-            match find(context, id)?.kind() {
-                ElementKind::Rect(_) => return Err("a rectangle's size cannot be automatic".into()),
-                ElementKind::Ellipse(_) => {
-                    return Err("an ellipse's size cannot be automatic".into());
+            let kind = find(context, id)?.kind();
+            match kind {
+                ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Component(_) => {
+                    let member = if member == "w" { "w" } else { "h" };
+                    return Err(OpError::automatic_size(member, kind.name()).to_string());
                 }
                 _ => {}
             }
@@ -328,26 +320,22 @@ fn set_command(
             if matches!(value, EditValue::Null(_))
                 || matches!(value, EditValue::Text(t) if t.trim().is_empty()) =>
         {
-            return Err(format!("{member}: a value is needed"));
+            return Err(OpError::missing_value(static_member(member)).to_string());
         }
         "weight" => match value {
-            EditValue::Text(t) if t.trim() == "normal" || t.trim() == "bold" => quoted(t.trim()),
+            EditValue::Text(t) if t.trim() == "normal" || t.trim() == "bold" => literal(t.trim()),
             _ => {
                 let weight = value_number(member, value)?;
-                if weight.fract() != 0.0 || !(1.0..=1000.0).contains(&weight) {
-                    return Err("weight: from 1 to 1000, normal or bold".to_string());
-                }
+                ff2_core::check_weight(weight).map_err(|e| e.to_string())?;
                 number(weight)
             }
         },
-        m if NUMBERS.contains(&m) => number(value_number(m, value)?),
-        m if LENGTHS.contains(&m) => length_literal(m, value)?,
         "color" => match value {
-            EditValue::Text(text) => quoted(text.trim()),
+            EditValue::Text(text) => literal(text.trim()),
             _ => return Err(wrong(member, "a color")),
         },
         "fill" => match value {
-            EditValue::Text(text) if !text.trim().is_empty() => quoted(text.trim()),
+            EditValue::Text(text) if !text.trim().is_empty() => literal(text.trim()),
             EditValue::Null(_) => "None".to_string(),
             _ => return Err(wrong(member, "a color")),
         },
@@ -360,6 +348,8 @@ fn set_command(
         "stroke_width" => {
             return stroke_command(context, ids, None, Some(value_number(member, value)?));
         }
+        m if is_number(m) => number(value_number(m, value)?),
+        m if is_length(m) => length_literal(m, value)?,
         "scale" => match value {
             EditValue::Pair(_) => {
                 let (a, b) = value_pair(member, value)?;
@@ -381,7 +371,7 @@ fn set_command(
             }
         }
         m if TEXTS.contains(&m) => match value {
-            EditValue::Text(text) if !text.trim().is_empty() => quoted(text.trim()),
+            EditValue::Text(text) if !text.trim().is_empty() => literal(text.trim()),
             _ => return Err(wrong(m, "a name")),
         },
         "closed" | "reserve" | "italic" | "stretch" | "rich" => match value {
@@ -390,7 +380,7 @@ fn set_command(
             _ => return Err(wrong(member, "on or off")),
         },
         "direction" => match value {
-            EditValue::Text(text) if text == "row" || text == "column" => quoted(text),
+            EditValue::Text(text) if text == "row" || text == "column" => literal(text),
             EditValue::Text(text) if text == "none" => "None".to_string(),
             EditValue::Null(_) => "None".to_string(),
             _ => return Err(wrong(member, "row, column or none")),
@@ -399,16 +389,14 @@ fn set_command(
             let EditValue::Text(style) = value else {
                 return Err(wrong(member, "a head style"));
             };
-            if !HEAD_STYLES.contains(&style.as_str()) {
-                return Err(wrong(member, "none, triangle, chevron or dot"));
-            }
+            HeadStyle::parse(static_member(member), style).map_err(|e| e.to_string())?;
             let [id] = ids else {
                 return Err(format!("{member}: one element at a time"));
             };
             let size = head_of(find(context, id)?, member)
                 .map(|h| h.size.to_f64())
-                .unwrap_or(24.0);
-            format!("({}, {})", quoted(style), number(size))
+                .unwrap_or(ff2_core::path_end::DEFAULT_HEAD_SIZE.to_f64());
+            format!("({}, {})", literal(style), number(size))
         }
         "start_head_size" | "end_head_size" => {
             let side = &member[..member.len() - "_size".len()];
@@ -421,7 +409,7 @@ fn set_command(
             let size = value_number(member, value)?;
             return Ok(format!(
                 "{who}.{side} = ({}, {})",
-                quoted(style),
+                literal(style),
                 number(size)
             ));
         }
@@ -449,11 +437,11 @@ fn switch_command(
         "stroke" => stroke_command(context, ids, None, None),
         "fill" => Ok(format!(
             "{who}.fill = {}",
-            quoted(&color_ref_text(&context.defaults.fill))
+            literal(&color_ref_text(&context.defaults.fill))
         )),
         "color" => Ok(format!(
             "{who}.color = {}",
-            quoted(&color_ref_text(&context.defaults.text_style().color))
+            literal(&color_ref_text(&context.defaults.text_style().color))
         )),
         "w" | "h" => {
             let [id] = ids else {
@@ -487,7 +475,7 @@ fn unit_command(
     member: &str,
     unit: &str,
 ) -> Result<String, String> {
-    if !LENGTHS.contains(&member) {
+    if !is_length(member) {
         return Err(format!("{member} has no unit"));
     }
     let [id] = ids else {
@@ -498,7 +486,7 @@ fn unit_command(
     let px = if horizontal { w } else { h };
     let literal = match unit {
         "px" => number(px.max(1.0)),
-        "fill" => quoted("fill"),
+        "fill" => literal("fill"),
         "relative" => {
             let base = if horizontal { parent.0 } else { parent.1 };
             if base <= 0.0 {
@@ -536,7 +524,7 @@ fn child_align_command(
     };
     if choice == Some("stretch") {
         let (dim, _) = across.ok_or_else(|| format!("{id} is not in a row or column"))?;
-        return Ok(format!("{id}.{dim} = {}", quoted("fill")));
+        return Ok(format!("{id}.{dim} = {}", literal("fill")));
     }
     // Leaving stretch keeps the size it had, then aligns.
     let unstretch = match across {
@@ -544,7 +532,7 @@ fn child_align_command(
             if choice.is_some()
                 && find(context, id)?
                     .expr(key)
-                    .is_some_and(|expr| expr.text().trim() == "fill") =>
+                    .is_some_and(|expr| expr.is_fill()) =>
         {
             let ((w, h), _) =
                 sizes(context, id).ok_or_else(|| format!("no element with ID {id}"))?;
@@ -614,7 +602,7 @@ fn strip_command(
     let who = target(ids);
     match action {
         "left" | "center" | "right" | "top" | "middle" | "bottom" => {
-            Ok(format!("{who}.align({})", quoted(action)))
+            Ok(format!("{who}.align({})", literal(action)))
         }
         "distribute_h" | "distribute_v" => match gap.filter(|g| g.is_finite()) {
             Some(gap) => Ok(format!("{who}.{action}({})", number(gap))),
@@ -659,7 +647,7 @@ fn add_key_command(
     if member == "stroke" {
         Ok(format!("{who}.key(\"stroke_color\", \"stroke_width\")"))
     } else {
-        Ok(format!("{who}.key({})", quoted(member)))
+        Ok(format!("{who}.key({})", literal(member)))
     }
 }
 
@@ -671,7 +659,7 @@ fn remove_key_command(
     if !keyable_member(member) {
         return Err(format!("{member} cannot be animated"));
     }
-    let properties = key_properties(member).unwrap_or(&[]);
+    let properties = key_properties(member).unwrap_or_default();
     let (index, ms) = context.playhead;
     let Some(segment) = context.scene.segments().get(index).map(|s| s.id().clone()) else {
         return Err(format!("no key of {member} here"));
@@ -699,7 +687,7 @@ fn remove_key_command(
     let call = |name: &str| {
         format!(
             "{who}.clear_key({}, at={}, segment={})",
-            quoted(name),
+            literal(name),
             number(at),
             index + 1
         )
@@ -741,7 +729,7 @@ pub fn command(
                     "{who}.clear_key(\"stroke_color\"); {who}.clear_key(\"stroke_width\")"
                 ))
             } else {
-                Ok(format!("{who}.clear_key({})", quoted(member)))
+                Ok(format!("{who}.clear_key({})", literal(member)))
             }
         }
         Change::AddKey { member } => add_key_command(context, targets, member),
@@ -756,7 +744,7 @@ pub fn command(
                     "{who}.key(\"stroke_color\", \"stroke_width\", hold=True)"
                 ))
             } else {
-                Ok(format!("{who}.key({}, hold=True)", quoted(member)))
+                Ok(format!("{who}.key({}, hold=True)", literal(member)))
             }
         }
         Change::BindTo { member, to } => bind_to_command(context, targets, member, to),
@@ -782,7 +770,7 @@ pub fn command(
             if member.is_empty() || !member.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
                 return Err(format!("{member} is not a property"));
             }
-            Ok(format!("{}.unbind({})", target(targets), quoted(member)))
+            Ok(format!("{}.unbind({})", target(targets), literal(member)))
         }
         Change::Relation { .. } | Change::Bake { .. } => Err(
             "relations are gone: bind the property to an expression instead, such as = box1.right + 10"
@@ -793,7 +781,7 @@ pub fn command(
             if text.is_empty() || text.contains('\n') {
                 return Err("type one expression, such as box1.right + 10".to_string());
             }
-            Ok(format!("{}.{own} = expr({})", target(targets), quoted(text)))
+            Ok(format!("{}.{own} = expr({})", target(targets), literal(text)))
         }
         Change::ChildAlign { choice, x, y, to } => {
             child_align_command(context, targets, choice.as_deref(), *x, *y, to.as_deref())
@@ -831,7 +819,7 @@ fn variable_value(ty: Option<&str>, text: &str) -> Result<String, String> {
         if expression.is_empty() || expression.contains('\n') {
             return Err("type one expression after =".to_string());
         }
-        return Ok(format!("expr({})", quoted(expression)));
+        return Ok(format!("expr({})", literal(expression)));
     }
     Ok(match ty {
         Some("number") | None if text.parse::<f64>().is_ok_and(f64::is_finite) => text.to_string(),
@@ -840,7 +828,7 @@ fn variable_value(ty: Option<&str>, text: &str) -> Result<String, String> {
             "false" | "False" => "False".to_string(),
             _ => return Err("a bool is true or false".to_string()),
         },
-        Some("color") => format!("ff2.color({})", quoted(text)),
+        Some("color") => format!("ff2.color({})", literal(text)),
         Some("point") => {
             let parts: Vec<f64> = text
                 .trim_matches(|c| c == '(' || c == ')')
@@ -853,7 +841,7 @@ fn variable_value(ty: Option<&str>, text: &str) -> Result<String, String> {
             format!("({}, {})", number(x), number(y))
         }
         Some("number") => return Err("a number, or =expression".to_string()),
-        _ => quoted(text),
+        _ => literal(text),
     })
 }
 
@@ -878,7 +866,7 @@ pub(crate) fn variable_command(
             if new.is_empty() {
                 return Err("type the new name".to_string());
             }
-            Ok(format!("{id}.vars.{name}.rename({})", quoted(new)))
+            Ok(format!("{id}.vars.{name}.rename({})", literal(new)))
         }
         "remove" => Ok(format!("del {id}.vars.{name}")),
         "set" => {
@@ -912,10 +900,6 @@ pub(crate) fn variable_command(
 #[cfg(test)]
 mod variable_tests {
     use super::*;
-
-    fn id() -> Vec<ElementId> {
-        vec![ElementId::new("group", 1)]
-    }
 
     #[test]
     fn variable_changes_become_console_commands() {

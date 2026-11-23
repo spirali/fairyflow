@@ -1,17 +1,11 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./support/test";
-import { launch, open } from "./support/editor";
+import { launch, open, treeIds } from "./support/editor";
 import { run, selectInTree, value } from "./support/panel";
 import { echoes, lastEcho } from "./support/tools";
 
 // Feature 016, US4: Ctrl+] and Ctrl+[ move the selection in painting order. The keys are sent by
 // physical key (`code`), as on a layout where the brackets need AltGr.
-
-async function treeIds(page: Page): Promise<(string | null)[]> {
-  return page
-    .locator("[data-element-row]")
-    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-element-row")));
-}
 
 async function press(page: Page, code: string, modifiers: { ctrl?: boolean; shift?: boolean } = { ctrl: true }) {
   await page.evaluate(

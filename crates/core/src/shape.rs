@@ -137,6 +137,35 @@ pub struct NearestPoint {
 }
 
 impl Shape {
+    /// The shape passed through `map`: positions fully, handles by its linear part. `None` when a
+    /// coordinate leaves the range a shape can store (feature 024: one copy for node editing and
+    /// the console).
+    pub fn mapped(&self, map: kurbo::Affine) -> Option<Shape> {
+        let origin = map * Point::ORIGIN;
+        let c = |v: f64| Coord::from_f64(v).ok();
+        let vector = |(x, y): (Coord, Coord)| {
+            let v = map * Point::new(x.to_f64(), y.to_f64()) - origin;
+            Some((c(v.x)?, c(v.y)?))
+        };
+        let nodes = self
+            .nodes()
+            .iter()
+            .map(|n| {
+                let p = map * n.point();
+                let in_ = match n.in_handle() {
+                    Some(h) => Some(vector(h)?),
+                    None => None,
+                };
+                let out = match n.out_handle() {
+                    Some(h) => Some(vector(h)?),
+                    None => None,
+                };
+                Some(Node::new((c(p.x)?, c(p.y)?), in_, out, n.is_smooth()))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Shape::new(nodes, self.is_closed()))
+    }
+
     pub fn new(nodes: Vec<Node>, closed: bool) -> Shape {
         Shape { closed, nodes }
     }

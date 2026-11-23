@@ -47,7 +47,7 @@ test("turning a direction on over bound children offers Undo", async ({ page }) 
   await selectInTree(page, "group1");
   await showTab(page, "layout");
   await section(page).getByTestId("group-direction").getByText("column").click();
-  await expect(page.getByText(/removed the binding of 1 element/)).toBeVisible();
+  await expect(page.getByText(/removed the binding of 1 element/i)).toBeVisible();
   await editor.stop();
 });
 

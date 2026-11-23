@@ -1,12 +1,11 @@
 use crate::{Camera, Node, NodeBox, NodeKind, Position, Size};
-use serde::Serialize;
 
 /// Portable 2D affine transform.
 ///
 /// A point `(x, y)` maps to `(x*a + y*c + e, x*b + y*d + f)`.
 /// This is the standard 2D affine matrix stored in column-major order, matching
 /// the convention used by both `tiny_skia::Transform` and `krilla::geom::Transform`.
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug)]
 pub struct AffineTransform {
     pub a: f32,
     pub b: f32,

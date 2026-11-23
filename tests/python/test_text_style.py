@@ -4,9 +4,7 @@ import json
 
 from conftest import ConsoleClient, read_scene, start_editor, stop_editor, wait_saved
 
-
-def errors(lines):
-    return [line["text"] for line in lines if line["kind"] == "error"]
+errors = ConsoleClient.error_texts
 
 
 MANIFEST = """schema_version = 8
@@ -118,7 +116,7 @@ def test_none_is_refused_for_every_style_member(console):
     for member in ["t.color", "t.font", "t.size", "t.weight", "t.italic", "c.theme", "c.color"]:
         lines = console.run(f"{member} = None")
         assert errors(lines), member
-    assert "a text needs a color" in errors(console.run("t.color = None"))[0]
+    assert "color: a value is needed" in errors(console.run("t.color = None"))[0]
     assert console.value("t.color") == before
 
 

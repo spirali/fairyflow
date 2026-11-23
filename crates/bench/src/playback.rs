@@ -102,9 +102,7 @@ pub(crate) fn scene(fixtures: &Path) -> Scene {
     Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), elements)
 }
 
-fn percentile(sorted: &[f64], fraction: f64) -> f64 {
-    sorted[((sorted.len() as f64 * fraction) as usize).min(sorted.len() - 1)]
-}
+use crate::percentile;
 
 fn regions(now: &ResolvedScene, before: &ResolvedScene, scale: f64) -> Vec<Region> {
     now.changed_areas(before)

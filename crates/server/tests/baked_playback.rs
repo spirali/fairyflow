@@ -206,7 +206,7 @@ fn editing_the_scene_or_changing_a_function_bakes_again() {
         .commit_for_tests(vec![Op::RenameElement {
             scene,
             id: ElementId::new("rect", 2),
-            name: "ticker".to_string(),
+            name: Some("ticker".to_string()),
         }])
         .unwrap();
     session.handle(ClientMessage::Play);

@@ -6,7 +6,8 @@ build-backend = "maturin"
 name = "ff2"
 description = "Editor for animated presentation slides"
 requires-python = ">=3.12"
-license = "MIT"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_LICENSES.md"]
 dynamic = ["version"]
 
 [project.scripts]

@@ -6,10 +6,10 @@ use ff2_core::format::write_scene;
 use ff2_core::model::Defaults;
 use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
 use ff2_core::{
-    Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group, History,
-    Image, Key, Lifetime, Op, Placement, PropKey, Property, Ratio, Rect, Scene, SceneId, Segment,
-    SegmentId, Settings, Stroke, Text, Transaction, Transform, Value, ValueType, VarType, VarValue,
-    Variable,
+    Code, Color, Component, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group,
+    History, Image, Key, Lifetime, Op, Param, ParamType, ParamValue, Placement, Port, PortAt,
+    PropKey, Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text,
+    Transaction, Transform, Value, ValueType, VarType, VarValue, Variable,
 };
 use ff2_core::{Node, Path, Shape};
 use proptest::prelude::*;
@@ -160,7 +160,85 @@ fn nested_elements() -> Vec<Element> {
         at(50, 50),
         path_kind(4000, true),
     ));
+    elements.push(component_element());
     elements
+}
+
+/// A component with two stored children, two parameters and a port.
+fn component_element() -> Element {
+    let mut component = Component::new("stack", Coord::from_pixels(200), Coord::from_pixels(100));
+    component.params = vec![
+        Param::constant(
+            "gap",
+            VarType::Number,
+            Value::Number(Ratio::from_ten_thousandths(100_000)),
+        ),
+        Param::list("items", VarType::Str, vec![Value::Str("a".to_string())]),
+    ];
+    component.ports = vec![Port {
+        name: "input".to_string(),
+        at: PortAt::Point {
+            at: (Coord::from_pixels(0), Coord::from_pixels(50)),
+        },
+    }];
+    Element::new(
+        ElementId::new("component", 1),
+        at(10, 10),
+        ElementKind::Component(component),
+    )
+    .with_name("stack1")
+    .with_children(vec![
+        rect_element(30, 0, 0).with_name("cell0"),
+        rect_element(31, 20, 0).with_name("cell1"),
+    ])
+}
+
+/// Output a generator might give: one to three cells, some of which keep an ID.
+fn any_component_output() -> impl Strategy<Value = (Vec<Element>, Vec<Port>)> {
+    (1u64..4, any::<bool>()).prop_map(|(count, port)| {
+        let children = (0..count)
+            .map(|i| rect_element(30 + i, 20 * i as i32, 0).with_name(format!("cell{i}")))
+            .collect();
+        let ports = if port {
+            vec![Port {
+                name: "input".to_string(),
+                at: PortAt::Anchor {
+                    child: vec!["cell0".to_string()],
+                    anchor: ff2_core::Anchor::Left,
+                },
+            }]
+        } else {
+            vec![]
+        };
+        (children, ports)
+    })
+}
+
+fn any_param() -> impl Strategy<Value = Option<Param>> {
+    prop_oneof![
+        Just(None),
+        (0i32..400).prop_map(|n| Some(Param::constant(
+            "gap",
+            VarType::Number,
+            Value::Number(Ratio::from_ten_thousandths(n * 10_000)),
+        ))),
+        proptest::sample::select(vec![vec![], vec!["x"], vec!["x", "y"]]).prop_map(|items| {
+            Some(Param::list(
+                "items",
+                VarType::Str,
+                items
+                    .into_iter()
+                    .map(|s| Value::Str(s.to_string()))
+                    .collect(),
+            ))
+        }),
+        any::<bool>().prop_map(|b| Some(Param::constant("on", VarType::Bool, Value::Bool(b)))),
+        Just(Some(Param {
+            name: "gap".to_string(),
+            ty: ParamType::Number,
+            value: ParamValue::Scalar(VarValue::Keys(vec![])),
+        })),
+    ]
 }
 
 fn any_element_id() -> impl Strategy<Value = ElementId> + Clone {
@@ -171,6 +249,8 @@ fn any_element_id() -> impl Strategy<Value = ElementId> + Clone {
         Just(ElementId::new("row", 1)),
         Just(ElementId::new("arrow", 1)),
         Just(ElementId::new("path", 1)),
+        Just(ElementId::new("component", 1)),
+        (30u64..32).prop_map(|n| ElementId::new("rect", n)),
     ]
 }
 
@@ -180,6 +260,7 @@ fn any_parent() -> impl Strategy<Value = Option<ElementId>> {
         (1u64..3).prop_map(|n| Some(ElementId::new("group", n))),
         Just(Some(ElementId::new("row", 1))),
         Just(Some(ElementId::new("rect", 1))),
+        Just(Some(ElementId::new("component", 1))),
     ]
 }
 
@@ -595,6 +676,34 @@ fn any_op() -> impl Strategy<Value = Op> {
         Just("bad name".to_string()),
     ];
     prop_oneof![
+        (scene.clone(), any_component_output(), any::<bool>()).prop_map(
+            |(scene, (children, ports), baked)| Op::SetComponentOutput {
+                scene,
+                id: ElementId::new("component", 1),
+                children,
+                ports,
+                bake: baked.then(ff2_core::component::ComponentBake::default),
+            }
+        ),
+        (
+            scene.clone(),
+            any_param(),
+            proptest::sample::select(vec!["gap", "items", "on"]),
+            0usize..4
+        )
+            .prop_map(|(scene, param, name, index)| Op::SetParam {
+                scene,
+                id: ElementId::new("component", 1),
+                name: name.to_string(),
+                index,
+                param,
+            }),
+        (scene.clone(), number_keys()).prop_map(|(scene, track)| Op::SetParamTrack {
+            scene,
+            id: ElementId::new("component", 1),
+            name: "gap".to_string(),
+            track,
+        }),
         (
             scene.clone(),
             any_parent(),

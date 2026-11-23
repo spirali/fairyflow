@@ -40,6 +40,25 @@ const ANCHORS: [(&str, f64, f64); 9] = [
     ("bottom_right", 1.0, 1.0),
 ];
 
+/// The member that reads a point of a box for a port's anchor.
+fn anchor_member(anchor: crate::model::Anchor) -> &'static str {
+    use crate::model::Anchor;
+    match anchor {
+        Anchor::Center | Anchor::Baseline => "center",
+        Anchor::Left => "left_center",
+        Anchor::Right => "right_center",
+        Anchor::Top => "top_center",
+        Anchor::Bottom => "bottom_center",
+        Anchor::TopLeft => "top_left",
+        Anchor::TopRight => "top_right",
+        Anchor::BottomLeft => "bottom_left",
+        Anchor::BottomRight => "bottom_right",
+        Anchor::Start => "start",
+        Anchor::End => "end",
+        Anchor::Fraction(..) => "center",
+    }
+}
+
 /// A bound property or a variable that is being computed.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) enum Entry {
@@ -386,6 +405,27 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         }
     }
 
+    /// What a variable or a component parameter (`params.name`) holds.
+    fn var_def(
+        &self,
+        owner: Option<usize>,
+        name: &str,
+    ) -> Option<(crate::model::VarType, &'a crate::model::VarValue)> {
+        if let Some(param) = name.strip_prefix("params.") {
+            let ElementKind::Component(component) = self.nodes[owner?].element.kind() else {
+                return None;
+            };
+            let param = component.param(param)?;
+            let crate::model::ParamValue::Scalar(value) = &param.value else {
+                return None;
+            };
+            return Some((param.ty.scalar()?, value));
+        }
+        self.vars_of(owner)
+            .get(name)
+            .map(|variable| (variable.ty, &variable.value))
+    }
+
     /// The value of a variable at this moment. The variable must exist.
     pub(super) fn var_value(&mut self, owner: Option<usize>, name: &str) -> EvalValue {
         let key = (owner, name.to_string());
@@ -397,13 +437,13 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             }
             _ => {}
         }
-        let Some(variable) = self.vars_of(owner).get(name) else {
+        let Some((var_ty, var_value)) = self.var_def(owner, name) else {
             return EvalValue::Number(0.0);
         };
         self.var_values.insert(key.clone(), Slot::InProgress);
         let entry = Entry::Var(owner, name.to_string());
         self.eval_stack.push(entry.clone());
-        let value = match &variable.value {
+        let value = match var_value {
             crate::model::VarValue::Const(value) => self.to_eval(value),
             crate::model::VarValue::Keys(track) => sample(
                 track,
@@ -412,19 +452,24 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 self.moment.t,
                 &self.settings.colors,
             )
-            .map_or_else(|| self.to_eval(&variable.ty.zero()), |v| self.to_eval(&v)),
+            .map_or_else(|| self.to_eval(&var_ty.zero()), |v| self.to_eval(&v)),
             crate::model::VarValue::Expr(expr) => {
                 let expr: &'a Expr = expr;
                 let hits = self.cycle_hits;
+                // A parameter's expression reads from outside the component.
+                let scope = match owner {
+                    Some(node) if name.starts_with("params.") => self.nodes[node].parent,
+                    _ => owner,
+                };
                 let context = Context {
                     me: owner,
-                    scope: owner,
-                    space: owner,
+                    scope,
+                    space: scope,
                     key: None,
                 };
                 let mut outcome = self.run(expr, context).and_then(|v| {
                     let fits = matches!(
-                        (variable.ty, &v),
+                        (var_ty, &v),
                         (crate::model::VarType::Number, EvalValue::Number(_))
                             | (crate::model::VarType::Color, EvalValue::Color(_))
                             | (crate::model::VarType::Bool, EvalValue::Bool(_))
@@ -437,7 +482,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                         Err(Problem::Type(format!(
                             "{} is a {}, but this is a {}",
                             name,
-                            variable.ty.name(),
+                            var_ty.name(),
                             v.type_name()
                         )))
                     }
@@ -470,7 +515,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 
     fn var_fallback(&self, owner: Option<usize>, name: &str) -> EvalValue {
-        match self.vars_of(owner).get(name).map(|v| &v.value) {
+        match self.var_def(owner, name).map(|(_, value)| value) {
             Some(crate::model::VarValue::Expr(expr)) => self.to_eval(expr.fallback()),
             _ => EvalValue::Number(0.0),
         }
@@ -478,6 +523,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
 
     fn var_label(&self, owner: Option<usize>, name: &str) -> String {
         match owner {
+            Some(node) if name.starts_with("params.") => {
+                format!("{}.{name}", self.nodes[node].element.name())
+            }
             Some(node) => format!("{}.vars.{name}", self.nodes[node].element.name()),
             None => format!("slide.vars.{name}"),
         }
@@ -791,6 +839,12 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         match (name, none) {
             ("content", true) => return Ok(EvalValue::Content(node)),
             ("vars", true) => return Ok(EvalValue::Vars(node)),
+            ("params", true) if matches!(element.kind(), ElementKind::Component(_)) => {
+                return Ok(EvalValue::Params(node));
+            }
+            ("ports", true) if matches!(element.kind(), ElementKind::Component(_)) => {
+                return Ok(EvalValue::Ports(node));
+            }
             ("tag", false) => {
                 return match args {
                     [EvalValue::Str(tag)] => Ok(EvalValue::Part(node, Part::Tag(tag.clone()))),
@@ -885,7 +939,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             };
         }
         // A child of a group, when the name is not a member.
-        if let ElementKind::Group(_) = element.kind()
+        if let ElementKind::Group(_) | ElementKind::Component(_) = element.kind()
             && none
             && let Some(&child) = self.children_named(Some(node)).get(name)
         {
@@ -1135,7 +1189,18 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
             }
             _ => {}
         }
-        // Variables, then children, of each enclosing group, outward to the slide.
+        // `params` is the enclosing component's parameters.
+        if name == "params" {
+            let mut at = context.scope;
+            while let Some(node) = at {
+                if matches!(r.nodes[node].element.kind(), ElementKind::Component(_)) {
+                    return Ok(EvalValue::Params(node));
+                }
+                at = r.nodes[node].parent;
+            }
+        }
+        // Variables, then children, of each enclosing group, outward to the slide. Names stop
+        // at a component: its inside does not see the slide around it.
         let mut scope = context.scope;
         loop {
             if r.vars_of(scope).contains_key(name) {
@@ -1146,6 +1211,11 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
             }
             match scope {
                 None => break,
+                Some(group)
+                    if matches!(r.nodes[group].element.kind(), ElementKind::Component(_)) =>
+                {
+                    break;
+                }
                 Some(group) => scope = r.nodes[group].parent,
             }
         }
@@ -1225,6 +1295,60 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
                     Ok(r.var_value(owner, member))
                 } else {
                     Err(Problem::Unresolved(member.to_string()))
+                }
+            }
+            EvalValue::Params(index) => {
+                let node = node_of(*index).expect("parameters belong to a component");
+                let ElementKind::Component(component) = r.nodes[node].element.kind() else {
+                    return Err(Problem::Unresolved(member.to_string()));
+                };
+                match component.param(member).map(|p| &p.value) {
+                    Some(crate::model::ParamValue::Scalar(_)) if args.is_empty() => {
+                        Ok(r.var_value(Some(node), &format!("params.{member}")))
+                    }
+                    Some(crate::model::ParamValue::List(_)) => Err(Problem::Type(
+                        "Lists are not readable from expressions".to_string(),
+                    )),
+                    _ => Err(Problem::Unresolved(member.to_string())),
+                }
+            }
+            EvalValue::Ports(index) => {
+                let node = node_of(*index).expect("ports belong to a component");
+                let ElementKind::Component(component) = r.nodes[node].element.kind() else {
+                    return Err(Problem::Unresolved(member.to_string()));
+                };
+                let component: &'a crate::model::Component = component;
+                let Some(port) = component.ports.iter().find(|p| p.name == member) else {
+                    return Err(Problem::Unresolved(member.to_string()));
+                };
+                match &port.at {
+                    crate::model::PortAt::Point { at: (x, y) } => {
+                        let to = r.space_transform(Some(node), context.space);
+                        let (x, y) = to.apply(x.to_f64(), y.to_f64());
+                        Ok(EvalValue::Point(x, y))
+                    }
+                    crate::model::PortAt::Anchor { child, anchor } => {
+                        let mut at = node;
+                        for step in child {
+                            at = *r
+                                .children_named(Some(at))
+                                .get(step.as_str())
+                                .ok_or_else(|| Problem::Unresolved(step.clone()))?;
+                        }
+                        let base = EvalValue::Element(index_of(Some(at)));
+                        match anchor {
+                            crate::model::Anchor::Fraction(fx, fy) => r.box_member(
+                                context,
+                                &base,
+                                "point",
+                                &[
+                                    EvalValue::Number(fx.to_f64()),
+                                    EvalValue::Number(fy.to_f64()),
+                                ],
+                            ),
+                            other => r.box_member(context, &base, anchor_member(*other), &[]),
+                        }
+                    }
                 }
             }
             EvalValue::Content(_) | EvalValue::Part(..) => {

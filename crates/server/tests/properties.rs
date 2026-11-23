@@ -441,7 +441,7 @@ fn double_clicking_a_rect_in_a_column_selects_it() {
     let root = dir.path().join("talk");
     let id = session_at(&root).current_scene().to_string();
     let scene = format!(
-        r##"{{ "schema_version": 7, "id": "{id}", "elements": [
+        r##"{{ "schema_version": 8, "id": "{id}", "elements": [
             {{ "id": "column1", "kind": "group", "x": 100, "y": 100, "direction": "column",
                "children": [
                  {{ "id": "rect1", "kind": "rect", "w": 100, "h": 40, "fill": "#112233ff", "corner_radius": 0 }}

@@ -2,12 +2,13 @@
 
 import builtins
 import contextlib
+import json
 import re
 import rlcompleter
 import traceback
 from pathlib import Path
 
-from ff2.console import api, functions, preview, prologue
+from ff2.console import api, components, functions, preview, prologue
 
 OUTPUT_LIMIT = 64 * 1024
 COMPLETION_LIMIT = 200
@@ -41,6 +42,9 @@ class _Output:
 
 
 def _format_error(error: BaseException) -> str:
+    inside = api._inside_error(error)
+    if inside is not None:
+        error = inside
     details = traceback.TracebackException.from_exception(error)
     raised_by_console = bool(details.stack) and details.stack[-1].filename.startswith(CONSOLE_FILES)
     details.stack = traceback.StackSummary.from_list(
@@ -51,6 +55,31 @@ def _format_error(error: BaseException) -> str:
     if raised_by_console and all(f.filename == "<console>" for f in details.stack):
         return "".join(details.format_exception_only()).rstrip()
     return "".join(details.format()).rstrip()
+
+
+def _from_input(type_: str, value):
+    """A parameter value as the generator receives it."""
+    from .expr import ColorValue
+
+    if type_.startswith("list:"):
+        return [_from_input(type_[5:], item) for item in value]
+    if type_ == "color":
+        return ColorValue(value)
+    if type_ == "point":
+        return api.Point(*value)
+    return value
+
+
+def _generation_error(error: BaseException) -> dict:
+    """The text of a failed generation, and the last frame of the author's own code."""
+    frames = [
+        f for f in traceback.extract_tb(error.__traceback__) if not f.filename.startswith(CONSOLE_FILES)
+    ]
+    found = {"error": _format_error(error)}
+    if frames:
+        found["file"] = Path(frames[-1].filename).name
+        found["line"] = frames[-1].lineno
+    return found
 
 
 class AmbiguousName(NameError):
@@ -69,6 +98,10 @@ class ConsoleGlobals(dict):
         ctx = self.ctx
         if ctx is None or name.startswith("__") or hasattr(builtins, name):
             raise KeyError(name)
+        if components.generating():
+            raise NameError(
+                f"name {name!r} is not defined (a generator cannot read other elements)"
+            )
         scene = ctx.doc.current_scene()
         found = ctx.doc.elements_named(scene, name)
         if not found:
@@ -90,6 +123,7 @@ class Runtime:
         self.namespace = ConsoleGlobals({"__name__": "__console__", "__builtins__": builtins})
         self.bound: dict = {}
         self.functions = functions.REGISTRY
+        self.components = components.REGISTRY
 
     # ---- names ----------------------------------------------------------
 
@@ -131,7 +165,7 @@ class Runtime:
 
     # ---- running --------------------------------------------------------
 
-    def run(self, text: str, doc) -> dict:
+    def _run(self, text: str, doc) -> dict:
         self.ctx.begin(doc)
         self._bind(self.ctx)
         output = _Output()
@@ -155,7 +189,7 @@ class Runtime:
         result["output"] = output.text()
         return result
 
-    def dry_run(self, text: str, doc) -> str | None:
+    def _dry_run(self, text: str, doc) -> str | None:
         """Runs a GUI-built command on a copy of the document, in a fresh namespace so nothing
         it binds stays behind. Returns the error the console would show, or None."""
         ctx = api.Context()
@@ -171,9 +205,74 @@ class Runtime:
             return _format_error(error)
         return None
 
-    # ---- typing aids ----------------------------------------------------
+    def run(self, text: str, doc) -> dict:
+        with components.RUN_LOCK:
+            return self._run(text, doc)
+
+    def dry_run(self, text: str, doc) -> str | None:
+        with components.RUN_LOCK:
+            return self._dry_run(text, doc)
 
     def preview(self, text: str, doc) -> list[str]:
+        with components.RUN_LOCK:
+            return self._preview(text, doc)
+
+    def complete(self, text: str, cursor: int, doc) -> tuple[int, list[str]]:
+        with components.RUN_LOCK:
+            return self._complete(text, cursor, doc)
+
+    def load_prologue(self, hashed: str, remember: bool, doc) -> tuple[str, str | None]:
+        with components.RUN_LOCK:
+            return self._load_prologue(hashed, remember, doc)
+
+    # ---- generators -----------------------------------------------------
+
+    def generate(self, name: str, args: dict, w: float, h: float, doc) -> dict:
+        """Runs generator `name` against the scratch document `doc`, which has one empty scene.
+
+        Returns `{"added": [ids], "ports": [...]}`, or `{"error": text, "file": f, "line": n}`.
+        The console's constructors work on `doc` meanwhile, and the names that would read the
+        project or other elements refuse."""
+        with components.RUN_LOCK:
+            generator = self.components.get(name)
+            if generator is None:
+                return {"error": f"generator '{name}' is not registered"}
+            ctx = self.ctx
+            ctx.begin(doc)
+            names = api.bindings(ctx)
+            for refused in ("project", "slide", "playhead", "sel", "paste", "cue", "scene"):
+                names[refused] = components.Refused(refused)
+            names["Component"] = components.Refused("Component", components.NESTED_MESSAGE)
+            names["scene"] = api.SceneRef(ctx, doc.current_scene())
+            self.namespace.update(names)
+            self.bound = names
+            context = components.GenContext(ctx, doc.current_scene(), w, h)
+            output = _Output()
+            components.state.generating = True
+            try:
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    values = {
+                        spec.name: _from_input(spec.type, args[spec.name])
+                        for spec in generator.params
+                        if spec.name in args
+                    }
+                    generator.fn(context, **values)
+                return {"added": list(context._added), "ports": list(context._ports)}
+            except KeyboardInterrupt:
+                return {"error": "the generator was interrupted"}
+            except BaseException as error:
+                return _generation_error(error)
+            finally:
+                components.state.generating = False
+                context._close()
+
+    def generate_json(self, name: str, args_json: str, w: float, h: float, doc) -> str:
+        """`generate` with its arguments and its result as JSON text, for the native host."""
+        return json.dumps(self.generate(name, json.loads(args_json), w, h, doc))
+
+    # ---- typing aids ----------------------------------------------------
+
+    def _preview(self, text: str, doc) -> list[str]:
         ctx = api.Context()
         ctx.begin(doc)
         try:
@@ -198,7 +297,7 @@ class Runtime:
                     found[item._id] = None
         return list(found)
 
-    def complete(self, text: str, cursor: int, doc) -> tuple[int, list[str]]:
+    def _complete(self, text: str, cursor: int, doc) -> tuple[int, list[str]]:
         self.ctx.begin(doc)
         self._bind(self.ctx)
         before = text[:cursor]
@@ -224,12 +323,15 @@ class Runtime:
     def _execute_prologue(self, data: bytes, doc) -> None:
         # Functions the prologue registered last time go, so a removed one is really gone.
         self.functions.unregister_prologue()
+        self.components.unregister_prologue()
         doc.set_read_only(True)
         self.functions.running_prologue = True
+        self.components.running_prologue = True
         try:
             exec(compile(data, "prologue.py", "exec"), self.namespace)
         finally:
             self.functions.running_prologue = False
+            self.components.running_prologue = False
             doc.set_read_only(False)
 
     def check_prologue(self) -> tuple[str, str | None, str | None]:
@@ -243,7 +345,7 @@ class Runtime:
             return ("approved", hashed, None)
         return ("ask", hashed, str(path))
 
-    def load_prologue(self, hashed: str, remember: bool, doc) -> tuple[str, str | None]:
+    def _load_prologue(self, hashed: str, remember: bool, doc) -> tuple[str, str | None]:
         output = _Output()
         self.ctx.begin(doc)
         self._bind(self.ctx)

@@ -11,6 +11,7 @@ import math
 import re
 
 from ff2 import _native
+from ff2.console import components as _components
 from ff2.console import functions as _functions
 
 # Binding strengths, from the loosest operator to a plain name or call.
@@ -406,6 +407,57 @@ class _Namespace:
         is a result taken from the cache without calling the function."""
         return _functions.REGISTRY.stats()
 
+    # ---- programmable components (feature 023) ---------------------------
+
+    Color = ColorValue
+
+    @property
+    def Point(self):
+        """The point type, for `p: ff2.Point` parameters."""
+        from ff2.console.api import Point
+
+        return Point
+
+    @staticmethod
+    def range(low, high):
+        """`Annotated[float, ff2.range(0, 80)]`: the values a number parameter accepts."""
+        return _components.Range(low, high)
+
+    @staticmethod
+    def component(fn=None, *, name=None):
+        """Registers a generator of components.
+
+        The decorated function takes the context `c` and typed parameters with defaults, and
+        builds elements: `c.add(Rect(...), at=(x, y))`. The editor runs it when a component is
+        placed or its parameters or size change, and stores what it made."""
+
+        def register(target):
+            _components.REGISTRY.register(name or target.__name__, target)
+            if _components.REGISTRY.origin(name or target.__name__) == "console":
+                print(
+                    f"`{name or target.__name__}` is defined only in the console and is lost when "
+                    "the editor restarts. Put it in prologue.py to keep it."
+                )
+            target.__ff2_component__ = name or target.__name__
+            return target
+
+        return register if fn is None else register(fn)
+
+    @staticmethod
+    def register_component(name, fn):
+        """Registers `fn` as a generator under `name`, as `@ff2.component(name=name)` does."""
+        return _namespace_component(name, fn)
+
+    @staticmethod
+    def unregister_component(name):
+        """Removes a generator. Components made by it keep their children and are locked."""
+        _components.REGISTRY.unregister(name)
+
+    @staticmethod
+    def components():
+        """`{name: origin}` of every registered generator."""
+        return _components.REGISTRY.origins()
+
     BUILTIN_FUNCTIONS = tuple(_native.BUILTIN_FUNCTIONS)
     CycleError = _functions.CycleError
 
@@ -418,6 +470,12 @@ class _Namespace:
     def str(value):
         """The value as text."""
         return Expr(f"str({_text(value)})", _ATOM)
+
+
+def _namespace_component(name, fn):
+    _components.REGISTRY.register(name, fn)
+    fn.__ff2_component__ = name
+    return fn
 
 
 ff2 = _Namespace()

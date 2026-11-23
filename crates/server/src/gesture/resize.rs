@@ -90,6 +90,7 @@ impl Session {
                 | ElementKind::Ellipse(_)
                 | ElementKind::Image(_)
                 | ElementKind::Group(_)
+                | ElementKind::Component(_)
         ) {
             return None;
         }
@@ -245,7 +246,10 @@ impl Session {
             }
             let number = Ratio::from_f64(value.to_f64()).ok()?;
             // Only a group's size can be keyed; a rectangle's or an image's is always static.
-            let keyable = matches!(element.kind(), ElementKind::Group(_));
+            let keyable = matches!(
+                element.kind(),
+                ElementKind::Group(_) | ElementKind::Component(_)
+            );
             if keyable && (self.timeline.record || element.track(property).is_some()) {
                 edits.push((drag.id.clone(), property, Value::Number(number)));
             } else if axis == 0 {
@@ -371,6 +375,12 @@ impl Session {
                     (width, height)
                 };
                 ElementKind::Group(group.clone().with_size(width, height))
+            }
+            ElementKind::Component(component) => {
+                let mut component = component.clone();
+                component.w = w.unwrap_or(component.w);
+                component.h = h.unwrap_or(component.h);
+                ElementKind::Component(component)
             }
             _ => return None,
         })

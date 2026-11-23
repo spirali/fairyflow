@@ -1,0 +1,419 @@
+//! Programmable components (feature 023): an element whose children a generator produces from
+//! parameters and a box. The output is stored, so everything here is pure data; generators run
+//! in the host (`Generators`), never in the evaluator.
+
+pub mod bake;
+
+use crate::ids::{ElementId, SceneId};
+use crate::model::{Document, Element, ElementKind, Param, ParamType, Port, Scene, VarValue};
+use crate::op::OpError;
+use crate::track::Value;
+use std::borrow::Cow;
+use std::collections::HashSet;
+
+pub use bake::ComponentBake;
+
+/// What a generator produced: the children and the ports, with scratch IDs.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Output {
+    pub children: Vec<Element>,
+    pub ports: Vec<Port>,
+}
+
+/// One parameter's value at the moment being generated.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ParamArg {
+    Scalar(Value),
+    List(Vec<Value>),
+}
+
+/// The values one generation reads: the box and the parameters in declaration order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inputs {
+    pub w: f64,
+    pub h: f64,
+    pub params: Vec<(String, ParamArg)>,
+}
+
+/// A parameter as the registered signature declares it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamSpec {
+    pub name: String,
+    pub ty: ParamType,
+    pub default: Param,
+    pub range: Option<(f64, f64)>,
+}
+
+/// Why a generation failed (FR-011).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenerateError {
+    pub generator: String,
+    pub message: String,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+}
+
+impl std::fmt::Display for GenerateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "generator '{}': {}", self.generator, self.message)?;
+        match (&self.file, self.line) {
+            (Some(file), Some(line)) => write!(f, " ({file}:{line})"),
+            (Some(file), None) => write!(f, " ({file})"),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl std::error::Error for GenerateError {}
+
+/// The host that runs generators. Core only declares it, so it stays free of Python and threads.
+pub trait Generators {
+    /// Whether `name` is registered and usable now.
+    fn has(&self, name: &str) -> bool;
+    /// The declared parameters of `name`.
+    fn signature(&self, name: &str) -> Option<Vec<ParamSpec>>;
+    /// Runs `name`. Equal inputs give equal outputs (FR-020). `env` is what the host needs from
+    /// the editor to run it (project settings, fonts); core never looks inside.
+    fn generate(
+        &self,
+        name: &str,
+        inputs: &Inputs,
+        env: &dyn std::any::Any,
+    ) -> Result<Output, GenerateError>;
+    /// Bumped whenever `name` is registered again or removed.
+    fn generation(&self, name: &str) -> u64;
+    /// The registered generators, for the palette.
+    fn names(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Counts every registration and removal, so a session can tell that code changed.
+    fn changes(&self) -> u64 {
+        0
+    }
+}
+
+/// A host with no generators: every generation fails and stored output stays in use.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoGenerators;
+
+impl Generators for NoGenerators {
+    fn has(&self, _name: &str) -> bool {
+        false
+    }
+    fn signature(&self, _name: &str) -> Option<Vec<ParamSpec>> {
+        None
+    }
+    fn generate(
+        &self,
+        name: &str,
+        _inputs: &Inputs,
+        _env: &dyn std::any::Any,
+    ) -> Result<Output, GenerateError> {
+        Err(GenerateError {
+            generator: name.to_string(),
+            message: "not registered".to_string(),
+            file: None,
+            line: None,
+        })
+    }
+    fn generation(&self, _name: &str) -> u64 {
+        0
+    }
+}
+
+/// The children of a component at a moment. Until animated output exists this is the stored base
+/// output.
+pub fn materialize(element: &Element) -> Cow<'_, [Element]> {
+    Cow::Borrowed(&element.children)
+}
+
+/// Every name an expression reads as the base of a reference, except call targets.
+fn base_names(ast: &crate::expr::ast::Ast, out: &mut Vec<String>) {
+    use crate::expr::ast::Node;
+    match &ast.node {
+        Node::Name(name) => out.push(name.clone()),
+        Node::Member(inner, _, _) | Node::Unary(_, inner) => base_names(inner, out),
+        Node::Point(a, b) | Node::Binary(_, a, b) => {
+            base_names(a, out);
+            base_names(b, out);
+        }
+        Node::Call(callee, args) => {
+            if !matches!(callee.node, Node::Name(_)) {
+                base_names(callee, out);
+            }
+            for arg in args {
+                base_names(arg, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Expressions inside a component refer only to names inside it, `params`, `parent` and `self`
+/// (data-model.md, "Validation"): a name that belongs to a scope outside is refused.
+pub(crate) fn validate_scopes(scene: &Scene) -> Result<(), OpError> {
+    let mut problem = Ok(());
+    scene.walk(&mut |e| {
+        if problem.is_err() || !matches!(e.kind(), ElementKind::Component(_)) {
+            return;
+        }
+        let mut inside = HashSet::new();
+        for child in e.children() {
+            child.walk(&mut |d| {
+                inside.insert(d.name().to_string());
+            });
+        }
+        let outside = |name: &str| {
+            let mut scope = scene.locate(e.id()).map(|(parent, _)| parent);
+            loop {
+                let Some(parent) = scope else {
+                    return false;
+                };
+                let (siblings, vars) = match parent {
+                    Some(group) => (group.children(), group.vars()),
+                    None => (scene.elements(), scene.vars()),
+                };
+                if vars.contains_key(name) || siblings.iter().any(|c| c.name() == name) {
+                    return true;
+                }
+                let Some(group) = parent else {
+                    return false;
+                };
+                scope = scene.locate(group.id()).map(|(next, _)| next);
+            }
+        };
+        for child in e.children() {
+            child.walk(&mut |d| {
+                for expr in d.exprs().values() {
+                    let mut names = Vec::new();
+                    base_names(expr.ast(), &mut names);
+                    for name in names {
+                        let own = matches!(name.as_str(), "params" | "parent" | "self")
+                            || inside.contains(&name);
+                        if !own && outside(&name) && problem.is_ok() {
+                            problem = Err(OpError::InvalidBinding(
+                                "Expressions on descendants refer only to names inside the component, `params`, and `parent` up to the component".to_string(),
+                            ));
+                        }
+                    }
+                }
+            });
+        }
+    });
+    problem
+}
+
+/// Gives generated children the IDs of the previous output where the name path is the same, and
+/// fresh ones where it is new (research R-04). `previous` lists every output the component has
+/// stored: its base children and, when animated, each baked output.
+pub fn assign_ids(
+    previous: &[&[Element]],
+    children: &mut [Element],
+    alloc: &mut crate::ids::IdAllocator,
+    scene: &Scene,
+) {
+    fn collect(
+        elements: &[Element],
+        path: &mut Vec<String>,
+        out: &mut std::collections::HashMap<Vec<String>, ElementId>,
+    ) {
+        for element in elements {
+            path.push(element.name().to_string());
+            out.entry(path.clone())
+                .or_insert_with(|| element.id().clone());
+            collect(element.children(), path, out);
+            path.pop();
+        }
+    }
+    fn assign(
+        elements: &mut [Element],
+        path: &mut Vec<String>,
+        known: &std::collections::HashMap<Vec<String>, ElementId>,
+        alloc: &mut crate::ids::IdAllocator,
+        scene: &Scene,
+    ) {
+        for element in elements {
+            path.push(element.name().to_string());
+            let id = match known.get(path.as_slice()) {
+                Some(id) => id.clone(),
+                None => alloc.peek(scene, element.kind().id_prefix()),
+            };
+            alloc.remember(scene.id(), &id);
+            element.id = id;
+            assign(&mut element.children, path, known, alloc, scene);
+            path.pop();
+        }
+    }
+    let mut known = std::collections::HashMap::new();
+    for output in previous {
+        collect(output, &mut Vec::new(), &mut known);
+    }
+    assign(children, &mut Vec::new(), &known, alloc, scene);
+}
+
+/// What a reference into a component names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefTarget {
+    /// A child, by its name path.
+    Child(Vec<String>),
+    Port(String),
+    Param(String),
+}
+
+/// An expression that resolves into a component.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reference {
+    pub scene: SceneId,
+    /// The element that owns the expression, or the group or component a variable or parameter
+    /// belongs to. `None` is a slide variable.
+    pub owner: Option<ElementId>,
+    /// The owner's name, for messages.
+    pub owner_name: String,
+    /// What the expression is bound to: a property name, `vars.name` or `params.name`.
+    pub site: String,
+    pub text: String,
+    pub target: RefTarget,
+}
+
+/// Expressions in any scene that resolve into `component` (in scene `scene`) and the targets
+/// they name. Only the project's scenes are read, never generator code.
+pub fn references_into(doc: &Document, scene: &SceneId, component: &ElementId) -> Vec<Reference> {
+    doc.scene(scene)
+        .map(|home| references_in(home, component))
+        .unwrap_or_default()
+}
+
+/// `references_into` for a scene value, such as the result of previewing an edit.
+pub fn references_in(home: &Scene, component: &ElementId) -> Vec<Reference> {
+    let scene = home.id();
+    let Some(target) = home.element(component) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    // Names reach a component through the scene they belong to only: other scenes have their
+    // own elements.
+    let mut scan =
+        |scope: Option<&ElementId>, owner: Option<&Element>, site: String, text: &str| {
+            let Ok(ast) = crate::expr::parse_ast(text) else {
+                return;
+            };
+            let mut chains = Vec::new();
+            reference_chains(&ast, &mut chains);
+            for chain in chains {
+                if let Some(hit) = reach(home, scope, &chain, target) {
+                    found.push(Reference {
+                        scene: scene.clone(),
+                        owner: owner.map(|e| e.id().clone()),
+                        owner_name: owner
+                            .map_or_else(|| "slide".to_string(), |e| e.name().to_string()),
+                        site: site.clone(),
+                        text: text.to_string(),
+                        target: hit,
+                    });
+                }
+            }
+        };
+    for (name, variable) in home.vars() {
+        if let VarValue::Expr(expr) = &variable.value {
+            scan(None, None, format!("vars.{name}"), expr.text());
+        }
+    }
+    home.walk(&mut |e| {
+        let scope = home
+            .locate(e.id())
+            .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+        for (key, expr) in e.exprs() {
+            scan(scope.as_ref(), Some(e), key.name().to_string(), expr.text());
+        }
+        for (name, variable) in e.vars() {
+            if let VarValue::Expr(expr) = &variable.value {
+                scan(Some(e.id()), Some(e), format!("vars.{name}"), expr.text());
+            }
+        }
+        if let ElementKind::Component(component) = e.kind() {
+            for param in &component.params {
+                if let crate::model::ParamValue::Scalar(VarValue::Expr(expr)) = &param.value {
+                    scan(
+                        scope.as_ref(),
+                        Some(e),
+                        format!("params.{}", param.name),
+                        expr.text(),
+                    );
+                }
+            }
+        }
+    });
+    found
+}
+
+/// The member chains an expression reads, each starting with its base name.
+fn reference_chains(ast: &crate::expr::ast::Ast, out: &mut Vec<Vec<String>>) {
+    use crate::expr::ast::Node;
+    let mut chain: Vec<String> = Vec::new();
+    let mut base = ast;
+    while let Node::Member(inner, name, _) = &base.node {
+        chain.push(name.clone());
+        base = inner;
+    }
+    chain.reverse();
+    match &base.node {
+        Node::Name(name) => {
+            let mut full = vec![name.clone()];
+            full.extend(chain);
+            out.push(full);
+        }
+        Node::Point(a, b) | Node::Binary(_, a, b) => {
+            reference_chains(a, out);
+            reference_chains(b, out);
+        }
+        Node::Unary(_, a) => reference_chains(a, out),
+        Node::Call(callee, args) => {
+            if !matches!(callee.node, Node::Name(_)) {
+                reference_chains(callee, out);
+            }
+            for arg in args {
+                reference_chains(arg, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Follows `chain` from `scope`; when it passes through `target`, what it names there.
+fn reach(
+    scene: &Scene,
+    scope: Option<&ElementId>,
+    chain: &[String],
+    target: &Element,
+) -> Option<RefTarget> {
+    let (first, rest) = chain.split_first()?;
+    let mut at = crate::expr::scope::resolve_first(scene, scope, first)?;
+    let mut rest = rest;
+    while at.id() != target.id() {
+        let (next, tail) = rest.split_first()?;
+        at = at.children().iter().find(|c| c.name() == next)?;
+        rest = tail;
+    }
+    let (next, tail) = rest.split_first()?;
+    match next.as_str() {
+        "params" => tail.first().map(|name| RefTarget::Param(name.clone())),
+        "ports" => tail.first().map(|name| RefTarget::Port(name.clone())),
+        _ => {
+            let mut path = vec![next.clone()];
+            let mut level = target
+                .children()
+                .iter()
+                .find(|c| c.name() == next.as_str())?;
+            for step in tail {
+                match level.children().iter().find(|c| c.name() == step) {
+                    Some(deeper) => {
+                        path.push(step.clone());
+                        level = deeper;
+                    }
+                    None => break,
+                }
+            }
+            Some(RefTarget::Child(path))
+        }
+    }
+}

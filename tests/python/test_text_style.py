@@ -9,7 +9,7 @@ def errors(lines):
     return [line["text"] for line in lines if line["kind"] == "error"]
 
 
-MANIFEST = """schema_version = 7
+MANIFEST = """schema_version = 8
 resolution = [1920, 1080]
 scenes = ["a"]
 
@@ -31,7 +31,7 @@ def make_project(tmp_path, weight):
     (project / "project.toml").write_text(MANIFEST.format(weight=weight))
     scene = project / "scenes" / "a.json"
     if not scene.exists():
-        scene.write_text(json.dumps({"schema_version": 7, "id": "aaaa", "elements": []}))
+        scene.write_text(json.dumps({"schema_version": 8, "id": "aaaa", "elements": []}))
     return project
 
 

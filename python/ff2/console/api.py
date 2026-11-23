@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 from collections import Counter
 
-from . import checks, functions
+from . import checks, components, functions
 from . import expr as expressions
 from .expr import Bound, ColorValue, Const, Expr, Keys, expr, ff2, fill, rel
 
@@ -35,6 +36,18 @@ def _number(value: float) -> float | int:
     return int(rounded) if rounded.is_integer() else rounded
 
 
+_INSIDE = re.compile(r"the inside of component `([^`]*)` changes only through its parameters")
+
+
+def _inside_error(error: BaseException) -> RuntimeError | None:
+    """The console's error for an edit the document refused because it aimed inside a
+    component (FR-013), or None for any other error."""
+    found = _INSIDE.search(str(error))
+    if found is None:
+        return None
+    return RuntimeError(f"the inside of component {found[1]} changes only through its parameters")
+
+
 def _labelled(label):
     """Prefixes errors from deeper layers, such as the document's, with the member's label, so
     every error names what failed (FR-023). `label` is a string, or a function of the object.
@@ -46,6 +59,9 @@ def _labelled(label):
             try:
                 return function(self, *args, **kwargs)
             except (TypeError, ValueError, LookupError, AttributeError) as error:
+                inside = _inside_error(error)
+                if inside is not None:
+                    raise inside from None
                 text = label(self) if callable(label) else label
                 message = str(error.args[0]) if error.args else str(error)
                 if message.startswith(text):
@@ -430,6 +446,27 @@ def _style_field(key: str, kinds: tuple[str, ...], doc: str, check):
     return property(getter, setter, doc=doc)
 
 
+def _with_component_box(style: property) -> property:
+    """`size` is a text or code element's font size, and a component's box as `(w, h)`."""
+
+    def getter(self):
+        if self._data()["kind"] == "component":
+            return Point(self.w, self.h)
+        return style.fget(self)
+
+    @_labelled(_element_label("size", False))
+    def setter(self, value):
+        if self._data()["kind"] == "component":
+            w, h = checks.point(f"{self._id}.size", None, value)
+            self._set_box(w, h)
+            return
+        style.fset(self, value)
+
+    return property(
+        getter, setter, doc=f"{style.__doc__} For a component: its box as `(w, h)`; assigning it regenerates the children."
+    )
+
+
 def _font_name(member: str, argument: str | None, value) -> str:
     checks.text(member, argument, value)
     if not value.strip():
@@ -454,6 +491,8 @@ _BINDABLE = (
 )
 RUNS = ("row", "column")
 GROUPS = ("group", *RUNS)
+# What holds children a script can read: groups, and components with their stored output.
+CONTAINERS = (*GROUPS, "component")
 _HALF = 0.5
 _ALIGN_NAMES = {"start": 0, "center": 0.5, "end": 1}
 
@@ -790,6 +829,149 @@ class NodeList:
 
     def __repr__(self) -> str:
         return f"<{self._count()} nodes of {self._element.id}>"
+
+
+def _type_json(type_: str):
+    """A parameter type as the file stores it."""
+    return {"list": type_[5:]} if type_.startswith("list:") else type_
+
+
+def _type_text(stored) -> str:
+    return f"list:{stored['list']}" if isinstance(stored, dict) else stored
+
+
+def _param_json(generator: str, name: str, type_: str, value, range_=None) -> dict:
+    """A parameter as the file stores it, after the type and range checks of the console."""
+    label = f"{generator}.params.{name}"
+    value = components._check_value(label, type_, value)
+    if range_ is not None and type_ == "number" and not range_[0] <= value <= range_[1]:
+        raise ValueError(
+            f"{label} must be between {range_[0]:g} and {range_[1]:g}, got {value:g}"
+        )
+    if type_ == "color":
+        value = str(value)
+    elif type_ == "point":
+        value = list(value)
+    elif type_.startswith("list:"):
+        inner = type_[5:]
+        value = [list(v) if inner == "point" else (str(v) if inner == "color" else v) for v in value]
+    return {"name": name, "type": _type_json(type_), "value": value}
+
+
+def _param_value(stored: dict):
+    """A stored parameter as Python sees it."""
+    type_ = _type_text(stored["type"])
+    value = stored.get("value")
+    if "value" not in stored:
+        raise AttributeError(f"{stored['name']} is keyed or bound; read it from an expression")
+
+    def one(kind, item):
+        if kind == "color":
+            return ColorValue(item)
+        if kind == "point":
+            return Point(*item)
+        return item
+
+    if type_.startswith("list:"):
+        return [one(type_[5:], item) for item in value]
+    return one(type_, value)
+
+
+class Params:
+    """The parameters of a component: `s.params.gap`, `s.params.gap = 24`, `list(s.params)`.
+
+    Each assignment regenerates the children as one undo step. A value of the wrong type or
+    outside the declared range is refused and changes nothing."""
+
+    __slots__ = ("_element",)
+
+    def __init__(self, element):
+        object.__setattr__(self, "_element", element)
+
+    def _stored(self):
+        return self._element._component_data()["params"]
+
+    def __getattr__(self, name):
+        for stored in self._stored():
+            if stored["name"] == name:
+                return _param_value(stored)
+        raise AttributeError(f"{self._element._data()['generator']} has no parameter {name!r}")
+
+    def __setattr__(self, name, value):
+        self.update(**{name: value})
+
+    def __iter__(self):
+        return iter([stored["name"] for stored in self._stored()])
+
+    def __len__(self):
+        return len(self._stored())
+
+    def __dir__(self):
+        return list(self)
+
+    def update(self, force=False, **values):
+        """Sets several parameters in one step. With `force=True` it goes ahead even when it
+        removes children that arrows or expressions refer to."""
+        self._element._set_params(values, force)
+
+    def __repr__(self) -> str:
+        return "<params " + ", ".join(
+            f"{s['name']}={_param_value(s)!r}" for s in self._stored() if "value" in s
+        ) + ">"
+
+
+class PortPoint(Point):
+    """Where a port is on the slide. Use `.ref` for an expression that follows it."""
+
+    __slots__ = ("_ref",)
+
+    def __init__(self, x, y, ref):
+        super().__init__(x, y)
+        self._ref = ref
+
+    @property
+    def ref(self) -> Expr:
+        """The port as a reference for expressions: `arrow.end = s.ports.output.ref`."""
+        return self._ref
+
+
+class Ports:
+    """The ports of a component, by name: `s.ports.input`, `s.ports["input"]`, `list(s.ports)`.
+    Each is a point on the slide that also has a `.ref` for expressions."""
+
+    __slots__ = ("_element",)
+
+    def __init__(self, element):
+        object.__setattr__(self, "_element", element)
+
+    def _names(self) -> list[str]:
+        return [p["name"] for p in self._element._component_data().get("ports", [])]
+
+    def __getitem__(self, name):
+        if name not in self._names():
+            raise KeyError(f"{self._element._data()['name']} has no port {name!r}")
+        element = self._element
+        x, y = element._ctx.doc.port_point(element._scene, element._id, name)
+        ref = Expr(f"⟨{element._id}⟩.ports.{name}", 9, (element._ctx, element._scene))
+        return PortPoint(x, y, ref)
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError as error:
+            raise AttributeError(str(error.args[0])) from None
+
+    def __setattr__(self, name, value):
+        raise AttributeError("ports are made by the generator; they cannot be assigned")
+
+    def __iter__(self):
+        return iter(self._names())
+
+    def __len__(self):
+        return len(self._names())
+
+    def __dir__(self):
+        return self._names()
 
 
 class Element(_Boxed):
@@ -1144,8 +1326,60 @@ class Element(_Boxed):
         checks.number(f"{self._id}.y", None, value)
         self.place(self._ctx.doc.position(self._scene, self._id)[0], value)
 
+    def _component_data(self) -> dict:
+        data = self._data()
+        if data["kind"] != "component":
+            raise AttributeError(f"a {_shown_kind(data)} has no parameters; only components do")
+        return data
+
+    @property
+    def params(self) -> Params:
+        """The parameters of a component. Read or assign them: `s.params.gap = 24`."""
+        self._component_data()
+        return Params(self)
+
+    @property
+    def ports(self) -> Ports:
+        """The ports of a component: `s.ports.input` is a point on the slide, `.ref` an expression."""
+        self._component_data()
+        return Ports(self)
+
+    @property
+    def generator(self) -> str:
+        """The name of the generator that builds this component's children."""
+        return self._component_data()["generator"]
+
+    def _set_box(self, w, h) -> None:
+        self._write(w=_length(f"{self._id}.w", None, w), h=_length(f"{self._id}.h", None, h))
+
+    def _set_params(self, values: dict, force: bool = False) -> None:
+        data = self._component_data()
+        registered = components.REGISTRY.get(data["generator"])
+        specs = {p.name: p for p in registered.params} if registered else {}
+        current = {s["name"]: s for s in data["params"]}
+        changed = []
+        for name, value in values.items():
+            if name not in current:
+                raise AttributeError(f"{data['generator']} has no parameter {name!r}")
+            type_ = _type_text(current[name]["type"])
+            range_ = specs[name].range if name in specs else None
+            changed.append(_param_json(data["generator"], name, type_, value, range_))
+        replaced = {p["name"]: p for p in changed}
+        updated = [replaced.get(s["name"], s) for s in data["params"]]
+        if updated == data["params"]:
+            return
+        if force:
+            self._ctx.doc.allow_break()
+        self._ctx.doc.set_fields(self._scene, self._id, json.dumps({"params": updated}))
+        self._ctx.touch(self._scene, self._id, "changed")
+
     def _set_size(self, key: str, index: int, value) -> None:
         data = self._data()
+        if data["kind"] == "component":
+            if value is None or isinstance(value, dict):
+                raise checks.wrong_type(f"{self._id}.{key}", None, "a positive number", value)
+            self._write(**{key: value})
+            return
         if data["kind"] == "group":
             # A group's own size: `None` makes it size to its content again.
             keyable = value is not None and not isinstance(value, dict)
@@ -1215,7 +1449,7 @@ class Element(_Boxed):
     language = _field("language", ("code",), doc="A code element's language for highlighting, such as `python` or `rust`, or `text` for none.", check=checks.text)
     theme = _style_field("theme", ("code",), doc="A code element's highlighting theme, such as `base16-ocean.dark` or `InspiredGitHub`.", check=_font_name)
     font = _style_field("font", ("text", "code"), doc="The font family of a text or code element, such as `\"DejaVu Sans\"`, or a generic family\n(`sans-serif`, `monospace`, …) that `[defaults.fonts]` can map to a font. Spans in a text's\nmarkup override it.", check=_font_name)
-    size = _style_field("size", ("text", "code"), doc="The font size of a text or code element in slide pixels. Spans in a text's markup override it.", check=checks.positive)
+    size = _with_component_box(_style_field("size", ("text", "code"), doc="The font size of a text or code element in slide pixels. Spans in a text's markup override it.", check=checks.positive))
     weight = _style_field("weight", ("text", "code"), doc='The font weight of a text or code element, from 1 to 1000: 400 is normal and 700 bold, and\n`"normal"` and `"bold"` may be given by name. Spans in a text\'s markup override it.', check=checks.weight)
     italic = _style_field("italic", ("text", "code"), doc="Whether a text or code element is italic, `True` or `False`. Spans in a text's markup override it.", check=checks.boolean)
     color = _style_field("color", ("text", "code"), doc='The color of a text or code element, as a CSS color such as `"red"` or `"#f5c542"`. Spans in a\ntext\'s markup override it. In code, highlighting colors win: the color applies where the theme\ngives none, such as plain-text code.', check=checks.color)
@@ -1492,14 +1726,14 @@ class Element(_Boxed):
     @property
     def children(self) -> Collection:
         """The elements inside a group, row or column, in order."""
-        self._data_of(GROUPS, "children")
+        self._data_of(CONTAINERS, "children")
         ids = self._ctx.doc.children(self._scene, self._id)
         return Collection((Element(self._ctx, self._scene, e) for e in ids), self._ctx)
 
     @property
     def descendants(self) -> Collection:
         """Every element inside a group, row or column, nested ones included, in painting order."""
-        self._data_of(GROUPS, "descendants")
+        self._data_of(CONTAINERS, "descendants")
         found: list[Element] = []
 
         def walk(parent: str) -> None:
@@ -1510,12 +1744,22 @@ class Element(_Boxed):
         walk(self._id)
         return Collection(found, self._ctx)
 
+    def __delattr__(self, name: str):
+        # `del s.cell1`: a child of a component is part of its output and cannot be removed.
+        if not name.startswith("_") and self._data()["kind"] == "component":
+            inside = next((c for c in self.children if c.name == name), None)
+            if inside is not None:
+                raise RuntimeError(
+                    f"the inside of component {self.name} changes only through its parameters"
+                )
+        raise AttributeError(f"cannot delete {name!r}")
+
     def __getattr__(self, name: str):
         # Only reached when `name` is not a member: a child of this group by that name.
         if not name.startswith("_") and name not in ("children",):
             try:
                 kind = self._data()["kind"]
-                if kind in GROUPS:
+                if kind in CONTAINERS:
                     for child in self.children:
                         if child.name == name:
                             return child
@@ -3574,6 +3818,37 @@ class SceneRef:
                 group.move(left - x, top - y)
         return group
 
+    @_labelled('Component()')
+    def Component(self, generator, x=None, y=None, w=300, h=200, name=None, **params) -> Element:
+        """Places a programmable component: an element whose children the generator `generator`
+        (a function registered with `@ff2.component`, or its name) builds from `params` and a
+        box `w` by `h` slide pixels. Parameters you leave out take their defaults.
+
+        The children are stored with the component, so it renders without Python. They change
+        only when the parameters or the size do: `s.params.gap = 24`, `s.size = (400, 300)`.
+        """
+        if components.generating():
+            raise RuntimeError(components.NESTED_MESSAGE)
+        _position("Component()", x, y)
+        w = _length("Component()", "w", w)
+        h = _length("Component()", "h", h)
+        checks.name("Component()", "name", name)
+        found = generator if isinstance(generator, str) else getattr(generator, "__ff2_component__", None)
+        registered = components.REGISTRY.get(found) if found else None
+        if registered is None:
+            raise LookupError(
+                f"no component generator named {found or generator!r}; "
+                "register one with @ff2.component"
+            )
+        unknown = sorted(set(params) - {p.name for p in registered.params})
+        if unknown:
+            raise TypeError(f"{found} has no parameter {unknown[0]!r}")
+        stored = [
+            _param_json(found, p.name, p.type, params.get(p.name, p.default), p.range)
+            for p in registered.params
+        ]
+        return self._create("component", x, y, name, generator=found, w=w, h=h, params=stored)
+
     @_labelled('Group()')
     def Group(
         self, *elements, direction=None, align=None, gap=0, reserve=True, w=None, h=None,
@@ -4179,7 +4454,7 @@ def bindings(ctx: Context) -> dict:
     }
     for constructor in (
         "Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Image", "Drawing", "Group",
-        "Row", "Column", "Col",
+        "Row", "Column", "Col", "Component",
     ):
         names[constructor] = getattr(scene, constructor)
     return names

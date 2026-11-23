@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 7,
+  "schema_version": 8,
   "id": "s6demo",
   "background": "muted",
   "elements": [

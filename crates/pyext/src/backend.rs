@@ -1,6 +1,7 @@
 //! Runs the console's Python on one dedicated thread.
 
 use crate::calls::PyCalls;
+use crate::generators::PyGenerators;
 use crate::working::ConsoleDocument;
 use ff2_core::{ElementId, IdAllocator, Op, SceneId};
 use ff2_server::console::{
@@ -31,6 +32,8 @@ pub struct PythonBackend {
     /// Created now so the session can have it before the console thread starts; it answers
     /// "missing function" until `start` connects the registry.
     calls: Arc<PyCalls>,
+    /// The component generators, with the same early start as `calls` (feature 023).
+    generators: Arc<PyGenerators>,
 }
 
 struct PythonInterrupter(Arc<Shared>);
@@ -66,6 +69,7 @@ impl PythonBackend {
             runtime: None,
             shared: Arc::default(),
             calls: Arc::default(),
+            generators: Arc::default(),
         }
     }
 
@@ -131,6 +135,7 @@ impl PythonBackend {
                 decoded.open_files = document.borrow_mut().take_edits();
                 decoded.created_files = created_files;
                 decoded.clipboard = document.borrow_mut().take_clipboard_out();
+                decoded.force = document.borrow().break_allowed();
                 decoded
             }
             Err(error) => {
@@ -254,6 +259,7 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         open_files: Vec::new(),
         created_files: Vec::new(),
         clipboard: None,
+        force: false,
     }
 }
 
@@ -297,6 +303,7 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
         open_files: Vec::new(),
         created_files: Vec::new(),
         clipboard: None,
+        force: false,
     })
 }
 
@@ -310,6 +317,8 @@ impl ConsoleBackend for PythonBackend {
                 let module = py.import("ff2.console.runtime")?;
                 let runtime = module.call_method1("Runtime", (self.root.clone(),))?;
                 self.calls.set_registry(runtime.getattr("functions")?)?;
+                self.generators
+                    .connect(runtime.getattr("components")?, runtime.clone())?;
                 self.runtime = Some(runtime.unbind());
                 Ok(())
             })();
@@ -357,6 +366,10 @@ impl ConsoleBackend for PythonBackend {
 
     fn calls(&self) -> Arc<dyn ff2_core::Calls + Send + Sync> {
         self.calls.clone()
+    }
+
+    fn generators(&self) -> Arc<dyn ff2_core::component::Generators + Send + Sync> {
+        self.generators.clone()
     }
 
     fn interrupter(&self) -> Box<dyn Interrupter> {

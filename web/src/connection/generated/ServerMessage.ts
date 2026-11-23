@@ -30,7 +30,11 @@ node_edit: string | null,
 /**
  * The project colors in file order, as `#rrggbbaa` (feature 015).
  */
-palette: Array<PaletteEntry>, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, 
+palette: Array<PaletteEntry>, 
+/**
+ * The registered component generators, for the toolbar's Component menu (feature 023).
+ */
+generators: Array<string>, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, 
 /**
  * Play or Present is waiting for the functions its bindings call to be baked.
  */

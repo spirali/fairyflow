@@ -118,6 +118,8 @@ Renaming an element or variable rewrites every expression that names it.
 
 ## Python functions
 
+To build a whole set of children from parameters instead, see [Programmable components](components.md); expressions read a component's children, `params` and `ports` by name.
+
 An expression can call a Python function you register, with any number of arguments:
 
 ```python

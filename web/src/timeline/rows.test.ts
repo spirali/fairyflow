@@ -11,6 +11,7 @@ const node = (id: string, kind: string, children: TreeRow[] = []): TreeRow => ({
   born: null,
   dies: null,
   alive: true,
+  locked: false,
   file: null,
   program: null,
 });

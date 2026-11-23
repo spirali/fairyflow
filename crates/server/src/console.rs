@@ -102,6 +102,9 @@ pub struct CommandResult {
     /// A new clipboard (a serialized `Clip`) when the command copied or cut, stored only if the
     /// command succeeds.
     pub clipboard: Option<String>,
+    /// The command was told to go ahead where regenerating a component removes children that
+    /// expressions refer to (`force=True`).
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,6 +156,11 @@ pub trait ConsoleBackend: Send + 'static {
     /// that sets itself up in `start` answers "missing function" until it has.
     fn calls(&self) -> Arc<dyn ff2_core::Calls + Send + Sync> {
         Arc::new(ff2_core::NoCalls)
+    }
+    /// The generators of programmable components (feature 023). Like `calls`, taken before
+    /// `start`.
+    fn generators(&self) -> Arc<dyn ff2_core::component::Generators + Send + Sync> {
+        Arc::new(ff2_core::component::NoGenerators)
     }
 }
 
@@ -716,10 +724,16 @@ impl Session {
                 self.console_line(ConsoleLineKind::Error, error.to_string());
                 return false;
             }
-            let transaction = Transaction::new(result.ops);
+            let mut ops = result.ops;
+            let mut allocator = result.allocator;
+            if let Err(error) = self.refresh_components(&mut ops, &mut allocator, result.force) {
+                self.console_line(ConsoleLineKind::Error, error.to_string());
+                return false;
+            }
+            let transaction = Transaction::new(ops);
             match self.history.commit(&mut self.document, transaction.clone()) {
                 Ok(()) => {
-                    self.id_allocator = result.allocator;
+                    self.id_allocator = allocator;
                     self.after_change(&transaction);
                 }
                 Err(error) => {

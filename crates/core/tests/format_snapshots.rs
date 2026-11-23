@@ -1,11 +1,12 @@
 use ff2_core::format::{parse_scene, write_scene};
 use ff2_core::{
-    Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Op, Path,
-    Placement, PropKey, Rect, Scene, SceneId, Stroke, Text, Transform,
+    Anchor, Code, Color, Component, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image,
+    Op, Param, Path, Placement, Port, PortAt, PropKey, Rect, Scene, SceneId, Stroke, Text,
+    Transform,
 };
 
 const CONTRACT_EXAMPLE: &str = r##"{
-  "schema_version": 7,
+  "schema_version": 8,
   "id": "k3v9q2xa",
   "elements": [
     {
@@ -230,7 +231,7 @@ fn every_kind_snapshot_and_round_trip() {
 }
 
 fn scene_text(elements: &str) -> String {
-    format!(r#"{{"schema_version": 7, "id": "abc", "elements": [{elements}]}}"#)
+    format!(r#"{{"schema_version": 8, "id": "abc", "elements": [{elements}]}}"#)
 }
 
 const RECT_FIELDS: &str = r##""w": 1, "h": 1, "fill": "#ffffffff", "corner_radius": 0"##;
@@ -286,7 +287,7 @@ fn a_property_with_keys_and_an_expression_is_invalid() {
 
 #[test]
 fn a_schema_6_file_is_refused() {
-    let text = CONTRACT_EXAMPLE.replace("\"schema_version\": 7", "\"schema_version\": 6");
+    let text = CONTRACT_EXAMPLE.replace("\"schema_version\": 8", "\"schema_version\": 6");
     // The scene reader takes the current version only; the project loader checks the number.
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["schema_version"], 6);
@@ -523,7 +524,7 @@ fn a_segments_own_length_is_written_only_when_set() {
 /// Schema 6 (feature 015): text and code carry their whole style, and colors are literals or
 /// project color names, written as one string.
 const SCHEMA_6_SCENE: &str = r##"{
-  "schema_version": 7,
+  "schema_version": 8,
   "id": "s6demo",
   "background": "muted",
   "elements": [
@@ -601,7 +602,7 @@ fn schema_6_styles_and_color_names_snapshot_and_round_trip() {
 
 #[test]
 fn a_text_without_its_style_is_invalid_in_schema_6() {
-    let missing = r#"{"schema_version": 7, "id": "a", "elements": [
+    let missing = r#"{"schema_version": 8, "id": "a", "elements": [
         {"id": "text1", "kind": "text", "x": 0, "y": 0, "markup": "x"}]}"#;
     assert!(parse_scene("a", missing).is_err());
 }
@@ -760,7 +761,7 @@ fn saving_an_unchanged_document_is_byte_identical() {
 #[test]
 fn a_variable_has_exactly_one_source() {
     let scene = |var: &str| {
-        format!(r#"{{"schema_version": 7, "id": "abc", "vars": {{"v": {var}}}, "elements": []}}"#)
+        format!(r#"{{"schema_version": 8, "id": "abc", "vars": {{"v": {var}}}, "elements": []}}"#)
     };
     assert!(parse_scene("s", &scene(r#"{"type": "number", "value": 3}"#)).is_ok());
     assert!(parse_scene("s", &scene(r#"{"type": "number"}"#)).is_err());
@@ -874,4 +875,68 @@ fn baked_scene_snapshot_and_round_trip() {
     let back: BakedScene = serde_json::from_str(&text).unwrap();
     assert_eq!(back, baked);
     assert_eq!(serde_json::to_string_pretty(&back).unwrap(), text);
+}
+
+fn component_scene() -> Scene {
+    use ff2_core::{Ratio, Value, VarType};
+    let cell = |n: u64, x: i32| {
+        Element::new(
+            ElementId::new("rect", n),
+            Placement::at(Coord::from_pixels(x), Coord::from_pixels(0)),
+            ElementKind::Rect(Rect::new(
+                (Coord::from_pixels(100), Coord::from_pixels(40)),
+                Color::from_rgba8(150, 138, 224, 255),
+                None,
+                Coord::ZERO,
+            )),
+        )
+        .with_name(format!("cell{}", n - 1))
+    };
+    let mut component = Component::new("stack", Coord::from_pixels(300), Coord::from_pixels(200));
+    // Declaration order, not alphabetical.
+    component.params = vec![
+        Param::list(
+            "items",
+            VarType::Str,
+            vec![Value::Str("a".into()), Value::Str("b".into())],
+        ),
+        Param::constant(
+            "gap",
+            VarType::Number,
+            Value::Number(Ratio::from_f64(12.0).unwrap()),
+        ),
+    ];
+    component.ports = vec![
+        Port {
+            name: "input".into(),
+            at: PortAt::Anchor {
+                child: vec!["cell0".into()],
+                anchor: Anchor::Left,
+            },
+        },
+        Port {
+            name: "origin".into(),
+            at: PortAt::Point {
+                at: (Coord::from_pixels(0), Coord::from_pixels(100)),
+            },
+        },
+    ];
+    let element = Element::new(
+        ElementId::new("component", 1),
+        Placement::at(Coord::from_pixels(100), Coord::from_pixels(80)),
+        ElementKind::Component(component),
+    )
+    .with_name("s")
+    .with_children(vec![cell(1, 0), cell(2, 112)]);
+    scene_of(vec![element])
+}
+
+#[test]
+fn component_snapshot_and_round_trip() {
+    let text = write_scene(&component_scene());
+    insta::assert_snapshot!(text);
+    assert!(!text.contains("\"bake\""));
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+    assert_eq!(parsed, component_scene());
 }

@@ -174,6 +174,8 @@ export interface EditorState {
   canRedo: boolean;
   /** The project colors, in file order (feature 015). */
   palette: PaletteEntry[];
+  /** The registered component generators (feature 023). */
+  generators: string[];
   /** Geometry of the frame currently on screen. */
   geometry: FrameGeometry | null;
   sessionReplaced: boolean;
@@ -323,6 +325,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   canUndo: false,
   canRedo: false,
   palette: [],
+  generators: [],
   geometry: null,
   sessionReplaced: false,
   connection: "connecting",

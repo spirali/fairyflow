@@ -24,7 +24,8 @@ pair.opacity = 0.7
 `Group(...)` takes elements and collections, and `sel.group()` groups the selection. Grouping
 elements that already have places moves none of them. `ungroup()` dissolves a group and leaves its
 children where they are. On the canvas, clicking a child selects the outermost group; pick a child
-in the element tree to reach it.
+in the element tree to reach it. For children that a Python function builds, see
+[Programmable components](components.md).
 
 ## Rows and columns
 

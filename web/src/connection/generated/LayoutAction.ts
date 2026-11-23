@@ -3,7 +3,7 @@
 /**
  * What a layout action does. The server turns it into a console command.
  */
-export type LayoutAction = { "type": "wrap", ids: Array<string>, direction: string, } | { "type": "group", ids: Array<string>, } | { "type": "expand", ids: Array<string>, } | { "type": "insert_run", direction: string, } | { "type": "add_item", group: string, } | { "type": "grid", targets: Array<string>, 
+export type LayoutAction = { "type": "wrap", ids: Array<string>, direction: string, } | { "type": "group", ids: Array<string>, } | { "type": "expand", ids: Array<string>, } | { "type": "insert_run", direction: string, } | { "type": "add_item", group: string, } | { "type": "component", generator: string | null, } | { "type": "grid", targets: Array<string>, 
 /**
  * `selection` or `copies`.
  */

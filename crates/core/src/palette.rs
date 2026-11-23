@@ -63,7 +63,7 @@ fn kind_without(kind: &ElementKind, name: &str, value: Color) -> Option<ElementK
             color | spans
         }
         ElementKind::Code(c) => swap(&mut c.color, name, value),
-        ElementKind::Image(_) | ElementKind::Group(_) => false,
+        ElementKind::Image(_) | ElementKind::Group(_) | ElementKind::Component(_) => false,
     };
     changed.then_some(kind)
 }

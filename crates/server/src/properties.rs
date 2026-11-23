@@ -798,6 +798,7 @@ fn tabs_of(kind: &ElementKind) -> Vec<PanelTab> {
             PanelTab::Variables,
             PanelTab::Lifetime,
         ],
+        ElementKind::Component(_) => vec![PanelTab::Position, PanelTab::Lifetime],
     }
 }
 
@@ -1257,10 +1258,15 @@ pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
         [one] => (Some(single_view(&ctx, one)), None),
         many => (None, Some(multi_view(&ctx, many))),
     };
+    let locked_by = input
+        .selection
+        .iter()
+        .find_map(|id| ff2_core::op::component_above(input.scene, id, false));
     PanelView {
         single,
         multi,
-        read_only: input.playing,
+        read_only: input.playing || locked_by.is_some(),
+        locked_by,
         busy: input.busy,
         slide_variables: variable_views(&ctx, None, input.scene.vars()),
     }

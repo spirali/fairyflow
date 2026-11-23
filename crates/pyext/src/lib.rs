@@ -4,6 +4,7 @@
 mod backend;
 mod cache;
 mod calls;
+mod generators;
 mod render;
 mod view;
 mod working;

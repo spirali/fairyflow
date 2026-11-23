@@ -12,6 +12,11 @@ export type PanelView = { single: SingleView | null, multi: MultiView | null,
  */
 read_only: boolean, 
 /**
+ * The name of the component whose inside the selection is part of: its elements change only
+ * through the component's parameters, so the panel shows them read-only.
+ */
+locked_by: string | null, 
+/**
  * A console command is running, so changes are refused.
  */
 busy: boolean, 

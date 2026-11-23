@@ -64,6 +64,12 @@ pub struct Session {
     pub(crate) console: ConsoleControl,
     /// The functions expressions may call: the console backend's, or none (feature 021).
     pub(crate) calls: Arc<dyn ff2_core::Calls + Send + Sync>,
+    /// The generators of programmable components: the console backend's, or none (feature 023).
+    pub(crate) generators: Arc<dyn ff2_core::component::Generators + Send + Sync>,
+    /// The generator changes the session has seen, and the scenes still to be brought up to date
+    /// with them when they are opened (feature 023).
+    pub(crate) generator_changes: u64,
+    pub(crate) outdated_scenes: std::collections::BTreeSet<SceneId>,
     /// Bakes of scenes that call functions, for Play and Present (feature 021).
     pub(crate) baking: crate::baking::Baking,
     /// The generation of `calls` the session last drew with.
@@ -172,6 +178,7 @@ fn tree_row(
     element: &Element,
     segment: usize,
     parent_alive: bool,
+    locked: bool,
     editors: &Editors,
 ) -> TreeRow {
     let lifetime = element.lifetime();
@@ -189,11 +196,15 @@ fn tree_row(
         children: element
             .children()
             .iter()
-            .map(|child| tree_row(scene, child, segment, alive, editors))
+            .map(|child| {
+                let inside = matches!(element.kind(), ff2_core::model::ElementKind::Component(_));
+                tree_row(scene, child, segment, alive, locked || inside, editors)
+            })
             .collect(),
         born: index(&lifetime.from),
         dies: index(&lifetime.to),
         alive,
+        locked,
         file: match element.kind() {
             ff2_core::model::ElementKind::Image(image) => Some(image.path().to_string()),
             _ => None,
@@ -250,6 +261,9 @@ impl Session {
             autosave: Autosave::default(),
             console: ConsoleControl::default(),
             calls: Arc::new(ff2_core::NoCalls),
+            generators: Arc::new(ff2_core::component::NoGenerators),
+            generator_changes: 0,
+            outdated_scenes: Default::default(),
             baking: Default::default(),
             calls_generation: 0,
             editor: None,
@@ -689,7 +703,10 @@ impl Session {
         let tree = scene
             .elements()
             .iter()
-            .map(|e| tree_row(scene, e, segment, true, &self.document.settings().editors))
+            .map(|e| {
+                let editors = &self.document.settings().editors;
+                tree_row(scene, e, segment, true, false, editors)
+            })
             .collect();
         let durations = scene.durations();
         let segments = scene
@@ -746,6 +763,7 @@ impl Session {
                     color: color.to_string(),
                 })
                 .collect(),
+            generators: self.generators.names(),
         };
         self.send(message);
         self.send(ServerMessage::Tracks { rows });
@@ -1108,10 +1126,26 @@ impl Session {
 
     /// Applies an edit as one undo step and publishes the result.
     pub(crate) fn commit(&mut self, ops: Vec<Op>) -> Result<(), OpError> {
+        self.commit_forced(ops, false)
+            .map_err(|refusal| match refusal {
+                crate::components::Refusal::Op(error) => error,
+                other => OpError::InvalidBinding(other.to_string()),
+            })
+    }
+
+    /// `commit`, told whether to go ahead where regenerating a component breaks references.
+    pub(crate) fn commit_forced(
+        &mut self,
+        mut ops: Vec<Op>,
+        force: bool,
+    ) -> Result<(), crate::components::Refusal> {
         self.check_function_bindings(&ops)?;
+        let mut allocator = self.id_allocator.clone();
+        self.refresh_components(&mut ops, &mut allocator, force)?;
         let transaction = Transaction::new(ops);
         self.history
             .commit(&mut self.document, transaction.clone())?;
+        self.id_allocator = allocator;
         self.after_change(&transaction);
         Ok(())
     }
@@ -1119,6 +1153,14 @@ impl Session {
     /// The functions expressions may call. The editor sets them from its console backend.
     pub fn set_calls(&mut self, calls: Arc<dyn ff2_core::Calls + Send + Sync>) {
         self.calls = calls;
+    }
+
+    /// The generators of programmable components. The editor sets them from its console backend.
+    pub fn set_generators(
+        &mut self,
+        generators: Arc<dyn ff2_core::component::Generators + Send + Sync>,
+    ) {
+        self.generators = generators;
     }
 
     /// Sends the state (and the panel view) again, for tests outside this crate.
@@ -1131,6 +1173,13 @@ impl Session {
     #[doc(hidden)]
     pub fn resolved_for_tests(&self) -> ResolvedScene {
         self.resolved()
+    }
+
+    /// Notices that generators changed, as the editor does between events, for tests outside
+    /// this crate.
+    #[doc(hidden)]
+    pub fn poll_generator_changes_for_tests(&mut self) {
+        self.poll_generator_changes();
     }
 
     /// Applies ops the way an edit would, for tests outside this crate.
@@ -1202,6 +1251,8 @@ impl Session {
             self.next_tick = None;
             self.thumbnails_reset();
             self.settle_current_scene();
+            let opened = self.current_scene.clone();
+            self.update_components_of(&opened);
         }
     }
 

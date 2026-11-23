@@ -931,7 +931,7 @@ fn a_group_sized_on_one_axis_grows_on_the_other() {
 // Feature 015: project colors resolve in the evaluator.
 
 const NAMED_SCENE: &str = r##"{
-  "schema_version": 7,
+  "schema_version": 8,
   "id": "named",
   "background": "muted",
   "elements": [
@@ -1015,4 +1015,66 @@ fn ops_refuse_an_undefined_color_name() {
         "nothing changed"
     );
     assert!(document.apply(insert("accent")).is_ok());
+}
+
+// ----- Components (feature 023) -----
+
+/// A component with a fixed box and stored children, and a free group of the same box.
+fn component_and_group(transform: Transform) -> (Element, Element) {
+    let children = || {
+        vec![
+            rect(1, at(10, 20), 30, 40),
+            rect(2, at(60, 5), 20, 20),
+            rect(3, Placement::Auto { align: None }, 10, 10),
+        ]
+    };
+    let component = Element::new(
+        ElementId::new("component", 1),
+        at(100, 50),
+        ElementKind::Component(ff2_core::Component::new("stack", px(200), px(100))),
+    )
+    .with_transform(transform)
+    .with_children(children());
+    let free = Element::new(
+        group_id(1),
+        at(100, 50),
+        ElementKind::Group(Group::default().with_size(Some(px(200)), Some(px(100)))),
+    )
+    .with_transform(transform)
+    .with_children(children());
+    (component, free)
+}
+
+#[test]
+fn a_component_evaluates_like_a_sized_group_with_the_same_children() {
+    let turned = Transform::new(
+        Ratio::from_ten_thousandths(12_000),
+        Ratio::ONE,
+        px(15),
+        Ratio::from_ten_thousandths(5_000),
+    );
+    for transform in [Transform::identity(), turned] {
+        let (component, free) = component_and_group(transform);
+        let a = resolve(vec![component]);
+        let b = resolve(vec![free]);
+        assert_eq!(a.elements.len(), b.elements.len());
+        for (x, y) in a.elements.iter().zip(&b.elements) {
+            assert_eq!(x.local, y.local, "{}", x.id);
+            assert_eq!(x.local_bounds, y.local_bounds, "{}", x.id);
+            assert_eq!(x.transform, y.transform, "{}", x.id);
+            assert_eq!(x.bounds, y.bounds, "{}", x.id);
+            assert_eq!(x.opacity, y.opacity, "{}", x.id);
+            assert_eq!(x.alive, y.alive, "{}", x.id);
+        }
+    }
+}
+
+#[test]
+fn a_component_has_the_size_of_its_box_whatever_its_children_are() {
+    let (component, _) = component_and_group(Transform::identity());
+    let out = resolve(vec![component]);
+    assert_close(
+        out.bounds_of(&ElementId::new("component", 1)).unwrap(),
+        (100.0, 50.0, 200.0, 100.0),
+    );
 }

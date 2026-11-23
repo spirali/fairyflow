@@ -1305,6 +1305,10 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 };
                 Bounds::new(x, y, w, h)
             }
+            ElementKind::Component(component) => {
+                let (w, h) = self.lengths(node, component.w, component.h);
+                Bounds::new(0.0, 0.0, w, h)
+            }
             ElementKind::Path(path) if uses_geometry(path) => {
                 let geometry = self.path_geometry(node, path);
                 let b = geometry.bounds();
@@ -1559,13 +1563,17 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                         let (w, h) = self.slide_size();
                         (Bounds::new(0.0, 0.0, w, h), (0.5, 0.5))
                     }
-                    Some(p) => {
-                        let ElementKind::Group(group) = self.nodes[p].element.kind() else {
+                    Some(p) => match self.nodes[p].element.kind() {
+                        ElementKind::Group(group) => {
+                            let group_align = self.group_align(p, group);
+                            (self.content_box(p), group_align)
+                        }
+                        // A component centers children it was not told to place.
+                        ElementKind::Component(_) => (self.size(p), (0.5, 0.5)),
+                        _ => {
                             return (set_x.map_or(0.0, |x| x - ox), set_y.map_or(0.0, |y| y - oy));
-                        };
-                        let group_align = self.group_align(p, group);
-                        (self.content_box(p), group_align)
-                    }
+                        }
+                    },
                 };
                 let (fx, fy) = own.map_or(group_align, |(fx, fy)| (fx.to_f64(), fy.to_f64()));
                 let size = self.size(node);
@@ -1777,7 +1785,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 found: self.image_size(node, image).2.is_none(),
                 stretch: image.stretch(),
             },
-            ElementKind::Group(_) => ResolvedKind::Group,
+            ElementKind::Group(_) | ElementKind::Component(_) => ResolvedKind::Group,
             ElementKind::Path(path) => {
                 let shape = self.shapes[node].clone();
                 let shape = shape.as_deref().unwrap_or(path.shape());

@@ -4,7 +4,11 @@
 use super::types::{Ty, TypeEnv, check as check_types};
 use super::{Expr, Problem};
 use crate::ids::ElementId;
-use crate::model::{ConstValue, Element, Scene, Settings, VarType};
+use crate::model::{ConstValue, Element, ElementKind, Scene, Settings, VarType};
+
+fn is_component(element: &Element) -> bool {
+    matches!(element.kind(), ElementKind::Component(_))
+}
 use crate::track::PropKey;
 
 /// Why an expression was refused when it was set.
@@ -79,7 +83,7 @@ fn member_type(base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
         "fill" | "stroke_color" => Ty::Color,
         "tag" | "lines" => Ty::Part,
         "content" => Ty::Element,
-        "vars" => Ty::Any,
+        "vars" | "params" | "ports" => Ty::Any,
         // A child of a group; its kind is not known here.
         _ if base == Ty::Element => Ty::Element,
         _ => return None,
@@ -95,6 +99,16 @@ impl TypeEnv for SceneTypes<'_> {
             return Some(Ty::Progress);
         }
         let mut scope = self.scope.clone();
+        if name == "params" {
+            let mut at = scope.clone();
+            while let Some(id) = at {
+                let element = self.scene.element(&id)?;
+                if matches!(element.kind(), ElementKind::Component(_)) {
+                    return Some(Ty::Any);
+                }
+                at = self.parent_of(&id);
+            }
+        }
         loop {
             let (vars, children): (_, &[Element]) = match &scope {
                 Some(id) => {
@@ -111,6 +125,8 @@ impl TypeEnv for SceneTypes<'_> {
             }
             match scope {
                 None => break,
+                // Names stop at a component: its inside does not see the slide around it.
+                Some(id) if self.scene.element(&id).is_some_and(is_component) => break,
                 Some(id) => scope = self.parent_of(&id),
             }
         }
@@ -249,7 +265,7 @@ pub fn check_variable_with_functions(
 
 /// The element a name reaches from inside `scope` (`None` is the slide), if a child of some
 /// enclosing group has it and no variable of a nearer scope hides it.
-pub(super) fn resolve_first<'a>(
+pub(crate) fn resolve_first<'a>(
     scene: &'a Scene,
     scope: Option<&ElementId>,
     name: &str,
@@ -270,6 +286,9 @@ pub(super) fn resolve_first<'a>(
             return Some(found);
         }
         let id = scope?;
+        if scene.element(&id).is_some_and(is_component) {
+            return None;
+        }
         scope = scene
             .locate(&id)
             .and_then(|(parent, _)| parent.map(|p| p.id().clone()));

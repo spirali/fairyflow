@@ -9,7 +9,7 @@ def errors(lines):
     return [line["text"] for line in lines if line["kind"] == "error"]
 
 
-MANIFEST = """schema_version = 7
+MANIFEST = """schema_version = 8
 resolution = [1920, 1080]
 scenes = ["a"]
 
@@ -26,7 +26,7 @@ def open_project(tmp_path):
     (project / "scenes").mkdir(parents=True)
     (project / "project.toml").write_text(MANIFEST)
     (project / "scenes" / "a.json").write_text(
-        json.dumps({"schema_version": 7, "id": "aaaa", "elements": []})
+        json.dumps({"schema_version": 8, "id": "aaaa", "elements": []})
     )
     editor = start_editor(project)
     return project, editor, ConsoleClient(editor)

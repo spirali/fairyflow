@@ -25,6 +25,7 @@ fn result(status: CommandStatus, ops: Vec<Op>) -> CommandResult {
         open_files: Vec::new(),
         created_files: Vec::new(),
         clipboard: None,
+        force: false,
     }
 }
 
@@ -209,7 +210,7 @@ fn an_empty_cell_does_nothing() {
 }
 
 fn scene_text(id: &str) -> String {
-    format!("{{\n  \"schema_version\": 7,\n  \"id\": \"{id}\",\n  \"elements\": []\n}}\n")
+    format!("{{\n  \"schema_version\": 8,\n  \"id\": \"{id}\",\n  \"elements\": []\n}}\n")
 }
 
 #[test]

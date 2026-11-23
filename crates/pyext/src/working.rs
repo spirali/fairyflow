@@ -43,6 +43,8 @@ pub struct ConsoleDocument {
     /// The editor clipboard as the command starts, and the one it sets, as `Clip` JSON.
     clipboard_in: Option<String>,
     clipboard_out: Option<String>,
+    /// `force=True` was given where regenerating would break references (feature 023).
+    allow_break: bool,
 }
 
 fn py_error(error: OpError) -> PyErr {
@@ -207,6 +209,7 @@ impl ConsoleDocument {
             record,
             clipboard_in: None,
             clipboard_out: None,
+            allow_break: false,
         }
     }
 
@@ -214,6 +217,30 @@ impl ConsoleDocument {
     pub fn with_calls(mut self, calls: Arc<crate::calls::PyCalls>) -> ConsoleDocument {
         self.calls = calls;
         self
+    }
+
+    /// The top-level elements `ids` of `scene`, in that order, for a generator's output. Fails
+    /// naming the first that is missing or inside another element.
+    pub fn top_level(&self, scene: &SceneId, ids: &[String]) -> Result<Vec<Element>, String> {
+        let scene = self
+            .working
+            .document()
+            .scene(scene)
+            .ok_or_else(|| format!("no scene with ID {scene}"))?;
+        ids.iter()
+            .map(|id| {
+                scene
+                    .elements()
+                    .iter()
+                    .find(|e| e.id().as_str() == id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        format!(
+                            "c.add() took {id}, which is inside another element; add the outermost element"
+                        )
+                    })
+            })
+            .collect()
     }
 
     /// The files the command created.
@@ -235,6 +262,11 @@ impl ConsoleDocument {
     /// The image elements the command asked to open.
     pub fn take_edits(&mut self) -> Vec<(SceneId, ElementId)> {
         std::mem::take(&mut self.edits)
+    }
+
+    /// Whether the command was told to go ahead where regenerating breaks references.
+    pub fn break_allowed(&self) -> bool {
+        self.allow_break
     }
 
     /// Where the command left the playhead, if it moved it.
@@ -566,6 +598,26 @@ impl ConsoleDocument {
 
 #[pymethods]
 impl ConsoleDocument {
+    /// Lets this command go ahead where regenerating a component would break references
+    /// (`force=True`).
+    fn allow_break(&mut self) {
+        self.allow_break = true;
+    }
+
+    /// The name of the component `id` is inside of, if it is inside one.
+    fn inside_component(&self, scene: &str, id: &str) -> PyResult<Option<String>> {
+        let scene = self.scene(&scene_id(scene)?)?;
+        let id = element_id(id)?;
+        let mut at = id;
+        while let Some((Some(parent), _)) = scene.locate(&at) {
+            if matches!(parent.kind(), ElementKind::Component(_)) {
+                return Ok(Some(parent.name().to_string()));
+            }
+            at = parent.id().clone();
+        }
+        Ok(None)
+    }
+
     /// The editor clipboard as `Clip` JSON: what this command copied, else what was there.
     fn clipboard(&self) -> Option<String> {
         self.clipboard_out
@@ -1105,6 +1157,67 @@ impl ConsoleDocument {
                 (b.x, b.y, b.w, b.h)
             })
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))
+    }
+
+    /// Where a component's port is on the slide, now.
+    fn port_point(&self, scene: &str, id: &str, name: &str) -> PyResult<(f64, f64)> {
+        use ff2_core::{Anchor, PortAt};
+        let scene_value = scene_id(scene)?;
+        let id_value = element_id(id)?;
+        let found = self.scene(&scene_value)?;
+        let element = found
+            .element(&id_value)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        let ElementKind::Component(component) = element.kind() else {
+            return Err(PyValueError::new_err(format!(
+                "{} is not a component",
+                element.name()
+            )));
+        };
+        let port = component.ports.iter().find(|p| p.name == name).ok_or_else(|| {
+            PyLookupError::new_err(format!("{} has no port {name:?}", element.name()))
+        })?;
+        let resolved = self.resolved(&scene_value)?;
+        let place = |target: &ElementId, fx: f64, fy: f64| -> PyResult<(f64, f64)> {
+            let current = resolved
+                .get(target)
+                .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {target}")))?;
+            let b = current.local_bounds;
+            Ok(current.transform.apply(b.x + fx * b.w, b.y + fy * b.h))
+        };
+        match &port.at {
+            PortAt::Point { at: (x, y) } => {
+                let current = resolved
+                    .get(&id_value)
+                    .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+                Ok(current.transform.apply(x.to_f64(), y.to_f64()))
+            }
+            PortAt::Anchor { child, anchor } => {
+                let mut at = element;
+                for step in child {
+                    at = at
+                        .children()
+                        .iter()
+                        .find(|c| c.name() == step)
+                        .ok_or_else(|| {
+                            PyLookupError::new_err(format!("port {name} names a missing child"))
+                        })?;
+                }
+                let (fx, fy) = match anchor {
+                    Anchor::Left => (0.0, 0.5),
+                    Anchor::Right => (1.0, 0.5),
+                    Anchor::Top => (0.5, 0.0),
+                    Anchor::Bottom => (0.5, 1.0),
+                    Anchor::TopLeft => (0.0, 0.0),
+                    Anchor::TopRight => (1.0, 0.0),
+                    Anchor::BottomLeft => (0.0, 1.0),
+                    Anchor::BottomRight => (1.0, 1.0),
+                    Anchor::Fraction(fx, fy) => (fx.to_f64(), fy.to_f64()),
+                    _ => (0.5, 0.5),
+                };
+                place(at.id(), fx, fy)
+            }
+        }
     }
 
     /// The position `x` and `y` report, on the slide.

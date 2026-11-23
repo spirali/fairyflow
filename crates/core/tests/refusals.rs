@@ -1,8 +1,9 @@
 //! Ops that would make a document invalid are refused, and leave the document as it was.
 
 use ff2_core::{
-    Color, Coord, Document, Ease, Element, ElementId, ElementKind, Group, Key, Lifetime, Op,
-    OpError, Placement, Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Value,
+    Color, Component, Coord, Document, Ease, Element, ElementId, ElementKind, Group, Key, Lifetime,
+    Op, OpError, Placement, Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings,
+    Value,
 };
 
 fn rect_kind() -> ElementKind {
@@ -158,4 +159,158 @@ fn a_text_substitution_cannot_call_a_function() {
     let mut doc = document();
     doc.apply(set(text("a {sin(1)} {not an expression} b")))
         .unwrap();
+}
+
+// ----- Components: the inside is locked (feature 023, research R-02) -----
+
+fn component_document() -> Document {
+    let component = Element::new(
+        ElementId::new("component", 1),
+        Placement::origin(),
+        ElementKind::Component(Component::new(
+            "stack",
+            Coord::from_pixels(200),
+            Coord::from_pixels(100),
+        )),
+    )
+    .with_name("s")
+    .with_children(vec![rect(1)]);
+    let scene =
+        Scene::new(scene_id(), "a".to_string(), vec![component, rect(2)]).with_segments(vec![
+            Segment::new(SegmentId::new(1), Some("first".to_string())),
+            Segment::new(SegmentId::new(2), None),
+        ]);
+    Document::new(Settings::default(), vec![scene]).unwrap()
+}
+
+fn inside() -> OpError {
+    OpError::InsideComponent("s".to_string())
+}
+
+fn locked(op: Op) {
+    let mut doc = component_document();
+    let before = doc.clone();
+    assert_eq!(doc.apply(op).unwrap_err(), inside());
+    assert_eq!(doc, before);
+}
+
+fn child() -> ElementId {
+    ElementId::new("rect", 1)
+}
+
+fn component_id() -> ElementId {
+    ElementId::new("component", 1)
+}
+
+#[test]
+fn ops_aimed_at_a_child_of_a_component_are_refused() {
+    let scene = scene_id();
+    locked(Op::SetPlacement {
+        scene: scene.clone(),
+        id: child(),
+        placement: Placement::at(Coord::from_pixels(5), Coord::from_pixels(5)),
+    });
+    locked(Op::RemoveElement {
+        scene: scene.clone(),
+        id: child(),
+    });
+    locked(Op::RenameElement {
+        scene: scene.clone(),
+        id: child(),
+        name: "other".to_string(),
+    });
+    locked(Op::SetElementKind {
+        scene: scene.clone(),
+        id: child(),
+        kind: rect_kind(),
+    });
+    locked(Op::SetTransform {
+        scene: scene.clone(),
+        id: child(),
+        transform: ff2_core::Transform::identity(),
+    });
+    locked(Op::SetLifetime {
+        scene: scene.clone(),
+        id: child(),
+        lifetime: Lifetime::default(),
+    });
+    locked(Op::SetTrack {
+        scene: scene.clone(),
+        id: child(),
+        property: Property::X,
+        track: vec![],
+    });
+    locked(Op::SetExpression {
+        scene: scene.clone(),
+        element: child(),
+        key: ff2_core::PropKey::X,
+        expr: None,
+    });
+    locked(Op::SetVariable {
+        scene: scene.clone(),
+        owner: Some(child()),
+        name: "v".to_string(),
+        var: None,
+    });
+}
+
+#[test]
+fn nothing_can_be_inserted_into_or_moved_through_a_component() {
+    let scene = scene_id();
+    locked(Op::InsertElement {
+        scene: scene.clone(),
+        parent: Some(component_id()),
+        index: 0,
+        element: rect(3),
+    });
+}
+
+#[test]
+fn reparenting_into_or_out_of_a_component_is_refused() {
+    let scene = scene_id();
+    locked(Op::ReparentElement {
+        scene: scene.clone(),
+        id: ElementId::new("rect", 2),
+        parent: Some(component_id()),
+        index: 0,
+    });
+    locked(Op::ReparentElement {
+        scene,
+        id: child(),
+        parent: None,
+        index: 0,
+    });
+}
+
+#[test]
+fn the_component_itself_can_be_changed_and_its_output_replaced() {
+    let mut doc = component_document();
+    let scene = scene_id();
+    doc.apply(Op::SetPlacement {
+        scene: scene.clone(),
+        id: component_id(),
+        placement: Placement::at(Coord::from_pixels(5), Coord::from_pixels(5)),
+    })
+    .unwrap();
+    doc.apply(Op::SetLifetime {
+        scene: scene.clone(),
+        id: component_id(),
+        lifetime: Lifetime::default(),
+    })
+    .unwrap();
+    let inverse = doc
+        .apply(Op::SetComponentOutput {
+            scene: scene.clone(),
+            id: component_id(),
+            children: vec![rect(7)],
+            ports: vec![],
+            bake: None,
+        })
+        .unwrap();
+    let component = doc.scene(&scene).unwrap().element(&component_id()).unwrap();
+    assert_eq!(component.children().len(), 1);
+    assert_eq!(component.children()[0].id(), &ElementId::new("rect", 7));
+    doc.apply(inverse).unwrap();
+    let component = doc.scene(&scene).unwrap().element(&component_id()).unwrap();
+    assert_eq!(component.children()[0].id(), &child());
 }

@@ -185,6 +185,9 @@ pub const RESERVED: &[&str] = &[
     "parent",
     "slide",
     "vars",
+    "params",
+    "ports",
+    "generator",
     "content",
     "fill",
     "rel",
@@ -381,6 +384,18 @@ pub fn is_valid_element_name(name: &str) -> bool {
         && chars.all(|c| c.is_alphanumeric() || c == '_')
         && !PYTHON_KEYWORDS.contains(&name)
         && !RESERVED.contains(&name)
+}
+
+/// A parameter or port name: an identifier that is not a Python keyword. Reserved element names
+/// are fine, because these names are read through `params.` and `ports.`.
+pub fn is_valid_member_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_alphabetic() || first == '_')
+        && chars.all(|c| c.is_alphanumeric() || c == '_')
+        && !PYTHON_KEYWORDS.contains(&name)
 }
 
 #[cfg(test)]

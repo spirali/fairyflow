@@ -1,0 +1,112 @@
+---
+icon: lucide/puzzle
+---
+
+# Programmable components
+
+A **component** is an element whose children a Python function builds from parameters and a box.
+Use one for something you would otherwise build by hand again and again: a stack of labelled
+cells, a bar chart, a row of icons. Change a parameter or resize the box and the children are
+rebuilt for you.
+
+What the function makes is **stored with the component**. The slide renders, plays and exports
+without Python, and a project opens correctly even when the function is gone.
+
+## Writing a generator
+
+A generator is a function registered with `@ff2.component` in `prologue.py`. Its first argument,
+`c`, is the box and the place to hand elements over. The other arguments are the parameters, each
+with a type hint and a default:
+
+```python title="prologue.py"
+from typing import Annotated
+
+@ff2.component
+def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff2.range(0, 80)] = 10.0):
+    y = 0
+    for i, item in enumerate(items):
+        c.add(Rect(w=c.w, h=40, name=f"cell{i}"), at=(0, y))
+        c.add(Text(item, name=f"label{i}"), center=(c.w / 2, y + 20))
+        y += 40 + gap
+```
+
+| Type hint | Parameter |
+|---|---|
+| `float`, `int` | a number; `Annotated[float, ff2.range(lo, hi)]` limits it |
+| `bool`, `str` | a switch, a piece of text |
+| `ff2.Color`, `ff2.Point` | a color, a point |
+| `list[T]` | a list of one of the above (constant: it cannot be keyed or bound) |
+
+A parameter without a hint or a default is refused, naming it.
+
+Inside a generator you can create anything the console creates, and measure text with the
+project's fonts: `c.measure("Hello", size=40)` gives `(w, h)`. Only elements you pass to
+`c.add(element, at=(x, y))` or `c.add(element, center=(x, y))` become part of the output. Give
+elements names: a child keeps its identity from one generation to the next by its name, so arrows
+and expressions that point at `cell1` keep pointing at it. Unnamed ones are called `rect1`,
+`rect2`… in creation order.
+
+A generator works from its parameters and the box alone. It cannot read the project or other
+elements, and it cannot create a component.
+
+## Placing and changing a component
+
+```python
+s = Component(stack, x=200, y=200, w=300, h=400, items=["a", "b", "c"], name="s")
+s.params.gap = 24                       # one undo step: the parameter and the new children
+s.params.update(gap=30, items=["x"])    # several at once
+s.size = (400, 300)                     # resizing the box regenerates too
+```
+
+The same works from the command palette (**Component**) and by dragging the resize handles.
+Moving, rotating, scaling, fading and the lifetime belong to the component itself and never run
+the generator. A value of the wrong type, or outside the declared range, is refused and changes
+nothing; so is a generator that raises, with its traceback.
+
+## The inside is locked
+
+The children are output, not something to edit. Moving, deleting, restyling, renaming, keying or
+binding a child is refused with *the inside of component `s` changes only through its
+parameters*, from the canvas, the panel and the console alike.
+
+You can still **read** the inside. Arrows and expressions attach to children by name, and a
+component's parameters and ports can be read too:
+
+```python
+note.x = s.ref.cell1.right + 20
+Arrow((0, 0), (10, 10), name="link").end = s.ref.cell1.left_center
+```
+
+When a regeneration would remove a child that something refers to, you are told what would break
+and asked first. In the console that is `this would break 1 reference: …; pass force=True to
+apply`, and `s.params.update(items=["x"], force=True)` goes ahead.
+
+## Ports
+
+A generator can name points of its output with `c.port("input", at=(0, 25))` or
+`c.port("output", child=box, anchor="right")`. Read them with `s.ports.input` (a point on the
+slide, which follows the component) and bind to them with `s.ports.output.ref`.
+
+## When the generator is missing
+
+If `prologue.py` no longer registers the generator, is not approved yet, or fails, the slides
+stay as they were saved. The component's parameters and size are locked, with a note saying why;
+moving, fading and the lifetime still work. Registering the generator again unlocks it with no
+other change.
+
+## When the code changes
+
+Reloading the prologue (`reload_prologue()`) rebuilds the components that use a changed generator
+in the open scene as one undo step; other scenes are updated when you open them. A generator that
+fails keeps its component's output as it was.
+
+## Copying
+
+Copying a component copies its generator name, parameters, ports and children, so a copy keeps
+working in a project that does not have the generator.
+
+!!! todo "Not built yet"
+    Animated parameters (keys and expressions on a parameter or on the size), stale-code notices
+    for changes made while the editor was closed, and the panel's parameter rows are specified in
+    `specs/023-programmable-components` but not built yet. Parameters can be set from the console
+    and by resizing.

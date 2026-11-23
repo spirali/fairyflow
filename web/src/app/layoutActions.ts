@@ -1,4 +1,12 @@
-import { ArrowsOutIcon, ColumnsIcon, GridFourIcon, RowsIcon, SelectionIcon, StackIcon } from "@phosphor-icons/react";
+import {
+  ArrowsOutIcon,
+  ColumnsIcon,
+  GridFourIcon,
+  PuzzlePieceIcon,
+  RowsIcon,
+  SelectionIcon,
+  StackIcon,
+} from "@phosphor-icons/react";
 import { canArrange, canStagger, openGrid, openStagger } from "../canvas/popovers";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
@@ -80,6 +88,18 @@ export function registerLayoutActions(getState: () => EditorState): void {
     run: () => {
       commitEditor();
       layoutAction({ type: "group", ids: getState().selection });
+    },
+  });
+  // Feature 023: a programmable component of the registered generator, in the middle of the slide.
+  register({
+    id: "insert.component",
+    consoleName: "Component()",
+    label: "Component",
+    icon: PuzzlePieceIcon,
+    enabled: () => true,
+    run: () => {
+      commitEditor();
+      layoutAction({ type: "component", generator: null });
     },
   });
   register({

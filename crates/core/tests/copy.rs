@@ -475,3 +475,56 @@ proptest! {
         prop_assert_eq!(document, original);
     }
 }
+
+// ----- Components (feature 023) -----
+
+fn component_with_cells() -> Element {
+    use ff2_core::{Anchor, Component, Param, Port, PortAt, VarType};
+    let mut component = Component::new("stack", c(300.0), c(200.0));
+    component.params = vec![Param::constant(
+        "gap",
+        VarType::Number,
+        Value::Number(Ratio::from_f64(12.0).unwrap()),
+    )];
+    component.ports = vec![Port {
+        name: "input".to_string(),
+        at: PortAt::Anchor {
+            child: vec!["cell0".to_string()],
+            anchor: Anchor::Left,
+        },
+    }];
+    Element::new(
+        ElementId::new("component", 1),
+        Placement::at(c(10.0), c(10.0)),
+        ElementKind::Component(component),
+    )
+    .with_name("s")
+    .with_children(vec![
+        rect(1, 0.0, 0.0).with_name("cell0"),
+        rect(2, 0.0, 60.0).with_name("cell1"),
+    ])
+}
+
+#[test]
+fn a_copied_component_keeps_its_generator_parameters_ports_and_children() {
+    let a = scene("a", 1, vec![component_with_cells()]);
+    let clip = snap(&a, &["component1"]);
+    let b = scene("b", 1, vec![]);
+    let made = copy_into(&clip, &b, &options("b")).unwrap();
+    let root = &made.roots[0];
+    let (ElementKind::Component(copy), ElementKind::Component(original)) =
+        (root.kind(), component_with_cells().kind().clone())
+    else {
+        panic!("not a component");
+    };
+    assert_eq!(copy.generator, original.generator);
+    assert_eq!(copy.params, original.params);
+    // Ports name children by path, which a copy keeps.
+    assert_eq!(copy.ports, original.ports);
+    assert_eq!(root.children().len(), 2);
+    assert_eq!(root.children()[0].name(), "cell0");
+    // Fresh IDs all through.
+    assert_eq!(root.id().as_str(), "component1");
+    assert_eq!(root.children()[0].id().as_str(), "rect1");
+    assert_eq!(made.id_map.len(), 3);
+}

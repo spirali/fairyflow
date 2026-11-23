@@ -27,6 +27,9 @@ impl Session {
         {
             return self.send(ServerMessage::PropertyApplied { request });
         }
+        if let LayoutAction::Component { generator } = action {
+            return self.place_component(request, generator.as_deref());
+        }
         let scene = self.current().clone();
         let resolved = self.resolved_document();
         let text = match layout_actions::command(&scene, &resolved, action) {
@@ -42,6 +45,51 @@ impl Session {
             GuiAfter {
                 notice,
                 select_created,
+                ..GuiAfter::default()
+            },
+        );
+    }
+
+    /// The Component palette command: places a component of `generator` at a default size in
+    /// the middle of the slide, as `Component(...)` in the console (FR-002).
+    fn place_component(&mut self, request: u32, generator: Option<&str>) {
+        let names = self.generators.names();
+        let name = match (generator, names.as_slice()) {
+            (Some(name), _) => name.to_string(),
+            (None, [one]) => one.clone(),
+            (None, []) => {
+                return self.property_error(
+                    request,
+                    "No component generators are registered. Add one with @ff2.component in prologue.py."
+                        .to_string(),
+                );
+            }
+            (None, many) => {
+                return self.property_error(
+                    request,
+                    format!(
+                        "Several generators are registered ({}). Run Component(name) in the console.",
+                        many.join(", ")
+                    ),
+                );
+            }
+        };
+        let (width, height) = self.document.settings().resolution;
+        let (w, h) = (400.0, 300.0);
+        let text = format!(
+            "Component({}, x={}, y={}, w={}, h={})",
+            crate::panel::quoted(&name),
+            crate::panel::number((f64::from(width) - w) / 2.0),
+            crate::panel::number((f64::from(height) - h) / 2.0),
+            crate::panel::number(w),
+            crate::panel::number(h),
+        );
+        self.dry_run_clear();
+        self.run_gui_command(
+            text,
+            request,
+            GuiAfter {
+                select_created: true,
                 ..GuiAfter::default()
             },
         );

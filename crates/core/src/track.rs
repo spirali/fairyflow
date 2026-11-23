@@ -100,9 +100,10 @@ impl Property {
             Property::EndX | Property::EndY => {
                 matches!(kind, ElementKind::Path(path) if path.is_pinned())
             }
-            Property::W | Property::H | Property::AlignX | Property::AlignY => {
-                matches!(kind, ElementKind::Group(_))
+            Property::W | Property::H => {
+                matches!(kind, ElementKind::Group(_) | ElementKind::Component(_))
             }
+            Property::AlignX | Property::AlignY => matches!(kind, ElementKind::Group(_)),
             _ => true,
         }
     }
@@ -237,6 +238,7 @@ impl PropKey {
                     | ElementKind::Ellipse(_)
                     | ElementKind::Image(_)
                     | ElementKind::Group(_)
+                    | ElementKind::Component(_)
             ),
             PropKey::AlignX | PropKey::AlignY | PropKey::Gap | PropKey::Padding => {
                 matches!(kind, ElementKind::Group(_))

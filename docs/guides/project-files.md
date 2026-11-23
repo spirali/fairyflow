@@ -23,7 +23,7 @@ The manifest is small and partly hand-edited, so it is TOML. The editor rewrites
 keeps your comments and ordering.
 
 ```toml
-schema_version = 7
+schema_version = 8
 resolution = [1920, 1080]
 scenes = ["intro", "results"]   # the order of the talk
 

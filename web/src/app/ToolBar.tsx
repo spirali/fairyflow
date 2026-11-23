@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { send } from "../connection/client";
 import { PresentButton } from "./PresentButton";
 import {
   ArrowUpRightIcon,
@@ -14,12 +16,14 @@ import {
   PaintBrushIcon,
   PenNibIcon,
   PlayIcon,
+  PuzzlePieceIcon,
   RectangleIcon,
   TextTIcon,
 } from "@phosphor-icons/react";
 import type { Tool } from "../connection/generated/Tool";
+import { Popover } from "radix-ui";
 import { useEditor } from "../connection/store";
-import { LAYOUT_BUTTONS } from "./layoutActions";
+import { LAYOUT_BUTTONS, layoutAction } from "./layoutActions";
 import { actions } from "./actions";
 import { openNewDrawing } from "./NewDrawingDialog";
 import { openProjectFile } from "./ProjectFileEditor";
@@ -76,6 +80,58 @@ function LayoutButtons() {
         );
       })}
     </>
+  );
+}
+
+/** The generators of programmable components: picking one adds a component to the slide. */
+function ComponentMenu() {
+  const generators = useEditor((s) => s.generators);
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          data-testid="component-menu"
+          title="Component (Component())"
+          aria-label="Component"
+          className="grid h-[30px] w-8 place-items-center rounded-sm border border-transparent text-neutral-300 hover:bg-neutral-800 data-[state=open]:border-accent data-[state=open]:bg-accent-900 data-[state=open]:text-accent-200"
+        >
+          <PuzzlePieceIcon size={16} />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          sideOffset={6}
+          data-testid="component-list"
+          className="z-50 flex min-w-[180px] flex-col gap-[2px] rounded-[10px] bg-surface p-1"
+          style={{ boxShadow: "var(--shadow-md)" }}
+        >
+          {generators.length === 0 ? (
+            <p className="m-0 max-w-[240px] p-2 text-[11.5px] text-neutral-400">
+              No components registered. Add one with @ff2.component in prologue.py.
+            </p>
+          ) : (
+            generators.map((name) => (
+              <button
+                key={name}
+                type="button"
+                data-testid={`component-${name}`}
+                onClick={() => {
+                  setOpen(false);
+                  if (useEditor.getState().markup) send({ type: "editor_commit" });
+                  layoutAction({ type: "component", generator: name });
+                }}
+                className="flex items-center gap-2 rounded-sm px-2 py-[5px] text-left text-neutral-200 hover:bg-neutral-800"
+              >
+                <PuzzlePieceIcon size={14} className="shrink-0 text-neutral-400" />
+                {name}
+              </button>
+            ))
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -139,6 +195,7 @@ export function ToolBar() {
         >
           <PaintBrushIcon size={16} />
         </button>
+        <ComponentMenu />
         <span className="mx-1 my-[6px] w-px bg-neutral-800" aria-hidden="true" />
         <LayoutButtons />
       </div>

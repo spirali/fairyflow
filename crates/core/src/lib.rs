@@ -3,6 +3,7 @@
 
 pub mod bake;
 pub mod color;
+pub mod component;
 pub mod coord;
 pub mod copy;
 pub mod eval;
@@ -36,9 +37,10 @@ pub use history::History;
 pub use ids::{ElementId, IdAllocator, SceneId, SegmentId};
 pub use key_edit::{KeyEdit, KeyEditResult, KeyPick};
 pub use model::{
-    Anchor, Code, ConstValue, Defaults, Direction, Document, Element, ElementKind, Ellipse,
-    FontSettings, Group, Image, Lifetime, Origin, Part, Path, Placement, Rect, Scene, Segment,
-    Settings, Stroke, StyleDefaults, Text, TextStyle, Transform, VarType, VarValue, Variable,
+    Anchor, Code, Component, ConstValue, Defaults, Direction, Document, Element, ElementKind,
+    Ellipse, FontSettings, Group, Image, Lifetime, Origin, Param, ParamType, ParamValue, Part,
+    Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, Stroke, StyleDefaults, Text,
+    TextStyle, Transform, VarType, VarValue, Variable,
 };
 pub use op::{Op, OpError};
 pub use path_end::{Head, HeadStyle, PathEnd};

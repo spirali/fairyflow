@@ -193,6 +193,7 @@ function handleMessage(message: ServerMessage): void {
         canUndo: message.can_undo,
         canRedo: message.can_redo,
         palette: message.palette,
+        generators: message.generators,
         nodeEdit: message.node_edit,
       });
       // A popover belongs to the element it was opened on (research R-10).

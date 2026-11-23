@@ -1700,6 +1700,15 @@ impl Session {
                     .collect()
             }
         };
+        // A component being resized shows its regenerated children as it goes (feature 023).
+        let ops = if matches!(
+            self.gesture.as_ref().map(|g| &g.kind),
+            Some(Kind::Resize(_))
+        ) {
+            self.with_regenerated_components(ops)
+        } else {
+            ops
+        };
         let preview = self.document.preview_scene(&scene_id, &ops).ok();
         let (slide_w, slide_h) = self.document.settings().resolution;
         let slide = (f64::from(slide_w), f64::from(slide_h));

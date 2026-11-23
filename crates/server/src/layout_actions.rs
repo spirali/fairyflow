@@ -134,6 +134,9 @@ pub fn command(
             "row" => Ok("Row()".to_string()),
             _ => Err(format!("unknown direction {direction}")),
         },
+        LayoutAction::Component { .. } => {
+            Err("the Component command is built by the session".to_string())
+        }
         LayoutAction::AddItem { group } => {
             let group = ElementId::parse(group).map_err(|_| format!("unknown element {group}"))?;
             known(scene, std::slice::from_ref(&group))?;

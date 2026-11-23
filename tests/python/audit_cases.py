@@ -21,6 +21,9 @@ pointer = Arrow((100, 900), box.center)
 bare = Path([(0, 0), (100, 0), (50, 50)], x=1500, y=900, closed=True, fill="red")
 bare.stroke = None
 cue("two")
+@ff2.component
+def audit_gen(c, n: float = 1):
+    pass
 """.strip()
 
 # A snapshot of the whole document, compared before and after each case.
@@ -150,6 +153,14 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("Group(x={bad}, y=0)", "x", POSITION),
         ("Group(x=0, y={bad})", "y", POSITION),
         ("Group(x={bad})", "y", ["5"]),
+    ],
+    "SceneRef.Component()": [
+        ("Component({bad})", "generator", ["42", "None", '"nosuch"']),
+        ("Component(audit_gen, x={bad}, y=0)", "x", POSITION),
+        ("Component(audit_gen, w={bad})", "w", POSITIVE),
+        ("Component(audit_gen, h={bad})", "h", POSITIVE),
+        ("Component(audit_gen, name={bad})", "name", NAME),
+        ("Component(audit_gen, n={bad})", "n", ['"abc"', "None", "True", "[1]"]),
     ],
     "SceneRef.Row()": [
         ("Row({bad})", "elements", ELEMENT),
@@ -485,7 +496,7 @@ NO_ARGUMENTS = {
     "Project.edit()", "Project.edit_prologue()", "SceneRef.Col()", "SceneRef.delete()", "SceneRef.open()", "SceneRef.elements", "SceneRef.all_elements", "SceneRef.id",
     "SceneRef.segments",
     "Element.always()", "Element.alive", "Element.children", "Element.descendants", "Element.delete()",
-    "Element.edit()", "Element.id", "Element.kind", "Element.nodes", "Element.parent",
+    "Element.edit()", "Element.generator", "Element.params", "Element.ports", "Element.id", "Element.kind", "Element.nodes", "Element.parent",
     "Element.scene", "Element.select()", "Element.ungroup()",
     "Collection.__iter__()", "Collection.__len__()", "Collection.always()",
     "Collection.delete()", "Collection.select()",

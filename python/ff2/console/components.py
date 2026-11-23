@@ -1,0 +1,365 @@
+"""Programmable components (feature 023): generators that build a component's children.
+
+`@ff2.component` registers a generator here. The editor runs it, through the native
+`PyGenerators`, against a scratch document, and stores what it made as the component's children.
+Nothing here runs when a project is opened, played or exported: stored output is enough.
+"""
+
+from __future__ import annotations
+
+import inspect
+import re
+import threading
+import typing
+
+from . import functions
+
+NAME = re.compile(r"^[^\W\d]\w*$")
+ORIGINS = ("prologue", "console")
+READ_ONLY_MESSAGE = (
+    "a generator cannot read the project or other elements; it works from its parameters and "
+    "the box it is given"
+)
+NESTED_MESSAGE = "a component cannot be created inside a generator: components do not nest"
+LIST_TYPES = {"number", "bool", "string", "color", "point"}
+
+# One lock for everything that touches the console's names: a generation may start from the
+# session thread while the console thread is idle, and the two must not interleave.
+RUN_LOCK = threading.RLock()
+
+
+class Range:
+    """`Annotated[float, ff2.range(0, 80)]`: the values a number parameter accepts."""
+
+    __slots__ = ("high", "low")
+
+    def __init__(self, low, high):
+        self.low = float(low)
+        self.high = float(high)
+        if self.low > self.high:
+            raise ValueError(f"ff2.range({low}, {high}): the low end is above the high end")
+
+    def __repr__(self) -> str:
+        return f"ff2.range({self.low:g}, {self.high:g})"
+
+
+def _scalar_type(hint, owner: str, name: str) -> str:
+    from . import api
+    from .expr import ColorValue
+
+    if hint is bool:
+        return "bool"
+    if hint in (int, float):
+        return "number"
+    if hint is str:
+        return "string"
+    if hint is ColorValue:
+        return "color"
+    if hint is api.Point:
+        return "point"
+    raise TypeError(
+        f"{owner}(): parameter {name!r} has the type {getattr(hint, '__name__', hint)!r}, which a "
+        "component cannot take; use float, int, bool, str, ff2.Color, ff2.Point or list[...] of one"
+    )
+
+
+class Param:
+    """One declared parameter: name, type, default and range."""
+
+    __slots__ = ("default", "name", "range", "type")
+
+    def __init__(self, name, type_, default, range_):
+        self.name = name
+        self.type = type_
+        self.default = default
+        self.range = range_
+
+    def as_tuple(self):
+        low, high = self.range if self.range else (None, None)
+        return (self.name, self.type, self.default, low, high)
+
+
+def signature_of(fn, name: str) -> list[Param]:
+    """The parameters of generator `fn` after its context `c`, from type hints and defaults."""
+    try:
+        hints = typing.get_type_hints(fn, include_extras=True)
+    except Exception as error:
+        raise TypeError(f"{name}(): its type hints cannot be read: {error}") from error
+    parameters = list(inspect.signature(fn).parameters.values())
+    if not parameters:
+        raise TypeError(f"{name}() must take the context `c` as its first parameter")
+    found = []
+    for parameter in parameters[1:]:
+        if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+            raise TypeError(f"{name}(): *args and **kwargs cannot be component parameters")
+        if parameter.name not in hints:
+            raise TypeError(f"{name}(): parameter {parameter.name!r} needs a type hint")
+        if parameter.default is inspect.Parameter.empty:
+            raise TypeError(f"{name}(): parameter {parameter.name!r} needs a default value")
+        hint = hints[parameter.name]
+        range_ = None
+        if typing.get_origin(hint) is typing.Annotated:
+            base, *extras = typing.get_args(hint)
+            for extra in extras:
+                if isinstance(extra, Range):
+                    range_ = (extra.low, extra.high)
+            hint = base
+        if typing.get_origin(hint) is list:
+            (item,) = typing.get_args(hint) or (None,)
+            if item is None:
+                raise TypeError(f"{name}(): parameter {parameter.name!r} needs list[<type>]")
+            type_ = "list:" + _scalar_type(item, name, parameter.name)
+            default = list(parameter.default)
+            for value in default:
+                _check_value(f"{name}.params.{parameter.name}", type_[5:], value)
+        else:
+            type_ = _scalar_type(hint, name, parameter.name)
+            default = parameter.default
+            _check_value(f"{name}.params.{parameter.name}", type_, default)
+        if range_ is not None and type_ != "number":
+            raise TypeError(f"{name}(): ff2.range applies to number parameters only")
+        found.append(Param(parameter.name, type_, default, range_))
+    return found
+
+
+def _describe(value) -> str:
+    return type(value).__name__
+
+
+def _check_value(label: str, type_: str, value):
+    """Refuses a value of the wrong type with the console's wording; returns it normalized."""
+    from . import api
+
+    if type_.startswith("list:"):
+        if not isinstance(value, (list, tuple)):
+            raise TypeError(f"{label} expects a {type_.replace(':', ' of ')}, got {_describe(value)}")
+        return [_check_value(label, type_[5:], item) for item in value]
+    ok = {
+        "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+        "bool": lambda v: isinstance(v, bool),
+        "string": lambda v: isinstance(v, str) and type(v).__name__ != "ColorValue",
+        "color": lambda v: isinstance(v, str),
+        "point": lambda v: isinstance(v, (tuple, list, api.Point)) and len(v) == 2,
+    }[type_]
+    if not ok(value):
+        raise TypeError(f"{label} expects a {type_}, got {_describe(value)}")
+    if type_ == "point":
+        return (float(value[0]), float(value[1]))
+    if type_ == "number":
+        return float(value)
+    return value
+
+
+class Generator:
+    """A registered generator and what the editor needs to know about it."""
+
+    __slots__ = ("fn", "name", "params")
+
+    def __init__(self, name, fn, params):
+        self.name = name
+        self.fn = fn
+        self.params = params
+
+
+class Registry:
+    """The registered generators, their origins and generations."""
+
+    def __init__(self):
+        self._generators: dict[str, Generator] = {}
+        self._origins: dict[str, str] = {}
+        self._generations: dict[str, int] = {}
+        self._counter = 0
+        self.running_prologue = False
+        # Called with the name after every change. The native side sets it to refresh.
+        self.on_change = None
+
+    def register(self, name: str, fn, origin: str | None = None) -> None:
+        if not isinstance(name, str) or not NAME.match(name):
+            raise ValueError(f"{name!r} is not a valid generator name")
+        if not callable(fn):
+            raise TypeError(f"register_component(): {fn!r} is not callable")
+        params = signature_of(fn, name)
+        if origin is None:
+            origin = "prologue" if self.running_prologue else "console"
+        self._counter += 1
+        self._generators[name] = Generator(name, fn, params)
+        self._origins[name] = origin
+        self._generations[name] = self._counter
+        self._changed(name)
+
+    def unregister(self, name: str) -> None:
+        if name not in self._generators:
+            raise KeyError(f"no component generator named {name!r}")
+        del self._generators[name]
+        del self._origins[name]
+        self._counter += 1
+        self._generations[name] = self._counter
+        self._changed(name)
+
+    def unregister_prologue(self) -> None:
+        """Removes every generator the prologue registered, before it runs again."""
+        for name in [n for n, o in self._origins.items() if o == "prologue"]:
+            self.unregister(name)
+
+    def has(self, name: str) -> bool:
+        return name in self._generators
+
+    def get(self, name: str) -> Generator | None:
+        return self._generators.get(name)
+
+    def names(self) -> list[str]:
+        return list(self._generators)
+
+    def origins(self) -> dict[str, str]:
+        return dict(self._origins)
+
+    def origin(self, name: str) -> str | None:
+        return self._origins.get(name)
+
+    def generation(self, name: str) -> int:
+        """Bumped on every registration and removal of `name`."""
+        return self._generations.get(name, 0)
+
+    def signature_json(self, name: str):
+        """`signature(name)` as JSON: `[{"name", "type", "default", "range"}]`, or None."""
+        import json
+
+        generator = self._generators.get(name)
+        if generator is None:
+            return None
+        return json.dumps(
+            [
+                {
+                    "name": p.name,
+                    "type": p.type,
+                    "default": p.default,
+                    "range": list(p.range) if p.range else None,
+                }
+                for p in generator.params
+            ]
+        )
+
+    def signature(self, name: str):
+        """`[(name, type, default, low, high)]` of `name`, or None when it is not registered."""
+        generator = self._generators.get(name)
+        if generator is None:
+            return None
+        return [p.as_tuple() for p in generator.params]
+
+    def _changed(self, name: str) -> None:
+        if self.on_change is not None:
+            self.on_change(name)
+
+
+REGISTRY = Registry()
+
+
+# ---- the generation context -------------------------------------------------------------
+
+
+class _State(threading.local):
+    generating = False
+
+
+state = _State()
+
+
+def generating() -> bool:
+    """Whether this thread is running a generator."""
+    return state.generating
+
+
+class Refused:
+    """What `project`, `slide` and the like are while a generator runs."""
+
+    def __init__(self, name, message=READ_ONLY_MESSAGE):
+        object.__setattr__(self, "_name", name)
+        object.__setattr__(self, "_message", message)
+
+    def __getattr__(self, attribute):
+        raise RuntimeError(self._message)
+
+    def __setattr__(self, attribute, value):
+        raise RuntimeError(self._message)
+
+    def __call__(self, *arguments, **keywords):
+        raise RuntimeError(self._message)
+
+    def __repr__(self) -> str:
+        return f"<{self._name}: unavailable inside a generator>"
+
+
+class GenContext:
+    """`c`, the first argument of a generator: the box, and where it hands over its output."""
+
+    def __init__(self, ctx, scene: str, w: float, h: float):
+        self._ctx = ctx
+        self._scene = scene
+        self._w = w
+        self._h = h
+        self._added: list[str] = []
+        self._ports: list[dict] = []
+        self._open = True
+
+    def _live(self):
+        if not self._open:
+            raise RuntimeError("the generator context `c` can be used only while the generator runs")
+
+    @property
+    def w(self) -> float:
+        self._live()
+        return self._w
+
+    @property
+    def h(self) -> float:
+        self._live()
+        return self._h
+
+    def add(self, element, at=None, center=None):
+        """Makes `element` part of the output, and returns it. `at=(x, y)` puts its top left
+        there, `center=(x, y)` its center, both in the component's box."""
+        from . import api
+
+        self._live()
+        if not isinstance(element, api.Element) or element._scene != self._scene:
+            raise TypeError("c.add() takes an element made in this generator")
+        if element._id in self._added:
+            raise ValueError("c.add(): this element was already added")
+        if at is not None and center is not None:
+            raise TypeError("c.add() takes `at` or `center`, not both")
+        if at is not None:
+            x, y = at
+            element.place(x, y)
+        elif center is not None:
+            cx, cy = center
+            element.place(cx - element.w / 2, cy - element.h / 2)
+        self._added.append(element._id)
+        return element
+
+    def port(self, name, at=None, child=None, anchor="center"):
+        """Declares a port: a named point of the component that arrows and expressions can use.
+        Give `at=(x, y)` in the box, or a `child` added with `c.add()` and one of its anchors."""
+        self._live()
+        if not isinstance(name, str) or not NAME.match(name):
+            raise ValueError(f"c.port(): {name!r} is not a valid port name")
+        if (at is None) == (child is None):
+            raise TypeError("c.port() takes either `at=(x, y)` or `child=<element>`")
+        if any(p["name"] == name for p in self._ports):
+            raise ValueError(f"c.port(): there is already a port named {name!r}")
+        if at is not None:
+            x, y = at
+            self._ports.append({"name": name, "at": [float(x), float(y)]})
+        else:
+            self._ports.append({"name": name, "child": child._id, "anchor": anchor})
+
+    def measure(self, text, **style):
+        """The `(w, h)` of `text` set with the project's fonts."""
+        self._live()
+        from . import api
+
+        scene = api.SceneRef(self._ctx, self._scene)
+        probe = scene.Text(text, **style)
+        return (probe.w, probe.h)
+
+    def _close(self):
+        self._open = False

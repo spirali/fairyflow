@@ -49,5 +49,9 @@ Registering a function in the console works too, but the editor tells you it is 
 restarts; put it in `prologue.py` to keep it. Running `reload_prologue()` removes the functions
 the prologue registered and registers them again.
 
+A generator registered with `@ff2.component` (see [Programmable components](components.md)) runs
+only while you edit, to build a component's children: they are stored with the component, so
+playback, the player and export never run it either, and a project opens correctly without it.
+
 !!! todo "Save to prologue"
     Turning a console history entry into a named helper in `prologue.py` may come later.

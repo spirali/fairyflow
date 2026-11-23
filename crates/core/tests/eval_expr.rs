@@ -1391,3 +1391,107 @@ fn an_automatic_image_width_follows_a_stretched_height_and_the_row_grows() {
         40.0 + 10.0 + 30.0,
     );
 }
+
+// ----- Components (feature 023) -----
+
+fn component_element(children: Vec<Element>) -> Element {
+    use ff2_core::{Anchor, Component, Param, Port, PortAt};
+    let mut component = Component::new("stack", px(300), px(200));
+    component.params = vec![
+        Param::constant("gap", VarType::Number, number(12.0)),
+        Param::list("items", VarType::Str, vec![Value::Str("a".into())]),
+    ];
+    component.ports = vec![
+        Port {
+            name: "input".into(),
+            at: PortAt::Point {
+                at: (px(0), px(50)),
+            },
+        },
+        Port {
+            name: "first".into(),
+            at: PortAt::Anchor {
+                child: vec!["r1".into()],
+                anchor: Anchor::Right,
+            },
+        },
+    ];
+    Element::new(
+        ElementId::new("component", 1),
+        Placement::at(px(100), px(100)),
+        ElementKind::Component(component),
+    )
+    .with_name("s")
+    .with_children(children)
+}
+
+fn two_children() -> Vec<Element> {
+    vec![rect(1, 0, 0, 40, 20), rect(2, 50, 0, 40, 20)]
+}
+
+#[test]
+fn a_component_child_is_read_by_name_from_outside() {
+    let reader = bind(rect(5, 0, 0, 5, 5), PropKey::X, "s.r2.x", -1.0);
+    let scene = scene(vec![component_element(two_children()), reader]);
+    let resolved = eval_at(&scene, 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(local(&resolved, &rect_id(5)).0, 150.0);
+}
+
+#[test]
+fn a_parameter_is_read_as_a_value_and_a_list_is_a_type_error() {
+    let gap = bind(rect(5, 0, 0, 5, 5), PropKey::X, "s.params.gap", -1.0);
+    let items = bind(rect(6, 0, 0, 5, 5), PropKey::Y, "s.params.items", -1.0);
+    let scene = scene(vec![component_element(two_children()), gap, items]);
+    let resolved = eval_at(&scene, 0.0);
+    close(local(&resolved, &rect_id(5)).0, 12.0);
+    let found = problems(&resolved);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0].2,
+        Problem::Type("Lists are not readable from expressions".into())
+    );
+    // The fallback stands in.
+    close(local(&resolved, &rect_id(6)).1, -1.0);
+}
+
+#[test]
+fn a_port_is_a_point_on_the_slide() {
+    let at_input = bind_point(rect(5, 0, 0, 5, 5), PropKey::Pos, "s.ports.input", (0, 0));
+    let at_first = bind_point(rect(6, 0, 0, 5, 5), PropKey::Pos, "s.ports.first", (0, 0));
+    let scene = scene(vec![component_element(two_children()), at_input, at_first]);
+    let resolved = eval_at(&scene, 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    let (x, y) = local(&resolved, &rect_id(5));
+    close(x, 100.0);
+    close(y, 150.0);
+    // The right-middle of r1 (x 0..40, y 0..20) inside a component at (100, 100).
+    let (x, y) = local(&resolved, &rect_id(6));
+    close(x, 140.0);
+    close(y, 110.0);
+}
+
+#[test]
+fn inside_a_component_params_and_parent_read_the_component_and_names_stop_at_it() {
+    let inside = bind(rect(3, 0, 0, 5, 5), PropKey::X, "params.gap * 2", -1.0);
+    let sized = bind(rect(4, 0, 0, 5, 5), PropKey::Y, "parent.w", -1.0);
+    let escaping = bind(rect(7, 0, 0, 5, 5), PropKey::Y, "note.x", -1.0);
+    let mut children = two_children();
+    children.extend([inside, sized]);
+    let escaped = scene(vec![
+        rect(9, 0, 0, 5, 5).with_name("note"),
+        component_element(vec![escaping]),
+    ]);
+    let found = problems(&eval_at(&escaped, 0.0));
+    assert!(
+        found
+            .iter()
+            .any(|(_, _, p)| matches!(p, Problem::Unresolved(name) if name == "note")),
+        "{found:?}"
+    );
+    let scene = scene(vec![component_element(children)]);
+    let resolved = eval_at(&scene, 0.0);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+    close(local(&resolved, &rect_id(3)).0, 24.0);
+    close(local(&resolved, &rect_id(4)).1, 300.0);
+}

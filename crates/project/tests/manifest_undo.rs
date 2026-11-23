@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 
 const MANIFEST: &str = r#"# Talk for the conference
-schema_version = 7
+schema_version = 8
 resolution = [1920, 1080] # full HD
 scenes = [
     # the opening
@@ -15,7 +15,7 @@ scenes = [
 "#;
 
 fn scene(id: &str) -> String {
-    format!("{{\n  \"schema_version\": 7,\n  \"id\": \"{id}\",\n  \"elements\": []\n}}\n")
+    format!("{{\n  \"schema_version\": 8,\n  \"id\": \"{id}\",\n  \"elements\": []\n}}\n")
 }
 
 #[test]

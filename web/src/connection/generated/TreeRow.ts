@@ -9,6 +9,11 @@ export type TreeRow = { id: string, name: string | null, kind: string, children:
  */
 born: number | null, dies: number | null, alive: boolean, 
 /**
+ * Inside a component: its elements are generated and change only through the component's
+ * parameters, so the tree neither drags, drops into, nor renames them.
+ */
+locked: boolean, 
+/**
  * The image path, for an image element, to match `FileStatus` entries.
  */
 file: string | null, 

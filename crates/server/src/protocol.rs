@@ -416,6 +416,11 @@ pub enum LayoutAction {
     AddItem {
         group: String,
     },
+    /// Places a programmable component of `generator` (the only registered one when absent) in
+    /// the middle of the slide at a default size.
+    Component {
+        generator: Option<String>,
+    },
     Grid {
         targets: Vec<String>,
         /// `selection` or `copies`.
@@ -571,6 +576,9 @@ pub struct TreeRow {
     pub born: Option<u32>,
     pub dies: Option<u32>,
     pub alive: bool,
+    /// Inside a component: its elements are generated and change only through the component's
+    /// parameters, so the tree neither drags, drops into, nor renames them.
+    pub locked: bool,
     /// The image path, for an image element, to match `FileStatus` entries.
     pub file: Option<String>,
     /// The program that opens the image, if one is set for its file type.
@@ -929,6 +937,8 @@ pub enum ServerMessage {
         node_edit: Option<String>,
         /// The project colors in file order, as `#rrggbbaa` (feature 015).
         palette: Vec<PaletteEntry>,
+        /// The registered component generators, for the toolbar's Component menu (feature 023).
+        generators: Vec<String>,
     },
     Tracks {
         rows: Vec<TrackRow>,
@@ -1111,6 +1121,9 @@ pub struct PanelView {
     pub multi: Option<MultiView>,
     /// During playback: values follow the playhead and cannot be edited.
     pub read_only: bool,
+    /// The name of the component whose inside the selection is part of: its elements change only
+    /// through the component's parameters, so the panel shows them read-only.
+    pub locked_by: Option<String>,
     /// A console command is running, so changes are refused.
     pub busy: bool,
     /// The slide's own variables (feature 017), shown when nothing is selected.

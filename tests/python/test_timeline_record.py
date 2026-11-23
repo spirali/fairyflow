@@ -110,13 +110,13 @@ def test_the_transition_uses_the_project_defaults(tmp_path):
     project = tmp_path / "talk"
     project.mkdir()
     (project / "project.toml").write_text(
-        'schema_version = 7\nresolution = [1920, 1080]\nscenes = []\n\n'
+        'schema_version = 8\nresolution = [1920, 1080]\nscenes = []\n\n'
         '[defaults]\ntransition_ms = 250\ntransition_ease = "linear"\n'
     )
     (project / "scenes").mkdir()
-    (project / "scenes/a.json").write_text('{"schema_version": 7, "id": "aaaa", "elements": []}\n')
+    (project / "scenes/a.json").write_text('{"schema_version": 8, "id": "aaaa", "elements": []}\n')
     (project / "project.toml").write_text(
-        'schema_version = 7\nresolution = [1920, 1080]\nscenes = ["a"]\n\n'
+        'schema_version = 8\nresolution = [1920, 1080]\nscenes = ["a"]\n\n'
         '[defaults]\ntransition_ms = 250\ntransition_ease = "linear"\n'
     )
     editor = start_editor(project)

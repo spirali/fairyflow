@@ -21,6 +21,7 @@ EXPECTED = [
     "guides/code.md",
     "guides/images.md",
     "guides/groups.md",
+    "guides/components.md",
     "guides/layout.md",
     "guides/expressions.md",
     "guides/variables.md",

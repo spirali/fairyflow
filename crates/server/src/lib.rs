@@ -5,6 +5,7 @@ mod autosave;
 pub mod baking;
 mod binding_overlay;
 mod clipboard;
+pub mod components;
 pub mod console;
 pub mod drawing;
 mod echo;
@@ -105,6 +106,7 @@ pub fn run<B: ConsoleBackend>(
 
         let mut session = Session::new(project);
         session.set_calls(backend.calls());
+        session.set_generators(backend.generators());
         let (events, received) = mpsc::unbounded_channel();
         let gate = Arc::new(ConnectionGate {
             secret: secret.clone(),
@@ -316,6 +318,7 @@ async fn run_session<B: ConsoleBackend>(
         }
         session.apply_pending_images();
         session.poll_function_changes();
+        session.poll_generator_changes();
         if let Some(watcher) = &mut image_watcher
             && watched_generation != Some(session.watched_generation())
         {

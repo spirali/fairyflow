@@ -22,6 +22,10 @@ pub enum EvalValue {
     Content(usize),
     /// A group's variables, for `g.vars.name`.
     Vars(usize),
+    /// A component's parameters, for `s.params.name`.
+    Params(usize),
+    /// A component's ports, for `s.ports.name`.
+    Ports(usize),
     /// `scene` or `deck`: where playback is, for `scene.progress` and the like (feature 022).
     Progress(Level),
 }
@@ -47,6 +51,8 @@ impl EvalValue {
             EvalValue::Part(..) => "part",
             EvalValue::Content(_) => "content box",
             EvalValue::Vars(_) => "variables",
+            EvalValue::Params(_) => "parameters",
+            EvalValue::Ports(_) => "ports",
             EvalValue::Progress(_) => "progress",
         }
     }

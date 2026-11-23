@@ -48,6 +48,7 @@ pub fn finish(session: &mut Session, status: CommandStatus, ops: Vec<Op>, error:
         open_files: Vec::new(),
         created_files: Vec::new(),
         clipboard: None,
+        force: false,
     })));
 }
 

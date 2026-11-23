@@ -1,12 +1,13 @@
 //! The operation layer: every document change is an `Op` with a computed inverse.
 
 use crate::color::ColorRef;
+use crate::component::ComponentBake;
 use crate::expr::Expr;
 use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
 use crate::markup::MarkupError;
 use crate::model::{
-    Document, Element, ElementKind, Lifetime, Placement, Scene, Segment, Settings, Transform,
-    VarValue, Variable,
+    Document, Element, ElementKind, Lifetime, Param, ParamValue, Placement, Port, Scene, Segment,
+    Settings, Transform, VarValue, Variable,
 };
 use crate::track::{PropKey, Property, Track};
 use thiserror::Error;
@@ -62,6 +63,30 @@ pub enum Op {
     SetVariableTrack {
         scene: SceneId,
         owner: Option<ElementId>,
+        name: String,
+        track: Track,
+    },
+    /// Replaces a component's stored output: the only op that changes anything inside one.
+    SetComponentOutput {
+        scene: SceneId,
+        id: ElementId,
+        children: Vec<Element>,
+        ports: Vec<Port>,
+        bake: Option<ComponentBake>,
+    },
+    /// Sets, replaces or removes (`None`) a parameter of a component. A new parameter goes at
+    /// `index` (or last), because declaration order is kept (FR-021).
+    SetParam {
+        scene: SceneId,
+        id: ElementId,
+        name: String,
+        index: usize,
+        param: Option<Param>,
+    },
+    /// Replaces the keys of a keyed parameter, as `SetTrack` does for a property.
+    SetParamTrack {
+        scene: SceneId,
+        id: ElementId,
         name: String,
         track: Track,
     },
@@ -166,6 +191,10 @@ pub enum OpError {
     InvalidBinding(String),
     #[error("a {0} cannot contain other elements")]
     CannotHaveChildren(String),
+    #[error("the inside of component `{0}` changes only through its parameters")]
+    InsideComponent(String),
+    #[error("a component cannot contain another component")]
+    NestedComponent,
     #[error("a row or column positions its children, so a child cannot be placed")]
     PlacementInStack,
     #[error("an element cannot be moved inside itself")]
@@ -221,6 +250,9 @@ impl Op {
             | Op::SetExpression { scene, .. }
             | Op::SetVariable { scene, .. }
             | Op::SetVariableTrack { scene, .. }
+            | Op::SetComponentOutput { scene, .. }
+            | Op::SetParam { scene, .. }
+            | Op::SetParamTrack { scene, .. }
             | Op::SetElementKind { scene, .. }
             | Op::SetTransform { scene, .. }
             | Op::SetLifetime { scene, .. }
@@ -238,6 +270,34 @@ impl Op {
         }
     }
 
+    /// Whether this op changes the elements, variables or segments of one scene, which
+    /// `Document::preview_scene` can apply (as opposed to the scene's own name, background or
+    /// place in the project).
+    pub fn is_element_op(&self) -> bool {
+        matches!(
+            self,
+            Op::InsertElement { .. }
+                | Op::RemoveElement { .. }
+                | Op::ReparentElement { .. }
+                | Op::SetPlacement { .. }
+                | Op::RenameElement { .. }
+                | Op::SetExpression { .. }
+                | Op::SetVariable { .. }
+                | Op::SetVariableTrack { .. }
+                | Op::SetComponentOutput { .. }
+                | Op::SetParam { .. }
+                | Op::SetParamTrack { .. }
+                | Op::SetElementKind { .. }
+                | Op::SetTransform { .. }
+                | Op::SetLifetime { .. }
+                | Op::SetTrack { .. }
+                | Op::InsertSegment { .. }
+                | Op::RemoveSegment { .. }
+                | Op::RenameCue { .. }
+                | Op::SetSegmentLength { .. }
+        )
+    }
+
     /// Whether this op changes the content of a scene file.
     pub fn changes_scene_content(&self) -> bool {
         matches!(
@@ -250,6 +310,9 @@ impl Op {
                 | Op::SetExpression { .. }
                 | Op::SetVariable { .. }
                 | Op::SetVariableTrack { .. }
+                | Op::SetComponentOutput { .. }
+                | Op::SetParam { .. }
+                | Op::SetParamTrack { .. }
                 | Op::SetElementKind { .. }
                 | Op::SetTransform { .. }
                 | Op::SetLifetime { .. }
@@ -290,9 +353,163 @@ fn element_using_segment(scene: &Scene, id: &SegmentId) -> Option<ElementId> {
     user
 }
 
+/// The name of the component that `id` is inside of (`include_self`: or is), if any.
+pub fn component_above(scene: &Scene, id: &ElementId, include_self: bool) -> Option<String> {
+    let mut found = None;
+    let mut at = id.clone();
+    if include_self
+        && let Some(element) = scene.element(&at)
+        && matches!(element.kind, ElementKind::Component(_))
+    {
+        found = Some(element.name.clone());
+    }
+    while let Some((Some(parent), _)) = scene.locate(&at) {
+        if matches!(parent.kind, ElementKind::Component(_)) {
+            found = Some(parent.name.clone());
+        }
+        at = parent.id.clone();
+    }
+    found
+}
+
+/// Refuses an op aimed inside a component (research R-02). Only `SetComponentOutput` may change
+/// the inside, and the op layer is the one place that holds this rule.
+fn check_lock(scene: &Scene, op: &Op) -> Result<(), OpError> {
+    // The element the op changes, and the parent it adds to or removes from.
+    let (target, container): (Option<&ElementId>, Option<&ElementId>) = match op {
+        Op::RemoveElement { id, .. }
+        | Op::RenameElement { id, .. }
+        | Op::SetPlacement { id, .. }
+        | Op::SetElementKind { id, .. }
+        | Op::SetTransform { id, .. }
+        | Op::SetLifetime { id, .. }
+        | Op::SetTrack { id, .. } => (Some(id), None),
+        Op::SetExpression { element, .. } => (Some(element), None),
+        Op::SetVariable { owner, .. } | Op::SetVariableTrack { owner, .. } => {
+            (owner.as_ref(), None)
+        }
+        Op::InsertElement { parent, .. } => (None, parent.as_ref()),
+        Op::ReparentElement { id, parent, .. } => (Some(id), parent.as_ref()),
+        _ => return Ok(()),
+    };
+    if let Some(id) = target
+        && let Some(name) = component_above(scene, id, false)
+    {
+        return Err(OpError::InsideComponent(name));
+    }
+    if let Some(id) = container
+        && let Some(name) = component_above(scene, id, true)
+    {
+        return Err(OpError::InsideComponent(name));
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError> {
+    check_lock(scene, &op)?;
     let scene_id = scene.id.clone();
     match op {
+        Op::SetComponentOutput {
+            id,
+            children,
+            ports,
+            bake,
+            ..
+        } => {
+            let mut after = scene.clone();
+            let element = after.element_mut(&id)?;
+            let ElementKind::Component(component) = &mut element.kind else {
+                return Err(OpError::InvalidBinding(format!(
+                    "{} is not a component",
+                    element.name
+                )));
+            };
+            let previous_ports = std::mem::replace(&mut component.ports, ports);
+            let previous_bake = std::mem::replace(&mut component.bake, bake);
+            let previous_children = std::mem::replace(&mut element.children, children);
+            after.validate()?;
+            *scene = after;
+            Ok(Op::SetComponentOutput {
+                scene: scene_id,
+                id,
+                children: previous_children,
+                ports: previous_ports,
+                bake: previous_bake,
+            })
+        }
+        Op::SetParam {
+            id,
+            name,
+            index,
+            param,
+            ..
+        } => {
+            let mut after = scene.clone();
+            let element = after.element_mut(&id)?;
+            let ElementKind::Component(component) = &mut element.kind else {
+                return Err(OpError::InvalidBinding(format!(
+                    "{} is not a component",
+                    element.name
+                )));
+            };
+            let at = component.params.iter().position(|p| p.name == name);
+            let previous = match (at, param) {
+                (Some(at), Some(param)) => {
+                    if param.name != name {
+                        return Err(OpError::InvalidName(param.name));
+                    }
+                    Some(std::mem::replace(&mut component.params[at], param))
+                }
+                (Some(at), None) => Some(component.params.remove(at)),
+                (None, Some(param)) => {
+                    if param.name != name {
+                        return Err(OpError::InvalidName(param.name));
+                    }
+                    let at = index.min(component.params.len());
+                    component.params.insert(at, param);
+                    None
+                }
+                (None, None) => None,
+            };
+            let index = at.unwrap_or(index.min(component.params.len().saturating_sub(1)));
+            after.validate()?;
+            *scene = after;
+            Ok(Op::SetParam {
+                scene: scene_id,
+                id,
+                name,
+                index,
+                param: previous,
+            })
+        }
+        Op::SetParamTrack {
+            id, name, track, ..
+        } => {
+            let mut after = scene.clone();
+            let element = after.element_mut(&id)?;
+            let ElementKind::Component(component) = &mut element.kind else {
+                return Err(OpError::InvalidBinding(format!(
+                    "{} is not a component",
+                    element.name
+                )));
+            };
+            let Some(param) = component.params.iter_mut().find(|p| p.name == name) else {
+                return Err(OpError::UnknownVariable(name));
+            };
+            let previous = match &param.value {
+                ParamValue::Scalar(VarValue::Keys(keys)) => keys.clone(),
+                _ => return Err(OpError::InvalidBinding(format!("{name} has no keys"))),
+            };
+            param.value = ParamValue::Scalar(VarValue::Keys(track));
+            after.validate()?;
+            *scene = after;
+            Ok(Op::SetParamTrack {
+                scene: scene_id,
+                id,
+                name,
+                track: previous,
+            })
+        }
         Op::InsertElement {
             parent,
             index,
@@ -677,6 +894,9 @@ impl Document {
             | Op::SetExpression { .. }
             | Op::SetVariable { .. }
             | Op::SetVariableTrack { .. }
+            | Op::SetComponentOutput { .. }
+            | Op::SetParam { .. }
+            | Op::SetParamTrack { .. }
             | Op::SetElementKind { .. }
             | Op::SetTransform { .. }
             | Op::SetLifetime { .. }

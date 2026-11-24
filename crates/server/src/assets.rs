@@ -75,7 +75,7 @@ pub fn preview(context: &RenderContext, path: &str) -> ServerMessage {
     };
     let (Ok(scene_id), Ok(element_id)) = (
         ff2_core::SceneId::parse("preview"),
-        ff2_core::ElementId::parse("image1"),
+        ff2_core::ElementId::parse("img1"),
     ) else {
         return failed("internal error".into());
     };
@@ -310,7 +310,7 @@ impl Session {
                 .unwrap_or_else(|_| scene.clone());
             let kind = ff2_core::ElementKind::Image(ff2_core::Image::new(path.clone(), None, None));
             let id = self.id_allocator.peek(&preview, kind.id_prefix());
-            let element = ff2_core::Element::new(id.clone(), ff2_core::Placement::at(cx, cy), kind);
+            let element = ff2_core::Element::new(id, ff2_core::Placement::at(cx, cy), kind);
             ops.push(ff2_core::Op::InsertElement {
                 scene: self.current_scene.clone(),
                 parent: None,

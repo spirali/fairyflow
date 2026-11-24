@@ -192,7 +192,7 @@ fn a_line_animates_its_stroke_width() {
         width: px(2),
     };
     let line = Element::new(
-        ElementId::new("line", 1),
+        ElementId::new("path", 21),
         at(0, 0),
         ElementKind::Path(Path::line((px(10), px(0)), stroke)),
     )

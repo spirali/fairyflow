@@ -27,7 +27,7 @@ impl Session {
                 b.x <= right && b.x + b.w >= left && b.y <= bottom && b.y + b.h >= top
             };
             if hit && !selection.contains(element.id()) {
-                selection.push(element.id().clone());
+                selection.push(*element.id());
             }
         }
         selection

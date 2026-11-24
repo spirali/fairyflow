@@ -266,7 +266,7 @@ impl Session {
             .segments()
             .iter()
             .enumerate()
-            .map(|(i, s)| (s.id().clone(), i))
+            .map(|(i, s)| (*s.id(), i))
             .collect();
         let mut times: Vec<(usize, u32)> = properties
             .iter()

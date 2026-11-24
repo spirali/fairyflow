@@ -285,7 +285,7 @@ fn a_click_with_the_node_tool_shows_a_paths_nodes_at_once() {
         shown_node_edit(&mut session),
         Some(Some("path1".to_string()))
     );
-    assert_eq!(session.selection()[0].as_str(), "path1");
+    assert_eq!(session.selection()[0].to_string(), "path1");
 }
 
 #[test]
@@ -653,7 +653,7 @@ fn the_node_tool_selects_a_rectangle_without_handles() {
     click(&mut session, (500.0, 400.0), Tool::Node);
     session.take_outbound();
     click(&mut session, (200.0, 150.0), Tool::Node);
-    assert_eq!(session.selection()[0].as_str(), "rect1");
+    assert_eq!(session.selection()[0].to_string(), "rect1");
     assert_eq!(shown_node_edit(&mut session), Some(None));
 }
 

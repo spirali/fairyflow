@@ -230,7 +230,7 @@ impl Element {
     /// (feature 024, FR-009b).
     pub fn without_children(&self) -> Element {
         Element {
-            id: self.id.clone(),
+            id: self.id,
             name: self.name.clone(),
             placement: self.placement.clone(),
             kind: self.kind.clone(),
@@ -264,8 +264,11 @@ impl Element {
         self
     }
     /// What to call the element where a person reads it: its name, or its ID.
-    pub fn label(&self) -> &str {
-        self.name.as_deref().unwrap_or_else(|| self.id.as_str())
+    pub fn label(&self) -> std::borrow::Cow<'_, str> {
+        match &self.name {
+            Some(name) => std::borrow::Cow::Borrowed(name),
+            None => std::borrow::Cow::Owned(self.id.to_string()),
+        }
     }
     pub fn exprs(&self) -> &BTreeMap<PropKey, Expr> {
         &self.exprs

@@ -141,7 +141,7 @@ fn ellipses_and_lines() {
         ElementKind::Ellipse(Ellipse::new((px(500), px(300)), None, Some(stroke.clone()))),
     );
     let line = Element::new(
-        ElementId::new("line", 1),
+        ElementId::new("path", 21),
         Placement::at(px(300), px(600)),
         ElementKind::Path(Path::line((px(900), px(-400)), stroke)),
     );

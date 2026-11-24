@@ -34,76 +34,120 @@ impl SceneId {
     }
 }
 
-/// A type prefix plus a number, such as `rect3`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ElementId(String);
+use std::num::NonZeroU32;
+
+/// How many of an element ID's bits say which prefix it has; the rest are its number.
+const TAG_BITS: u32 = 4;
+const NUMBER_BITS: u32 = 32 - TAG_BITS;
+const MAX_ELEMENT_NUMBER: u64 = (1 << NUMBER_BITS) - 1;
+
+/// The prefixes element IDs have, in the order IDs sort. An ID stores a position in this list plus
+/// one, so that no ID is zero and an `Option` of one takes no more room than the ID.
+const PREFIXES: [&str; 11] = [
+    "code",
+    "column",
+    "component",
+    "ellipse",
+    "group",
+    "img",
+    "path",
+    "rect",
+    "row",
+    "slide",
+    "text",
+];
+
+/// A type prefix plus a number, such as `rect3`, kept as one small integer: the prefix's place in
+/// the list of prefixes (counted from 1) in the high bits and the number in the rest. Its text is
+/// `rect3`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ElementId(NonZeroU32);
 
 impl ElementId {
+    /// The ID with this prefix and number. Panics for a prefix elements do not have, or a number
+    /// too big to keep: both are mistakes in the program, not in what a person typed (see `parse`).
     pub fn new(prefix: &str, number: u64) -> ElementId {
-        debug_assert!(
-            !prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_lowercase()),
-            "element id prefix must be lowercase ASCII letters: {prefix:?}"
-        );
-        ElementId(format!("{prefix}{number}"))
+        ElementId::pack(prefix, number)
+            .unwrap_or_else(|| panic!("no element ID can be {prefix}{number}"))
+    }
+
+    fn pack(prefix: &str, number: u64) -> Option<ElementId> {
+        let tag = PREFIXES.iter().position(|p| *p == prefix)? as u32 + 1;
+        if number > MAX_ELEMENT_NUMBER {
+            return None;
+        }
+        NonZeroU32::new((tag << NUMBER_BITS) | number as u32).map(ElementId)
     }
 
     pub fn parse(text: &str) -> Result<ElementId, IdError> {
-        let prefix_len = text.bytes().take_while(u8::is_ascii_lowercase).count();
-        let digits = &text[prefix_len..];
-        let valid = prefix_len > 0
-            && !digits.is_empty()
+        let split = text.bytes().take_while(u8::is_ascii_lowercase).count();
+        let (prefix, digits) = text.split_at(split);
+        // One spelling per ID: `rect007` is not `rect7`.
+        let canonical = !digits.is_empty()
             && digits.bytes().all(|b| b.is_ascii_digit())
-            && digits.parse::<u64>().is_ok();
-        if valid {
-            Ok(ElementId(text.to_string()))
-        } else {
-            Err(IdError(text.to_string()))
-        }
+            && (digits == "0" || !digits.starts_with('0'));
+        canonical
+            .then(|| digits.parse::<u64>().ok())
+            .flatten()
+            .and_then(|number| ElementId::pack(prefix, number))
+            .ok_or_else(|| IdError(text.to_string()))
     }
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+    /// The owner a key names when it belongs to the slide's variables: no element has this ID.
+    pub fn slide_owner() -> ElementId {
+        ElementId::new("slide", 0)
     }
 
-    fn prefix_len(&self) -> usize {
-        self.0.bytes().take_while(u8::is_ascii_lowercase).count()
+    pub fn prefix(self) -> &'static str {
+        PREFIXES[(self.0.get() >> NUMBER_BITS) as usize - 1]
     }
 
-    pub fn prefix(&self) -> &str {
-        &self.0[..self.prefix_len()]
-    }
-
-    pub fn number(&self) -> u64 {
-        self.0[self.prefix_len()..].parse().unwrap_or(0)
+    pub fn number(self) -> u64 {
+        u64::from(self.0.get() & MAX_ELEMENT_NUMBER as u32)
     }
 }
 
-/// A segment's stable identity within its scene, such as `s3`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct SegmentId(String);
+impl fmt::Display for ElementId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}", self.prefix(), self.number())
+    }
+}
+
+/// A segment's stable identity within its scene, such as `s3`. It keeps its number plus one, so
+/// that no ID is zero and an `Option` of one takes no more room than the ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SegmentId(NonZeroU32);
 
 impl SegmentId {
+    /// The ID with this number. Panics for a number too big to keep.
     pub fn new(number: u64) -> SegmentId {
-        SegmentId(format!("s{number}"))
+        SegmentId::pack(number).unwrap_or_else(|| panic!("no segment ID can be s{number}"))
+    }
+
+    fn pack(number: u64) -> Option<SegmentId> {
+        let stored = u32::try_from(number.checked_add(1)?).ok()?;
+        NonZeroU32::new(stored).map(SegmentId)
     }
 
     pub fn parse(text: &str) -> Result<SegmentId, IdError> {
-        match text.strip_prefix('s') {
-            Some(digits)
-                if digits.parse::<u64>().is_ok() && digits.bytes().all(|b| b.is_ascii_digit()) =>
-            {
-                Ok(SegmentId(text.to_string()))
-            }
-            _ => Err(IdError(text.to_string())),
-        }
+        text.strip_prefix('s')
+            .filter(|digits| {
+                digits.bytes().all(|b| b.is_ascii_digit())
+                    && (*digits == "0" || !digits.starts_with('0'))
+            })
+            .and_then(|digits| digits.parse().ok())
+            .and_then(SegmentId::pack)
+            .ok_or_else(|| IdError(text.to_string()))
     }
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+    pub fn number(self) -> u64 {
+        u64::from(self.0.get() - 1)
     }
+}
 
-    pub fn number(&self) -> u64 {
-        self.0[1..].parse().unwrap_or(0)
+impl fmt::Display for SegmentId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "s{}", self.number())
     }
 }
 
@@ -130,9 +174,27 @@ macro_rules! text_id_impls {
     };
 }
 
+/// The IDs kept as numbers are written and read as their text.
+macro_rules! packed_id_impls {
+    ($type:ty) => {
+        impl Serialize for $type {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.collect_str(self)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $type {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<$type, D::Error> {
+                let text = String::deserialize(deserializer)?;
+                <$type>::parse(&text).map_err(serde::de::Error::custom)
+            }
+        }
+    };
+}
+
 text_id_impls!(SceneId);
-text_id_impls!(ElementId);
-text_id_impls!(SegmentId);
+packed_id_impls!(ElementId);
+packed_id_impls!(SegmentId);
 
 /// Hands out element IDs: per scene and per kind, only increasing. An ID never
 /// matches one that exists or that an undo could restore.
@@ -404,9 +466,65 @@ mod tests {
     fn element_ids_have_a_prefix_and_a_number() {
         let id = ElementId::parse("rect12").unwrap();
         assert_eq!((id.prefix(), id.number()), ("rect", 12));
-        assert_eq!(ElementId::new("rect", 3).as_str(), "rect3");
+        assert_eq!(ElementId::new("rect", 3).to_string(), "rect3");
         for bad in ["", "rect", "12", "Rect1", "re-ct1", "rect1a"] {
             assert!(ElementId::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn element_ids_keep_one_spelling_and_only_the_prefixes_elements_have() {
+        // `rect007` would otherwise be a second way to write `rect7`.
+        for bad in ["rect007", "rect01", "thing1", "item3", "rect268435456"] {
+            assert!(ElementId::parse(bad).is_err(), "{bad}");
+        }
+        for good in ["rect0", "rect7", "rect268435455", "slide0"] {
+            assert_eq!(ElementId::parse(good).unwrap().to_string(), good);
+        }
+        assert_eq!(ElementId::slide_owner().to_string(), "slide0");
+    }
+
+    #[test]
+    fn element_ids_sort_by_prefix_and_then_by_number() {
+        // The prefixes are listed in the order they sort, whatever bits hold the position.
+        assert!(PREFIXES.windows(2).all(|pair| pair[0] < pair[1]));
+        // Position 0 is not used, so that no ID is zero.
+        assert!(PREFIXES.len() < 1 << TAG_BITS);
+        let order = |text: &str| ElementId::parse(text).unwrap();
+        assert!(order("rect2") < order("rect10"));
+        assert!(order("group9") < order("rect1"));
+        assert!(order("rect1") < order("text1"));
+    }
+
+    #[test]
+    fn an_option_of_an_id_takes_no_more_room_than_the_id() {
+        assert_eq!(std::mem::size_of::<Option<ElementId>>(), 4);
+        assert_eq!(std::mem::size_of::<Option<SegmentId>>(), 4);
+        // The ID that would have been all zero bits is a real one.
+        assert_eq!(ElementId::parse("code0").unwrap().to_string(), "code0");
+        assert_eq!(SegmentId::parse("s0").unwrap().number(), 0);
+        assert_eq!(
+            SegmentId::parse("s4294967294").unwrap().number(),
+            4294967294
+        );
+    }
+
+    #[test]
+    fn segment_ids_are_s_and_a_number() {
+        assert_eq!(SegmentId::parse("s12").unwrap().number(), 12);
+        assert_eq!(SegmentId::new(3).to_string(), "s3");
+        for bad in [
+            "",
+            "s",
+            "3",
+            "s03",
+            "s-1",
+            "S1",
+            "s1a",
+            "s4294967295",
+            "s4294967296",
+        ] {
+            assert!(SegmentId::parse(bad).is_err(), "{bad}");
         }
     }
 

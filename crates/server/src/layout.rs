@@ -127,7 +127,7 @@ impl Session {
         };
         let pending = crate::editor::PendingElement {
             placement: ff2_core::Placement::Auto { align: None },
-            parent: Some(group_id.clone()),
+            parent: Some(group_id),
             index: run.children().len(),
             commit: crate::editor::PendingCommit::Console {
                 prefix: format!("{group_id}.add_item"),
@@ -249,8 +249,8 @@ impl Session {
         let mut moved: Vec<ElementId> = Vec::new();
         for op in &ops {
             let id = match op {
-                Op::SetPlacement { id, .. } => id.clone(),
-                Op::InsertElement { element, .. } => element.id().clone(),
+                Op::SetPlacement { id, .. } => *id,
+                Op::InsertElement { element, .. } => *element.id(),
                 _ => continue,
             };
             if !moved.contains(&id) {
@@ -310,7 +310,7 @@ fn births(preview: &Scene, resolved: &ff2_core::ResolvedScene, ops: &[Op]) -> Ve
             let (x, y) = resolved
                 .bounds_of(id)
                 .map_or((0.0, 0.0), |b| (b.x + b.w, b.y));
-            badges.retain(|b| b.id != id.as_str());
+            badges.retain(|b| b.id != id.to_string());
             badges.push(BirthBadge {
                 id: id.to_string(),
                 segment,

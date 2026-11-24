@@ -149,7 +149,7 @@ impl ElementView {
             Ok(children) => Seen::Children(
                 children
                     .iter()
-                    .map(|c| (c.id.clone(), c.name.clone(), c.visible))
+                    .map(|c| (c.id, c.name.clone(), c.visible))
                     .collect(),
             ),
             Err(_) => Seen::Failed,

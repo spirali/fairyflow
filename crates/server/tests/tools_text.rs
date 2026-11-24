@@ -84,7 +84,7 @@ fn typing_previews_and_closing_commits_one_step_with_one_echo() {
     assert_eq!(echoes(&out), ["Text(\"Hi\", x=120, y=80)"]);
     assert!(out.iter().any(|m| matches!(m,
         ServerMessage::ToolFinished { id, tool: Tool::Text, .. } if id == "text1")));
-    assert_eq!(s.selection()[0].as_str(), "text1");
+    assert_eq!(s.selection()[0].to_string(), "text1");
     s.handle(ClientMessage::Undo);
     assert!(element_ids(&s).is_empty(), "one undo removes it");
     assert!(!s.can_undo());

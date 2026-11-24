@@ -110,12 +110,12 @@ pub fn static_op_with(
     value: Value,
     default_stroke: &Stroke,
 ) -> Result<Op, OpError> {
-    let (scene_id, id) = (scene.id().clone(), element.id().clone());
+    let (scene_id, id) = (scene.id().clone(), *element.id());
     let color = || value.as_color().cloned().ok_or(OpError::InvalidGeometry);
     let set_kind = |kind| {
         Ok(Op::SetElementKind {
             scene: scene_id.clone(),
-            id: id.clone(),
+            id,
             kind,
         })
     };
@@ -124,7 +124,7 @@ pub fn static_op_with(
         change(&mut transform);
         Ok(Op::SetTransform {
             scene: scene_id.clone(),
-            id: id.clone(),
+            id,
             transform,
         })
     };

@@ -543,7 +543,7 @@ fn the_stretch_toggle_becomes_a_console_command() {
         parent: None,
         index: 0,
         element: Element::new(
-            ElementId::new("image", 1),
+            ElementId::new("img", 1),
             Placement::at(Coord::from_pixels(10), Coord::from_pixels(10)),
             ElementKind::Image(Image::new(
                 "a.png",
@@ -554,11 +554,11 @@ fn the_stretch_toggle_becomes_a_console_command() {
     }])
     .unwrap();
     assert_eq!(
-        command(&mut s, &["image1"], set("stretch", EditValue::Bool(true))),
-        Ok("image1.stretch = True".to_string())
+        command(&mut s, &["img1"], set("stretch", EditValue::Bool(true))),
+        Ok("img1.stretch = True".to_string())
     );
     finish(&mut s, CommandStatus::Ok, Vec::new(), None);
-    assert!(command(&mut s, &["image1"], set("stretch", EditValue::Number(1.0))).is_err());
+    assert!(command(&mut s, &["img1"], set("stretch", EditValue::Number(1.0))).is_err());
 }
 
 #[test]
@@ -571,7 +571,7 @@ fn making_a_size_automatic_sets_none_and_a_rectangle_refuses() {
         parent: None,
         index: 0,
         element: Element::new(
-            ElementId::new("image", 1),
+            ElementId::new("img", 1),
             Placement::at(Coord::from_pixels(10), Coord::from_pixels(10)),
             ElementKind::Image(Image::new(
                 "a.png",
@@ -582,8 +582,8 @@ fn making_a_size_automatic_sets_none_and_a_rectangle_refuses() {
     }])
     .unwrap();
     assert_eq!(
-        command(&mut s, &["image1"], set("w", EditValue::Null(None))).unwrap(),
-        "image1.w = None"
+        command(&mut s, &["img1"], set("w", EditValue::Null(None))).unwrap(),
+        "img1.w = None"
     );
     finish(&mut s, CommandStatus::Ok, Vec::new(), None);
     assert_eq!(

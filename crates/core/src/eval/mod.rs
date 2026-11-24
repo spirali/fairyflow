@@ -394,7 +394,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let path = self.stack[from..]
             .iter()
             .filter(|n| seen.insert(**n))
-            .map(|n| self.nodes[*n].element.id().clone())
+            .map(|n| *self.nodes[*n].element.id())
             .collect();
         self.cycle = Some(path);
     }
@@ -443,7 +443,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     font,
                     ..
                 } if font == own_font => Diagnostic::MissingFont {
-                    element: Some(element.id().clone()),
+                    element: Some(*element.id()),
                     member: Some("font"),
                     font: font.clone(),
                 },
@@ -453,7 +453,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             && !self.settings.defines(color)
         {
             self.diagnostics.push(Diagnostic::UnknownColor {
-                element: element.id().clone(),
+                element: *element.id(),
                 name: name.to_string(),
             });
         }
@@ -570,7 +570,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let h = self.dim(node, PropKey::H, Some(h.to_f64())).unwrap_or(0.0);
         if w <= 0.0 || h <= 0.0 {
             self.diagnostics.push(Diagnostic::EmptySize {
-                element: self.nodes[node].element.id().clone(),
+                element: *self.nodes[node].element.id(),
             });
             return (w.max(0.0), h.max(0.0));
         }
@@ -1114,13 +1114,13 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let margin = self.painted_margin(node);
         let kind = self.resolve_kind(node);
         if let Some(metrics) = self.metrics[node].clone() {
-            out.text_metrics.insert(element.id().clone(), metrics);
+            out.text_metrics.insert(*element.id(), metrics);
         }
         let index = out.elements.len();
         out.elements.push(ResolvedElement {
-            id: element.id().clone(),
+            id: *element.id(),
             parent: parent_index,
-            outermost: outermost.clone(),
+            outermost: *outermost,
             local: LocalPlacement {
                 x,
                 y,
@@ -1217,7 +1217,7 @@ pub fn evaluate_with<M: Measurer>(
         .filter(|n| resolver.nodes[*n].parent.is_none())
         .collect();
     for root in roots {
-        let outermost = resolver.nodes[root].element.id().clone();
+        let outermost = *resolver.nodes[root].element.id();
         resolver.emit(root, None, &outermost, 1.0, &mut out);
     }
     let owners: Vec<Option<usize>> = std::iter::once(None)
@@ -1239,7 +1239,7 @@ pub fn evaluate_with<M: Measurer>(
         };
         for name in names {
             if let Some(value) = bindings::to_value(resolver.var_value(owner, &name)) {
-                let id = owner.map(|n| resolver.nodes[n].element.id().clone());
+                let id = owner.map(|n| *resolver.nodes[n].element.id());
                 out.variables.push((id, name, value));
             }
         }
@@ -1253,7 +1253,7 @@ pub fn evaluate_with<M: Measurer>(
     // The first of any repeated id, as a scan would find it.
     let mut index = HashMap::with_capacity(out.elements.len());
     for (i, element) in out.elements.iter().enumerate() {
-        index.entry(element.id.clone()).or_insert(i);
+        index.entry(element.id).or_insert(i);
     }
     out.index = index;
     out.indexed = out.elements.len();
@@ -1341,12 +1341,12 @@ fn entry_problems<M: Measurer>(
             continue;
         }
         let owner = match property.strip_prefix("vars.") {
-            Some(name) => SiteOwner::Var(element.clone(), name.to_string()),
+            Some(name) => SiteOwner::Var(*element, name.to_string()),
             None => {
                 let (Some(element), Some(key)) = (element, PropKey::from_name(property)) else {
                     continue;
                 };
-                SiteOwner::Prop(element.clone(), key)
+                SiteOwner::Prop(*element, key)
             }
         };
         if entries.contains(&owner) && !found.contains(&(owner.clone(), problem.clone())) {

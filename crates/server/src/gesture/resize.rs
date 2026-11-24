@@ -123,7 +123,7 @@ impl Session {
             .filter(|(_, distance)| *distance <= reach)
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
         let handle = HANDLES[index];
-        let id = self.selection.first()?.clone();
+        let id = *self.selection.first()?;
         let scene = self.document.scene(&self.current_scene)?;
         let element = scene.element(&id)?;
         let current = resolved.get(&id)?;
@@ -236,7 +236,7 @@ impl Session {
                 match drag_offset(expr, key, (delta, 0.0)) {
                     DragOffset::Rewritten(next) => edit.ops.push(Op::SetExpression {
                         scene: self.current_scene.clone(),
-                        element: drag.id.clone(),
+                        element: drag.id,
                         key,
                         expr: Some(next),
                     }),
@@ -248,7 +248,7 @@ impl Session {
             // Every sized kind's size can be keyed (feature 024, FR-010a).
             let keyable = property.applies_to(element.kind());
             if keyable && (self.timeline.record || element.track(property).is_some()) {
-                edits.push((drag.id.clone(), property, Value::Number(number)));
+                edits.push((drag.id, property, Value::Number(number)));
             } else if axis == 0 {
                 stored.0 = Some(value);
             } else {
@@ -272,7 +272,7 @@ impl Session {
         {
             edit.ops.push(Op::SetElementKind {
                 scene: self.current_scene.clone(),
-                id: drag.id.clone(),
+                id: drag.id,
                 kind,
             });
         }

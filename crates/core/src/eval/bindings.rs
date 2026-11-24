@@ -281,7 +281,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
 
     fn report(&mut self, node: usize, property: &str, problem: Problem) {
         self.diagnostics.push(Diagnostic::Expression {
-            element: Some(self.nodes[node].element.id().clone()),
+            element: Some(*self.nodes[node].element.id()),
             property: property.to_string(),
             problem,
         });
@@ -500,7 +500,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                             }
                         }
                         self.diagnostics.push(Diagnostic::Expression {
-                            element: owner.map(|n| self.nodes[n].element.id().clone()),
+                            element: owner.map(|n| *self.nodes[n].element.id()),
                             property: format!("vars.{name}"),
                             problem,
                         });
@@ -1132,7 +1132,7 @@ impl<M: Measurer> super::Reader for ResolverReader<'_, '_, M> {
             .into_iter()
             .map(|node| super::ChildInfo {
                 index: index_of(Some(node)),
-                id: r.nodes[node].element.id().clone(),
+                id: *r.nodes[node].element.id(),
                 name: r.nodes[node].element.label().to_string(),
                 visible: r.alive[node],
             })
@@ -1140,7 +1140,7 @@ impl<M: Measurer> super::Reader for ResolverReader<'_, '_, M> {
     }
 
     fn id(&self, element: usize) -> Option<crate::ids::ElementId> {
-        node_of(element).map(|node| self.resolver.nodes[node].element.id().clone())
+        node_of(element).map(|node| *self.resolver.nodes[node].element.id())
     }
 
     fn index_of(&self, id: Option<&crate::ids::ElementId>) -> Option<usize> {
@@ -1234,11 +1234,9 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
         let ordinal = crate::expr::interp::call_ordinal(root, node).ok_or_else(missing)?;
         let r = &*self.resolver;
         let owner = match &entry {
-            Entry::Prop(index, key) => {
-                super::SiteOwner::Prop(r.nodes[*index].element.id().clone(), *key)
-            }
+            Entry::Prop(index, key) => super::SiteOwner::Prop(*r.nodes[*index].element.id(), *key),
             Entry::Var(owner, var) => {
-                super::SiteOwner::Var(owner.map(|n| r.nodes[n].element.id().clone()), var.clone())
+                super::SiteOwner::Var(owner.map(|n| *r.nodes[n].element.id()), var.clone())
             }
         };
         let site = super::CallSite { owner, ordinal };

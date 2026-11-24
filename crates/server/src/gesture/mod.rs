@@ -319,7 +319,7 @@ fn move_items(
             end_slot: (slot_of(Property::EndX), slot_of(Property::EndY)),
             slot,
             animated: record || has_track,
-            id: id.clone(),
+            id: *id,
             local: (current.local.x, current.local.y),
             to_parent,
         });
@@ -365,7 +365,7 @@ impl Session {
     /// by the drag. The originals get no ops (feature 016, R-12).
     fn copy_drag_ops(&self, items: &[MoveItem], dx: f64, dy: f64) -> Option<Edit> {
         let scene = self.document.scene(&self.current_scene)?;
-        let ids: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();
+        let ids: Vec<ElementId> = items.iter().map(|i| i.id).collect();
         let resolved = self.resolved_document();
         let clip = ff2_core::copy::snapshot(scene, &ids, &*resolved).ok()?;
         let mut allocator = self.id_allocator.clone();
@@ -385,7 +385,7 @@ impl Session {
             let (parent, index) = scene.locate(source.element.id())?;
             edit.ops.push(Op::InsertElement {
                 scene: self.current_scene.clone(),
-                parent: parent.map(|p| p.id().clone()),
+                parent: parent.map(|p| *p.id()),
                 index: index + 1,
                 element: root.clone(),
             });
@@ -409,7 +409,7 @@ impl Session {
                 let mut axis = |property, value: f64, delta: f64| {
                     if delta != 0.0 {
                         let number = Ratio::from_f64(value).ok()?;
-                        edits.push((item.id.clone(), property, Value::Number(number)));
+                        edits.push((item.id, property, Value::Number(number)));
                     }
                     Some(())
                 };
@@ -436,7 +436,7 @@ impl Session {
                         match drag_offset(expr, key, delta) {
                             DragOffset::Rewritten(next) => ops.push(Op::SetExpression {
                                 scene: self.current_scene.clone(),
-                                element: item.id.clone(),
+                                element: item.id,
                                 key,
                                 expr: Some(next),
                             }),
@@ -476,7 +476,7 @@ impl Session {
                 if placement_dx != 0.0 || placement_dy != 0.0 {
                     edit.ops.push(Op::SetPlacement {
                         scene: self.current_scene.clone(),
-                        id: item.id.clone(),
+                        id: item.id,
                         placement: Placement::at(
                             Coord::from_f64(item.local.0 + placement_dx).ok()?,
                             Coord::from_f64(item.local.1 + placement_dy).ok()?,
@@ -495,7 +495,7 @@ impl Session {
                     )));
                     edit.ops.push(Op::SetElementKind {
                         scene: self.current_scene.clone(),
-                        id: item.id.clone(),
+                        id: item.id,
                         kind: ElementKind::Path(moved),
                     });
                 }
@@ -560,16 +560,8 @@ impl Session {
         let numbers = Some(to_parent.apply(p.0, p.1));
         if animated && let Some((nx, ny)) = numbers {
             let edits = vec![
-                (
-                    original.id().clone(),
-                    px,
-                    Value::Number(Ratio::from_f64(nx).ok()?),
-                ),
-                (
-                    original.id().clone(),
-                    py,
-                    Value::Number(Ratio::from_f64(ny).ok()?),
-                ),
+                (*original.id(), px, Value::Number(Ratio::from_f64(nx).ok()?)),
+                (*original.id(), py, Value::Number(Ratio::from_f64(ny).ok()?)),
             ];
             let context = EditContext {
                 playhead: at,
@@ -602,7 +594,7 @@ fn local_delta(item: &MoveItem, dx: f64, dy: f64) -> (f64, f64) {
 /// The echo of a committed move: every element moved by the same distance on the slide.
 fn move_echo(items: &[MoveItem], start: (f64, f64), end: (f64, f64)) -> String {
     let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
-    let ids: Vec<ElementId> = items.iter().map(|item| item.id.clone()).collect();
+    let ids: Vec<ElementId> = items.iter().map(|item| item.id).collect();
     echo::move_elements(&ids, coord(end.0 - start.0), coord(end.1 - start.1))
 }
 
@@ -625,7 +617,7 @@ impl Session {
                         && point.1 <= r.bounds.y + r.bounds.h
                 })
             {
-                found = Some(e.id().clone());
+                found = Some(*e.id());
             }
         });
         let target = found?;

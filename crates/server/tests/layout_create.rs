@@ -160,11 +160,11 @@ fn with_a_child_selected_the_click_inside_its_column_adds_a_sibling() {
         true,
         &[None, None],
     );
-    select(&mut s, "item11");
+    select(&mut s, "code11");
     click(&mut s, Tool::Rect, 150.0, 170.0);
     assert_eq!(place_of(&s, "rect1"), (Some("column1".into()), 1));
     // Outside the column it still goes on the slide.
-    select(&mut s, "item11");
+    select(&mut s, "code11");
     click(&mut s, Tool::Rect, 1500.0, 900.0);
     assert_eq!(place_of(&s, "rect2").0, None);
 }
@@ -189,7 +189,7 @@ fn a_new_drawing_goes_into_the_selected_column_or_after_the_selected_child() {
             h: 100.0,
         })
     };
-    select(&mut s, "item11");
+    select(&mut s, "code11");
     new(&mut s);
     assert_eq!(place_of(&s, "img1"), (Some("column1".into()), 1));
     select(&mut s, "column1");

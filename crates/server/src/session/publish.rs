@@ -176,7 +176,7 @@ impl Session {
                 if found.is_none()
                     && matches!(element.kind(), ff2_core::model::ElementKind::Image(i) if i.path() == path)
                 {
-                    found = Some(element.id().clone());
+                    found = Some(*element.id());
                 }
             });
             if let Some(id) = found {

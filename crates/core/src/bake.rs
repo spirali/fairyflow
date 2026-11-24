@@ -255,14 +255,14 @@ fn call_entries(scene: &Scene) -> (Vec<SiteOwner>, BTreeSet<String>) {
     scene.walk(&mut |element: &Element| {
         for (key, expr) in element.exprs() {
             if note(expr) {
-                entries.push(SiteOwner::Prop(element.id().clone(), *key));
+                entries.push(SiteOwner::Prop(*element.id(), *key));
             }
         }
         for (name, variable) in element.vars() {
             if let VarValue::Expr(expr) = &variable.value
                 && note(expr)
             {
-                entries.push(SiteOwner::Var(Some(element.id().clone()), name.clone()));
+                entries.push(SiteOwner::Var(Some(*element.id()), name.clone()));
             }
         }
     });

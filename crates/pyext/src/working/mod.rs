@@ -218,7 +218,7 @@ impl ConsoleDocument {
                 scene
                     .elements()
                     .iter()
-                    .find(|e| e.id().as_str() == id)
+                    .find(|e| Some(e.id()) == ElementId::parse(id).ok().as_ref())
                     .cloned()
                     .ok_or_else(|| {
                         format!(
@@ -483,18 +483,10 @@ impl ConsoleDocument {
         };
         let mut edits = Vec::new();
         if local_dx != 0.0 {
-            edits.push((
-                id.clone(),
-                Property::X,
-                number(slot(Property::X) + local_dx)?,
-            ));
+            edits.push((*id, Property::X, number(slot(Property::X) + local_dx)?));
         }
         if local_dy != 0.0 {
-            edits.push((
-                id.clone(),
-                Property::Y,
-                number(slot(Property::Y) + local_dy)?,
-            ));
+            edits.push((*id, Property::Y, number(slot(Property::Y) + local_dy)?));
         }
         self.edit_values(scene, edits)
     }
@@ -722,14 +714,14 @@ impl ConsoleDocument {
             return Err(PyLookupError::new_err(format!("no element with ID {id}")));
         }
         let mut names = Vec::new();
-        let mut cursor = target.clone();
+        let mut cursor = target;
         while let Some((parent, _)) = scene.locate(&cursor) {
             let Some(name) = scene.element(&cursor).and_then(|e| e.name()) else {
                 return Ok(format!("{}.{target}", ff2_core::ids::IDS));
             };
             names.push(name.to_string());
             match parent {
-                Some(p) => cursor = p.id().clone(),
+                Some(p) => cursor = *p.id(),
                 None => break,
             }
         }

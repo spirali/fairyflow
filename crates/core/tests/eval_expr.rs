@@ -637,7 +637,7 @@ fn expressions_and_keys_exclude_each_other() {
 #[test]
 fn a_pinned_paths_end_can_be_bound() {
     let arrow = Element::new(
-        ElementId::new("arrow", 1),
+        ElementId::new("path", 11),
         Placement::at(px(0), px(0)),
         ElementKind::Path(Path::arrow(
             PathEnd::at(px(100), px(0)),
@@ -653,7 +653,7 @@ fn a_pinned_paths_end_can_be_bound() {
     let arrow = bind_point(arrow, PropKey::End, "r1.center", (100, 0));
     let target = rect(1, 300, 200, 100, 40);
     let resolved = eval_at(&scene(vec![arrow, target]), 0.0);
-    let element = resolved.get(&ElementId::new("arrow", 1)).unwrap();
+    let element = resolved.get(&ElementId::new("path", 11)).unwrap();
     let ff2_core::ResolvedKind::Path {
         ends: Some(ends), ..
     } = &element.kind
@@ -1368,7 +1368,7 @@ fn fill_along_a_row_is_still_the_whole_room() {
 fn an_automatic_image_width_follows_a_stretched_height_and_the_row_grows() {
     use ff2_core::Image;
     let image = Element::new(
-        ElementId::new("image", 1),
+        ElementId::new("img", 21),
         Placement::Auto { align: None },
         ElementKind::Image(Image::new("a.png", None, None)),
     );
@@ -1378,7 +1378,7 @@ fn an_automatic_image_width_follows_a_stretched_height_and_the_row_grows() {
     let resolved = eval_at(&scene(vec![group(1, 0, 0, row, children)]), 0.0);
     assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
     // The measurer reports a square image, so a height of 40 gives a width of 40.
-    let (w, h) = bounds_of(&resolved, &ElementId::new("image", 1));
+    let (w, h) = bounds_of(&resolved, &ElementId::new("img", 21));
     close(h, 40.0);
     close(w, 40.0);
     close(

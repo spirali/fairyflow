@@ -425,7 +425,7 @@ pub fn set_member(
     let mut refused = Vec::new();
     for id in ids {
         let Some(element) = scene.element(id) else {
-            refused.push((id.clone(), OpError::UnknownElement(id.to_string())));
+            refused.push((*id, OpError::UnknownElement(id.to_string())));
             continue;
         };
         let attempt = (|| -> Result<bool, OpError> {
@@ -448,14 +448,14 @@ pub fn set_member(
                         element.kind().name().to_string(),
                     ));
                 }
-                edits.extend(values.into_iter().map(|(p, v)| (id.clone(), p, v)));
+                edits.extend(values.into_iter().map(|(p, v)| (*id, p, v)));
                 return Ok(true);
             }
             match changed_kind(element, member, value)? {
                 Some(kind) => {
                     kinds.push(Op::SetElementKind {
                         scene: scene.id().clone(),
-                        id: id.clone(),
+                        id: *id,
                         kind,
                     });
                     Ok(true)
@@ -466,10 +466,10 @@ pub fn set_member(
         match attempt {
             Ok(true) => {}
             Ok(false) => refused.push((
-                id.clone(),
+                *id,
                 OpError::PropertyNotOnKind(member.to_string(), element.kind().name().to_string()),
             )),
-            Err(error) => refused.push((id.clone(), error)),
+            Err(error) => refused.push((*id, error)),
         }
     }
     if edits.is_empty() && kinds.is_empty() {

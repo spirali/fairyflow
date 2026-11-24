@@ -222,7 +222,7 @@ pub fn snapshot(
                 .iter()
                 .any(|other| other != element.id() && scene.is_within(element.id(), other))
         {
-            kept_ids.push(element.id().clone());
+            kept_ids.push(*element.id());
         }
     });
     let kept: Vec<&Element> = kept_ids.iter().filter_map(|id| scene.element(id)).collect();
@@ -239,14 +239,14 @@ pub fn snapshot(
             element: root.clone(),
             position: (coord(x), coord(y)),
             origin: resolved.parent_origin(root.id()),
-            parent: parent.map(|p| p.id().clone()),
+            parent: parent.map(|p| *p.id()),
             parent_lays_out: parent.is_some_and(|p| p.kind().lays_out()),
         });
     }
     Ok(Clip {
         source_scene: scene.id().clone(),
         roots: clip_roots,
-        segments: scene.segments().iter().map(|s| s.id().clone()).collect(),
+        segments: scene.segments().iter().map(|s| *s.id()).collect(),
         has_drawings,
     })
 }
@@ -273,14 +273,14 @@ pub fn instantiate(
     let mut landings: HashMap<Option<ElementId>, Landing> = HashMap::new();
     let landing_parent = |clip_root: &ClipRoot| -> Option<ElementId> {
         if in_place {
-            clip_root.parent.clone()
+            clip_root.parent
         } else {
-            options.parent.clone()
+            options.parent
         }
     };
     for clip_root in &clip.roots {
         let parent = landing_parent(clip_root);
-        landings.entry(parent.clone()).or_insert_with(|| Landing {
+        landings.entry(parent).or_insert_with(|| Landing {
             origin: if in_place {
                 clip_root.origin
             } else {
@@ -290,7 +290,7 @@ pub fn instantiate(
                 .as_ref()
                 .and_then(|p| target.element(p))
                 .is_some_and(|e| e.kind().lays_out()),
-            parent: parent.clone(),
+            parent,
         });
     }
     let mut report = CopyReport::default();
@@ -314,14 +314,14 @@ pub fn instantiate(
                     return;
                 }
             };
-            id_map.insert(e.id.clone(), fresh.clone());
+            id_map.insert(e.id, fresh);
             e.id = fresh;
         });
         if let Some(error) = failure {
             return Err(error);
         }
         let parent = landing_parent(clip_root);
-        let taken = used_names.entry(parent.clone()).or_default();
+        let taken = used_names.entry(parent).or_default();
         if let Some(wanted) = copy.name.clone() {
             let mut name = wanted.clone();
             let mut n = 2;
@@ -519,7 +519,7 @@ pub(crate) fn remap_ids(element: &mut Element, id_map: &HashMap<ElementId, Eleme
                     .and_then(|old| id_map.get(&old))
                 {
                     out.push_str(&root);
-                    out.push_str(new.as_str());
+                    out.push_str(&new.to_string());
                     i += root.len() + end;
                     continue;
                 }
@@ -568,7 +568,7 @@ fn map_segments(root: &mut Element, clip: &Clip, target: &Scene, report: &mut Co
     let count = target.segments().len();
     let last = count.saturating_sub(1);
     let index_in_source = |id: &SegmentId| clip.segments.iter().position(|s| s == id);
-    let target_id = |index: usize| target.segments()[index.min(last)].id().clone();
+    let target_id = |index: usize| *target.segments()[index.min(last)].id();
     walk_mut(root, &mut |e| {
         for id in [&mut e.lifetime.from, &mut e.lifetime.to]
             .into_iter()

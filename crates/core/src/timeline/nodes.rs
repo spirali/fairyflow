@@ -54,7 +54,7 @@ pub(super) fn reshape_everywhere(
     let mut ops = vec![
         Op::SetTrack {
             scene: scene.id().clone(),
-            id: element.id().clone(),
+            id: *element.id(),
             property: Property::Shape,
             track: Vec::new(),
         },
@@ -73,7 +73,7 @@ pub(super) fn reshape_everywhere(
             .collect::<Result<Track, OpError>>()?;
         ops.push(Op::SetTrack {
             scene: scene.id().clone(),
-            id: element.id().clone(),
+            id: *element.id(),
             property: Property::Shape,
             track: keyed,
         });
@@ -205,7 +205,7 @@ pub fn unpin(
     free.set_end(None);
     Ok(vec![Op::SetElementKind {
         scene: scene.id().clone(),
-        id: element.id().clone(),
+        id: *element.id(),
         kind: ElementKind::Path(free),
     }])
 }
@@ -278,7 +278,7 @@ pub fn move_pinned_nodes(
         let (nx, ny) = to_parent.apply(new_start.x, new_start.y);
         ops.push(Op::SetPlacement {
             scene: scene.id().clone(),
-            id: element.id().clone(),
+            id: *element.id(),
             placement: Placement::at(
                 coord(current.local.x + nx - ox)?,
                 coord(current.local.y + ny - oy)?,
@@ -325,7 +325,7 @@ pub fn move_pinned_nodes(
     changed.set_shape(Shape::new(nodes, stored.is_closed()));
     ops.push(Op::SetElementKind {
         scene: scene.id().clone(),
-        id: element.id().clone(),
+        id: *element.id(),
         kind: ElementKind::Path(changed),
     });
     Ok(ops)

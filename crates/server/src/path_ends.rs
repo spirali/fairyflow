@@ -17,12 +17,12 @@ pub const SNAP_PIXELS: f64 = 12.0;
 fn named_path(scene: &Scene, id: &ElementId) -> Option<String> {
     let mut names = Vec::new();
     let mut current = scene.element(id);
-    let mut cursor = id.clone();
+    let mut cursor = *id;
     while let Some(element) = current {
         names.push(element.name()?.to_string());
         match scene.locate(&cursor) {
             Some((Some(parent), _)) => {
-                cursor = parent.id().clone();
+                cursor = *parent.id();
                 current = Some(parent);
             }
             _ => break,
@@ -112,7 +112,7 @@ pub fn set_end_op(
     match side {
         ArrowSide::Start => Some(Op::SetPlacement {
             scene: scene.clone(),
-            id: element.id().clone(),
+            id: *element.id(),
             placement: Placement::at(x, y),
         }),
         ArrowSide::End => {
@@ -123,7 +123,7 @@ pub fn set_end_op(
             changed.set_end(Some(PathEnd::at(x, y)));
             Some(Op::SetElementKind {
                 scene: scene.clone(),
-                id: element.id().clone(),
+                id: *element.id(),
                 kind: ElementKind::Path(changed),
             })
         }

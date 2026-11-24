@@ -43,7 +43,7 @@ fn arrows() -> Vec<Element> {
             body = body.subdivide(0, 0.5).unwrap();
             let next = (i + 1) % 50 + 1;
             let arrow = Element::new(
-                ElementId::new("arrow", i + 1),
+                ElementId::new("path", i + 1 + 10),
                 Placement::at(px(0.0), px(0.0)),
                 ElementKind::Path(Path::arrow(
                     PathEnd::at(px(0.0), px(0.0)),

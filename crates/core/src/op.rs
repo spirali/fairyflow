@@ -328,7 +328,7 @@ impl Op {
 fn position_of(scene: &Scene, id: &ElementId) -> Result<(Option<ElementId>, usize), OpError> {
     scene
         .locate(id)
-        .map(|(parent, index)| (parent.map(|p| p.id.clone()), index))
+        .map(|(parent, index)| (parent.map(|p| p.id), index))
         .ok_or_else(|| OpError::UnknownElement(id.to_string()))
 }
 
@@ -344,7 +344,7 @@ fn element_using_segment(scene: &Scene, id: &SegmentId) -> Option<ElementId> {
         let in_lifetime =
             e.lifetime.from.as_ref() == Some(id) || e.lifetime.to.as_ref() == Some(id);
         if in_lifetime || e.tracks.values().flatten().any(|k| &k.seg == id) {
-            user = Some(e.id.clone());
+            user = Some(e.id);
         }
     });
     user
@@ -362,11 +362,9 @@ enum ColorCheck {
 
 fn color_check(op: &Op) -> ColorCheck {
     match op {
-        Op::InsertElement { element, .. } => ColorCheck::Element(element.id().clone(), true),
-        Op::SetComponentOutput { id, .. } => ColorCheck::Element(id.clone(), true),
-        Op::SetElementKind { id, .. } | Op::SetTrack { id, .. } => {
-            ColorCheck::Element(id.clone(), false)
-        }
+        Op::InsertElement { element, .. } => ColorCheck::Element(*element.id(), true),
+        Op::SetComponentOutput { id, .. } => ColorCheck::Element(*id, true),
+        Op::SetElementKind { id, .. } | Op::SetTrack { id, .. } => ColorCheck::Element(*id, false),
         Op::RemoveElement { .. }
         | Op::ReparentElement { .. }
         | Op::SetPlacement { .. }
@@ -414,7 +412,7 @@ impl From<crate::coord::CoordError> for OpError {
 
 pub fn component_above(scene: &Scene, id: &ElementId, include_self: bool) -> Option<String> {
     let mut found = None;
-    let mut at = id.clone();
+    let mut at = *id;
     if include_self
         && let Some(element) = scene.element(&at)
         && matches!(element.kind, ElementKind::Component(_))
@@ -425,7 +423,7 @@ pub fn component_above(scene: &Scene, id: &ElementId, include_self: bool) -> Opt
         if matches!(parent.kind, ElementKind::Component(_)) {
             found = Some(parent.label().to_string());
         }
-        at = parent.id.clone();
+        at = parent.id;
     }
     found
 }
@@ -507,7 +505,7 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
             if index > siblings.len() {
                 return Err(OpError::IndexOutOfRange);
             }
-            let id = element.id.clone();
+            let id = element.id;
             siblings.insert(index, element);
             if let Err(error) = scene.validate() {
                 scene
@@ -788,7 +786,7 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
             if index > scene.segments.len() {
                 return Err(OpError::IndexOutOfRange);
             }
-            let id = segment.id.clone();
+            let id = segment.id;
             scene.segments.insert(index, segment);
             if let Err(error) = scene.validate() {
                 scene.segments.remove(index);

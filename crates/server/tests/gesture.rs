@@ -14,7 +14,7 @@ fn drawing_creates_a_selected_rectangle_spanning_the_drag() {
     let (_dir, mut session) = project();
     drag(&mut session, (300.0, 200.0), (100.0, 150.0), Tool::Rect);
     assert_eq!(element_ids(&session), ["rect1"]);
-    assert_eq!(session.selection()[0].as_str(), "rect1");
+    assert_eq!(session.selection()[0].to_string(), "rect1");
     assert_eq!(rect_position(&session, "rect1"), (100.0, 150.0));
 }
 
@@ -410,13 +410,13 @@ fn click_select(s: &mut ff2_server::session::Session, x: f64, y: f64, extend: bo
 fn a_plain_click_on_a_sibling_selects_it_and_shift_adds_it_as_before() {
     let (_dir, mut s) = column_of_two();
     s.handle(ClientMessage::Select {
-        ids: vec!["item11".into()],
+        ids: vec!["code11".into()],
     });
     click_select(&mut s, 150.0, 180.0, false);
     let selected: Vec<_> = s.selection().iter().map(|i| i.to_string()).collect();
-    assert_eq!(selected, ["item12"]);
+    assert_eq!(selected, ["code12"]);
     s.handle(ClientMessage::Select {
-        ids: vec!["item11".into()],
+        ids: vec!["code11".into()],
     });
     click_select(&mut s, 150.0, 180.0, true);
     assert_eq!(s.selection().len(), 2);
@@ -426,7 +426,7 @@ fn a_plain_click_on_a_sibling_selects_it_and_shift_adds_it_as_before() {
 fn a_drag_starting_on_a_sibling_moves_the_sibling_not_the_old_selection() {
     let (_dir, mut s) = column_of_two();
     s.handle(ClientMessage::Select {
-        ids: vec!["item11".into()],
+        ids: vec!["code11".into()],
     });
     drag(&mut s, (150.0, 180.0), (150.0, 300.0), Tool::Select);
     let scene = s.document().scene(s.current_scene()).unwrap();
@@ -436,6 +436,6 @@ fn a_drag_starting_on_a_sibling_moves_the_sibling_not_the_old_selection() {
         .map(|c| c.id().to_string())
         .collect();
     // The pressed sibling is the one that was dragged; the selection is what was pressed.
-    assert_eq!(s.selection()[0].as_str(), "item12");
+    assert_eq!(s.selection()[0].to_string(), "code12");
     assert_eq!(order.len(), 2);
 }

@@ -55,17 +55,17 @@ fn insert_after(scene: &Scene, index: usize, new: &SegmentId, name: Option<Strin
     vec![
         Op::RenameCue {
             scene: id.clone(),
-            id: current.id().clone(),
+            id: *current.id(),
             name: None,
         },
         Op::InsertSegment {
             scene: id.clone(),
             index: index + 1,
-            segment: Segment::new(new.clone(), current.cue().map(str::to_string)),
+            segment: Segment::new(*new, current.cue().map(str::to_string)),
         },
         Op::RenameCue {
             scene: id,
-            id: current.id().clone(),
+            id: *current.id(),
             name,
         },
     ]
@@ -99,7 +99,7 @@ fn split_track(
                 if let (Some((earlier, later)), Some(value)) = (crossing, value_at_cut.clone()) {
                     if earlier.at < t {
                         out.push(Key {
-                            seg: current.clone(),
+                            seg: *current,
                             at: t,
                             v: value.clone(),
                             ease: later.ease,
@@ -108,7 +108,7 @@ fn split_track(
                     // The first key of a segment shows no easing; it takes the usual default
                     // (ease-in-out) so it looks like any other key the editor makes.
                     out.push(Key {
-                        seg: new.clone(),
+                        seg: *new,
                         at: 0,
                         v: value,
                         ease: Ease::EaseInOut,
@@ -116,7 +116,7 @@ fn split_track(
                 }
             }
             out.push(Key {
-                seg: new.clone(),
+                seg: *new,
                 at: key.at - t,
                 v: key.v.clone(),
                 ease: key.ease,
@@ -150,13 +150,13 @@ pub fn add_cue(
     if at == 0 {
         return Err(OpError::CueAtSegmentStart);
     }
-    let current = scene.segments()[index].id().clone();
+    let current = *scene.segments()[index].id();
     scene.walk(&mut |e| {
         for (property, track) in e.tracks() {
             if let Some(track) = split_track(track, scene, colors, index, at, &new) {
                 ops.push(Op::SetTrack {
                     scene: scene.id().clone(),
-                    id: e.id().clone(),
+                    id: *e.id(),
                     property: *property,
                     track,
                 });
@@ -165,10 +165,10 @@ pub fn add_cue(
         if e.lifetime().to.as_ref() == Some(&current) {
             ops.push(Op::SetLifetime {
                 scene: scene.id().clone(),
-                id: e.id().clone(),
+                id: *e.id(),
                 lifetime: Lifetime {
-                    from: e.lifetime().from.clone(),
-                    to: Some(new.clone()),
+                    from: e.lifetime().from,
+                    to: Some(new),
                 },
             });
         }
@@ -189,8 +189,8 @@ pub fn delete_cue(scene: &Scene, index: usize) -> Result<Vec<Op>, OpError> {
     let Some(next) = segments.get(index + 1) else {
         return Err(OpError::NoCueHere);
     };
-    let kept = segments[index].id().clone();
-    let gone = next.id().clone();
+    let kept = *segments[index].id();
+    let gone = *next.id();
     let offset = scene.durations()[index];
     let id = scene.id().clone();
     let mut ops = Vec::new();
@@ -203,7 +203,7 @@ pub fn delete_cue(scene: &Scene, index: usize) -> Result<Vec<Op>, OpError> {
             for key in track {
                 let moved = key.seg == gone;
                 let at = if moved { key.at + offset } else { key.at };
-                let seg = if moved { kept.clone() } else { key.seg.clone() };
+                let seg = if moved { kept } else { key.seg };
                 // A key landing on the moment of an earlier one replaces it.
                 if merged
                     .last()
@@ -220,7 +220,7 @@ pub fn delete_cue(scene: &Scene, index: usize) -> Result<Vec<Op>, OpError> {
             }
             ops.push(Op::SetTrack {
                 scene: id.clone(),
-                id: e.id().clone(),
+                id: *e.id(),
                 property: *property,
                 track: merged,
             });
@@ -228,13 +228,11 @@ pub fn delete_cue(scene: &Scene, index: usize) -> Result<Vec<Op>, OpError> {
         let lifetime = e.lifetime();
         if lifetime.from.as_ref() == Some(&gone) || lifetime.to.as_ref() == Some(&gone) {
             let swap = |value: &Option<SegmentId>| {
-                value
-                    .as_ref()
-                    .map(|v| if *v == gone { kept.clone() } else { v.clone() })
+                value.as_ref().map(|v| if *v == gone { kept } else { *v })
             };
             ops.push(Op::SetLifetime {
                 scene: id.clone(),
-                id: e.id().clone(),
+                id: *e.id(),
                 lifetime: Lifetime {
                     from: swap(&lifetime.from),
                     to: swap(&lifetime.to),
@@ -244,7 +242,7 @@ pub fn delete_cue(scene: &Scene, index: usize) -> Result<Vec<Op>, OpError> {
     });
     ops.push(Op::RenameCue {
         scene: id.clone(),
-        id: gone.clone(),
+        id: gone,
         name: None,
     });
     ops.push(Op::RenameCue {
@@ -309,7 +307,7 @@ pub fn fix_size_op(
     };
     Ok(kind.with_size(w, h).map(|kind| Op::SetElementKind {
         scene: scene.id().clone(),
-        id: id.clone(),
+        id: *id,
         kind,
     }))
 }
@@ -343,7 +341,7 @@ pub fn set_key_ops(
     put_key(scene, &mut track, key, false);
     ops.push(Op::SetTrack {
         scene: scene.id().clone(),
-        id: id.clone(),
+        id: *id,
         property,
         track,
     });
@@ -459,7 +457,7 @@ pub fn edit_properties(
             {
                 let op = Op::SetPlacement {
                     scene: base.id().clone(),
-                    id: id.clone(),
+                    id: *id,
                     placement: Placement::at(
                         Coord::from_f64(shown.local.x)?,
                         Coord::from_f64(shown.local.y)?,
@@ -486,7 +484,7 @@ pub fn edit_properties(
     let mut draft = scene.clone();
     let mut ops = fixed;
     let mut shifts = ShiftHint::default();
-    let current = scene.segments()[index].id().clone();
+    let current = *scene.segments()[index].id();
 
     for (id, property, value) in edits {
         let (property, value) = (*property, value.clone());
@@ -504,7 +502,7 @@ pub fn edit_properties(
                     &draft,
                     &mut track,
                     Key {
-                        seg: current.clone(),
+                        seg: current,
                         at: start,
                         v: value_at(
                             scene,
@@ -522,7 +520,7 @@ pub fn edit_properties(
                 &draft,
                 &mut track,
                 Key {
-                    seg: current.clone(),
+                    seg: current,
                     at: end,
                     v: value.clone(),
                     ease: context.defaults.transition_ease,
@@ -536,7 +534,7 @@ pub fn edit_properties(
                 &draft,
                 &mut track,
                 Key {
-                    seg: current.clone(),
+                    seg: current,
                     at,
                     v: value.clone(),
                     ease: context.defaults.transition_ease,
@@ -568,7 +566,7 @@ pub fn edit_properties(
         let op = match track {
             Some(track) => Op::SetTrack {
                 scene: scene.id().clone(),
-                id: id.clone(),
+                id: *id,
                 property,
                 track,
             },

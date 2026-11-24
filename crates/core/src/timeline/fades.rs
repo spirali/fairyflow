@@ -6,13 +6,13 @@ use super::*;
 pub(super) fn fade_in_track(segment: &SegmentId, fade_ms: u32, ease: Ease) -> Track {
     vec![
         Key {
-            seg: segment.clone(),
+            seg: *segment,
             at: 0,
             v: Value::Number(Ratio::ZERO),
             ease,
         },
         Key {
-            seg: segment.clone(),
+            seg: *segment,
             at: fade_ms,
             v: Value::Number(Ratio::ONE),
             ease,
@@ -44,7 +44,7 @@ pub(super) fn life_segments(scene: &Scene, element: &Element) -> (usize, usize) 
 
 /// The element's opacity keys in one segment, with their positions in the track.
 pub(super) fn opacity_keys_in(scene: &Scene, element: &Element, index: usize) -> Vec<(usize, Key)> {
-    let Some(segment) = scene.segments().get(index).map(|s| s.id().clone()) else {
+    let Some(segment) = scene.segments().get(index).map(|s| *s.id()) else {
         return Vec::new();
     };
     element
@@ -152,15 +152,14 @@ pub fn set_fade(
     if let Some(ms) = ms.filter(|ms| *ms > 0) {
         let (first, last) = life_segments(scene, element);
         let index = if side == FadeSide::In { first } else { last };
-        let segment = scene
+        let segment = *scene
             .segments()
             .get(index)
             .ok_or(OpError::IndexOutOfRange)?
-            .id()
-            .clone();
+            .id();
         let opacity = Value::Number(element.transform().opacity());
         let key = |at: u32, v: Value, ease: Ease| Key {
-            seg: segment.clone(),
+            seg: segment,
             at,
             v,
             ease,
@@ -197,7 +196,7 @@ pub fn set_fade(
     }
     Ok(vec![Op::SetTrack {
         scene: scene.id().clone(),
-        id: element.id().clone(),
+        id: *element.id(),
         property: Property::Opacity,
         track,
     }])
@@ -211,12 +210,11 @@ pub fn born_here(
     fade_ms: Option<u32>,
     defaults: &Defaults,
 ) -> Result<Vec<Op>, OpError> {
-    let segment = scene
+    let segment = *scene
         .segments()
         .get(index)
         .ok_or(OpError::IndexOutOfRange)?
-        .id()
-        .clone();
+        .id();
     let mut ops = Vec::new();
     for id in ids {
         let element = scene
@@ -224,16 +222,16 @@ pub fn born_here(
             .ok_or_else(|| OpError::UnknownElement(id.to_string()))?;
         ops.push(Op::SetLifetime {
             scene: scene.id().clone(),
-            id: id.clone(),
+            id: *id,
             lifetime: Lifetime {
-                from: Some(segment.clone()),
-                to: element.lifetime().to.clone(),
+                from: Some(segment),
+                to: element.lifetime().to,
             },
         });
         if let Some(fade_ms) = fade_ms {
             ops.push(Op::SetTrack {
                 scene: scene.id().clone(),
-                id: id.clone(),
+                id: *id,
                 property: Property::Opacity,
                 track: fade_in_track(&segment, fade_ms, defaults.transition_ease),
             });

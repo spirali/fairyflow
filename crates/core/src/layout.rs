@@ -39,7 +39,7 @@ pub fn direction_ops(
                 .map_or((0.0, 0.0), |e| (e.local.x, e.local.y));
             ops.push(Op::SetPlacement {
                 scene: scene.id().clone(),
-                id: child.id().clone(),
+                id: *child.id(),
                 placement: Placement::at(Coord::from_f64(local.0)?, Coord::from_f64(local.1)?),
             });
         } else if group.direction().is_none() && direction.is_some() {
@@ -53,12 +53,12 @@ pub fn direction_ops(
                 if child.expr(key).is_some() {
                     lost = true;
                     dropped.push(SideEffect::BindingDropped {
-                        element: child.id().clone(),
+                        element: *child.id(),
                         member: key.name().to_string(),
                     });
                     ops.push(Op::SetExpression {
                         scene: scene.id().clone(),
-                        element: child.id().clone(),
+                        element: *child.id(),
                         key,
                         expr: None,
                     });
@@ -67,7 +67,7 @@ pub fn direction_ops(
             if lost {
                 ops.push(Op::SetPlacement {
                     scene: scene.id().clone(),
-                    id: child.id().clone(),
+                    id: *child.id(),
                     placement: Placement::Auto { align: None },
                 });
             }
@@ -81,7 +81,7 @@ pub fn direction_ops(
     {
         ops.push(Op::SetPlacement {
             scene: scene.id().clone(),
-            id: id.clone(),
+            id: *id,
             placement: Placement::at(
                 Coord::from_f64(x.to_f64() + start.0)?,
                 Coord::from_f64(y.to_f64() + start.1)?,
@@ -90,7 +90,7 @@ pub fn direction_ops(
     }
     ops.push(Op::SetElementKind {
         scene: scene.id().clone(),
-        id: id.clone(),
+        id: *id,
         kind: ElementKind::Group(group.clone().with_direction(direction)),
     });
     Ok((ops, dropped))
@@ -143,9 +143,9 @@ pub fn group_ops(
         let (parent, index) = scene
             .locate(id)
             .ok_or_else(|| OpError::UnknownElement(id.to_string()))?;
-        places.push((parent.map(|p| p.id().clone()), index, id.clone()));
+        places.push((parent.map(|p| *p.id()), index, *id));
     }
-    let parent = places[0].0.clone();
+    let parent = places[0].0;
     if places.iter().any(|(p, _, _)| *p != parent) {
         return Err(refused("elements with different parents cannot be grouped"));
     }
@@ -160,10 +160,10 @@ pub fn group_ops(
     let scene_id = scene.id().clone();
     let mut ops = vec![Op::InsertElement {
         scene: scene_id.clone(),
-        parent: parent.clone(),
+        parent,
         index,
         element: Element::new(
-            group.clone(),
+            group,
             Placement::at(Coord::ZERO, Coord::ZERO),
             ElementKind::Group(Group::default()),
         ),
@@ -171,7 +171,7 @@ pub fn group_ops(
     if let Some(name) = name {
         ops.push(Op::RenameElement {
             scene: scene_id.clone(),
-            id: group.clone(),
+            id: group,
             name: Some(name),
         });
     }
@@ -179,7 +179,7 @@ pub fn group_ops(
         ops.push(Op::ReparentElement {
             scene: scene_id.clone(),
             id,
-            parent: Some(group.clone()),
+            parent: Some(group),
             index: slot,
         });
     }
@@ -230,7 +230,7 @@ pub fn ungroup_ops(
     let (parent, index) = scene
         .locate(id)
         .ok_or_else(|| OpError::UnknownElement(id.to_string()))?;
-    let parent = parent.map(|p| p.id().clone());
+    let parent = parent.map(|p| *p.id());
     let scene_id = scene.id().clone();
     let origin = resolved
         .get(id)
@@ -243,7 +243,7 @@ pub fn ungroup_ops(
             baked.opacity = Ratio::from_f64(own.to_f64() * transform.opacity().to_f64())?;
             ops.push(Op::SetTransform {
                 scene: scene_id.clone(),
-                id: child.id().clone(),
+                id: *child.id(),
                 transform: baked,
             });
         }
@@ -253,13 +253,13 @@ pub fn ungroup_ops(
             .map_or((0.0, 0.0), |shown| (shown.local.x, shown.local.y));
         ops.push(Op::ReparentElement {
             scene: scene_id.clone(),
-            id: child.id().clone(),
-            parent: parent.clone(),
+            id: *child.id(),
+            parent,
             index: index + offset,
         });
         ops.push(Op::SetPlacement {
             scene: scene_id.clone(),
-            id: child.id().clone(),
+            id: *child.id(),
             placement: Placement::at(
                 Coord::from_f64(origin.0 + local.0)?,
                 Coord::from_f64(origin.1 + local.1)?,
@@ -268,7 +268,7 @@ pub fn ungroup_ops(
     }
     ops.push(Op::RemoveElement {
         scene: scene_id,
-        id: id.clone(),
+        id: *id,
     });
     Ok(ops)
 }

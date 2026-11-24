@@ -56,12 +56,12 @@ impl ThumbnailWorker {
                 &*job.calls,
                 &job.place,
             );
-            let key = (scene.id().clone(), segment.id().clone());
+            let key = (scene.id().clone(), *segment.id());
             if self.shown.get(&key) == Some(&resolved) {
                 continue;
             }
             self.shown.insert(key, resolved.clone());
-            changed.push((segment.id().clone(), resolved));
+            changed.push((*segment.id(), resolved));
         }
         changed
     }

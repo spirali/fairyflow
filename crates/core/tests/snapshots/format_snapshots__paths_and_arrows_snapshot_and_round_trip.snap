@@ -122,7 +122,7 @@ expression: text
       }
     },
     {
-      "id": "arrow1",
+      "id": "path11",
       "kind": "path",
       "x": 100,
       "y": 100,
@@ -153,7 +153,7 @@ expression: text
       ]
     },
     {
-      "id": "arrow2",
+      "id": "path12",
       "kind": "path",
       "x": 100,
       "y": 300,
@@ -188,7 +188,7 @@ expression: text
       ],
       "exprs": {
         "end": {
-          "=": "arrow1.end + (0, 20)",
+          "=": "path11.end + (0, 20)",
           "fallback": [
             900,
             120

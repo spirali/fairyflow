@@ -461,11 +461,11 @@ fn layout_actions_are_enabled_exactly_when_the_core_would_accept_the_edit() {
     assert_eq!(top["group"], true);
     assert_eq!(top["expand"], true);
     // Children of a column cannot be grouped, but can be wrapped in their slot.
-    let children = enabled_for(&mut s, &["item11", "item12"]);
+    let children = enabled_for(&mut s, &["code11", "code12"]);
     assert_eq!(children["group"], false);
     assert_eq!(children["wrap_column"], true);
     // A mixed selection (different parents) cannot be grouped either.
-    let mixed = enabled_for(&mut s, &["rect1", "item11"]);
+    let mixed = enabled_for(&mut s, &["rect1", "code11"]);
     assert_eq!(mixed["group"], false);
     // Nothing selected: nothing to group, wrap or expand.
     let none = enabled_for(&mut s, &[]);

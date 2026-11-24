@@ -39,7 +39,7 @@ pub fn insert_time(
                 if earlier && !on {
                     // The motion through `at` stops there, holding its value.
                     let hold = Key {
-                        seg: segment.id.clone(),
+                        seg: segment.id,
                         at,
                         v: value_at(scene, element, *property, (index, f64::from(at)), colors),
                         ease: later.ease,
@@ -60,7 +60,7 @@ pub fn insert_time(
             if &new != track {
                 ops.push(Op::SetTrack {
                     scene: scene.id().clone(),
-                    id: element.id().clone(),
+                    id: *element.id(),
                     property: *property,
                     track: new,
                 });
@@ -76,7 +76,7 @@ pub fn insert_time(
     if min_ms != segment.min_ms() {
         ops.push(Op::SetSegmentLength {
             scene: scene.id().clone(),
-            id: segment.id.clone(),
+            id: segment.id,
             min_ms,
         });
     }
@@ -123,7 +123,7 @@ pub fn remove_time(
             if &kept != track {
                 ops.push(Op::SetTrack {
                     scene: scene.id().clone(),
-                    id: element.id().clone(),
+                    id: *element.id(),
                     property: *property,
                     track: kept,
                 });
@@ -140,7 +140,7 @@ pub fn remove_time(
     if min_ms != segment.min_ms() {
         ops.push(Op::SetSegmentLength {
             scene: scene.id().clone(),
-            id: segment.id.clone(),
+            id: segment.id,
             min_ms,
         });
     }

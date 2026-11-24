@@ -575,7 +575,7 @@ fn child_align_command(
         if !valid_reference(to) {
             return Err(format!("{to} is not something to align inside"));
         }
-        if to == id.as_str() || to.starts_with(&format!("{id}.")) {
+        if to == id.to_string() || to.starts_with(&format!("{id}.")) {
             return Err("an element cannot be aligned inside itself".to_string());
         }
         parts.push(format!("to={to}"));
@@ -661,7 +661,7 @@ fn remove_key_command(
     }
     let properties = key_properties(member).unwrap_or_default();
     let (index, ms) = context.playhead;
-    let Some(segment) = context.scene.segments().get(index).map(|s| s.id().clone()) else {
+    let Some(segment) = context.scene.segments().get(index).map(|s| *s.id()) else {
         return Err(format!("no key of {member} here"));
     };
     // The moment of the key under the playhead, which every target must have.

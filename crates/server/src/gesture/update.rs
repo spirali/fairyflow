@@ -154,7 +154,7 @@ impl Session {
                 }
             }
             Kind::Move { items, .. } => {
-                let dragged: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();
+                let dragged: Vec<ElementId> = items.iter().map(|i| i.id).collect();
                 let target = if gesture.constrain {
                     None
                 } else {
@@ -191,7 +191,7 @@ impl Session {
             Kind::Child {
                 id, group, bounds, ..
             } => {
-                let (id, group, bounds) = (id.clone(), group.clone(), *bounds);
+                let (id, group, bounds) = (*id, *group, *bounds);
                 let target = self.drop_target_at((x, y), std::slice::from_ref(&id), Some(&group));
                 if let Some(gesture) = self.gesture.as_mut() {
                     gesture.ghost = Some(crate::protocol::ElementBounds {

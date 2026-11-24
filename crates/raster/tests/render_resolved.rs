@@ -259,9 +259,9 @@ fn ellipses_and_lines() {
             )),
         )
     };
-    let line = |n, y, dx, dy, color| {
+    let line = |n: u64, y, dx, dy, color| {
         Element::new(
-            ElementId::new("line", n),
+            ElementId::new("path", n + 20),
             at(200, y),
             ElementKind::Path(Path::line((px(dx), px(dy)), stroke(8, color))),
         )
@@ -479,7 +479,7 @@ mod paths_and_arrows {
         body: Shape,
     ) -> Element {
         Element::new(
-            ElementId::new("arrow", n),
+            ElementId::new("path", n + 10),
             at(start.0, start.1),
             ElementKind::Path(Path::arrow(
                 PathEnd::at(px(end.0), px(end.1)),

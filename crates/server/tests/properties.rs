@@ -469,7 +469,7 @@ fn add_images(session: &mut Session, stretch: &[bool]) {
                 parent: None,
                 index: i,
                 element: Element::new(
-                    ElementId::new("image", i as u64 + 1),
+                    ElementId::new("img", i as u64 + 1),
                     Placement::at(Coord::from_pixels(10), Coord::from_pixels(10)),
                     ElementKind::Image(
                         Image::new(
@@ -489,7 +489,7 @@ fn add_images(session: &mut Session, stretch: &[bool]) {
 fn an_image_has_a_stretch_row_after_its_size_and_two_images_can_differ() {
     let (_dir, mut s) = setup();
     add_images(&mut s, &[false, true]);
-    let view = select(&mut s, &["image1"]);
+    let view = select(&mut s, &["img1"]);
     let all = members(&view);
     let at = |m: &str| {
         all.iter()
@@ -501,7 +501,7 @@ fn an_image_has_a_stretch_row_after_its_size_and_two_images_can_differ() {
         row(&view, "stretch").value,
         RowValue::Bool { value: false }
     ));
-    let both = select(&mut s, &["image1", "image2"]);
+    let both = select(&mut s, &["img1", "img2"]);
     let merged = both.multi.as_ref().unwrap();
     let stretch = merged.rows.iter().find(|r| r.member == "stretch").unwrap();
     assert!(
@@ -527,12 +527,12 @@ fn bind_h(session: &mut Session, id: &str, text: &str) {
 #[test]
 fn a_fixed_image_size_offers_automatic_only_next_to_a_bound_size() {
     let (_dir, mut s) = setup();
-    // image1: stretch off; image2: stretch on; image3: stretch off, h stays plain.
+    // img1: stretch off; img2: stretch on; img3: stretch off, h stays plain.
     add_images(&mut s, &[false, true, false]);
-    bind_h(&mut s, "image1", "100");
-    bind_h(&mut s, "image2", "100");
+    bind_h(&mut s, "img1", "100");
+    bind_h(&mut s, "img2", "100");
 
-    let view = select(&mut s, &["image1"]);
+    let view = select(&mut s, &["img1"]);
     let offer = row(&view, "w").offer.as_ref().expect("an offer on w");
     assert_eq!(
         (offer.label.as_str(), offer.member.as_str()),
@@ -542,9 +542,9 @@ fn a_fixed_image_size_offers_automatic_only_next_to_a_bound_size() {
     assert!(row(&view, "h").offer.is_none());
 
     // Stretch on: sizes are not independent.
-    assert!(row(&select(&mut s, &["image2"]), "w").offer.is_none());
+    assert!(row(&select(&mut s, &["img2"]), "w").offer.is_none());
     // No expression on either size.
-    assert!(row(&select(&mut s, &["image3"]), "w").offer.is_none());
+    assert!(row(&select(&mut s, &["img3"]), "w").offer.is_none());
 }
 
 #[test]

@@ -65,7 +65,7 @@ impl SceneTypes<'_> {
     fn parent_of(&self, id: &ElementId) -> Option<ElementId> {
         self.scene
             .locate(id)
-            .and_then(|(parent, _)| parent.map(|p| p.id().clone()))
+            .and_then(|(parent, _)| parent.map(|p| *p.id()))
     }
 }
 
@@ -101,9 +101,9 @@ impl TypeEnv for SceneTypes<'_> {
         if matches!(name, "scene" | "deck") {
             return Some(Ty::Progress);
         }
-        let mut scope = self.scope.clone();
+        let mut scope = self.scope;
         if name == "params" {
-            let mut at = scope.clone();
+            let mut at = scope;
             while let Some(id) = at {
                 let element = self.scene.element(&id)?;
                 if matches!(element.kind(), ElementKind::Component(_)) {
@@ -184,7 +184,7 @@ pub fn check_with_functions(
     })?;
     let scope = scene
         .locate(element)
-        .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+        .and_then(|(parent, _)| parent.map(|p| *p.id()));
     let env = SceneTypes {
         scene,
         settings,
@@ -298,19 +298,19 @@ pub(crate) fn resolve_first<'a>(
         }
         scope = scene
             .locate(&id)
-            .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+            .and_then(|(parent, _)| parent.map(|p| *p.id()));
     }
 }
 
 /// The names from the top level down to `id`, outermost first. An element nobody named has none.
 fn path_names(scene: &Scene, id: &ElementId) -> Option<Vec<Option<String>>> {
     let mut names = Vec::new();
-    let mut cursor = id.clone();
+    let mut cursor = *id;
     loop {
         let element = scene.element(&cursor)?;
         names.push(element.name().map(str::to_string));
         match scene.locate(&cursor)? {
-            (Some(parent), _) => cursor = parent.id().clone(),
+            (Some(parent), _) => cursor = *parent.id(),
             (None, _) => break,
         }
     }
@@ -325,7 +325,7 @@ pub fn reference_text(scene: &Scene, reader: &ElementId, target: &ElementId) -> 
     let names = path_names(scene, target)?;
     let scope = scene
         .locate(reader)
-        .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+        .and_then(|(parent, _)| parent.map(|p| *p.id()));
     for take in 1..=names.len() {
         let Some(tail) = names[names.len() - take..]
             .iter()
@@ -392,7 +392,7 @@ pub fn references(scene: &Scene, element: &ElementId) -> Vec<(PropKey, ElementId
     };
     let scope = scene
         .locate(element)
-        .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+        .and_then(|(parent, _)| parent.map(|p| *p.id()));
     let mut found = Vec::new();
     for (key, expr) in owner.exprs() {
         let mut here: Vec<ElementId> = Vec::new();
@@ -432,7 +432,7 @@ pub fn references(scene: &Scene, element: &ElementId) -> Vec<(PropKey, ElementId
                             }
                         }
                         if !found.contains(at.id()) {
-                            found.push(at.id().clone());
+                            found.push(*at.id());
                         }
                     }
                 }

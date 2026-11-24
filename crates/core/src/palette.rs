@@ -102,7 +102,7 @@ pub fn replace_removed_colors(
             if kind_changed {
                 ops.push(Op::SetElementKind {
                     scene: scene.id.clone(),
-                    id: element.id().clone(),
+                    id: *element.id(),
                     kind,
                 });
             }
@@ -122,7 +122,7 @@ pub fn replace_removed_colors(
                 if track_changed {
                     ops.push(Op::SetTrack {
                         scene: scene.id.clone(),
-                        id: element.id().clone(),
+                        id: *element.id(),
                         property: *property,
                         track,
                     });

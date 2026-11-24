@@ -58,13 +58,13 @@ impl Session {
         let is_run = |element: &Element| element.kind().lays_out();
         let element = scene.element(selected)?;
         if is_run(element) {
-            return Some((element.id().clone(), element.children().len()));
+            return Some((*element.id(), element.children().len()));
         }
         let (Some(parent), _) = scene.locate(selected)? else {
             return None;
         };
         let index = parent.children().iter().position(|c| c.id() == selected)?;
-        is_run(parent).then(|| (parent.id().clone(), index + 1))
+        is_run(parent).then(|| (*parent.id(), index + 1))
     }
 
     /// The row or column a new element made at `point` goes into, with its place among the
@@ -92,8 +92,8 @@ impl Session {
         let b = crate::layout_overlay::placeholder_box(scene, &self.resolved(), id)?;
         let inside =
             point.0 >= b.x && point.0 <= b.x + b.w && point.1 >= b.y && point.1 <= b.y + b.h;
-        inside.then(|| DropTarget {
-            group: id.clone(),
+        inside.then_some(DropTarget {
+            group: *id,
             index: 0,
             line: [[b.x, b.y], [b.x, b.y]],
         })
@@ -105,7 +105,7 @@ impl Session {
             Kind::Move { drop, .. } | Kind::Child { drop, .. } => drop.as_ref()?,
             _ => return None,
         };
-        Some((target.group.clone(), target.line))
+        Some((target.group, target.line))
     }
 
     /// The innermost row or column under `point` that none of `dragged` is or holds, with the
@@ -142,14 +142,13 @@ impl Session {
             let allowed = only.is_none_or(|o| o == id);
             if is_run && !excluded && allowed && resolved.bounds_of(id).is_some_and(|b| inside(&b))
             {
-                candidates.push(id.clone());
+                candidates.push(*id);
             }
         });
         // The innermost: no other candidate inside it.
-        let group = candidates
+        let group = *candidates
             .iter()
-            .find(|c| !candidates.iter().any(|o| o != *c && scene.is_within(o, c)))?
-            .clone();
+            .find(|c| !candidates.iter().any(|o| o != *c && scene.is_within(o, c)))?;
         let element = scene.element(&group)?;
         let ElementKind::Group(run) = element.kind() else {
             return None;

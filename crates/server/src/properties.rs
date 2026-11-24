@@ -82,7 +82,7 @@ impl Ctx<'_> {
     /// The state of one or more tracks at the playhead, and their key count.
     fn state(&self, element: &Element, properties: &[Property]) -> (RowState, u32) {
         let (index, ms) = self.at();
-        let segment = self.scene().segments().get(index).map(|s| s.id().clone());
+        let segment = self.scene().segments().get(index).map(|s| *s.id());
         let mut keys = 0u32;
         let mut on_key = false;
         for property in properties {
@@ -286,7 +286,7 @@ fn text_row(member: &str, value: Option<&str>, default_hint: &str) -> PropertyRo
 fn in_run(scene: &Scene, id: &ElementId) -> Option<(ElementId, Direction)> {
     let parent = parent_of(scene, id)?;
     match parent.kind() {
-        ElementKind::Group(group) => group.direction().map(|d| (parent.id().clone(), d)),
+        ElementKind::Group(group) => group.direction().map(|d| (*parent.id(), d)),
         _ => None,
     }
 }
@@ -1109,7 +1109,7 @@ fn variable_views(
                 ff2_core::VarValue::Expr(_) => RowSource::Bound,
                 ff2_core::VarValue::Keys(track) => {
                     let (index, ms) = ctx.at();
-                    let segment = ctx.scene().segments().get(index).map(|s| s.id().clone());
+                    let segment = ctx.scene().segments().get(index).map(|s| *s.id());
                     let on_key = track.iter().any(|k| {
                         Some(&k.seg) == segment.as_ref() && (f64::from(k.at) - ms).abs() < 0.5
                     });

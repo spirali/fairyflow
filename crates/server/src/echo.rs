@@ -253,7 +253,7 @@ pub fn key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String {
         let index = match elements.iter().position(|(id, _)| *id == pick.element) {
             Some(index) => index,
             None => {
-                elements.push((pick.element.clone(), Vec::new()));
+                elements.push((pick.element, Vec::new()));
                 elements.len() - 1
             }
         };
@@ -267,7 +267,7 @@ pub fn key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String {
             None => tracks.push((pick.property, vec![pick.at])),
         }
     }
-    let segment = picks.first().map(|p| p.segment.clone());
+    let segment = picks.first().map(|p| p.segment);
     // (element, arguments) in order.
     let mut statements: Vec<(ElementId, String)> = Vec::new();
     for (id, tracks) in &mut elements {
@@ -319,7 +319,7 @@ pub fn key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String {
                         .join(", ")
                 )),
             }
-            statements.push((id.clone(), arguments.join(", ")));
+            statements.push((*id, arguments.join(", ")));
         }
     }
     // Merge elements whose statements read the same.
@@ -561,7 +561,7 @@ mod copy_tests {
 /// keys has no command of its own, so it is written as a comment.
 fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String {
     let who = |id: &ElementId| {
-        if id.as_str() == ff2_core::key_edit::SLIDE_OWNER {
+        if *id == ElementId::slide_owner() {
             "slide".to_string()
         } else {
             id.to_string()

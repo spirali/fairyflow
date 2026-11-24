@@ -82,7 +82,7 @@ fn a_selected_child_shows_its_columns_overlay() {
         true,
         &[None, None],
     );
-    select(&mut s, "item12");
+    select(&mut s, "code12");
     assert_eq!(overlay(&mut s).unwrap().id, "column1");
 }
 
@@ -206,7 +206,7 @@ fn an_empty_column_gets_a_placeholder_until_it_has_an_item() {
         parent: Some(ElementId::parse("column1").unwrap()),
         index: 0,
         element: Element::new(
-            ElementId::parse("item11").unwrap(),
+            ElementId::parse("code11").unwrap(),
             Placement::Auto { align: None },
             ElementKind::Rect(ff2_core::Rect::new(
                 (Coord::from_pixels(100), Coord::from_pixels(40)),

@@ -117,9 +117,9 @@ fn args_json(inputs: &Inputs) -> serde_json::Value {
 }
 
 /// The path of names from the output's top level to the element `id`.
-fn name_path(children: &[Element], id: &str) -> Option<Vec<String>> {
+fn name_path(children: &[Element], id: ff2_core::ElementId) -> Option<Vec<String>> {
     for child in children {
-        if child.id().as_str() == id {
+        if *child.id() == id {
             return Some(vec![child.label().to_string()]);
         }
         if let Some(mut rest) = name_path(child.children(), id) {
@@ -221,7 +221,10 @@ impl PyGenerators {
                     }
                 } else {
                     let child = port["child"].as_str().unwrap_or_default();
-                    let path = name_path(&children, child).ok_or_else(|| {
+                    let path = ff2_core::ElementId::parse(child)
+                        .ok()
+                        .and_then(|id| name_path(&children, id))
+                        .ok_or_else(|| {
                         error(
                             name,
                             format!(

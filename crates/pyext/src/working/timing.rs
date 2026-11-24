@@ -121,13 +121,12 @@ impl ConsoleDocument {
         name: Option<String>,
     ) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
-        let id = self
+        let id = *self
             .scene(&scene_value)?
             .segments()
             .get(index)
             .ok_or_else(|| PyLookupError::new_err("no such segment"))?
-            .id()
-            .clone();
+            .id();
         self.apply(Op::RenameCue {
             scene: scene_value,
             id,
@@ -164,7 +163,7 @@ impl ConsoleDocument {
                     target
                         .segments()
                         .get(i)
-                        .map(|s| s.id().clone())
+                        .map(|s| *s.id())
                         .ok_or_else(|| PyValueError::new_err("that segment does not exist"))
                 })
                 .transpose()

@@ -129,7 +129,7 @@ fn every_kind() -> Vec<Element> {
             )),
         ),
         Element::new(
-            ElementId::new("line", 1),
+            ElementId::new("path", 21),
             at(0, 0),
             ElementKind::Path(Path::line((px(100), px(50)), white_stroke())),
         ),
@@ -385,7 +385,7 @@ fn paths_and_arrows() -> Vec<Element> {
     )
     .with_track(Property::Shape, vec![key(0, &shape), key(600, &moved)]);
     let absolute = Element::new(
-        ElementId::new("arrow", 1),
+        ElementId::new("path", 11),
         Placement::at(px(100), px(100)),
         ElementKind::Path(Path::arrow(
             PathEnd::at(px(900), px(100)),
@@ -398,7 +398,7 @@ fn paths_and_arrows() -> Vec<Element> {
     use ff2_core::PropKey;
     use ff2_core::expr::Expr;
     let attached = Element::new(
-        ElementId::new("arrow", 2),
+        ElementId::new("path", 12),
         Placement::at(px(100), px(300)),
         ElementKind::Path(Path::arrow(
             PathEnd::at(px(900), px(320)),
@@ -416,7 +416,7 @@ fn paths_and_arrows() -> Vec<Element> {
     )
     .with_expr(
         PropKey::End,
-        Expr::parse("arrow1.end + (0, 20)", PropKey::End)
+        Expr::parse("path11.end + (0, 20)", PropKey::End)
             .unwrap()
             .with_fallback(ff2_core::Value::Point(px(900), px(120))),
     );
@@ -714,7 +714,7 @@ fn bindings_and_variables() -> Scene {
     let arrow = {
         use ff2_core::path_end::{Head, PathEnd, straight_body};
         Element::new(
-            ElementId::new("arrow", 1),
+            ElementId::new("path", 11),
             Placement::at(px(100), px(500)),
             ElementKind::Path(Path::arrow(
                 PathEnd::at(px(640), px(220)),

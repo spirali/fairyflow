@@ -154,7 +154,7 @@ fn components_of(scene: &Scene) -> Vec<ElementId> {
     let mut found = Vec::new();
     scene.walk(&mut |e| {
         if matches!(e.kind(), ElementKind::Component(_)) {
-            found.push(e.id().clone());
+            found.push(*e.id());
         }
     });
     found
@@ -240,7 +240,7 @@ impl Session {
                 }
                 if !self.generators.has(&component.generator) {
                     if changed {
-                        return Err(locked(component, element.label()).into());
+                        return Err(locked(component, &element.label()).into());
                     }
                     continue;
                 }
@@ -412,7 +412,7 @@ impl Session {
                     live.jobs.retain(|job| job.id != id);
                     live.jobs.push(GenerateJob {
                         drag,
-                        id: id.clone(),
+                        id,
                         generator: component.generator.clone(),
                         inputs,
                         env: env(),
@@ -424,7 +424,7 @@ impl Session {
                     assign_ids(&[element.children()], &mut children, &mut allocator, &after);
                     shown.push(Op::SetComponentOutput {
                         scene: scene_id.clone(),
-                        id: id.clone(),
+                        id,
                         children,
                         ports,
                         bake: component.bake.clone(),
@@ -501,7 +501,7 @@ impl Session {
         let mut output: Output = self
             .generators
             .generate(&component.generator, inputs, env)
-            .map_err(|error| failure(element.label(), &error))?;
+            .map_err(|error| failure(&element.label(), &error))?;
         assign_ids(&[element.children()], &mut output.children, alloc, scene);
         if !force {
             let broken = broken_references(scene, element, component, &output);
@@ -517,7 +517,7 @@ impl Session {
         }
         Ok(Some(Op::SetComponentOutput {
             scene: scene.id().clone(),
-            id: ElementId::clone(element.id()),
+            id: *element.id(),
             children: output.children,
             ports: output.ports,
             bake: component.bake.clone(),

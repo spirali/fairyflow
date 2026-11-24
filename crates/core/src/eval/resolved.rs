@@ -318,7 +318,7 @@ impl ResolvedScene {
                 .elements
                 .iter()
                 .enumerate()
-                .map(|(i, e)| (e.id.clone(), i))
+                .map(|(i, e)| (e.id, i))
                 .collect()
         };
         let (now, before) = (index(self), index(previous));
@@ -357,7 +357,7 @@ impl ResolvedScene {
                 .iter()
                 .filter(paints)
                 .filter(|e| other.contains_key(&e.id))
-                .map(|e| e.id.clone())
+                .map(|e| e.id)
                 .collect()
         };
         if order(self, &before) != order(previous, &now) {

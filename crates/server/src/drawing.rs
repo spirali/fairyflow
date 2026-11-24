@@ -165,7 +165,7 @@ impl Session {
         };
         let id = self.peek_element_id("img");
         let element = Element::new(
-            id.clone(),
+            id,
             if slot.is_some() {
                 Placement::Auto { align: None }
             } else {
@@ -179,7 +179,7 @@ impl Session {
         };
         let op = Op::InsertElement {
             scene: self.current_scene.clone(),
-            parent: slot.as_ref().map(|(group, _)| group.clone()),
+            parent: slot.as_ref().map(|(group, _)| *group),
             index,
             element,
         };
@@ -193,7 +193,7 @@ impl Session {
         });
         self.send(crate::protocol::ServerMessage::DrawingCreated { id: id.to_string() });
         self.remember_element_id(&id);
-        self.selection = vec![id.clone()];
+        self.selection = vec![id];
         self.publish_state();
         self.request_frame();
         let bounds = self.element_bounds(&id);

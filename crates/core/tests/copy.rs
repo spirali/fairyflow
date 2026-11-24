@@ -102,10 +102,13 @@ struct Stub {
 
 impl ResolvedPositions for Stub {
     fn placement_point(&self, id: &ElementId) -> Option<(f64, f64)> {
-        self.placement.get(id.as_str()).copied()
+        self.placement.get(&id.to_string()).copied()
     }
     fn parent_origin(&self, id: &ElementId) -> (f64, f64) {
-        self.origin.get(id.as_str()).copied().unwrap_or((0.0, 0.0))
+        self.origin
+            .get(&id.to_string())
+            .copied()
+            .unwrap_or((0.0, 0.0))
     }
 }
 
@@ -146,9 +149,9 @@ fn every_copied_element_gets_a_fresh_id_with_its_prefix() {
     let clip = snap(&a, &["group1"]);
     let made = copy_into(&clip, &a, &options("a")).unwrap();
     let root = &made.roots[0];
-    assert_eq!(root.id().as_str(), "group2");
-    assert_eq!(root.children()[0].id().as_str(), "rect2");
-    assert_eq!(root.children()[1].id().as_str(), "text2");
+    assert_eq!(root.id().to_string(), "group2");
+    assert_eq!(root.children()[0].id().to_string(), "rect2");
+    assert_eq!(root.children()[1].id().to_string(), "text2");
     assert_eq!(made.id_map.len(), 3);
     assert_eq!(made.id_map[&id("rect1")], id("rect2"));
     assert!(made.report.is_empty());
@@ -293,7 +296,11 @@ fn a_group_and_its_child_make_one_root() {
         vec![group(1, vec![rect(1, 0.0, 0.0)]), rect(2, 0.0, 0.0)],
     );
     let clip = snap(&a, &["rect1", "rect2", "group1"]);
-    let kept: Vec<&str> = clip.roots.iter().map(|r| r.element.id().as_str()).collect();
+    let kept: Vec<String> = clip
+        .roots
+        .iter()
+        .map(|r| r.element.id().to_string())
+        .collect();
     assert_eq!(kept, ["group1", "rect2"]);
     assert_eq!(
         snapshot(&a, &[], &Stub::default()).unwrap_err(),
@@ -315,7 +322,7 @@ fn unnamed_copies_stay_unnamed_and_chosen_names_get_a_suffix_when_taken() {
     let made = copy_into(&clip, &a, &options("a")).unwrap();
     assert_eq!(made.roots[0].name(), Some("box_2"));
     assert_eq!(made.roots[1].name(), None);
-    assert_ne!(made.roots[1].id().as_str(), "rect2");
+    assert_ne!(made.roots[1].id().to_string(), "rect2");
     assert_eq!(
         made.report.names_changed,
         vec![("box".to_string(), "box_2".to_string())]
@@ -524,8 +531,8 @@ fn a_copied_component_keeps_its_generator_parameters_ports_and_children() {
     assert_eq!(root.children().len(), 2);
     assert_eq!(root.children()[0].name(), Some("cell0"));
     // Fresh IDs all through.
-    assert_eq!(root.id().as_str(), "component1");
-    assert_eq!(root.children()[0].id().as_str(), "rect1");
+    assert_eq!(root.id().to_string(), "component1");
+    assert_eq!(root.children()[0].id().to_string(), "rect1");
     assert_eq!(made.id_map.len(), 3);
 }
 

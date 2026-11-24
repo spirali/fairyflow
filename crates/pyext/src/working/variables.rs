@@ -172,7 +172,7 @@ impl ConsoleDocument {
         };
         let op = |var: ff2_core::Variable| Op::SetVariable {
             scene: scene_value.clone(),
-            owner: owner_id.clone(),
+            owner: owner_id,
             name: name.to_string(),
             var: Some(var),
         };
@@ -237,18 +237,17 @@ impl ConsoleDocument {
             .map_err(PyValueError::new_err)?;
         let (playhead_segment, playhead_ms) = self.at_for(&scene_value);
         let index = segment.unwrap_or(playhead_segment);
-        let seg = target
+        let seg = *target
             .segments()
             .get(index)
             .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
-            .id()
-            .clone();
+            .id();
         let at = ff2_core::timeline::round_to_frame(ms.unwrap_or(playhead_ms));
         let mut keys = match &var.value {
             ff2_core::VarValue::Keys(keys) => keys.clone(),
             // The value it has now is kept as the first key, so keying adds a change.
             ff2_core::VarValue::Const(old) => vec![Key {
-                seg: target.segments()[0].id().clone(),
+                seg: *target.segments()[0].id(),
                 at: 0,
                 v: old.clone(),
                 ease: Ease::Linear,
@@ -318,12 +317,11 @@ impl ConsoleDocument {
         let ff2_core::VarValue::Keys(keys) = &var.value else {
             return Err(PyValueError::new_err(format!("{name} has no keys")));
         };
-        let seg = target
+        let seg = *target
             .segments()
             .get(segment)
             .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
-            .id()
-            .clone();
+            .id();
         let at = ff2_core::timeline::round_to_frame(ms);
         let mut keys = keys.clone();
         let Some(index) = keys.iter().position(|k| k.seg == seg && k.at == at) else {

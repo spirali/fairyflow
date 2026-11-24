@@ -151,7 +151,7 @@ fn nested_elements() -> Vec<Element> {
             .with_children(vec![rect_element(12, 0, 0)]),
     );
     elements.push(Element::new(
-        ElementId::new("arrow", 1),
+        ElementId::new("path", 11),
         at(0, 0),
         arrow_kind((10_000, 5_000), 0, HeadStyle::Triangle),
     ));
@@ -220,7 +220,7 @@ fn any_element_id() -> impl Strategy<Value = ElementId> + Clone {
         (10u64..13).prop_map(|n| ElementId::new("rect", n)),
         (1u64..3).prop_map(|n| ElementId::new("group", n)),
         Just(ElementId::new("row", 1)),
-        Just(ElementId::new("arrow", 1)),
+        Just(ElementId::new("path", 11)),
         Just(ElementId::new("path", 1)),
         Just(ElementId::new("component", 1)),
         (30u64..32).prop_map(|n| ElementId::new("rect", n)),

@@ -16,7 +16,7 @@ fn invalid(message: impl Into<String>) -> OpError {
 fn clear_track(scene: &Scene, element: &Element, property: Property) -> Option<Op> {
     element.track(property).map(|_| Op::SetTrack {
         scene: scene.id().clone(),
-        id: element.id().clone(),
+        id: *element.id(),
         property,
         track: Vec::new(),
     })
@@ -25,7 +25,7 @@ fn clear_track(scene: &Scene, element: &Element, property: Property) -> Option<O
 fn set_expr(scene: &Scene, id: &ElementId, key: PropKey, expr: Option<Expr>) -> Op {
     Op::SetExpression {
         scene: scene.id().clone(),
-        element: id.clone(),
+        element: *id,
         key,
         expr,
     }
@@ -146,7 +146,7 @@ pub fn unbind_ops(
     }
     let mut ops = vec![set_expr(scene, element, key, None)];
     let sid = scene.id().clone();
-    let id = element.clone();
+    let id = *element;
     match key {
         PropKey::Pos => {
             let Value::Point(x, y) = &current.value else {
@@ -350,7 +350,7 @@ pub fn refresh_fallbacks<M: crate::eval::Measurer>(
         let Some(key) = PropKey::from_name(property) else {
             continue;
         };
-        if !seen.insert((id.clone(), key)) {
+        if !seen.insert((*id, key)) {
             continue;
         }
         let (Some(element), Some(previous)) = (new.element(id), old.element(id)) else {
@@ -714,7 +714,7 @@ fn scope_reaches(scene: &Scene, scope: Option<&ElementId>, owner: Option<&Elemen
         };
         scope = scene
             .locate(&id)
-            .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+            .and_then(|(parent, _)| parent.map(|p| *p.id()));
     }
 }
 
@@ -742,7 +742,7 @@ pub fn rename_ops(
 /// The ops that take a name away from an element, so it is reached by its ID again, and rewrite
 /// every expression that named it to `ids.<id>`.
 pub fn clear_name_ops(scene: &Scene, id: &ElementId) -> Result<Vec<Op>, OpError> {
-    rewrite_ops(scene, &RenameTarget::Element(id.clone()), None)
+    rewrite_ops(scene, &RenameTarget::Element(*id), None)
 }
 
 /// `new_name` is `None` only to clear an element's name.
@@ -790,7 +790,7 @@ fn rewrite_ops(
             {
                 ops.push(Op::SetVariable {
                     scene: scene_id.clone(),
-                    owner: Some(element.id().clone()),
+                    owner: Some(*element.id()),
                     name: name.clone(),
                     var: Some(crate::model::Variable {
                         ty: var.ty,
@@ -854,7 +854,7 @@ fn rewrite_ops(
                 if let Some(kind) = kind {
                     ops.push(Op::SetElementKind {
                         scene: scene_id.clone(),
-                        id: element.id().clone(),
+                        id: *element.id(),
                         kind,
                     });
                 }
@@ -899,7 +899,7 @@ fn rewrite_ops(
             0,
             Op::RenameElement {
                 scene: scene_id,
-                id: id.clone(),
+                id: *id,
                 name: new_name.map(str::to_string),
             },
         ),
@@ -913,7 +913,7 @@ fn rewrite_ops(
                 0,
                 Op::SetVariable {
                     scene: scene_id.clone(),
-                    owner: owner.clone(),
+                    owner: *owner,
                     name: name.clone(),
                     var: None,
                 },
@@ -922,7 +922,7 @@ fn rewrite_ops(
                 1,
                 Op::SetVariable {
                     scene: scene_id,
-                    owner: owner.clone(),
+                    owner: *owner,
                     name: replacement.clone(),
                     var: Some(existing.clone()),
                 },

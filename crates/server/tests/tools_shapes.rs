@@ -71,7 +71,7 @@ fn an_ellipse_fills_the_dragged_box_and_shift_makes_a_circle() {
     drag_with(&mut s, Tool::Ellipse, (400.0, 400.0), (250.0, 300.0), true);
     let e = first(&s);
     assert_eq!(size(e.kind()), (150.0, 150.0));
-    assert_eq!(rect_position(&s, e.id().as_str()), (250.0, 250.0));
+    assert_eq!(rect_position(&s, &e.id().to_string()), (250.0, 250.0));
 }
 
 /// The end of a line, a two-node path from its origin (feature 012).

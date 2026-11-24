@@ -32,7 +32,7 @@ impl Session {
                 let Some(Op::InsertElement { element, .. }) = gesture.ops.first() else {
                     return;
                 };
-                let id = element.id().clone();
+                let id = *element.id();
                 let text = format!("Arrow({}, {})", start.expression(), end.expression());
                 match self.commit(gesture.ops) {
                     Ok(()) => {
@@ -226,7 +226,11 @@ impl Session {
                     .scene(&self.current_scene)
                     .and_then(|s| s.locate(&id))
                     .map(|(_, index)| index);
-                let moved = if copying { "_c" } else { id.as_str() };
+                let moved = if copying {
+                    "_c".to_string()
+                } else {
+                    id.to_string()
+                };
                 let text = match drop {
                     Some(target) => {
                         if !copying && current == Some(target.index) {
@@ -251,7 +255,7 @@ impl Session {
                     }
                 };
                 if copying {
-                    let ids = [id.clone()];
+                    let ids = [id];
                     let with =
                         |drawings| format!("_c = {}\n{text}", echo::duplicate(&ids, drawings));
                     let count = crate::clipboard::drawing_count(self.current(), &ids);
@@ -279,7 +283,7 @@ impl Session {
             } if gesture.active => {
                 // Joins the row or column: the console's `add` carries its rules (R-11).
                 self.send(ServerMessage::EditHint { text: None });
-                let ids: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();
+                let ids: Vec<ElementId> = items.iter().map(|i| i.id).collect();
                 if gesture.snap {
                     // Ctrl: copies join the row or column (R-12).
                     let lines = |drawings| {
@@ -338,7 +342,7 @@ impl Session {
             Kind::Move { items, .. } if gesture.active && gesture.snap => {
                 // Ctrl: the copies are made where the pointer was released (R-12).
                 self.send(ServerMessage::EditHint { text: None });
-                let ids: Vec<ElementId> = items.iter().map(|i| i.id.clone()).collect();
+                let ids: Vec<ElementId> = items.iter().map(|i| i.id).collect();
                 let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
                 let (dx, dy) = (coord(x - gesture.start.0), coord(y - gesture.start.1));
                 let count = crate::clipboard::drawing_count(self.current(), &ids);
@@ -442,7 +446,7 @@ impl Session {
                 let Some(Op::InsertElement { element, .. }) = ops.first() else {
                     return;
                 };
-                let id = element.id().clone();
+                let id = *element.id();
                 // The ops and their echo are committed together: a draw is never dropped.
                 let text = crate::echo::render(&call);
                 match self.commit(ops) {

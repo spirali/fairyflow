@@ -132,7 +132,7 @@ impl Session {
         }
         // A double-click reaches into groups, rows and columns: the element under it is selected,
         // whatever it is. Text and code select themselves as the editor opens.
-        if self.selection != [id.clone()] && !self.is_text_or_code(&id) {
+        if self.selection != [id] && !self.is_text_or_code(&id) {
             self.select(&[id.to_string()]);
         }
         if self.is_image(&id) {
@@ -200,7 +200,7 @@ impl Session {
         };
         self.cancel_gesture();
         self.editor = Some(EditorSession {
-            element: id.clone(),
+            element: id,
             last_valid: original.clone(),
             original,
             invalid: false,
@@ -273,17 +273,17 @@ impl Session {
             }
             Some(pending) => Op::InsertElement {
                 scene: scene_id.clone(),
-                parent: pending.parent.clone(),
+                parent: pending.parent,
                 index: pending.index,
                 element: ff2_core::Element::new(
-                    session.element.clone(),
+                    session.element,
                     pending.placement.clone(),
                     kind.clone(),
                 ),
             },
             None => Op::SetElementKind {
                 scene: scene_id.clone(),
-                id: session.element.clone(),
+                id: session.element,
                 kind: kind.clone(),
             },
         };
@@ -430,7 +430,7 @@ impl Session {
                     scene: self.current_scene.clone(),
                     parent: pending.parent,
                     index: pending.index,
-                    element: ff2_core::Element::new(id.clone(), pending.placement, kind),
+                    element: ff2_core::Element::new(id, pending.placement, kind),
                 };
                 match self.commit(vec![op]) {
                     Ok(()) => {
@@ -475,7 +475,7 @@ impl Session {
             ));
             ops.push(Op::SetElementKind {
                 scene: self.current_scene.clone(),
-                id: session.element.clone(),
+                id: session.element,
                 kind: session.last_valid.clone(),
             });
         }
@@ -514,7 +514,7 @@ impl Session {
         let Some(stroke) = self.pen_stroke() else {
             return;
         };
-        let Some(arrow) = crate::path_ends::new_arrow(id.clone(), &start, &end, stroke) else {
+        let Some(arrow) = crate::path_ends::new_arrow(id, &start, &end, stroke) else {
             return;
         };
         // The end follows the tag: it is bound to the tag's left edge.

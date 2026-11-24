@@ -20,7 +20,7 @@ pub fn bindings(
     let mut elements: Vec<ElementId> = Vec::new();
     scene.walk(&mut |e| {
         if !e.exprs().is_empty() {
-            elements.push(e.id().clone());
+            elements.push(*e.id());
         }
     });
     for id in elements {

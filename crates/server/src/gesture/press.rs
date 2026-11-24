@@ -72,7 +72,7 @@ impl Session {
                         ElementKind::Code(_) => tool == Tool::Code,
                         _ => false,
                     };
-                    matches.then(|| id.clone())
+                    matches.then_some(*id)
                 });
                 match same {
                     Some(id) => self.open_editor(id),
@@ -227,7 +227,7 @@ impl Session {
             let stored = slide.mapped(frame.inverse());
             if let Some(body) = stored {
                 let kind = Kind::Bend {
-                    id: element.id().clone(),
+                    id: *element.id(),
                     original: Box::new(element.clone()),
                     body,
                     to_slide: frame,
@@ -259,7 +259,7 @@ impl Session {
         let [id] = self.selection.as_slice() else {
             return false;
         };
-        let id = id.clone();
+        let id = *id;
         let resolved = self.resolved();
         let Some(current) = resolved.get(&id) else {
             return false;
@@ -295,7 +295,7 @@ impl Session {
             return false;
         };
         let kind = Kind::DragEnd {
-            id: id.clone(),
+            id,
             side,
             original: Box::new(element.clone()),
             to_parent,
@@ -327,7 +327,7 @@ impl Session {
             }
             Some(id) => {
                 // A child picked from the tree can be pressed on directly.
-                let pressed = self.hit_at(x, y, true).unwrap_or_else(|| id.clone());
+                let pressed = self.hit_at(x, y, true).unwrap_or(id);
                 let inside_selection = {
                     let scene = self
                         .document
@@ -377,8 +377,8 @@ impl Session {
                 && let Some(current) = resolved.get(id)
             {
                 let kind = Kind::Child {
-                    id: id.clone(),
-                    group: parent.id().clone(),
+                    id: *id,
+                    group: *parent.id(),
                     bounds: current.bounds,
                     slide: current.slide_position(),
                     drop: None,

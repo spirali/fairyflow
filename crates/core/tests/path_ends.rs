@@ -32,7 +32,7 @@ fn arrow_kind(end: (f64, f64), end_head: Head) -> ElementKind {
 
 fn arrow(n: u64, start: (f64, f64), end: (f64, f64)) -> Element {
     Element::new(
-        ElementId::new("arrow", n),
+        ElementId::new("path", n + 10),
         Placement::at(c(start.0), c(start.1)),
         arrow_kind(end, Head::none()),
     )
@@ -90,7 +90,7 @@ fn the_chord_frame_maps_the_body_onto_the_ends() {
 #[test]
 fn a_triangle_head_ends_the_body_at_its_base() {
     let element = Element::new(
-        ElementId::new("arrow", 1),
+        ElementId::new("path", 11),
         Placement::at(c(0.0), c(0.0)),
         arrow_kind((300.0, 0.0), Head::triangle()),
     );
@@ -122,7 +122,7 @@ fn a_zero_length_arrow_draws_nothing() {
 #[test]
 fn heads_shrink_together_on_a_short_arrow() {
     let element = Element::new(
-        ElementId::new("arrow", 1),
+        ElementId::new("path", 11),
         Placement::at(c(0.0), c(0.0)),
         ElementKind::Path(Path::arrow(
             PathEnd::at(c(20.0), c(0.0)),
@@ -258,7 +258,7 @@ fn end_keys_move_the_end() {
     );
     let doc = document(vec![fixed]).unwrap();
     let scene = resolve_at(&doc, 500.0);
-    close(end_on_slide(&scene, "arrow1"), (200.0, 0.0));
+    close(end_on_slide(&scene, "path11"), (200.0, 0.0));
 }
 
 fn nodes(points: &[(f64, f64)]) -> ff2_core::Shape {
@@ -434,7 +434,7 @@ fn unpinning_bakes_the_mapping_so_nothing_moves() {
     let doc = document(vec![arrow(1, (100.0, 100.0), (500.0, 300.0))]).unwrap();
     let scene = &doc.scenes()[0];
     let before = resolve(&doc, 0);
-    let element = scene.element(&ElementId::new("arrow", 1)).unwrap();
+    let element = scene.element(&ElementId::new("path", 11)).unwrap();
     let ops = ff2_core::timeline::unpin(scene, element, &before).unwrap();
     let mut changed = doc.clone();
     changed
@@ -445,6 +445,6 @@ fn unpinning_bakes_the_mapping_so_nothing_moves() {
         panic!();
     };
     assert!(!path.is_pinned());
-    close(end_on_slide(&after, "arrow1"), (500.0, 300.0));
-    close(end_on_slide(&before, "arrow1"), (500.0, 300.0));
+    close(end_on_slide(&after, "path11"), (500.0, 300.0));
+    close(end_on_slide(&before, "path11"), (500.0, 300.0));
 }

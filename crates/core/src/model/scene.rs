@@ -451,7 +451,7 @@ impl Scene {
                 return;
             }
             problem = e.validate_own();
-            if problem.is_ok() && !seen.insert(e.id.as_str().to_string()) {
+            if problem.is_ok() && !seen.insert(e.id) {
                 problem = Err(OpError::NameCollision(e.id.to_string()));
             }
             if problem.is_ok() {

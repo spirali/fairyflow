@@ -28,8 +28,8 @@
       "fill": "#225588ff"
     },
     {
-      "id": "line1",
-      "name": "line1",
+      "id": "path21",
+      "name": "path21",
       "kind": "path",
       "x": 760,
       "y": 80,
@@ -148,7 +148,7 @@
       ]
     },
     {
-      "id": "stack1",
+      "id": "row1",
       "name": "stack1",
       "kind": "group",
       "x": 100,

@@ -49,7 +49,7 @@ fn previous_cue(scene: &Scene, index: usize) -> (usize, f64) {
 impl Timeline {
     pub fn at_start(scene: &Scene) -> Timeline {
         Timeline {
-            segment: scene.segments()[0].id().clone(),
+            segment: *scene.segments()[0].id(),
             index: 0,
             ms: 0.0,
             record: false,
@@ -78,7 +78,7 @@ impl Timeline {
     pub fn seek(&mut self, scene: &Scene, index: usize, ms: f64) {
         let index = index.min(scene.segments().len() - 1);
         self.index = index;
-        self.segment = scene.segments()[index].id().clone();
+        self.segment = *scene.segments()[index].id();
         self.ms = ms.clamp(0.0, f64::from(scene.durations()[index]));
     }
 

@@ -6,7 +6,7 @@ Every message has one form, naming the member and the argument:
     ValueError: Rect(): w must be greater than 0, got -5
 
 `member` is a constructor or `Kind.method()` for functions, and `id.property` for setters, in
-which case the argument name is left out: `arrow1.end: must be ...`.
+which case the argument name is left out: `path1.end: must be ...`.
 """
 
 from __future__ import annotations

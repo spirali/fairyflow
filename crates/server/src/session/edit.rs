@@ -187,7 +187,7 @@ impl Session {
             .map(|scene| match &name {
                 Some(name) => ff2_core::expr::edit::rename_ops(
                     scene,
-                    &ff2_core::expr::edit::RenameTarget::Element(id.clone()),
+                    &ff2_core::expr::edit::RenameTarget::Element(id),
                     name,
                 ),
                 None => ff2_core::expr::edit::clear_name_ops(scene, &id),

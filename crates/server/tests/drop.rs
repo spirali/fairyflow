@@ -178,19 +178,19 @@ fn finish_ok(s: &mut Session) {
 fn a_child_dragged_inside_reorders_and_outside_leaves() {
     let (_dir, mut s) = project();
     column(&mut s);
-    select(&mut s, &["item11"]);
+    select(&mut s, &["code11"]);
     // From the first child down past the third child's middle: index 2 among the others.
     drag_to(&mut s, (150.0, 120.0), (150.0, 255.0), false);
     assert_eq!(
         command(&mut s).as_deref(),
-        Some("column1.move_child(item11, 2)")
+        Some("column1.move_child(code11, 2)")
     );
     finish_ok(&mut s);
-    select(&mut s, &["item12"]);
+    select(&mut s, &["code12"]);
     drag_to(&mut s, (150.0, 180.0), (600.0, 500.0), false);
     assert_eq!(
         command(&mut s).as_deref(),
-        Some("column1.remove(item12)\nitem12.place(550, 480)")
+        Some("column1.remove(code12)\ncode12.place(550, 480)")
     );
 }
 
@@ -198,7 +198,7 @@ fn a_child_dragged_inside_reorders_and_outside_leaves() {
 fn a_child_dropped_back_in_its_place_runs_nothing() {
     let (_dir, mut s) = project();
     column(&mut s);
-    select(&mut s, &["item12"]);
+    select(&mut s, &["code12"]);
     drag_to(&mut s, (150.0, 180.0), (150.0, 185.0), false);
     assert_eq!(command(&mut s), None);
 }

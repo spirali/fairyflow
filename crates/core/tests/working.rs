@@ -125,9 +125,9 @@ fn read_only_refuses_every_edit() {
 fn ids_are_not_reused_after_a_removal() {
     let mut working = WorkingDocument::new(document(), IdAllocator::default());
     let first = working.next_element_id(&scene_id(), "rect").unwrap();
-    assert_eq!(first.as_str(), "rect4");
+    assert_eq!(first.to_string(), "rect4");
     let second = working.next_element_id(&scene_id(), "rect").unwrap();
-    assert_eq!(second.as_str(), "rect5");
+    assert_eq!(second.to_string(), "rect5");
 }
 
 #[test]

@@ -944,7 +944,7 @@ impl Session {
     pub(crate) fn track_rows(&self) -> Vec<TrackRow> {
         let scene = self.displayed_scene();
         let index = self.timeline.index().min(scene.segments().len() - 1);
-        let segment = scene.segments()[index].id().clone();
+        let segment = *scene.segments()[index].id();
         let mut rows = Vec::new();
         // The slide's own keyed variables, shown when nothing is selected.
         if self.selection.is_empty() {

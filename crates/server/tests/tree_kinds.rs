@@ -44,6 +44,6 @@ fn groups_show_as_rows_or_groups() {
     let mut found = Vec::new();
     kinds(&tree, &mut found);
     let kind_of = |id: &str| found.iter().find(|(i, _)| i == id).map(|(_, k)| k.as_str());
-    assert_eq!(kind_of("stack1"), Some("row"));
+    assert_eq!(kind_of("row1"), Some("row"));
     assert_eq!(kind_of("group1"), Some("group"));
 }

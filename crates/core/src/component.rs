@@ -214,8 +214,7 @@ pub fn assign_ids(
     ) {
         for element in elements {
             path.push(element.label().to_string());
-            out.entry(path.clone())
-                .or_insert_with(|| element.id().clone());
+            out.entry(path.clone()).or_insert_with(|| *element.id());
             collect(element.children(), path, out);
             path.pop();
         }
@@ -231,11 +230,11 @@ pub fn assign_ids(
         for element in elements {
             path.push(element.label().to_string());
             let id = match known.get(path.as_slice()) {
-                Some(id) => id.clone(),
+                Some(id) => *id,
                 None => alloc.peek(scene, element.kind().id_prefix()),
             };
             alloc.remember(scene.id(), &id);
-            renamed.insert(element.id.clone(), id.clone());
+            renamed.insert(element.id, id);
             element.id = id;
             assign(&mut element.children, path, known, alloc, scene, renamed);
             path.pop();
@@ -312,7 +311,7 @@ pub fn references_in(home: &Scene, component: &ElementId) -> Vec<Reference> {
                 if let Some(hit) = reach(home, scope, &chain, target) {
                     found.push(Reference {
                         scene: scene.clone(),
-                        owner: owner.map(|e| e.id().clone()),
+                        owner: owner.map(|e| *e.id()),
                         owner_name: owner
                             .map_or_else(|| "slide".to_string(), |e| e.label().to_string()),
                         site: site.clone(),
@@ -330,7 +329,7 @@ pub fn references_in(home: &Scene, component: &ElementId) -> Vec<Reference> {
     home.walk(&mut |e| {
         let scope = home
             .locate(e.id())
-            .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+            .and_then(|(parent, _)| parent.map(|p| *p.id()));
         for (key, expr) in e.exprs() {
             scan(scope.as_ref(), Some(e), key.name().to_string(), expr.text());
         }

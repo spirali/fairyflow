@@ -214,7 +214,7 @@ fn an_image_corner_keeps_the_proportions_unless_shift_is_held() {
         insert(
             s,
             Element::new(
-                ElementId::new("image", name),
+                ElementId::new("img", name),
                 Placement::at(px(x), px(10)),
                 ElementKind::Image(Image::new("a.png", Some(px(100)), Some(px(300)))),
             ),
@@ -226,12 +226,12 @@ fn an_image_corner_keeps_the_proportions_unless_shift_is_held() {
         ElementKind::Image(image) => (image.w().map(Coord::to_f64), image.h().map(Coord::to_f64)),
         _ => panic!(),
     };
-    select(&mut s, &["image1"]);
-    pull(&mut s, "image1", BR, (60.0, 0.0), false);
-    assert_eq!(size(&s, "image1"), (Some(160.0), Some(480.0)));
-    select(&mut s, &["image2"]);
-    pull(&mut s, "image2", BR, (60.0, 0.0), true);
-    assert_eq!(size(&s, "image2"), (Some(160.0), Some(300.0)));
+    select(&mut s, &["img1"]);
+    pull(&mut s, "img1", BR, (60.0, 0.0), false);
+    assert_eq!(size(&s, "img1"), (Some(160.0), Some(480.0)));
+    select(&mut s, &["img2"]);
+    pull(&mut s, "img2", BR, (60.0, 0.0), true);
+    assert_eq!(size(&s, "img2"), (Some(160.0), Some(300.0)));
 }
 
 #[test]
@@ -240,14 +240,14 @@ fn an_image_with_an_automatic_height_changes_only_its_width_on_a_corner() {
     insert(
         &mut s,
         Element::new(
-            ElementId::new("image", 1),
+            ElementId::new("img", 1),
             Placement::at(px(10), px(10)),
             ElementKind::Image(Image::new("a.png", Some(px(100)), None)),
         ),
     );
-    select(&mut s, &["image1"]);
-    pull(&mut s, "image1", BR, (40.0, 30.0), false);
-    let ElementKind::Image(image) = element(&s, "image1").kind().clone() else {
+    select(&mut s, &["img1"]);
+    pull(&mut s, "img1", BR, (40.0, 30.0), false);
+    let ElementKind::Image(image) = element(&s, "img1").kind().clone() else {
         panic!()
     };
     assert_eq!((image.w(), image.h()), (Some(px(140)), None));

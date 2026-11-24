@@ -24,7 +24,7 @@ fn changed_entries(ops: &[Op]) -> BTreeMap<SceneId, Vec<SiteOwner>> {
                 found
                     .entry(scene.clone())
                     .or_default()
-                    .push(SiteOwner::Prop(element.clone(), *key));
+                    .push(SiteOwner::Prop(*element, *key));
             }
             Op::SetVariable {
                 scene,
@@ -35,7 +35,7 @@ fn changed_entries(ops: &[Op]) -> BTreeMap<SceneId, Vec<SiteOwner>> {
                 found
                     .entry(scene.clone())
                     .or_default()
-                    .push(SiteOwner::Var(owner.clone(), name.clone()));
+                    .push(SiteOwner::Var(*owner, name.clone()));
             }
             Op::InsertElement { scene, element, .. } => {
                 element.walk(&mut |e| {
@@ -45,7 +45,7 @@ fn changed_entries(ops: &[Op]) -> BTreeMap<SceneId, Vec<SiteOwner>> {
                             found
                                 .entry(scene.clone())
                                 .or_default()
-                                .push(SiteOwner::Prop(id.clone(), *key));
+                                .push(SiteOwner::Prop(*id, *key));
                         }
                     }
                     for (name, var) in e.vars() {
@@ -53,7 +53,7 @@ fn changed_entries(ops: &[Op]) -> BTreeMap<SceneId, Vec<SiteOwner>> {
                             found
                                 .entry(scene.clone())
                                 .or_default()
-                                .push(SiteOwner::Var(Some(id.clone()), name.clone()));
+                                .push(SiteOwner::Var(Some(*id), name.clone()));
                         }
                     }
                 });

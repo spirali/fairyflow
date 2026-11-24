@@ -641,7 +641,7 @@ impl Session {
                                 parent: None,
                                 element,
                                 ..
-                            } => Some(element.id().clone()),
+                            } => Some(*element.id()),
                             _ => None,
                         })
                     {

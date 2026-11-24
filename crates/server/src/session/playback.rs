@@ -256,7 +256,7 @@ impl Session {
         let name = name.filter(|n| !n.is_empty());
         let op = Op::RenameCue {
             scene: self.current_scene.clone(),
-            id: self.current().segments()[index].id().clone(),
+            id: *self.current().segments()[index].id(),
             name: name.clone(),
         };
         match self.commit(vec![op]) {
@@ -286,7 +286,7 @@ impl Session {
             return self.refuse("set_lifetime", "unknown element");
         };
         let segment = |index: Option<u32>| {
-            index.and_then(|i| scene.segments().get(i as usize).map(|s| s.id().clone()))
+            index.and_then(|i| scene.segments().get(i as usize).map(|s| *s.id()))
         };
         let lifetime = Lifetime {
             from: segment(from),

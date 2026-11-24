@@ -253,7 +253,7 @@ fn painting_order_is_depth_first() {
         ),
         rect(2, at(0, 0), 1, 1),
     ]);
-    let order: Vec<&str> = out.elements.iter().map(|e| e.id.as_str()).collect();
+    let order: Vec<String> = out.elements.iter().map(|e| e.id.to_string()).collect();
     assert_eq!(order, ["group1", "rect1", "rect2"]);
     assert_eq!(out.get(&rect_id(1)).unwrap().outermost, group_id(1));
 }
@@ -342,7 +342,7 @@ fn an_ellipse_is_hit_inside_its_curve_only() {
 #[test]
 fn a_line_is_hit_within_six_pixels() {
     let out = resolve(vec![Element::new(
-        ElementId::new("line", 1),
+        ElementId::new("path", 21),
         at(0, 100),
         ElementKind::Path(Path::line((px(100), px(0)), stroke(2))),
     )]);
@@ -397,12 +397,12 @@ fn a_missing_image_is_reported() {
 #[test]
 fn a_line_going_backwards_has_positive_bounds() {
     let out = resolve(vec![Element::new(
-        ElementId::new("line", 1),
+        ElementId::new("path", 21),
         at(100, 100),
         ElementKind::Path(Path::line((px(-50), px(-20)), stroke(2))),
     )]);
     assert_close(
-        out.bounds_of(&ElementId::new("line", 1)).unwrap(),
+        out.bounds_of(&ElementId::new("path", 21)).unwrap(),
         (50.0, 80.0, 50.0, 20.0),
     );
 }

@@ -11,7 +11,7 @@ impl ConsoleDocument {
         let mut edits = Vec::new();
         for (name, value) in parse_object(changes)? {
             let property = property(&name)?;
-            edits.push((id_value.clone(), property, track_value(property, &value)?));
+            edits.push((id_value, property, track_value(property, &value)?));
         }
         self.edit_values(&scene_value, edits)
     }
@@ -80,12 +80,11 @@ impl ConsoleDocument {
         let scene_value = scene_id(scene)?;
         let target = self.scene(&scene_value)?;
         let (playhead_index, playhead_ms) = self.at_for(&scene_value);
-        let segment = target
+        let segment = *target
             .segments()
             .get(index.unwrap_or(playhead_index))
             .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
-            .id()
-            .clone();
+            .id();
         let at = ms.unwrap_or(playhead_ms);
         if !at.is_finite() || at < 0.0 || at > f64::from(u32::MAX) {
             return Err(PyValueError::new_err("that time is out of range"));
@@ -144,12 +143,11 @@ impl ConsoleDocument {
         let element = self.find(scene, id)?;
         let (playhead_index, _) = self.at_for(&scene_value);
         let position = index.unwrap_or(playhead_index);
-        let segment = target
+        let segment = *target
             .segments()
             .get(position)
             .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
-            .id()
-            .clone();
+            .id();
         let named = !names.is_empty();
         let properties: Vec<Property> = if named {
             names.iter().map(|n| property(n)).collect::<PyResult<_>>()?
@@ -198,10 +196,10 @@ impl ConsoleDocument {
                 }
             };
             picks.extend(chosen.into_iter().map(|at| KeyPick {
-                element: id_value.clone(),
+                element: id_value,
                 property,
                 variable: None,
-                segment: segment.clone(),
+                segment,
                 at,
             }));
         }
@@ -303,12 +301,11 @@ impl ConsoleDocument {
         let v = track_value(property, &value)?;
         let target = self.scene(&scene_value)?;
         let (playhead_index, playhead_ms) = self.at_for(&scene_value);
-        let segment = target
+        let segment = *target
             .segments()
             .get(index.unwrap_or(playhead_index))
             .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
-            .id()
-            .clone();
+            .id();
         let at = ms.unwrap_or(playhead_ms);
         if !at.is_finite() || at < 0.0 || at > f64::from(u32::MAX) {
             return Err(PyValueError::new_err("that time is out of range"));
@@ -568,7 +565,7 @@ impl ConsoleDocument {
         );
         self.apply(Op::SetPlacement {
             scene: scene_value.clone(),
-            id: id_value.clone(),
+            id: id_value,
             placement,
         })?;
         self.apply(Op::SetTransform {

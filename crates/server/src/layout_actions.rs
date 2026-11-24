@@ -39,7 +39,7 @@ fn pair(a: f64, b: f64) -> String {
 pub fn wrap_order(resolved: &ResolvedScene, ids: &[ElementId], row: bool) -> (Vec<ElementId>, f64) {
     let mut boxes: Vec<(ElementId, ff2_core::Bounds)> = ids
         .iter()
-        .filter_map(|id| resolved.bounds_of(id).map(|b| (id.clone(), b)))
+        .filter_map(|id| resolved.bounds_of(id).map(|b| (*id, b)))
         .collect();
     boxes.sort_by(|(_, a), (_, b)| {
         let key = |r: &ff2_core::Bounds| if row { (r.x, r.y) } else { (r.y, r.x) };

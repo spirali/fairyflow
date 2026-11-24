@@ -33,7 +33,7 @@ pub(crate) fn drawing_count(scene: &Scene, ids: &[ElementId]) -> u32 {
     for id in ids {
         if let Some(element) = scene.element(id) {
             element.walk(&mut |e| {
-                if seen.insert(e.id().clone()) && is_drawing(e) {
+                if seen.insert(*e.id()) && is_drawing(e) {
                     count += 1;
                 }
             });
@@ -207,7 +207,7 @@ pub(crate) fn drop_commands(
                 .iter()
                 .any(|other| other != e.id() && scene.is_within(e.id(), other))
         {
-            ordered.push(e.id().clone());
+            ordered.push(*e.id());
         }
     });
     if ordered.is_empty() {
@@ -225,10 +225,10 @@ pub(crate) fn drop_commands(
         }
     }
     let siblings: Vec<ElementId> = match parent {
-        None => scene.elements().iter().map(|e| e.id().clone()).collect(),
+        None => scene.elements().iter().map(|e| *e.id()).collect(),
         Some(parent) => scene
             .element(parent)
-            .map(|e| e.children().iter().map(|c| c.id().clone()).collect())
+            .map(|e| e.children().iter().map(|c| *c.id()).collect())
             .unwrap_or_default(),
     };
     // The index among the siblings that stay, which is where the moved ones go.
@@ -246,7 +246,7 @@ pub(crate) fn drop_commands(
         .collect();
     let mut wanted = staying;
     for (k, id) in ordered.iter().enumerate() {
-        wanted.insert(at + k, id.clone());
+        wanted.insert(at + k, *id);
     }
     let mut current = siblings.clone();
     let mut lines = Vec::new();
@@ -262,7 +262,7 @@ pub(crate) fn drop_commands(
                 .position(|c| c == previous)
                 .map_or(0, |p| p + 1),
         };
-        current.insert(slot, id.clone());
+        current.insert(slot, *id);
         if was_here && current == before {
             continue;
         }

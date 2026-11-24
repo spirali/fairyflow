@@ -111,7 +111,7 @@ fn unknown_key(scene: &Scene, pick: &KeyPick) -> OpError {
 fn by_track(picks: &[KeyPick]) -> Vec<(TrackId, Vec<&KeyPick>)> {
     let mut groups: Vec<(TrackId, Vec<&KeyPick>)> = Vec::new();
     for pick in picks {
-        let track = (pick.element.clone(), pick.property, pick.variable.clone());
+        let track = (pick.element, pick.property, pick.variable.clone());
         match groups.iter_mut().find(|(t, _)| *t == track) {
             Some((_, list)) => {
                 if !list.contains(&pick) {
@@ -145,7 +145,7 @@ fn finish(
                 track,
             },
             Some(name) => {
-                let owner = (id.as_str() != SLIDE_OWNER).then_some(id);
+                let owner = (id != ElementId::slide_owner()).then_some(id);
                 if track.is_empty() {
                     // Without keys a variable holds the value of its first key.
                     let ty = variable_of(scene, owner.as_ref(), &name).map(|v| v.ty);
@@ -196,7 +196,7 @@ fn keys_of(scene: &Scene, (id, property, variable): &TrackId) -> Option<Track> {
             .and_then(|e| e.track(*property))
             .map(<[Key]>::to_vec),
         Some(name) => {
-            let owner = (id.as_str() != SLIDE_OWNER).then_some(id);
+            let owner = (*id != ElementId::slide_owner()).then_some(id);
             match &variable_of(scene, owner, name)?.value {
                 crate::model::VarValue::Keys(keys) => Some(keys.clone()),
                 _ => None,
@@ -253,11 +253,8 @@ pub fn apply(
                 .element(&pick.element)
                 .ok_or_else(|| OpError::UnknownElement(pick.element.to_string()))?;
         }
-        let found = keys_of(
-            scene,
-            &(pick.element.clone(), pick.property, pick.variable.clone()),
-        )
-        .is_some_and(|t| t.iter().any(|k| k.seg == pick.segment && k.at == pick.at));
+        let found = keys_of(scene, &(pick.element, pick.property, pick.variable.clone()))
+            .is_some_and(|t| t.iter().any(|k| k.seg == pick.segment && k.at == pick.at));
         if !found {
             return Err(unknown_key(scene, pick));
         }
@@ -285,7 +282,7 @@ pub fn apply(
                             }
                         })
                         .collect();
-                    (track_id.0.clone(), track_id.1, track_id.2.clone(), old, new)
+                    (track_id.0, track_id.1, track_id.2.clone(), old, new)
                 })
                 .collect();
             Ok(finish(scene, changed, picks.to_vec()))
@@ -300,7 +297,7 @@ pub fn apply(
                         .filter(|k| !is_picked(k, list))
                         .cloned()
                         .collect();
-                    (track_id.0.clone(), track_id.1, track_id.2.clone(), old, new)
+                    (track_id.0, track_id.1, track_id.2.clone(), old, new)
                 })
                 .collect();
             Ok(finish(scene, changed, Vec::new()))
@@ -350,7 +347,7 @@ fn retime(
                 ..k
             })
             .collect();
-        moved.sort_by_key(|k| (k.seg.clone(), k.at));
+        moved.sort_by_key(|k| (k.seg, k.at));
         let merges = moved
             .windows(2)
             .any(|w| w[0].seg == w[1].seg && w[0].at == w[1].at);
@@ -362,21 +359,15 @@ fn retime(
         }
         for key in moved {
             moved_picks.push(KeyPick {
-                element: track_id.0.clone(),
+                element: track_id.0,
                 property: track_id.1,
                 variable: track_id.2.clone(),
-                segment: key.seg.clone(),
+                segment: key.seg,
                 at: key.at,
             });
             put_key(scene, &mut kept, key, false);
         }
-        changed.push((
-            track_id.0.clone(),
-            track_id.1,
-            track_id.2.clone(),
-            old,
-            kept,
-        ));
+        changed.push((track_id.0, track_id.1, track_id.2.clone(), old, kept));
     }
     Ok(finish(scene, changed, moved_picks))
 }
@@ -392,7 +383,7 @@ fn add_here_variable(
     ease: Ease,
     hold: bool,
 ) -> Result<KeyEditResult, OpError> {
-    let owner = (id.as_str() != SLIDE_OWNER).then_some(id);
+    let owner = (*id != ElementId::slide_owner()).then_some(id);
     let variable = variable_of(scene, owner, name)
         .ok_or_else(|| OpError::UnknownKey(format!("no variable called {name}")))?;
     let index = segment_index(scene, segment)?;
@@ -401,7 +392,7 @@ fn add_here_variable(
         crate::model::VarValue::Keys(keys) => keys.clone(),
         // A constant becomes keyed: its value is the first key.
         crate::model::VarValue::Const(value) => vec![Key {
-            seg: scene.segments()[0].id().clone(),
+            seg: *scene.segments()[0].id(),
             at: 0,
             v: value.clone(),
             ease: Ease::Linear,
@@ -428,7 +419,7 @@ fn add_here_variable(
         scene,
         &mut new,
         Key {
-            seg: segment.clone(),
+            seg: *segment,
             at,
             v: value,
             ease,
@@ -436,10 +427,10 @@ fn add_here_variable(
         hold,
     );
     let pick = KeyPick {
-        element: id.clone(),
+        element: *id,
         property: Property::X,
         variable: Some(name.to_string()),
-        segment: segment.clone(),
+        segment: *segment,
         at,
     };
     let op = if matches!(variable.value, crate::model::VarValue::Keys(_)) {
@@ -496,7 +487,7 @@ fn add_here(
         scene,
         &mut new,
         Key {
-            seg: segment.clone(),
+            seg: *segment,
             at,
             v: value,
             ease,
@@ -504,15 +495,15 @@ fn add_here(
         false,
     );
     let pick = KeyPick {
-        element: id.clone(),
+        element: *id,
         property,
         variable: None,
-        segment: segment.clone(),
+        segment: *segment,
         at,
     };
     Ok(finish(
         scene,
-        vec![(id.clone(), property, None, old, new)],
+        vec![(*id, property, None, old, new)],
         vec![pick],
     ))
 }
@@ -559,7 +550,7 @@ fn hold_here(
         scene,
         &mut new,
         Key {
-            seg: segment.clone(),
+            seg: *segment,
             at,
             v: previous.v.clone(),
             ease,
@@ -567,15 +558,15 @@ fn hold_here(
         true,
     );
     let pick = KeyPick {
-        element: id.clone(),
+        element: *id,
         property,
         variable: None,
-        segment: segment.clone(),
+        segment: *segment,
         at,
     };
     Ok(finish(
         scene,
-        vec![(id.clone(), property, None, old, new)],
+        vec![(*id, property, None, old, new)],
         vec![pick],
     ))
 }

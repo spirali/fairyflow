@@ -46,8 +46,8 @@ pub fn run(
         ),
     }];
     for (i, segment) in born.iter().enumerate() {
-        // Children are `item<N><i>`: column1's are item11, item12, ….
-        let child = ElementId::new("item", run_id.number() * 10 + i as u64 + 1);
+        // Children are `code<N><i>`: column1's are code11, code12, ….
+        let child = ElementId::new("code", run_id.number() * 10 + i as u64 + 1);
         let rect = Rect::new(
             (Coord::from_pixels(100), Coord::from_pixels(40)),
             Color::from_rgba8(200, 100, 100, 255),

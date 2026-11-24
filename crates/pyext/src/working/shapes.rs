@@ -90,7 +90,7 @@ impl ConsoleDocument {
         if let Some(name) = name {
             self.apply(Op::RenameElement {
                 scene,
-                id: id.clone(),
+                id,
                 name: Some(name),
             })?;
         }
@@ -184,7 +184,7 @@ impl ConsoleDocument {
             .working
             .next_element_id(&scene_value, "group")
             .map_err(py_error)?;
-        let ops = ff2_core::layout::group_ops(self.scene(&scene_value)?, &ids, group.clone(), name)
+        let ops = ff2_core::layout::group_ops(self.scene(&scene_value)?, &ids, group, name)
             .map_err(py_error)?;
         self.apply_all(ops)?;
         Ok(group.to_string())
@@ -274,7 +274,7 @@ impl ConsoleDocument {
             options.parent_origin = resolved
                 .get(parent)
                 .map_or((0.0, 0.0), |e| e.transform.apply(0.0, 0.0));
-            options.parent = Some(parent.clone());
+            options.parent = Some(*parent);
         }
         let working = &mut self.working;
         let mut next = |prefix: &str| working.next_element_id(&scene_value, prefix);
@@ -290,18 +290,18 @@ impl ConsoleDocument {
         let ids: Vec<String> = made.roots.iter().map(|r| r.id().to_string()).collect();
         for (offset, element) in made.roots.into_iter().enumerate() {
             if after_source {
-                let source = clip.roots[offset].element.id().clone();
+                let source = *clip.roots[offset].element.id();
                 let (source_parent, source_index) = self
                     .scene(&scene_value)?
                     .locate(&source)
-                    .map(|(p, i)| (p.map(|p| p.id().clone()), i))
+                    .map(|(p, i)| (p.map(|p| *p.id()), i))
                     .ok_or_else(|| {
                         PyLookupError::new_err(format!("no element with ID {source}"))
                     })?;
                 self.insert_at(&scene_value, source_parent, Some(source_index + 1), element)?;
             } else {
                 let at = index.map(|i| i + offset);
-                self.insert_at(&scene_value, parent.clone(), at, element)?;
+                self.insert_at(&scene_value, parent, at, element)?;
             }
         }
         Ok((ids, made.report.to_string()))

@@ -115,7 +115,7 @@ impl Session {
         let edit = KeyEdit::AddHereVariable {
             element,
             name: name.to_string(),
-            segment: segment.clone(),
+            segment,
             at: ff2_core::timeline::round_to_frame(ms),
             ease: self.document.settings().defaults.transition_ease,
             hold,
@@ -138,7 +138,7 @@ impl Session {
         let edit = KeyEdit::AddHere {
             element,
             property,
-            segment: segment.clone(),
+            segment,
             at,
             ease: self.document.settings().defaults.transition_ease,
         };
@@ -210,7 +210,7 @@ impl Session {
             return self.refuse("track_clear", "unknown element or property");
         };
         let scene = self.current();
-        let segment = scene.segments()[self.timeline.index()].id().clone();
+        let segment = *scene.segments()[self.timeline.index()].id();
         let picks: Vec<KeyPick> = scene
             .element(&id)
             .and_then(|e| e.track(property))
@@ -218,10 +218,10 @@ impl Session {
             .iter()
             .filter(|k| k.seg == segment)
             .map(|k| KeyPick {
-                element: id.clone(),
+                element: id,
                 property,
                 variable: None,
-                segment: segment.clone(),
+                segment,
                 at: k.at,
             })
             .collect();

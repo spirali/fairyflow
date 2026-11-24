@@ -324,7 +324,7 @@ impl Session {
                 resolved: None,
             };
             let edits = vec![(
-                original.id().clone(),
+                *original.id(),
                 Property::Shape,
                 Value::Shape(Arc::new(shape.clone())),
             )];
@@ -342,7 +342,7 @@ impl Session {
         };
         Some(vec![Op::SetElementKind {
             scene: self.current_scene.clone(),
-            id: original.id().clone(),
+            id: *original.id(),
             kind,
         }])
     }
@@ -377,7 +377,7 @@ impl Session {
                 .is_some_and(|e| matches!(e.kind(), ElementKind::Path(_)))
         });
         if let Some(id) = &id {
-            self.selection = vec![id.clone()];
+            self.selection = vec![*id];
         }
         self.shape_editing.node_edit = id.map(|id| NodeEditing {
             id,
@@ -399,7 +399,7 @@ impl Session {
         if editing.selected.is_empty() {
             return;
         }
-        let id = editing.id.clone();
+        let id = editing.id;
         let result = match command {
             "delete" => self.delete_nodes(&editing),
             "toggle_smooth" => self.toggle_nodes(&editing),
@@ -569,7 +569,7 @@ impl Session {
         let fill = Some(defaults.fill.clone());
         let Some(element) = self
             .pen_stroke()
-            .and_then(|stroke| pen_element(id.clone(), &pen.nodes, close, fill, stroke))
+            .and_then(|stroke| pen_element(id, &pen.nodes, close, fill, stroke))
         else {
             return;
         };

@@ -26,7 +26,7 @@ fn element_bounds(id: &ElementId, b: Bounds) -> ElementBounds {
 /// holding the first selected element.
 pub fn focused_run(scene: &Scene, selection: &[ElementId]) -> Option<ElementId> {
     let first = selection.first()?;
-    let mut current = Some(first.clone());
+    let mut current = Some(*first);
     while let Some(id) = current {
         let element = scene.element(&id)?;
         if let ElementKind::Group(group) = element.kind()
@@ -36,7 +36,7 @@ pub fn focused_run(scene: &Scene, selection: &[ElementId]) -> Option<ElementId> 
         }
         current = scene
             .locate(&id)
-            .and_then(|(parent, _)| parent.map(|p| p.id().clone()));
+            .and_then(|(parent, _)| parent.map(|p| *p.id()));
     }
     None
 }
@@ -79,7 +79,7 @@ pub fn layout_overlay(
                 label: format!("reserved · born seg {}", first + 1),
             });
         }
-        laid_out.push((child.id().clone(), bounds));
+        laid_out.push((*child.id(), bounds));
     }
     let gaps = laid_out
         .windows(2)
@@ -207,11 +207,11 @@ pub(crate) fn sibling_target(
         if leaf == parent.id() || !scene.is_within(leaf, parent.id()) {
             continue;
         }
-        let mut current = leaf.clone();
+        let mut current = *leaf;
         loop {
             match scene.locate(&current) {
                 Some((Some(p), _)) if p.id() == parent.id() => return Some(current),
-                Some((Some(p), _)) => current = p.id().clone(),
+                Some((Some(p), _)) => current = *p.id(),
                 _ => break,
             }
         }
@@ -243,7 +243,7 @@ pub fn hit_with_placeholders<M: ff2_core::Measurer + ?Sized>(
         // A click reaches the top-level ancestor.
         let mut top = id;
         while let Some((Some(parent), _)) = scene.locate(&top) {
-            top = parent.id().clone();
+            top = *parent.id();
         }
         return Some(top);
     }

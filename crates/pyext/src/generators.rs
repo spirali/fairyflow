@@ -61,6 +61,10 @@ pub struct PyGenerators {
     /// Bumped by the registry whenever a generator is added, replaced or removed.
     changes: Arc<AtomicU64>,
     memo: Arc<Mutex<Memo>>,
+    /// The registered names, copied on every change. The session reads them for each state it
+    /// publishes, so that must not wait for the interpreter lock: an abandoned command can
+    /// hold it for as long as it runs.
+    names: Arc<Mutex<Vec<String>>>,
 }
 
 impl PyGenerators {
@@ -68,18 +72,28 @@ impl PyGenerators {
     pub fn connect(&self, registry: Bound<'_, PyAny>, runtime: Bound<'_, PyAny>) -> PyResult<()> {
         let changes = Arc::clone(&self.changes);
         let memo = Arc::clone(&self.memo);
+        let names = Arc::clone(&self.names);
+        let source = registry.clone().unbind();
         let notify =
             pyo3::types::PyCFunction::new_closure(registry.py(), None, None, move |args, _| {
                 if let Ok(name) = args.get_item(0).and_then(|n| n.extract::<String>()) {
                     memo.lock().unwrap().clear(&name);
                 }
+                let current = registered_names(source.bind(args.py()))?;
+                *names.lock().unwrap() = current;
                 changes.fetch_add(1, Ordering::SeqCst);
+                PyResult::Ok(())
             })?;
         registry.setattr("on_change", notify)?;
+        *self.names.lock().unwrap() = registered_names(&registry)?;
         let _ = self.registry.set(registry.unbind());
         let _ = self.runtime.set(runtime.unbind());
         Ok(())
     }
+}
+
+fn registered_names(registry: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    registry.call_method0("names")?.extract()
 }
 
 fn error(name: &str, message: impl Into<String>) -> GenerateError {
@@ -367,19 +381,7 @@ impl Generators for PyGenerators {
     }
 
     fn names(&self) -> Vec<String> {
-        Python::attach(|py| {
-            self.registry
-                .get()
-                .and_then(|registry| {
-                    registry
-                        .bind(py)
-                        .call_method0("names")
-                        .ok()?
-                        .extract::<Vec<String>>()
-                        .ok()
-                })
-                .unwrap_or_default()
-        })
+        self.names.lock().unwrap().clone()
     }
 
     fn generation(&self, name: &str) -> u64 {

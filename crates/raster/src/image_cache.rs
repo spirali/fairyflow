@@ -1,8 +1,168 @@
 use crate::resources::RenderContext;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use tracing::debug;
+
+/// What an SVG linked to while the recorder was on: each href, as written, with the bytes read,
+/// and the hrefs that could not be read.
+#[derive(Debug, Clone, Default)]
+pub struct RecordedLinks {
+    pub found: BTreeMap<String, Arc<Vec<u8>>>,
+    pub missing: BTreeSet<String>,
+}
+
+/// The files SVG images link to, by the SVG's file (feature 014, R-05a).
+#[derive(Default)]
+pub(crate) struct SvgLinks {
+    /// Where a link table is set, links are served from it and never from disk.
+    tables: HashMap<String, BTreeMap<String, Arc<Vec<u8>>>>,
+    recorded: HashMap<String, RecordedLinks>,
+}
+
+impl SvgLinks {
+    pub fn set_table(&mut self, file: &Path, links: BTreeMap<String, Vec<u8>>) {
+        let table = links.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
+        self.tables.insert(file_key(file), table);
+    }
+
+    pub fn recorded(&self, file: &Path) -> RecordedLinks {
+        self.recorded
+            .get(&file_key(file))
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+/// How deep SVG files may link other SVG files, which also ends a file that links itself.
+const MAX_SVG_DEPTH: u8 = 8;
+
+/// The bytes behind `href` in the SVG `svg`, and the folder links in them are relative to.
+fn read_link(
+    ctx: &RenderContext,
+    svg: &str,
+    folder: &Path,
+    href: &str,
+) -> Option<(Arc<Vec<u8>>, PathBuf)> {
+    let from_table = ctx
+        .svg_links
+        .lock()
+        .unwrap()
+        .tables
+        .get(svg)
+        .map(|table| table.get(href).cloned());
+    if let Some(entry) = from_table {
+        return entry.map(|data| (data, folder.to_path_buf()));
+    }
+    let file = folder.join(href);
+    let data = std::fs::read(&file).ok().map(Arc::new);
+    if ctx.recording() {
+        let mut links = ctx.svg_links.lock().unwrap();
+        let record = links.recorded.entry(svg.to_string()).or_default();
+        match &data {
+            Some(data) => {
+                record.found.insert(href.to_string(), data.clone());
+            }
+            None => {
+                record.missing.insert(href.to_string());
+            }
+        }
+    }
+    let folder = file.parent().unwrap_or(Path::new("")).to_path_buf();
+    data.map(|data| (data, folder))
+}
+
+/// Parsing options for the SVG whose file is `svg`: fonts from the context, and relative links
+/// resolved against `folder`, the folder of the file being parsed.
+fn svg_options<'a>(
+    ctx: &'a RenderContext,
+    svg: &'a str,
+    folder: PathBuf,
+    depth: u8,
+) -> usvg::Options<'a> {
+    let resolve = move |href: &str, _: &usvg::Options| {
+        let (data, folder) = read_link(ctx, svg, &folder, href)?;
+        let magic = data.as_slice();
+        if magic.starts_with(b"\x89PNG") {
+            Some(usvg::ImageKind::PNG(data))
+        } else if magic.starts_with(b"\xff\xd8\xff") {
+            Some(usvg::ImageKind::JPEG(data))
+        } else if magic.starts_with(b"GIF8") {
+            Some(usvg::ImageKind::GIF(data))
+        } else if magic.starts_with(b"RIFF") && magic.get(8..12) == Some(b"WEBP") {
+            Some(usvg::ImageKind::WEBP(data))
+        } else if depth < MAX_SVG_DEPTH {
+            let options = svg_options(ctx, svg, folder, depth + 1);
+            usvg::Tree::from_data(&data, &options)
+                .ok()
+                .map(usvg::ImageKind::SVG)
+        } else {
+            None
+        }
+    };
+    usvg::Options {
+        fontdb: ctx.fontdb(),
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+            resolve_string: Box::new(resolve),
+        },
+        ..Default::default()
+    }
+}
+
+/// Reports the faces of all the text in a parsed SVG to the font recorder.
+fn record_svg_fonts(ctx: &RenderContext, tree: &usvg::Tree) {
+    let mut faces = BTreeSet::new();
+    collect_faces(tree.root(), &mut faces);
+    let database = tree.fontdb();
+    for id in faces {
+        let Some(family) = database
+            .face(id)
+            .and_then(|face| face.families.first())
+            .map(|(name, _)| name.clone())
+        else {
+            continue;
+        };
+        let generic: Vec<&str> = [
+            ("serif", fontdb::Family::Serif),
+            ("sans-serif", fontdb::Family::SansSerif),
+            ("monospace", fontdb::Family::Monospace),
+            ("cursive", fontdb::Family::Cursive),
+            ("fantasy", fontdb::Family::Fantasy),
+        ]
+        .into_iter()
+        .filter(|(_, generic)| database.family_name(generic) == family)
+        .map(|(name, _)| name)
+        .collect();
+        database.with_face_data(id, |data, index| {
+            ctx.fonts
+                .lock()
+                .unwrap()
+                .record_svg_face(data, index, &family, &generic);
+        });
+    }
+}
+
+fn collect_faces(group: &usvg::Group, faces: &mut BTreeSet<fontdb::ID>) {
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(group) => collect_faces(group, faces),
+            usvg::Node::Text(text) => faces.extend(
+                text.layouted()
+                    .iter()
+                    .flat_map(|span| &span.positioned_glyphs)
+                    .map(|glyph| glyph.font),
+            ),
+            usvg::Node::Image(image) => {
+                if let usvg::ImageKind::SVG(tree) = image.kind() {
+                    collect_faces(tree.root(), faces);
+                }
+            }
+            usvg::Node::Path(_) => {}
+        }
+        node.subroots(|group| collect_faces(group, faces));
+    }
+}
 
 /// Backend-independent decoded raster image (premultiplied RGBA8888).
 pub struct RawPixmap {
@@ -254,9 +414,20 @@ fn decode_image(ctx: &RenderContext, full: &Path, data: Vec<u8>) -> Result<Cache
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_lowercase();
+    decode_as(ctx, full, &ext, data)
+}
+
+/// Decodes `data` in the format of the file extension `format`, as the image at `full`. The
+/// player uses it for images that come from a package rather than a file.
+pub fn decode_as(
+    ctx: &RenderContext,
+    full: &Path,
+    format: &str,
+    data: Vec<u8>,
+) -> Result<CachedImage, String> {
     const UNDECODABLE: &str = "the file could not be decoded";
-    match ext.as_str() {
-        "svg" | "svgz" => decode_svg(ctx, data).ok_or(UNDECODABLE.to_string()),
+    match format {
+        "svg" | "svgz" => decode_svg(ctx, full, data).ok_or(UNDECODABLE.to_string()),
         "png" | "jpg" | "jpeg" => decode_raster(&data).ok_or(UNDECODABLE.to_string()),
         "ora" => decode_ora(data).ok_or(UNDECODABLE.to_string()),
         "kra" => {
@@ -280,12 +451,19 @@ pub fn load_image(ctx: &RenderContext, path: &str) -> Option<Arc<CachedImage>> {
     load_image_checked(ctx, path).ok()
 }
 
-fn decode_svg(ctx: &RenderContext, data: Vec<u8>) -> Option<CachedImage> {
-    let opt = usvg::Options {
-        fontdb: ctx.fontdb(),
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(&data, &opt).ok()?;
+/// Parses the SVG of the file `full`.
+fn parse_svg(ctx: &RenderContext, full: &Path, data: &[u8]) -> Option<usvg::Tree> {
+    let key = file_key(full);
+    let folder = full.parent().unwrap_or(Path::new("")).to_path_buf();
+    let tree = usvg::Tree::from_data(data, &svg_options(ctx, &key, folder, 0)).ok()?;
+    if ctx.recording() {
+        record_svg_fonts(ctx, &tree);
+    }
+    Some(tree)
+}
+
+fn decode_svg(ctx: &RenderContext, full: &Path, data: Vec<u8>) -> Option<CachedImage> {
+    let tree = parse_svg(ctx, full, &data)?;
     let svg_size = tree.size();
     let image_layers = Arc::new(svg_layer_labels(&data));
     Some(CachedImage::new(
@@ -506,11 +684,7 @@ pub fn load_svg_layer(
 
     let modified = svg_show_only_layer(&raw_data, layer_label);
 
-    let opt = usvg::Options {
-        fontdb: ctx.fontdb(),
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(&modified, &opt).ok()?;
+    let tree = parse_svg(ctx, &ctx.resolve_path(path), &modified)?;
     let svg_size = tree.size();
     let cached = CachedImage::new(
         CachedImageKind::Svg {

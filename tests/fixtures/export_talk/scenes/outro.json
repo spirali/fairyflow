@@ -1,0 +1,49 @@
+{
+  "schema_version": 8,
+  "id": "outro",
+  "elements": [
+    {
+      "id": "img1",
+      "name": "logo",
+      "kind": "image",
+      "x": 160,
+      "y": 160,
+      "path": "../export_talk_shared/logo.svg",
+      "w": 600
+    },
+    {
+      "id": "img2",
+      "name": "drawing",
+      "kind": "image",
+      "x": 900,
+      "y": 160,
+      "path": "assets/drawing1.kra",
+      "w": 600
+    },
+    {
+      "id": "img3",
+      "name": "again",
+      "kind": "image",
+      "x": 160,
+      "y": 700,
+      "path": "../export_talk_shared/logo.svg",
+      "w": 300,
+      "tracks": {
+        "x": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 160,
+            "ease": "linear"
+          },
+          {
+            "seg": "s1",
+            "at": 1000,
+            "v": 1200,
+            "ease": "linear"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+---
+source: crates/package/tests/roundtrip.rs
+expression: "text_of(&input().write(), \"package.json\")"
+---
+{
+  "fallbacks": [
+    {
+      "families": [
+        "Some Sans"
+      ],
+      "locale": null,
+      "script": "Latn"
+    }
+  ],
+  "fonts": [
+    {
+      "family": "Some Sans",
+      "file": "fonts/ee2e88308610019d.ttf",
+      "index": 0
+    }
+  ],
+  "format_version": 1,
+  "generator": "ff2 0.1.0",
+  "generic_families": {
+    "sans-serif": "Some Sans"
+  },
+  "images": {
+    "../shared/logo.svg": {
+      "file": "images/d4dc56669143034f.svg",
+      "format": "svg",
+      "links": {
+        "photo.jpg": "images/1b48e21282963dfb.jpeg"
+      }
+    },
+    "assets/drawing.kra": {
+      "file": "images/a8626d27cb132ba0.png",
+      "format": "png"
+    }
+  },
+  "resolution": [
+    1920,
+    1080
+  ],
+  "scenes": [
+    {
+      "file": "scenes/000.json",
+      "id": "intro",
+      "name": "intro",
+      "stops": 2
+    },
+    {
+      "baked": "baked/results.json",
+      "file": "scenes/001.json",
+      "id": "results",
+      "name": "results",
+      "stops": 2
+    }
+  ],
+  "schema_version": 8,
+  "settings": {
+    "background": "accent",
+    "colors": [
+      [
+        "accent",
+        "#e9c46aff"
+      ]
+    ],
+    "constants": [
+      [
+        "spacing",
+        24
+      ],
+      [
+        "brand",
+        "#968ae0ff"
+      ],
+      [
+        "on",
+        true
+      ],
+      [
+        "who",
+        "me"
+      ],
+      [
+        "mid",
+        [
+          960,
+          540
+        ]
+      ]
+    ]
+  }
+}

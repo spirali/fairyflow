@@ -24,7 +24,12 @@ CLASSES = {
     "NodeList": api.NodeList,
 }
 DUNDERS = {"__getitem__", "__add__", "__len__", "__iter__"}
-TOP_LEVEL = {"Node()", "cue()", "paste()", "undo()", "redo()", "reload_prologue()", "expr()", "rel()"}
+TOP_LEVEL = {
+    "Node()", "cue()", "paste()", "undo()", "redo()", "reload_prologue()", "expr()", "rel()",
+    "export_package()", "export_pdf()",
+}
+# Their errors name the command as the export's contract writes it, without parentheses.
+EXPORTS = {"export_package()", "export_pdf()"}
 
 
 def public_members() -> set[str]:
@@ -53,6 +58,8 @@ def mention(member: str) -> str:
     """The text a member's error must contain: `name(` for functions, `name:` for setters (the
     core's refusals say `weight: …`, the console's own `words.weight: …`)."""
     name = member.split(".")[-1]
+    if member in EXPORTS:
+        return name.removesuffix("()") + ":"
     if name.endswith("="):
         return name[:-1] + ":"
     if name in ("__getitem__()", "__add__()"):

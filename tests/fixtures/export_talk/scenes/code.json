@@ -1,0 +1,73 @@
+{
+  "schema_version": 8,
+  "id": "code",
+  "segments": [
+    {
+      "id": "s1",
+      "cue": "c1"
+    },
+    {
+      "id": "s2"
+    }
+  ],
+  "elements": [
+    {
+      "id": "rect1",
+      "name": "marker",
+      "kind": "rect",
+      "x": 120,
+      "y": 160,
+      "w": 12,
+      "h": 200,
+      "fill": "#968ae0ff",
+      "corner_radius": 0,
+      "tracks": {
+        "y": [
+          {
+            "seg": "s2",
+            "at": 0,
+            "v": 160,
+            "ease": "linear"
+          },
+          {
+            "seg": "s2",
+            "at": 400,
+            "v": 400,
+            "ease": "linear"
+          }
+        ]
+      }
+    },
+    {
+      "id": "code1",
+      "name": "listing",
+      "kind": "code",
+      "x": 160,
+      "y": 160,
+      "source": "# Příliš žluťoučký kůň\ndef area(w, h):\n    return w * h  # ⟿\n",
+      "language": "python",
+      "theme": "base16-ocean.dark",
+      "font": "monospace",
+      "size": 48,
+      "weight": 400,
+      "italic": false,
+      "color": "#c0c5ceff",
+      "tracks": {
+        "opacity": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 0,
+            "ease": "linear"
+          },
+          {
+            "seg": "s1",
+            "at": 500,
+            "v": 1,
+            "ease": "linear"
+          }
+        ]
+      }
+    }
+  ]
+}

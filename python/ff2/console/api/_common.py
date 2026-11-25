@@ -175,6 +175,8 @@ class Context:
         self.request: str | None = None
         self.open_scene: str | None = None
         self.selection: list[tuple[str, str]] | None = None
+        # Set for a command that is only tried out, which must not act outside the document.
+        self.dry_run = False
 
     def begin(self, doc) -> None:
         self.doc = doc

@@ -52,7 +52,8 @@ the first.
 FairyFlow remains the better tool when an animation is computed rather than composed: algorithm
 visualizations, data-driven charts, anything you want to regenerate from parameters.
 
+A talk is [exported](guides/export.md) to a package for ff2's own player, with a twin view, or to
+a PDF.
+
 !!! todo "Not here yet"
-    Export to a player package, PDF and video, and the player itself with twin view, come with
-    [Present](guides/present.md) and [Export](guides/export.md). Tables, gradients, and FairyFlow's
-    camera have no equivalent yet.
+    Video export, tables, gradients, and FairyFlow's camera have no equivalent yet.

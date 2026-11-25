@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 ff2-core = { workspace = true }
+ff2-export = { workspace = true }
+ff2-player = { workspace = true }
 ff2-raster = { path = "../raster" }
 anyhow = { workspace = true }
 axum = { workspace = true }

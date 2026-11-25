@@ -87,6 +87,22 @@ Presenting starts from the Present button, which has no shortcut.
 | F, F5, F11 | Full screen on and off |
 | Esc | Leave full screen; outside it, close the window |
 
+## Player
+
+The player of an exported package ([Export and play](guides/export.md)). The keys work in either
+window of twin view.
+
+| Key | Action |
+|---|---|
+| Right, Page Down, Space, Enter | Next |
+| Left, Page Up | Back; again within a second, jump to the segment start |
+| Home / End | The talk's first and last stop |
+| Ctrl+Home / Ctrl+End | The current scene's start and end |
+| Shift+Page Down / Shift+Page Up | The next or previous scene's start |
+| F5, F11 | Full screen on and off, for the focused window |
+| Esc | Leave full screen (it never quits) |
+| Q or Ctrl+Q, twice within 2 s | Quit |
+
 !!! todo "Command palette"
     The command palette (Ctrl+K) lists the tools and layout actions so far; more commands will
     join it.

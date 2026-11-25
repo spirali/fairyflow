@@ -488,6 +488,8 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Project.background=": [("project.background = {bad}", None, COLOR + ["None"])],
     "Project.editors=": [("project.editors = {bad}", None, ["42", '{"kra": 42}', '{"kra": [42]}'])],
     "cue()": [("cue({bad})", "name", ["42", '"has space"'])],
+    "export_package()": [("export_package({bad})", "path", ["3", "True", "[1]", 'b"talk"'])],
+    "export_pdf()": [("export_pdf({bad})", "path", ["3", "True", "[1]", 'b"talk"'])],
 }
 
 # Members that take no arguments, or only read. `SceneRef.Col()` is an alias of `Column()`,

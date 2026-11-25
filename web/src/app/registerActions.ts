@@ -2,7 +2,17 @@ import { useEditor } from "../connection/store";
 import { register } from "./actions";
 import { registerLayoutActions } from "./layoutActions";
 import { openProjectFile } from "./ProjectFileEditor";
-import { FileCodeIcon, GearSixIcon, LinkBreakIcon, PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import {
+  FileCodeIcon,
+  FilePdfIcon,
+  GearSixIcon,
+  LinkBreakIcon,
+  PackageIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+} from "@phosphor-icons/react";
+import { send } from "../connection/client";
 import { panelEdit } from "../properties/usePanelEdit";
 import { TOOLS } from "./ToolBar";
 import { registerKeyActions } from "../timeline/keyActions";
@@ -38,6 +48,20 @@ export function registerActions(): void {
     enabled: () => true,
     run: () => openProjectFile("prologue"),
   });
+  // Feature 014: the exports run in the console, so the command is echoed as typed.
+  for (const [name, label, icon] of [
+    ["export_package", "Export package", PackageIcon],
+    ["export_pdf", "Export PDF", FilePdfIcon],
+  ] as const) {
+    register({
+      id: name,
+      consoleName: name,
+      label,
+      icon,
+      enabled: () => true,
+      run: () => send({ type: "console_run", text: `${name}()` }),
+    });
+  }
   // Feature 017: replaces every expression of the selected element by the value it gives now.
   register({
     id: "unbind",

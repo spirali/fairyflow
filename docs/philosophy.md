@@ -49,7 +49,7 @@ often stays faster in the console anyway.
 
 ## What you see is what plays
 
-The canvas, the thumbnails, the pictures in this documentation and, later, the player and every
+The canvas, the thumbnails, the pictures in this documentation, the player and every
 export use one evaluator and one renderer. There is no second drawing path that could disagree
 with the editor.
 
@@ -84,6 +84,5 @@ FairyFlow is still the better choice when an animation is *computed*: algorithm 
 data-driven charts, or anything you want to regenerate from parameters. ff2 is for talks you
 compose by hand, with the console as a power tool.
 
-!!! todo "Player and export"
-    Presenting from a standalone player and exporting to a package or PDF come after the MVP.
-    See [Present](guides/present.md) and [Export](guides/export.md).
+A finished talk is [exported](guides/export.md) to a package that a standalone player plays, with
+no Python, or to a PDF.

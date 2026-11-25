@@ -1,0 +1,87 @@
+{
+  "schema_version": 8,
+  "id": "intro",
+  "segments": [
+    {
+      "id": "s1",
+      "cue": "c1"
+    },
+    {
+      "id": "s2",
+      "cue": "c2"
+    },
+    {
+      "id": "s3"
+    }
+  ],
+  "elements": [
+    {
+      "id": "text1",
+      "name": "title",
+      "kind": "text",
+      "x": 160,
+      "y": 140,
+      "markup": "Export and play",
+      "font": "DejaVu Sans",
+      "size": 96,
+      "weight": 700,
+      "italic": false,
+      "color": "#ffffffff",
+      "tracks": {
+        "x": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 160,
+            "ease": "linear"
+          },
+          {
+            "seg": "s1",
+            "at": 800,
+            "v": 220,
+            "ease": "linear"
+          },
+          {
+            "seg": "s3",
+            "at": 500,
+            "v": 400,
+            "ease": "linear"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rect1",
+      "name": "bar",
+      "kind": "rect",
+      "x": 96,
+      "y": 400,
+      "w": 600,
+      "h": 48,
+      "fill": "accent",
+      "corner_radius": 0,
+      "exprs": {
+        "x": {
+          "=": "spacing * 4",
+          "fallback": 0
+        }
+      },
+      "tracks": {
+        "y": [
+          {
+            "seg": "s2",
+            "at": 0,
+            "v": 400,
+            "ease": "linear"
+          },
+          {
+            "seg": "s2",
+            "at": 600,
+            "v": 600,
+            "ease": "linear"
+          }
+        ]
+      }
+    }
+  ]
+}

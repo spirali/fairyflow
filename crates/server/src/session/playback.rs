@@ -60,7 +60,8 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        match self.timeline.tick(scene, now) {
+        let now_ms = self.clock.ms(now);
+        match self.timeline.tick(scene, now_ms) {
             Tick::Idle => self.next_tick = None,
             Tick::Moved => {
                 // On a fixed grid, so that timer delays do not add up.
@@ -87,7 +88,7 @@ impl Session {
         }
     }
 
-    pub(super) fn playback_command(&mut self, command: fn(&mut Timeline, &Scene, Instant)) {
+    pub(super) fn playback_command(&mut self, command: fn(&mut Timeline, &Scene, f64)) {
         self.cancel_gesture();
         self.commit_editor();
         // A scene whose bindings call Python functions is baked first, so playback runs none.
@@ -106,14 +107,15 @@ impl Session {
             .start(&self.document, from, &self.current_scene, segment);
     }
 
-    pub(crate) fn playback_now(&mut self, command: fn(&mut Timeline, &Scene, Instant)) {
+    pub(crate) fn playback_now(&mut self, command: fn(&mut Timeline, &Scene, f64)) {
         let scene = self
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
         let now = Instant::now();
+        let now_ms = self.clock.ms(now);
         let before = self.timeline.index();
-        command(&mut self.timeline, scene, now);
+        command(&mut self.timeline, scene, now_ms);
         if self.timeline.is_playing() {
             self.next_tick = Some(now + TICK);
         } else {

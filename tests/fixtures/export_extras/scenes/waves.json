@@ -1,0 +1,170 @@
+{
+  "schema_version": 8,
+  "id": "waves",
+  "segments": [
+    {
+      "id": "s1",
+      "cue": "c1"
+    },
+    {
+      "id": "s2"
+    }
+  ],
+  "elements": [
+    {
+      "id": "group1",
+      "name": "g",
+      "kind": "group",
+      "x": 400,
+      "y": 500,
+      "scale_x": 1,
+      "scale_y": 1,
+      "rotation": 0,
+      "opacity": 1,
+      "vars": {
+        "phase": {
+          "type": "number",
+          "keys": [
+            {
+              "seg": "s1",
+              "at": 0,
+              "v": 0,
+              "ease": "linear"
+            },
+            {
+              "seg": "s1",
+              "at": 3000,
+              "v": 6.283,
+              "ease": "linear"
+            }
+          ]
+        }
+      },
+      "children": [
+        {
+          "id": "ellipse1",
+          "name": "dot",
+          "kind": "ellipse",
+          "x": 0,
+          "y": 0,
+          "w": 60,
+          "h": 60,
+          "fill": "#e9c46aff",
+          "exprs": {
+            "y": {
+              "=": "wave(phase, 3)",
+              "fallback": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "component1",
+      "name": "s",
+      "kind": "component",
+      "x": 1300,
+      "y": 300,
+      "generator": "stack",
+      "w": 300,
+      "h": 200,
+      "params": [
+        {
+          "name": "items",
+          "type": {
+            "list": "string"
+          },
+          "value": [
+            "one",
+            "two"
+          ]
+        },
+        {
+          "name": "gap",
+          "type": "number",
+          "value": 10
+        }
+      ],
+      "children": [
+        {
+          "id": "rect2",
+          "name": "cell0",
+          "kind": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 300,
+          "h": 40,
+          "fill": "#3f424dff",
+          "corner_radius": 0
+        },
+        {
+          "id": "text2",
+          "name": "label0",
+          "kind": "text",
+          "x": 12,
+          "y": 4,
+          "markup": "one",
+          "font": "DejaVu Sans",
+          "size": 28,
+          "weight": 400,
+          "italic": false,
+          "color": "#ffffffff"
+        },
+        {
+          "id": "rect3",
+          "name": "cell1",
+          "kind": "rect",
+          "x": 0,
+          "y": 50,
+          "w": 300,
+          "h": 40,
+          "fill": "#3f424dff",
+          "corner_radius": 0
+        },
+        {
+          "id": "text3",
+          "name": "label1",
+          "kind": "text",
+          "x": 12,
+          "y": 54,
+          "markup": "two",
+          "font": "DejaVu Sans",
+          "size": 28,
+          "weight": 400,
+          "italic": false,
+          "color": "#ffffffff"
+        }
+      ]
+    },
+    {
+      "id": "text1",
+      "name": "step",
+      "kind": "text",
+      "x": 160,
+      "y": 120,
+      "markup": "Step {scene.step}",
+      "font": "DejaVu Sans",
+      "size": 64,
+      "weight": 400,
+      "italic": false,
+      "color": "#ffffffff"
+    },
+    {
+      "id": "rect1",
+      "name": "bar",
+      "kind": "rect",
+      "x": 160,
+      "y": 900,
+      "w": 10,
+      "h": 40,
+      "fill": "#968ae0ff",
+      "corner_radius": 0,
+      "exprs": {
+        "w": {
+          "=": "deck.progress * 1600",
+          "fallback": 10
+        }
+      }
+    }
+  ]
+}

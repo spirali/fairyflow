@@ -5,7 +5,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from ff2._native import init_project, serve
+from ff2._native import init_project, play, serve
 
 THEMES = ("dark", "light")
 
@@ -23,6 +23,23 @@ def parser() -> argparse.ArgumentParser:
     )
     open_command.add_argument(
         "--theme", choices=THEMES, help="the look of a new project (default: dark)"
+    )
+    play_command = commands.add_parser(
+        "play",
+        help="play an exported package",
+        description=(
+            "Plays a package made by export_package(). Right, Page Down, Space and Enter play "
+            "to the next stop, Left and Page Up go back, F5 is full screen, and Q twice quits."
+        ),
+    )
+    play_command.add_argument("package", type=Path, help="the .ff2pkg file")
+    play_command.add_argument(
+        "--twin",
+        action="store_true",
+        help="open a projector window for the audience and a presenter window",
+    )
+    play_command.add_argument(
+        "--scene", type=int, metavar="N", help="start at scene N, counting from 1"
     )
     return result
 
@@ -67,8 +84,27 @@ def create_if_missing(folder: Path, yes: bool, theme: str | None) -> bool:
     return True
 
 
+def play_package(package: Path, twin: bool, scene: int | None) -> int:
+    """Plays a package. Returns the exit code: 2 for a package or scene that cannot be
+    played, and 1 when showing it fails.
+    """
+    try:
+        play(package, twin, scene)
+    except ValueError as error:
+        print(f"ff2: {error}", file=sys.stderr)
+        return 2
+    except RuntimeError as error:
+        print(f"ff2: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
 def main() -> int:
     args = parser().parse_args()
+    if args.command == "play":
+        return play_package(args.package, args.twin, args.scene)
     web_dist = Path(__file__).parent / "web"
     if not create_if_missing(args.folder, args.yes, args.theme):
         return 1

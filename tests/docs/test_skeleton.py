@@ -37,7 +37,8 @@ EXPECTED = [
     "from-fairyflow.md",
     "authoring.md",
 ]
-PLANNED = {"guides/export.md": "M8"}
+# Pages about features that are not built yet, with the milestone that brings them.
+PLANNED: dict[str, str] = {}
 
 
 def flatten(nav):

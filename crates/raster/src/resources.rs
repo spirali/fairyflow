@@ -1,12 +1,15 @@
-use crate::glyph_cache::GlyphCache;
-use crate::image_cache::ImageCache;
+use crate::fonts::{FontBytes, FontStore, RecordedFont, RecordedResolution, ScriptFallback};
+use crate::glyph_cache::{FontKey, GlyphCache};
+use crate::image_cache::{ImageCache, RecordedLinks, SvgLinks};
 use crate::measure::PreparedCache;
 use crate::text_layout::TextLayoutEngine;
 use fontdb::Database;
 use parley::FontContext;
 use parley::fontique::{
-    Blob, Collection, CollectionOptions, GenericFamily, SourceCache, SourceCacheOptions,
+    Blob, Collection, CollectionOptions, FallbackKey, GenericFamily, Script, SourceCache,
+    SourceCacheOptions,
 };
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use syntect::highlighting::ThemeSet;
@@ -25,6 +28,10 @@ pub struct RenderContext {
     pub(crate) images: Mutex<ImageCache>,
     pub(crate) layout: Mutex<TextLayoutEngine>,
     pub(crate) prepared: Mutex<PreparedCache>,
+    /// The faces text was laid out with, and the font recorder.
+    pub(crate) fonts: Arc<Mutex<FontStore>>,
+    /// What SVG files link to: recorded, or served from a table.
+    pub(crate) svg_links: Mutex<SvgLinks>,
     /// Relative image paths are resolved against this.
     project_root: Mutex<Option<PathBuf>>,
 }
@@ -67,7 +74,9 @@ impl RenderContext {
             source_cache: SourceCache::new(SourceCacheOptions { shared: true }),
         };
         let glyphs = Arc::new(Mutex::new(GlyphCache::default()));
-        let layout = TextLayoutEngine::new(font_cx.clone(), Arc::clone(&glyphs));
+        let fonts = Arc::new(Mutex::new(FontStore::default()));
+        let layout =
+            TextLayoutEngine::new(font_cx.clone(), Arc::clone(&glyphs), Arc::clone(&fonts));
         let context = RenderContext {
             font_cx: Mutex::new(font_cx),
             fontdb: Mutex::new(FontDbState {
@@ -81,6 +90,8 @@ impl RenderContext {
             images: Mutex::new(ImageCache::default()),
             layout: Mutex::new(layout),
             prepared: Mutex::new(PreparedCache::default()),
+            fonts,
+            svg_links: Mutex::new(SvgLinks::default()),
             project_root: Mutex::new(None),
         };
         context.load_font_directories(font_dirs);
@@ -164,6 +175,102 @@ impl RenderContext {
         context.set_project_root(root.to_path_buf());
         let unresolved = context.set_font_aliases(&fonts.aliases);
         (context, unresolved)
+    }
+
+    /// A context with only the fonts given, as `(file data, face index)`, and no system fonts:
+    /// how a package's player resolves names (feature 014, R-07). `generic_families` maps each
+    /// generic family name to the family it stands for, and `fallbacks` lists the fallback
+    /// families of each script.
+    pub fn from_embedded(
+        fonts: &[(Vec<u8>, u32)],
+        generic_families: &BTreeMap<String, String>,
+        fallbacks: &[ScriptFallback],
+    ) -> RenderContext {
+        let context = RenderContext::new(&[], false);
+        {
+            let mut font_cx = context.font_cx.lock().unwrap();
+            let mut database = Database::new();
+            // A collection file holds several faces; each file is registered once.
+            let mut files: Vec<&[u8]> = Vec::new();
+            for (data, _) in fonts {
+                if files.contains(&data.as_slice()) {
+                    continue;
+                }
+                files.push(data);
+                font_cx
+                    .collection
+                    .register_fonts(Blob::from(data.clone()), None);
+                database.load_font_data(data.clone());
+            }
+            // SVG text names generic families through the other font database.
+            for (generic, family) in generic_families {
+                match generic.as_str() {
+                    "serif" => database.set_serif_family(family),
+                    "sans-serif" => database.set_sans_serif_family(family),
+                    "monospace" => database.set_monospace_family(family),
+                    "cursive" => database.set_cursive_family(family),
+                    "fantasy" => database.set_fantasy_family(family),
+                    _ => {}
+                }
+            }
+            context.fontdb.lock().unwrap().db = Arc::new(database);
+            for (script, locale, families) in fallbacks {
+                let Ok(tag) = <[u8; 4]>::try_from(script.as_bytes()) else {
+                    continue;
+                };
+                let ids: Vec<_> = families
+                    .iter()
+                    .filter_map(|family| font_cx.collection.family_id(family))
+                    .collect();
+                let key = match locale {
+                    Some(locale) => FallbackKey::from((Script(tag), locale.as_str())),
+                    None => FallbackKey::from(Script(tag)),
+                };
+                font_cx.collection.append_fallbacks(key, ids.into_iter());
+            }
+        }
+        context.set_font_aliases(generic_families);
+        context
+    }
+
+    /// Turns the font and SVG link recorder on or off. What was recorded is kept.
+    pub fn record_fonts(&self, on: bool) {
+        self.fonts.lock().unwrap().recording = on;
+    }
+
+    pub(crate) fn recording(&self) -> bool {
+        self.fonts.lock().unwrap().recording
+    }
+
+    /// Every face used while recording, once, in a stable order.
+    pub fn recorded_fonts(&self) -> Vec<RecordedFont> {
+        let mut font_cx = self.font_cx.lock().unwrap();
+        self.fonts.lock().unwrap().recorded_fonts(&mut font_cx)
+    }
+
+    /// How names resolved while recording: the family each generic family stood for, and the
+    /// fallback families used, by script.
+    pub fn recorded_resolution(&self) -> RecordedResolution {
+        let mut font_cx = self.font_cx.lock().unwrap();
+        self.fonts.lock().unwrap().resolution(&mut font_cx)
+    }
+
+    /// The data of a face text was laid out with, and the face's index in it.
+    pub fn font_data(&self, key: FontKey) -> Option<(FontBytes, u32)> {
+        self.fonts.lock().unwrap().data(key)
+    }
+
+    /// Serves the files the SVG at `path` links to from `links` (href, as written in the SVG, to
+    /// the file's bytes) instead of the file system. Set before the SVG is decoded.
+    pub fn set_svg_links(&self, path: &str, links: BTreeMap<String, Vec<u8>>) {
+        let file = self.resolve_path(path);
+        self.svg_links.lock().unwrap().set_table(&file, links);
+    }
+
+    /// What the SVG at `path` linked to while it was decoded with the recorder on.
+    pub fn recorded_svg_links(&self, path: &str) -> RecordedLinks {
+        let file = self.resolve_path(path);
+        self.svg_links.lock().unwrap().recorded(&file)
     }
 
     /// Load all font files found (recursively) in the given directories into

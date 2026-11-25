@@ -1,0 +1,23 @@
+{
+  "schema_version": 8,
+  "id": "progress",
+  "elements": [
+    {
+      "id": "rect1",
+      "name": "bar",
+      "kind": "rect",
+      "x": 160,
+      "y": 900,
+      "w": 10,
+      "h": 40,
+      "fill": "#968ae0ff",
+      "corner_radius": 0,
+      "exprs": {
+        "w": {
+          "=": "deck.progress * 1600",
+          "fallback": 10
+        }
+      }
+    }
+  ]
+}

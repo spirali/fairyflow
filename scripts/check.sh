@@ -11,7 +11,7 @@ scripts/line_report.sh
 uvx ruff check docs-tools tests/docs
 cargo clippy --workspace -- -D warnings
 cargo test --workspace
-cargo check -p ff2-core -p ff2-raster -p ff2-assets --target wasm32-unknown-unknown --no-default-features
+cargo check -p ff2-core -p ff2-raster -p ff2-assets -p ff2-package --target wasm32-unknown-unknown --no-default-features
 # The native test writes target/bit_cases.json; the wasm32 build must give the same bits.
 cargo test -p ff2-core --test expr writes_bit_cases
 cargo build -p wasm-bits --release --target wasm32-unknown-unknown

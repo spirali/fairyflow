@@ -14,12 +14,11 @@ use ff2_core::{CallSite, Calls, Moment, NoCalls, Place, Reader, Scene, SceneId, 
 use ff2_raster::RenderContext;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
 
 /// What waits for the bakes.
 #[derive(Clone, Copy)]
 pub(crate) enum Intent {
-    Playback(fn(&mut Timeline, &Scene, Instant)),
+    Playback(fn(&mut Timeline, &Scene, f64)),
     Present(crate::present_protocol::PresentStart),
 }
 

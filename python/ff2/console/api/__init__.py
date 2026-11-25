@@ -14,6 +14,11 @@ from ._fields import CONTAINERS, GROUPS, RUNS  # noqa: F401
 from .collection import *  # noqa: F403
 from .collection import _is_settable, _paste_function  # noqa: F401
 from .element import *  # noqa: F403
+from .export import (  # noqa: F401
+    _export_package_function,
+    _export_pdf_function,
+    _export_bindings,
+)
 from .geometry import *  # noqa: F403
 from .params import *  # noqa: F403
 from .paths import *  # noqa: F403
@@ -24,8 +29,8 @@ from .timeline import *  # noqa: F403
 from .variables import *  # noqa: F403
 
 _MODULES = (
-    "_common", "_fields", "collection", "element", "geometry", "members", "params", "paths",
-    "project", "scene", "timeline", "variables",
+    "_common", "_fields", "collection", "element", "export", "geometry", "members", "params",
+    "paths", "project", "scene", "timeline", "variables",
 )
 
 

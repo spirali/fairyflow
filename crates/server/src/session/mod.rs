@@ -84,6 +84,8 @@ pub struct Session {
     pub(crate) calls_generation: u64,
     pub(crate) editor: Option<crate::editor::EditorSession>,
     pub(crate) timeline: Timeline,
+    /// Turns instants into the milliseconds the playhead counts in.
+    clock: crate::playback::Clock,
     pub(crate) thumbnails: crate::thumbnails::Thumbnails,
     next_tick: Option<Instant>,
     pub(crate) diagnostics_dirty: bool,
@@ -267,6 +269,7 @@ impl Session {
             calls_generation: 0,
             editor: None,
             timeline,
+            clock: Default::default(),
             thumbnails: Default::default(),
             next_tick: None,
             diagnostics_dirty: true,

@@ -23,6 +23,9 @@ struct Shared {
     thread: AtomicU64,
     running: AtomicBool,
     interrupt_pending: AtomicBool,
+    /// How many interrupts have been asked for, which native work that runs without the
+    /// interpreter lock watches, such as an export.
+    interrupts: Arc<AtomicU64>,
 }
 
 pub struct PythonBackend {
@@ -41,6 +44,7 @@ struct PythonInterrupter(Arc<Shared>);
 impl Interrupter for PythonInterrupter {
     fn interrupt(&self) {
         let shared = Arc::clone(&self.0);
+        shared.interrupts.fetch_add(1, Ordering::SeqCst);
         if shared.interrupt_pending.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -91,7 +95,8 @@ impl PythonBackend {
                 input.record,
             )
             .with_clipboard(input.clipboard)
-            .with_calls(calls),
+            .with_calls(calls)
+            .with_project(self.root.clone(), Arc::clone(&self.shared.interrupts)),
         )
     }
 

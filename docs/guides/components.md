@@ -9,8 +9,9 @@ Use one for something you would otherwise build by hand again and again: a stack
 cells, a bar chart, a row of icons. Change a parameter or resize the box and the children are
 rebuilt for you.
 
-What the function makes is **stored with the component**. The slide renders, plays and exports
-without Python, and a project opens correctly even when the function is gone.
+What the function makes is **stored with the component**. The slide renders, plays and
+[exports](export.md#components) without Python, and a project opens correctly even when the
+function is gone.
 
 ## Writing a generator
 

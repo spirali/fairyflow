@@ -34,6 +34,21 @@ fn serve(py: Python<'_>, project: PathBuf, web_dist: PathBuf, on_ready: Py<PyAny
     .map_err(|error| PyRuntimeError::new_err(error.to_string()))
 }
 
+/// Plays the package at `path` until the author quits (feature 014, R-18). It must be called
+/// on the main thread. With `twin`, in a projector and a presenter window; it starts at scene
+/// `scene`, counted from 1. Raises `ValueError` for a package or scene that cannot be played,
+/// before any window opens, and `RuntimeError` if showing the talk fails.
+#[pyfunction]
+#[pyo3(signature = (path, twin = false, scene = None))]
+fn play(py: Python<'_>, path: PathBuf, twin: bool, scene: Option<i64>) -> PyResult<()> {
+    logging::init();
+    py.detach(|| ff2_player::run(&path, twin, scene))
+        .map_err(|error| match error.exit_code() {
+            2 => pyo3::exceptions::PyValueError::new_err(error.to_string()),
+            _ => PyRuntimeError::new_err(error.to_string()),
+        })
+}
+
 /// Creates a new project in `folder` with a `theme`'s defaults: `dark` or `light`.
 #[pyfunction]
 fn init_project(folder: PathBuf, theme: &str) -> PyResult<()> {
@@ -220,6 +235,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         ff2_core::path_end::DEFAULT_HEAD_SIZE.to_f64(),
     )?;
     module.add_class::<working::ConsoleDocument>()?;
+    module.add(
+        "ExportError",
+        module.py().get_type::<working::ExportError>(),
+    )?;
     module.add_function(wrap_pyfunction!(check_weight, module)?)?;
     module.add_function(wrap_pyfunction!(parse_head_style, module)?)?;
     module.add_function(wrap_pyfunction!(missing_value, module)?)?;
@@ -230,5 +249,6 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(shown_name, module)?)?;
     module.add_function(wrap_pyfunction!(members, module)?)?;
     module.add_function(wrap_pyfunction!(init_project, module)?)?;
+    module.add_function(wrap_pyfunction!(play, module)?)?;
     module.add_function(wrap_pyfunction!(serve, module)?)
 }

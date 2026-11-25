@@ -1,0 +1,20 @@
+[package]
+name = "ff2-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ff2-assets = { workspace = true }
+ff2-core = { workspace = true }
+ff2-package = { workspace = true }
+ff2-pdf = { workspace = true }
+ff2-project = { workspace = true }
+ff2-raster = { workspace = true, features = ["native"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tiny-skia = { workspace = true }
+zip = { workspace = true }

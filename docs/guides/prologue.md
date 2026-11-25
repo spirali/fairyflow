@@ -45,6 +45,8 @@ data.
 The exception is a function registered with `@ff2.function` (see [Python functions](expressions.md#python-functions)).
 Registered functions run while you edit and when the editor prepares to play, never during
 playback: Play and Present first run each one over the whole scene and play from those results.
+[Export](export.md#python-functions) does the same and stores the results, so a package plays
+without Python.
 Registering a function in the console works too, but the editor tells you it is lost when it
 restarts; put it in `prologue.py` to keep it. Running `reload_prologue()` removes the functions
 the prologue registered and registers them again.

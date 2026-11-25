@@ -9,6 +9,7 @@ from .. import checks
 from ..expr import Expr, expr, ff2, fill, rel
 
 from ._common import _labelled
+from .export import _export_bindings
 from .geometry import _Boxed
 from .paths import Node
 
@@ -174,6 +175,7 @@ def bindings(ctx: Context) -> dict:
         "Row", "Column", "Col", "Component",
     ):
         names[constructor] = getattr(scene, constructor)
+    names.update(_export_bindings(ctx))
     return names
 
 

@@ -479,7 +479,12 @@ impl Builder<'_> {
     }
 }
 
-fn display_scene(context: &RenderContext, resolved: &ResolvedScene, settings: &Settings) -> Scene {
+/// What is drawn for a resolved scene: the display tree every output renders.
+pub fn display_scene(
+    context: &RenderContext,
+    resolved: &ResolvedScene,
+    settings: &Settings,
+) -> Scene {
     let mut children = vec![Vec::new(); resolved.elements.len()];
     let mut roots = Vec::new();
     for (index, element) in resolved.elements.iter().enumerate() {

@@ -10,6 +10,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 ff2-server = { workspace = true }
+ff2-export = { workspace = true }
+ff2-player = { workspace = true }
 pyo3 = { version = "0.30", features = ["abi3-py312", "multiple-pymethods"] }
 ff2-core = { workspace = true }
 kurbo = { workspace = true }

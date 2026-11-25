@@ -186,6 +186,8 @@ def render() -> str:
         "",
         "The web interface uses the fonts Inter and JetBrains Mono (SIL Open Font License 1.1), listed",
         "with the npm packages as `@fontsource/inter` and `@fontsource/jetbrains-mono`.",
+        "The player embeds Inter Regular (SIL Open Font License 1.1, Copyright (c) 2016 The Inter",
+        "Project Authors); its license text is in `crates/player/assets/OFL.txt`.",
         "",
     ]
     for title, packages in (("Rust crates", rust_packages()), ("npm packages", npm_packages())):

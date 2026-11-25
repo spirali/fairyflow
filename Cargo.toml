@@ -4,6 +4,10 @@ members = [
     "crates/raster",
     "crates/assets",
     "crates/project",
+    "crates/package",
+    "crates/export",
+    "crates/pdf",
+    "crates/player",
     "crates/server",
     "crates/pyext",
     "crates/bench",
@@ -22,12 +26,31 @@ ff2-raster = { path = "crates/raster", default-features = false }
 ff2-assets = { path = "crates/assets" }
 ff2-project = { path = "crates/project" }
 ff2-server = { path = "crates/server" }
+ff2-package = { path = "crates/package" }
+ff2-export = { path = "crates/export" }
+ff2-pdf = { path = "crates/pdf" }
+ff2-player = { path = "crates/player" }
 libm = "0.2"
 
 # One usvg version across the workspace: krilla-svg 0.8 requires 0.47.
 tiny-skia = "0.12"
 resvg = "0.47"
 usvg = "0.47"
+
+# PDF export (feature 014).
+krilla = "0.8"
+krilla-svg = "0.8"
+# Only for tests, which rasterize the exported PDF.
+hayro = "0.9"
+
+# The native player (feature 014).
+winit = "0.30"
+softbuffer = "0.4"
+rayon = "1"
+
+# Content-hash entry names in packages.
+sha2 = "0.10"
+zip = { version = "8", default-features = false, features = ["deflate"] }
 
 notify = "8"
 notify-debouncer-full = "0.7"

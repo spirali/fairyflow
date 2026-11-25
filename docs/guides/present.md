@@ -38,7 +38,11 @@ The window always shows the project as it is now: change something in the editor
 the window at once. Presenting changes nothing in the project, the editor's playhead or its
 selection, and it is not an undo step. Closing the editor closes the window.
 
-!!! todo "Player, twin view and extras"
-    The standalone player and the single-file package come with M8, including twin view (a
-    projector window and a presenter window). Speaker notes, a presenter timer, a blackout key and
-    a laser pointer come later.
+## Giving the talk
+
+To give the talk without the editor, [export it and play the package](export.md#play-a-package).
+The player has these playback rules, and a twin view with a projector window and a presenter
+window.
+
+!!! todo "Extras"
+    Speaker notes, a presenter timer, a blackout key and a laser pointer come later.

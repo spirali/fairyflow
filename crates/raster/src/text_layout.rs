@@ -1,5 +1,6 @@
+use crate::fonts::FontStore;
 use crate::glyph_cache::GlyphCache;
-use crate::glyph_cache::{self, CachedLine, PathVerb, VectorPath};
+use crate::glyph_cache::{self, CachedLine, FontKey, FontRun, PathVerb, VectorPath};
 use crate::resources::RenderContext;
 use crate::{TextAlign, TextChild, TextGroup, TextSpan};
 use parley::{
@@ -16,6 +17,7 @@ use skrifa::{
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
+use unicode_script::{Script, UnicodeScript};
 
 const DEFAULT_FONT_SIZE: f32 = 16.0;
 
@@ -64,20 +66,30 @@ pub struct TextLayoutEngine {
     font_cx: FontContext,
     layout_cx: LayoutContext<usize>,
     glyphs: Arc<Mutex<GlyphCache>>,
+    fonts: Arc<Mutex<FontStore>>,
 }
 
 impl TextLayoutEngine {
-    pub fn new(font_cx: FontContext, glyphs: Arc<Mutex<GlyphCache>>) -> TextLayoutEngine {
+    pub(crate) fn new(
+        font_cx: FontContext,
+        glyphs: Arc<Mutex<GlyphCache>>,
+        fonts: Arc<Mutex<FontStore>>,
+    ) -> TextLayoutEngine {
         TextLayoutEngine {
             font_cx,
             layout_cx: LayoutContext::new(),
             glyphs,
+            fonts,
         }
     }
 
     /// An engine sharing `ctx`'s fonts and glyph cache.
     pub fn for_context(ctx: &RenderContext) -> TextLayoutEngine {
-        TextLayoutEngine::new(ctx.font_cx(), Arc::clone(&ctx.glyphs))
+        TextLayoutEngine::new(
+            ctx.font_cx(),
+            Arc::clone(&ctx.glyphs),
+            Arc::clone(&ctx.fonts),
+        )
     }
 
     /// Lay out a whole `Text` block.
@@ -103,6 +115,17 @@ impl TextLayoutEngine {
         wrap: Option<f32>,
         default_align: TextAlign,
     ) -> LaidOutText {
+        let laid_out = self.lay_out_lines(lines, wrap, default_align);
+        self.fonts.lock().unwrap().record(&laid_out.lines);
+        laid_out
+    }
+
+    fn lay_out_lines(
+        &mut self,
+        lines: &[TextChild],
+        wrap: Option<f32>,
+        default_align: TextAlign,
+    ) -> LaidOutText {
         let all_left = lines
             .iter()
             .all(|line| line_align(line, default_align) == TextAlign::Left);
@@ -115,12 +138,7 @@ impl TextLayoutEngine {
                 let mut spans: Vec<&TextSpan> = Vec::new();
                 collect_spans(line, &mut spans);
                 let cached = if spans.is_empty() {
-                    Arc::new(CachedLine {
-                        width: 0.0,
-                        height: 0.0,
-                        glyphs: vec![],
-                        decorations: vec![],
-                    })
+                    Arc::new(CachedLine::default())
                 } else {
                     let key = make_line_key(&spans, wrap, TextAlign::Left, 0.0);
                     if let Some(cached) = glyph_cache::cache_get(&self.glyphs, &key) {
@@ -156,12 +174,7 @@ impl TextLayoutEngine {
             let mut spans: Vec<&TextSpan> = Vec::new();
             collect_spans(line, &mut spans);
             let cached = if spans.is_empty() {
-                Arc::new(CachedLine {
-                    width: 0.0,
-                    height: 0.0,
-                    glyphs: vec![],
-                    decorations: vec![],
-                })
+                Arc::new(CachedLine::default())
             } else {
                 let align = line_align(line, default_align);
                 let alignment_width = match align {
@@ -311,12 +324,7 @@ impl TextLayoutEngine {
     ) -> Arc<CachedLine> {
         let (full_text, ranges) = build_span_text(spans);
         if full_text.is_empty() {
-            return Arc::new(CachedLine {
-                width: 0.0,
-                height: 0.0,
-                glyphs: vec![],
-                decorations: vec![],
-            });
+            return Arc::new(CachedLine::default());
         }
 
         let mut layout = self.shaped_layout(&full_text, spans, &ranges, wrap);
@@ -329,6 +337,9 @@ impl TextLayoutEngine {
         let width = layout.width();
         let height = layout.height();
         let mut glyphs = Vec::new();
+        let mut fonts: Vec<FontKey> = Vec::new();
+        let mut runs: Vec<FontRun> = Vec::new();
+        let mut variations: Vec<(FontKey, glyph_cache::Variations)> = Vec::new();
         let mut decorations: Vec<Option<glyph_cache::DecorationMetrics>> = vec![None; spans.len()];
 
         for layout_line in layout.lines() {
@@ -354,6 +365,20 @@ impl TextLayoutEngine {
                 let run = glyph_run.run();
                 let run_idx = run.index();
                 let font = run.font();
+                let font_key = FontKey::of(font);
+                if !fonts.contains(&font_key) {
+                    fonts.push(font_key);
+                }
+                self.fonts.lock().unwrap().add_face(font_key, font);
+                let synthesis = run.synthesis();
+                let settings: glyph_cache::Variations = synthesis
+                    .variation_settings()
+                    .iter()
+                    .map(|(tag, value)| (tag.to_be_bytes(), *value))
+                    .collect();
+                if !settings.is_empty() && !variations.iter().any(|(k, _)| *k == font_key) {
+                    variations.push((font_key, settings));
+                }
                 let font_size = run.font_size();
                 let normalized_coords: Vec<NormalizedCoord> = run
                     .normalized_coords()
@@ -412,6 +437,15 @@ impl TextLayoutEngine {
                         .unwrap_or(0)
                         .min(spans.len().saturating_sub(1));
 
+                    let used = FontRun {
+                        requested: spans[span_idx].text_style.font_family.value().clone(),
+                        script: script_at(&full_text, run.text_range().start),
+                        font: font_key,
+                    };
+                    if !runs.contains(&used) {
+                        runs.push(used);
+                    }
+
                     if decorations[span_idx].is_none() {
                         decorations[span_idx] = run_decoration_metrics;
                     }
@@ -440,6 +474,9 @@ impl TextLayoutEngine {
                         path: VectorPath { verbs: pen.verbs },
                         advance,
                         cluster: cluster_byte,
+                        glyph_id: glyph.id as u16,
+                        font: font_key,
+                        origin_y: gy,
                     });
                 }
 
@@ -455,6 +492,9 @@ impl TextLayoutEngine {
                 height,
                 glyphs,
                 decorations,
+                fonts,
+                variations,
+                runs,
             },
         )
     }
@@ -530,6 +570,29 @@ pub fn measure_text_node_pos(
         .lock()
         .unwrap()
         .find_text_node_pos(lines, target_id, wrap, default_align)
+}
+
+/// The script parley shapes the text at byte `at` as: that of the last character at or before
+/// it that has one of its own, else of the first such character, else Latin. Spaces, digits and
+/// symbols take the script around them.
+fn script_at(text: &str, at: usize) -> [u8; 4] {
+    let own = |c: char| {
+        let script = c.script();
+        (!matches!(script, Script::Common | Script::Inherited | Script::Unknown)).then_some(script)
+    };
+    let before = text
+        .char_indices()
+        .take_while(|(i, _)| *i <= at)
+        .filter_map(|(_, c)| own(c))
+        .last();
+    let script = before
+        .or_else(|| text.chars().find_map(own))
+        .unwrap_or(Script::Latin);
+    script
+        .short_name()
+        .as_bytes()
+        .try_into()
+        .unwrap_or(*b"Latn")
 }
 
 /// Concatenates span texts into a single string, returning byte ranges per span.

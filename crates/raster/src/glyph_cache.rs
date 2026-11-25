@@ -21,6 +21,32 @@ pub struct VectorPath {
     pub verbs: Vec<PathVerb>,
 }
 
+/// A font face as one loaded file holds it: the file's data and the face's index in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FontKey {
+    blob_id: u64,
+    index: u32,
+}
+
+impl FontKey {
+    pub(crate) fn of(font: &parley::FontData) -> FontKey {
+        FontKey {
+            blob_id: font.data.id(),
+            index: font.index,
+        }
+    }
+}
+
+/// How one run of a line came by its font, for recording the fonts export embeds.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct FontRun {
+    /// The family the text asked for.
+    pub requested: Arc<String>,
+    /// The run's Unicode script, as a four-letter tag. Fallback fonts are chosen by it.
+    pub script: [u8; 4],
+    pub font: FontKey,
+}
+
 /// One glyph placed within a cached line.
 #[derive(Debug)]
 pub struct CachedGlyph {
@@ -49,7 +75,17 @@ pub struct CachedGlyph {
     /// Byte offset of this glyph's cluster in the concatenated span text string
     /// that was passed to parley.  Used to map glyphs to SH token colors.
     pub cluster: u32,
+    /// The glyph's number in its font, for outputs that write real text (PDF).
+    pub glyph_id: u16,
+    /// The face the glyph comes from.
+    pub font: FontKey,
+    /// Where the glyph's own origin is, down from the top of the line; its `x` is the origin
+    /// across. A mark placed above or below the baseline differs from `baseline_y`.
+    pub origin_y: f32,
 }
+
+/// The settings of a variable face as one line uses it: `(axis tag, value)`.
+pub type Variations = Vec<([u8; 4], f32)>;
 
 /// Font-derived underline/strikeout geometry for one span.
 /// Captured for free while a span's font is already resolved during
@@ -67,7 +103,7 @@ pub struct DecorationMetrics {
 }
 
 /// A fully laid-out line of text, ready to render or measure.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct CachedLine {
     pub width: f32,
     pub height: f32,
@@ -77,6 +113,11 @@ pub struct CachedLine {
     /// for a span whose font yielded no usable metrics (defensive — real
     /// fonts virtually always have `post`/`OS2` tables) or for an empty line.
     pub decorations: Vec<Option<DecorationMetrics>>,
+    /// The distinct faces the line uses, in order of first use.
+    pub fonts: Vec<FontKey>,
+    /// The axis settings of the faces in `fonts` that are variable and set to something.
+    pub variations: Vec<(FontKey, Variations)>,
+    pub(crate) runs: Vec<FontRun>,
 }
 
 /// Normalized cache key for one span: text content + font properties only.

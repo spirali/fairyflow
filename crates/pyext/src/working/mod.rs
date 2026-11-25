@@ -1,12 +1,14 @@
 //! The document as the console language sees it: a private working copy.
 
 mod bindings;
+mod export;
 mod keys;
 mod scenes;
 mod shapes;
 mod timing;
 mod variables;
 
+pub use export::ExportError;
 use ff2_core::Calls;
 use ff2_core::PropKey;
 use ff2_core::ids::is_available_for_new_name;
@@ -25,6 +27,7 @@ use pyo3::exceptions::{PyLookupError, PySyntaxError, PyValueError};
 use pyo3::prelude::*;
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 #[pyclass]
@@ -43,6 +46,10 @@ pub struct ConsoleDocument {
     context: Arc<RenderContext>,
     /// The Python functions expressions may call.
     calls: Arc<crate::calls::PyCalls>,
+    /// The project folder.
+    root: std::path::PathBuf,
+    /// Counts the interrupts asked for, so that an export can stop.
+    interrupts: Arc<AtomicU64>,
     /// Scenes evaluated since the last edit.
     evaluated: Mutex<HashMap<SceneId, Arc<ResolvedScene>>>,
     playhead: (usize, f64),
@@ -189,6 +196,8 @@ impl ConsoleDocument {
             created: Vec::new(),
             context,
             calls: Arc::default(),
+            root: std::path::PathBuf::new(),
+            interrupts: Arc::default(),
             evaluated: Mutex::new(HashMap::new()),
             playhead,
             start_playhead: playhead,
@@ -202,6 +211,17 @@ impl ConsoleDocument {
     /// Gives the command the functions its expressions may call.
     pub fn with_calls(mut self, calls: Arc<crate::calls::PyCalls>) -> ConsoleDocument {
         self.calls = calls;
+        self
+    }
+
+    /// Gives the command its project folder and the count of interrupts asked for.
+    pub fn with_project(
+        mut self,
+        root: std::path::PathBuf,
+        interrupts: Arc<AtomicU64>,
+    ) -> ConsoleDocument {
+        self.root = root;
+        self.interrupts = interrupts;
         self
     }
 

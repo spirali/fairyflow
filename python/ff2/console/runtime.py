@@ -8,6 +8,7 @@ import rlcompleter
 import traceback
 from pathlib import Path
 
+from ff2 import _native
 from ff2.console import api, components, functions, preview, prologue
 
 OUTPUT_LIMIT = 64 * 1024
@@ -45,6 +46,9 @@ def _format_error(error: BaseException) -> str:
     inside = api._inside_error(error)
     if inside is not None:
         error = inside
+    if isinstance(error, _native.ExportError):
+        # The message is the report: what is missing or failed. The command's frame adds nothing.
+        return f"ExportError: {error}"
     details = traceback.TracebackException.from_exception(error)
     raised_by_console = bool(details.stack) and details.stack[-1].filename.startswith(CONSOLE_FILES)
     details.stack = traceback.StackSummary.from_list(
@@ -194,6 +198,7 @@ class Runtime:
         """Runs a GUI-built command on a copy of the document, in a fresh namespace so nothing
         it binds stays behind. Returns the error the console would show, or None."""
         ctx = api.Context()
+        ctx.dry_run = True
         ctx.begin(doc)
         namespace = ConsoleGlobals({"__builtins__": __builtins__, **api.bindings(ctx)})
         namespace.ctx = ctx

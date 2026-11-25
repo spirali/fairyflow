@@ -6,6 +6,12 @@
 //! `--slide500 [--compare <before.json>]` runs the editor interactions on a 500-element slide
 //! (feature 024).
 //!
+//! `--player [--twin]` plays the feature 005 playback slide through the native player's drawing,
+//! without windows (feature 014).
+//!
+//! `--export` times the package and PDF export of a 30-scene talk, and the player's start on
+//! the package (feature 014).
+//!
 //! With `--dirty`, each frame after the first re-renders and sends only the
 //! region that changed.
 //!
@@ -13,9 +19,11 @@
 //! under Wayland with a throwaway profile.
 
 mod arrows;
+mod export;
 mod expressions;
 mod layout;
 mod playback;
+mod player;
 mod present;
 mod reload;
 mod slide;
@@ -306,6 +314,46 @@ async fn main() -> Result<()> {
         {
             std::fs::write(path, format!("{report:#}\n"))?;
         }
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--player") {
+        let report = player::run(&fixtures(), args.iter().any(|a| a == "--twin"))?;
+        println!("{report:#}");
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--out")
+            .and_then(|i| args.get(i + 1))
+        {
+            std::fs::write(path, format!("{report:#}\n"))?;
+        }
+        println!(
+            "GATE {}",
+            if report["gate"]["passed"] == true {
+                "PASS"
+            } else {
+                "FAIL"
+            }
+        );
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--export") {
+        let report = export::run(&fixtures())?;
+        println!("{report:#}");
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--out")
+            .and_then(|i| args.get(i + 1))
+        {
+            std::fs::write(path, format!("{report:#}\n"))?;
+        }
+        println!(
+            "GATE {}",
+            if report["gate"]["passed"] == true {
+                "PASS"
+            } else {
+                "FAIL"
+            }
+        );
         return Ok(());
     }
     if args.iter().any(|a| a == "--playback") {

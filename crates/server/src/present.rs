@@ -1,12 +1,13 @@
 //! "Present from here": the present window's own place in the talk, independent of
-//! the editor's playhead (research R-14). Inside a scene it plays exactly as the
-//! editor does, through the same `Timeline`; at a scene's edges Next and Back move
-//! to the neighbouring scene (FR-023). It always shows the current document (R-17).
+//! the editor's playhead (research R-14). It moves through the talk as the native player does,
+//! with `ff2_core::TalkPosition` (feature 014, R-13): inside a scene it plays exactly as the
+//! editor does, and at a scene's edges Next and Back move to the neighbouring scene (FR-023).
+//! It always shows the current document (R-17).
 
-use crate::playback::{Tick, Timeline};
+use crate::playback::{Clock, Tick};
 use crate::present_protocol::{PresentClientMessage, PresentServerMessage, PresentStart};
 use crate::render_worker::RenderJob;
-use ff2_core::{Document, ResolvedScene, Scene, SceneId};
+use ff2_core::{Document, Moved, ResolvedScene, Scene, SceneId, TalkPosition};
 use ff2_raster::{RenderContext, frame_size};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -23,8 +24,9 @@ struct LastFrame {
 #[derive(Default)]
 pub struct PresentSession {
     connected: bool,
-    /// The presented scene and where it stood in the scene list.
-    place: Option<(SceneId, usize, Timeline)>,
+    /// The presented scene, and the place in the talk, which keeps its position in the list.
+    place: Option<(SceneId, TalkPosition)>,
+    clock: Clock,
     /// The device width the window asked for.
     device_width: Option<u32>,
     in_flight: Option<u32>,
@@ -42,11 +44,13 @@ impl PresentSession {
     pub fn moment(&self) -> Option<(&SceneId, usize, f64)> {
         self.place
             .as_ref()
-            .map(|(id, _, t)| (id, t.index(), t.ms()))
+            .map(|(id, p)| (id, p.timeline.index(), p.timeline.ms()))
     }
 
     pub fn is_playing(&self) -> bool {
-        self.place.as_ref().is_some_and(|(_, _, t)| t.is_playing())
+        self.place
+            .as_ref()
+            .is_some_and(|(_, p)| p.timeline.is_playing())
     }
 
     /// Starts (or restarts) presenting from the editor's scene and playhead segment.
@@ -78,9 +82,9 @@ impl PresentSession {
         let Some(scene) = scenes.get(index) else {
             return;
         };
-        let mut timeline = Timeline::at_start(scene);
-        timeline.seek(scene, segment, 0.0);
-        self.place = Some((scene.id().clone(), index, timeline));
+        let mut position = TalkPosition::at(scenes, index);
+        position.timeline.seek(scene, segment, 0.0);
+        self.place = Some((scene.id().clone(), position));
         self.next_tick = None;
         self.force_full();
     }
@@ -98,8 +102,8 @@ impl PresentSession {
         self.connected = false;
         self.in_flight = None;
         self.next_tick = None;
-        if let Some((_, _, timeline)) = &mut self.place {
-            timeline.stop();
+        if let Some((_, position)) = &mut self.place {
+            position.timeline.stop();
         }
     }
 
@@ -111,32 +115,20 @@ impl PresentSession {
 
     /// The document changed: show it at the same moment, keeping to a scene that exists.
     pub fn document_changed(&mut self, document: &Document) {
-        let Some((id, index, timeline)) = &mut self.place else {
+        let Some((id, position)) = &mut self.place else {
             return;
         };
         let scenes = document.scenes();
-        let scene = match scenes.iter().position(|s| s.id() == id) {
-            Some(position) => {
-                *index = position;
-                &scenes[position]
-            }
+        match scenes.iter().position(|s| s.id() == id) {
+            Some(index) => position.scene = index,
             None => {
                 // The scene now in its place, or the last one.
-                let position = (*index).min(scenes.len() - 1);
-                *index = position;
-                *id = scenes[position].id().clone();
-                *timeline = Timeline::at_start(&scenes[position]);
-                &scenes[position]
+                *position = TalkPosition::at(scenes, position.scene);
+                *id = scenes[position.scene].id().clone();
             }
-        };
-        timeline.settle(scene);
+        }
+        position.timeline.settle(&scenes[position.scene]);
         self.needs_frame = true;
-    }
-
-    fn scene<'a>(&self, document: &'a Document) -> Option<&'a Scene> {
-        self.place
-            .as_ref()
-            .and_then(|(id, _, _)| document.scene(id))
     }
 
     pub fn handle(&mut self, document: &Document, message: PresentClientMessage, now: Instant) {
@@ -167,70 +159,56 @@ impl PresentSession {
 
     /// Plays forward to the next cue, or opens the next scene at its start.
     pub fn next(&mut self, document: &Document, now: Instant) {
-        let Some(scene) = self.scene(document).cloned() else {
-            return;
-        };
-        let Some((_, index, timeline)) = &mut self.place else {
-            return;
-        };
-        let last = scene.segments().len() - 1;
-        let at_end = !timeline.is_playing()
-            && timeline.index() == last
-            && timeline.ms() >= f64::from(scene.durations()[last]);
-        if at_end {
-            if let Some(next) = document.scenes().get(*index + 1) {
-                let index = *index + 1;
-                self.place = Some((next.id().clone(), index, Timeline::at_start(next)));
-                self.needs_frame = true;
-            }
-            return;
+        let now_ms = self.clock.ms(now);
+        if self.step(document, |at, scenes| at.next(scenes, now_ms)) == Moved::Within {
+            self.schedule(now);
         }
-        timeline.next(&scene, now);
-        self.schedule(now);
     }
 
     /// Plays the previous segment in reverse, or opens the previous scene at its end.
     pub fn back(&mut self, document: &Document, now: Instant) {
-        let Some(scene) = self.scene(document).cloned() else {
-            return;
-        };
-        let Some((_, index, timeline)) = &mut self.place else {
-            return;
-        };
-        let at_start = !timeline.is_playing() && timeline.index() == 0 && timeline.ms() <= 0.0;
-        if at_start {
-            if *index > 0
-                && let Some(previous) = document.scenes().get(*index - 1)
-            {
-                let mut timeline = Timeline::at_start(previous);
-                let last = previous.segments().len() - 1;
-                timeline.seek(previous, last, f64::from(previous.durations()[last]));
-                self.place = Some((previous.id().clone(), *index - 1, timeline));
-                self.needs_frame = true;
-            }
-            return;
+        let now_ms = self.clock.ms(now);
+        if self.step(document, |at, scenes| at.back(scenes, now_ms)) == Moved::Within {
+            self.schedule(now);
         }
-        timeline.back(&scene, now);
-        self.needs_frame = true;
-        self.schedule(now);
     }
 
     /// The current scene's start or final state, without animation.
     pub fn edge(&mut self, document: &Document, end: bool) {
-        let Some(scene) = self.scene(document).cloned() else {
-            return;
-        };
-        if let Some((_, _, timeline)) = &mut self.place {
-            timeline.stop();
+        let moved = self.step(document, |at, scenes| {
             if end {
-                let last = scene.segments().len() - 1;
-                timeline.seek(&scene, last, f64::from(scene.durations()[last]));
+                at.end_scene(scenes);
             } else {
-                timeline.seek(&scene, 0, 0.0);
+                at.home_scene(scenes);
             }
+            Moved::Within
+        });
+        if moved == Moved::Within {
+            self.next_tick = None;
+            self.needs_frame = true;
         }
-        self.next_tick = None;
-        self.needs_frame = true;
+    }
+
+    /// Runs `command` on the place in the talk, and follows it to another scene.
+    fn step(
+        &mut self,
+        document: &Document,
+        command: impl FnOnce(&mut TalkPosition, &[Scene]) -> Moved,
+    ) -> Moved {
+        let scenes = document.scenes();
+        let Some((id, position)) = &mut self.place else {
+            return Moved::Nowhere;
+        };
+        // `document_changed` follows every edit, so the index names the presented scene.
+        if scenes.get(position.scene).is_none_or(|s| s.id() != id) {
+            return Moved::Nowhere;
+        }
+        let moved = command(position, scenes);
+        if moved == Moved::Scene {
+            *id = scenes[position.scene].id().clone();
+            self.needs_frame = true;
+        }
+        moved
     }
 
     fn schedule(&mut self, now: Instant) {
@@ -245,14 +223,16 @@ impl PresentSession {
     /// Advances playback to `now`, on a fixed grid so timer delays do not add up.
     pub fn tick(&mut self, document: &Document, now: Instant) {
         // The scene is borrowed from the document, not copied, on every tick (FR-008).
-        let Some(scene) = self.scene(document) else {
+        let now_ms = self.clock.ms(now);
+        let Some((id, position)) = &mut self.place else {
             self.next_tick = None;
             return;
         };
-        let Some((_, _, timeline)) = &mut self.place else {
+        let Some(scene) = document.scene(id) else {
+            self.next_tick = None;
             return;
         };
-        match timeline.tick(scene, now) {
+        match position.timeline.tick(scene, now_ms) {
             Tick::Idle => self.next_tick = None,
             Tick::Moved => {
                 let planned = self.next_tick.unwrap_or(now) + TICK;
@@ -269,9 +249,10 @@ impl PresentSession {
     /// Messages for the present window, including where the talk now is.
     pub fn take_outbound(&mut self, document: &Document) -> Vec<PresentServerMessage> {
         if self.connected
-            && let Some((id, _, timeline)) = &self.place
+            && let Some((id, position)) = &self.place
             && let Some(scene) = document.scene(id)
         {
+            let timeline = &position.timeline;
             let state = (id.clone(), timeline.index(), timeline.is_playing());
             if self.sent_state.as_ref() != Some(&state) {
                 let (w, h) = document.settings().resolution;
@@ -300,7 +281,8 @@ impl PresentSession {
             return None;
         }
         let width = self.device_width?;
-        let (id, _, timeline) = self.place.as_ref()?;
+        let (id, position) = self.place.as_ref()?;
+        let timeline = &position.timeline;
         let scene = document.scene(id)?;
         let settings = document.shared_settings();
         let resolved = Arc::new(ff2_core::evaluate_with(

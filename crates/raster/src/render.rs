@@ -273,44 +273,7 @@ impl RasterRenderer<'_> {
         let reveal_count = (reveal as f64 * total_glyphs as f64).floor() as usize;
         let mut glyph_index = 0usize;
 
-        // A placeable run's `override_offset` is a delta in the block's final
-        // (fit-scaled) coordinate space — the same space `.at()` queries use —
-        // but glyph paths are built in raw, pre-fit-scale space, with the
-        // uniform `fit_scale` applied once via `parent_transform`. A uniform
-        // scale means offsets cancel in a delta, so dividing by `fit_scale` is
-        // the exact (and only) conversion needed; guard near-zero the same way
-        // `text_fit_scale` guards a degenerate natural extent. `override_transform`
-        // (rotate/scale/pivot) is already raw — rotation/scale are
-        // resolution-independent ratios, not distances — so it composes
-        // directly, but *after* the offset's conversion, never before (concat's
-        // cross terms would otherwise mix final- and raw-space quantities once
-        // rotation is involved).
-        let (fit_sx, fit_sy) = fit_scale;
-        let raw_local_transform = |span: &TextSpan| -> AffineTransform {
-            let raw_dx = span
-                .override_offset
-                .map(|(dx, _)| {
-                    if fit_sx.abs() > 1e-6 {
-                        dx / fit_sx
-                    } else {
-                        0.0
-                    }
-                })
-                .unwrap_or(0.0);
-            let raw_dy = span
-                .override_offset
-                .map(|(_, dy)| {
-                    if fit_sy.abs() > 1e-6 {
-                        dy / fit_sy
-                    } else {
-                        0.0
-                    }
-                })
-                .unwrap_or(0.0);
-            span.override_transform
-                .unwrap_or_else(AffineTransform::identity)
-                .concat(AffineTransform::from_translate(raw_dx, raw_dy))
-        };
+        let raw_local_transform = |span: &TextSpan| span_transform(span, fit_scale);
         let sh_ctx: Option<(Vec<Vec<usize>>, highlight::SyntaxColors)> = sh.map(|(lang, theme)| {
             let mut full_text = String::new();
             let span_starts: Vec<Vec<usize>> = lines
@@ -585,6 +548,59 @@ pub fn render_scene_fitted(
     canvas
 }
 
+/// The least height of a band, below which splitting costs more than it saves.
+#[cfg(feature = "native")]
+const MIN_BAND: u32 = 32;
+
+/// `render_scene_fitted` on every core: the slide is drawn in horizontal bands on a thread
+/// pool, and `background` fills the area around it.
+#[cfg(feature = "native")]
+pub fn render_scene_fitted_parallel(
+    context: &RenderContext,
+    scene: &Scene,
+    target_w: u32,
+    target_h: u32,
+    background: &Color,
+) -> Pixmap {
+    use rayon::prelude::*;
+    let scale = (target_w as f32 / scene.width as f32).min(target_h as f32 / scene.height as f32);
+    let width = ((scene.width as f32 * scale).round() as u32).clamp(1, target_w.max(1));
+    let height = ((scene.height as f32 * scale).round() as u32).clamp(1, target_h.max(1));
+    let mut canvas = Pixmap::new(target_w.max(1), target_h.max(1)).expect("invalid target size");
+    canvas.fill(color_to_skia(background));
+    let x = (target_w.max(1) - width) / 2;
+    let y = (target_h.max(1) - height) / 2;
+    // A few bands for each thread, so one busy part of the slide does not hold up the frame.
+    let bands = (rayon::current_num_threads() as u32 * 3).max(1);
+    let band = height.div_ceil(bands).max(MIN_BAND);
+    let row = canvas.width() as usize * 4;
+    let canvas_width = canvas.width();
+    let slide_rows = &mut canvas.data_mut()[y as usize * row..(y + height) as usize * row];
+    slide_rows
+        .par_chunks_mut(band as usize * row)
+        .enumerate()
+        .for_each(|(index, rows)| {
+            let region = Region {
+                x: 0,
+                y: index as u32 * band,
+                width,
+                height: (rows.len() / row) as u32,
+            };
+            let rendered = RasterRenderer { context }.render_region(scene, scale, region);
+            let mut target = tiny_skia::PixmapMut::from_bytes(rows, canvas_width, region.height)
+                .expect("a band of the canvas");
+            target.draw_pixmap(
+                x as i32,
+                0,
+                rendered.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+        });
+    canvas
+}
+
 fn transform_nodebox(node_box: &NodeBox, parent: Transform) -> Transform {
     positional_transform(
         node_box.position,
@@ -779,7 +795,7 @@ fn build_cropped_path(
 /// separate small function since `Image`'s placement also folds in
 /// destination-pixmap sizing that `Text` doesn't need. Degenerate (empty)
 /// text keeps scale 1, matching the untouched-default case.
-fn text_fit_scale(
+pub fn text_fit_scale(
     dest_w: f32,
     dest_h: f32,
     nat_w: f32,
@@ -808,13 +824,60 @@ struct ImageSpec<'a> {
 }
 
 /// How a source image is scaled and offset within its destination rect.
-struct ImagePlacement {
-    sx: f32,
-    sy: f32,
-    offset_x: f32,
-    offset_y: f32,
-    dest_w: f32,
-    dest_h: f32,
+#[derive(Debug, Clone, Copy)]
+pub struct ImagePlacement {
+    pub sx: f32,
+    pub sy: f32,
+    pub offset_x: f32,
+    pub offset_y: f32,
+    pub dest_w: f32,
+    pub dest_h: f32,
+}
+
+impl ImagePlacement {
+    /// An image of `natural` size in a box of `dest` size: filling it, or with `keep_aspect`
+    /// as large as fits, centered.
+    pub fn new(dest: (f32, f32), natural: (f32, f32), keep_aspect: bool) -> ImagePlacement {
+        let (dest_w, dest_h) = dest;
+        let (mut sx, mut sy) = (dest_w / natural.0, dest_h / natural.1);
+        let (mut offset_x, mut offset_y) = (0.0, 0.0);
+        if keep_aspect {
+            let s = sx.min(sy);
+            (sx, sy) = (s, s);
+            offset_x = (dest_w - natural.0 * s) / 2.0;
+            offset_y = (dest_h - natural.1 * s) / 2.0;
+        }
+        ImagePlacement {
+            sx,
+            sy,
+            offset_x,
+            offset_y,
+            dest_w,
+            dest_h,
+        }
+    }
+}
+
+/// The transform of one span within its line, for a text block drawn at the scale `fit`.
+///
+/// A placed run's `override_offset` is a distance in the block's final (fit-scaled) space,
+/// while glyph outlines are in the space before it, so the offset is divided by the scale
+/// (guarding a degenerate one as `text_fit_scale` does). `override_transform` is already in
+/// glyph space, and composes after the offset's conversion.
+pub fn span_transform(span: &TextSpan, (fit_sx, fit_sy): (f32, f32)) -> AffineTransform {
+    let unscaled = |distance: f32, scale: f32| {
+        if scale.abs() > 1e-6 {
+            distance / scale
+        } else {
+            0.0
+        }
+    };
+    let (dx, dy) = span.override_offset.map_or((0.0, 0.0), |(dx, dy)| {
+        (unscaled(dx, fit_sx), unscaled(dy, fit_sy))
+    });
+    span.override_transform
+        .unwrap_or_else(AffineTransform::identity)
+        .concat(AffineTransform::from_translate(dx, dy))
 }
 
 fn render_raster_pixmap(
@@ -912,28 +975,11 @@ fn render_image(
         return;
     }
 
-    let placement = if spec.keep_aspect {
-        let s = (dest_w / cached.width).min(dest_h / cached.height);
-        let actual_w = cached.width * s;
-        let actual_h = cached.height * s;
-        ImagePlacement {
-            sx: s,
-            sy: s,
-            offset_x: (dest_w - actual_w) / 2.0,
-            offset_y: (dest_h - actual_h) / 2.0,
-            dest_w,
-            dest_h,
-        }
-    } else {
-        ImagePlacement {
-            sx: dest_w / cached.width,
-            sy: dest_h / cached.height,
-            offset_x: 0.0,
-            offset_y: 0.0,
-            dest_w,
-            dest_h,
-        }
-    };
+    let placement = ImagePlacement::new(
+        (dest_w, dest_h),
+        (cached.width, cached.height),
+        spec.keep_aspect,
+    );
 
     let node_transform = transform_nodebox(node_box, parent_transform);
 

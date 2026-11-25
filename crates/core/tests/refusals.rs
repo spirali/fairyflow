@@ -314,3 +314,54 @@ fn the_component_itself_can_be_changed_and_its_output_replaced() {
     let component = doc.scene(&scene).unwrap().element(&component_id()).unwrap();
     assert_eq!(component.children()[0].id(), &child());
 }
+
+/// A rename that makes an expression read its own element is refused, so the document never
+/// holds a cycle (found by the op round-trip property test): `rect1` names the unnamed
+/// rectangle by its ID until the path takes that name.
+#[test]
+fn a_rename_that_closes_a_cycle_is_refused() {
+    use ff2_core::{Expr, PropKey};
+    let rect = Element::new(
+        ElementId::new("rect", 1),
+        Placement::at(Coord::from_pixels(100), Coord::from_pixels(100)),
+        rect_kind(),
+    );
+    let path = Element::new(
+        ElementId::new("path", 1),
+        Placement::at(Coord::ZERO, Coord::ZERO),
+        ElementKind::Path(
+            ff2_core::Path::line(
+                (Coord::from_pixels(10), Coord::from_pixels(0)),
+                ff2_core::Stroke {
+                    color: Color::from_rgba8(0, 0, 0, 255).into(),
+                    width: Coord::from_pixels(2),
+                },
+            )
+            .with_end(Some(ff2_core::path_end::PathEnd::at(
+                Coord::from_pixels(10),
+                Coord::ZERO,
+            ))),
+        ),
+    )
+    .with_expr(
+        PropKey::End,
+        Expr::parse("rect1.center", PropKey::End).unwrap(),
+    );
+    let scene = Scene::new(
+        SceneId::parse("s").unwrap(),
+        "s".to_string(),
+        vec![rect, path],
+    );
+    let id = scene.id().clone();
+    let mut document = Document::new(Settings::default(), vec![scene]).unwrap();
+    let before = document.clone();
+    let error = document
+        .apply(Op::RenameElement {
+            scene: id,
+            id: ElementId::new("path", 1),
+            name: Some("rect1".into()),
+        })
+        .unwrap_err();
+    assert!(matches!(error, OpError::ReferenceCycle(_)), "{error:?}");
+    assert_eq!(document, before);
+}

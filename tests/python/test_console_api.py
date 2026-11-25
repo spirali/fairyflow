@@ -384,7 +384,7 @@ def test_reading_a_big_group_and_editing_many_elements(console):
 # FR-024): the split must not take one away or add one.
 PUBLIC_NAMES = [
     "Bound", "CONTAINERS", "Collection", "ColorValue", "Const", "Constants", "Context", "Element",
-    "Expr", "GROUPS", "HEAD_STYLES", "Keys", "Node", "NodeList", "NodeRef", "Params", "Part",
+    "Expr", "GROUPS", "HEAD_STYLES", "Keys", "Node", "NodeList", "NodeRef", "Param", "Params", "Part",
     "Playhead", "Point", "PortPoint", "Ports", "Project", "RUNS", "SLIDE", "SceneRef", "Scenes",
     "Segment", "Segments", "Slide", "Var", "Vars", "bindings", "element_names", "expr", "ff2", "fill",
     "rel",

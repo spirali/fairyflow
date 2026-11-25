@@ -583,7 +583,13 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
                     return Err(OpError::NameCollision(name.clone()));
                 }
             }
-            let previous = std::mem::replace(&mut scene.element_mut(&id)?.name, name);
+            let mut previous = std::mem::replace(&mut scene.element_mut(&id)?.name, name);
+            // A new name can make an expression read its own element: `path.end = rect1.center`
+            // on the path renamed `rect1`.
+            if let Err(error) = scene.validate_relations() {
+                std::mem::swap(&mut scene.element_mut(&id)?.name, &mut previous);
+                return Err(error);
+            }
             Ok(Op::RenameElement {
                 scene: scene_id,
                 id,

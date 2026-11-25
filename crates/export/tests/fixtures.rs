@@ -323,8 +323,14 @@ fn animated_scenes() -> Vec<Scene> {
     )
     .with_children(outputs[0].children.clone());
     vec![
-        Scene::new(SceneId::parse("bars").unwrap(), "bars".to_string(), vec![element])
-            .with_segments(vec![Segment::new(SegmentId::new(1), None).with_min_ms(Some(2000))]),
+        Scene::new(
+            SceneId::parse("bars").unwrap(),
+            "bars".to_string(),
+            vec![element],
+        )
+        .with_segments(vec![
+            Segment::new(SegmentId::new(1), None).with_min_ms(Some(2000)),
+        ]),
     ]
 }
 
@@ -407,7 +413,10 @@ fn generated() -> Files {
     );
     extras.insert("prologue.py".to_string(), PROLOGUE.as_bytes().to_vec());
 
-    let animated = project_files(animated_scenes(), "\n[defaults.fonts]\npaths = [\"../fonts\"]\n");
+    let animated = project_files(
+        animated_scenes(),
+        "\n[defaults.fonts]\npaths = [\"../fonts\"]\n",
+    );
 
     let mut all = Files::new();
     for (path, bytes) in animated {

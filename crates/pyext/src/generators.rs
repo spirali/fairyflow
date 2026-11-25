@@ -65,6 +65,11 @@ pub struct PyGenerators {
     /// publishes, so that must not wait for the interpreter lock: an abandoned command can
     /// hold it for as long as it runs.
     names: Arc<Mutex<Vec<String>>>,
+    /// The generation of every name the registry has seen, copied on every change, for the
+    /// same reason.
+    generations: Arc<Mutex<HashMap<String, u64>>>,
+    /// Each registered generator's signature as the registry's JSON, copied on every change.
+    signatures: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl PyGenerators {
@@ -73,19 +78,39 @@ impl PyGenerators {
         let changes = Arc::clone(&self.changes);
         let memo = Arc::clone(&self.memo);
         let names = Arc::clone(&self.names);
+        let generations = Arc::clone(&self.generations);
+        let signatures = Arc::clone(&self.signatures);
         let source = registry.clone().unbind();
         let notify =
             pyo3::types::PyCFunction::new_closure(registry.py(), None, None, move |args, _| {
+                let source = source.bind(args.py());
                 if let Ok(name) = args.get_item(0).and_then(|n| n.extract::<String>()) {
                     memo.lock().unwrap().clear(&name);
+                    let generation = registry_generation(source, &name)?;
+                    match registry_signature(source, &name)? {
+                        Some(text) => signatures.lock().unwrap().insert(name.clone(), text),
+                        None => signatures.lock().unwrap().remove(&name),
+                    };
+                    generations.lock().unwrap().insert(name, generation);
                 }
-                let current = registered_names(source.bind(args.py()))?;
+                let current = registered_names(source)?;
                 *names.lock().unwrap() = current;
                 changes.fetch_add(1, Ordering::SeqCst);
                 PyResult::Ok(())
             })?;
         registry.setattr("on_change", notify)?;
-        *self.names.lock().unwrap() = registered_names(&registry)?;
+        let current = registered_names(&registry)?;
+        {
+            let mut generations = self.generations.lock().unwrap();
+            let mut signatures = self.signatures.lock().unwrap();
+            for name in &current {
+                generations.insert(name.clone(), registry_generation(&registry, name)?);
+                if let Some(text) = registry_signature(&registry, name)? {
+                    signatures.insert(name.clone(), text);
+                }
+            }
+        }
+        *self.names.lock().unwrap() = current;
         let _ = self.registry.set(registry.unbind());
         let _ = self.runtime.set(runtime.unbind());
         Ok(())
@@ -94,6 +119,14 @@ impl PyGenerators {
 
 fn registered_names(registry: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     registry.call_method0("names")?.extract()
+}
+
+fn registry_signature(registry: &Bound<'_, PyAny>, name: &str) -> PyResult<Option<String>> {
+    registry.call_method1("signature_json", (name,))?.extract()
+}
+
+fn registry_generation(registry: &Bound<'_, PyAny>, name: &str) -> PyResult<u64> {
+    registry.call_method1("generation", (name,))?.extract()
 }
 
 fn error(name: &str, message: impl Into<String>) -> GenerateError {
@@ -287,32 +320,15 @@ fn validate(name: &str, children: &[Element], ports: &[Port]) -> Result<(), Gene
 }
 
 impl Generators for PyGenerators {
+    /// From the copy of the names: the session asks this between events, and must not wait for
+    /// the interpreter lock.
     fn has(&self, name: &str) -> bool {
-        Python::attach(|py| {
-            self.registry
-                .get()
-                .and_then(|registry| {
-                    registry
-                        .bind(py)
-                        .call_method1("has", (name,))
-                        .ok()?
-                        .extract::<bool>()
-                        .ok()
-                })
-                .unwrap_or(false)
-        })
+        self.names.lock().unwrap().iter().any(|n| n == name)
     }
 
     fn signature(&self, name: &str) -> Option<Vec<ParamSpec>> {
-        let text: Option<String> = Python::attach(|py| {
-            self.registry
-                .get()?
-                .bind(py)
-                .call_method1("signature_json", (name,))
-                .ok()?
-                .extract()
-                .ok()?
-        });
+        // From the copy: the panel asks between events, without the interpreter lock.
+        let text: Option<String> = self.signatures.lock().unwrap().get(name).cloned();
         let list: Vec<serde_json::Value> = serde_json::from_str(&text?).ok()?;
         list.into_iter()
             .map(|entry| {
@@ -376,6 +392,18 @@ impl Generators for PyGenerators {
         Ok(output)
     }
 
+    fn generate_fresh(
+        &self,
+        name: &str,
+        inputs: &Inputs,
+        env: &dyn std::any::Any,
+    ) -> Result<Output, GenerateError> {
+        let env = env
+            .downcast_ref::<GenerateEnv>()
+            .ok_or_else(|| error(name, "the editor gave no environment"))?;
+        self.run(name, inputs, env)
+    }
+
     fn changes(&self) -> u64 {
         self.changes.load(Ordering::SeqCst)
     }
@@ -385,18 +413,11 @@ impl Generators for PyGenerators {
     }
 
     fn generation(&self, name: &str) -> u64 {
-        Python::attach(|py| {
-            self.registry
-                .get()
-                .and_then(|registry| {
-                    registry
-                        .bind(py)
-                        .call_method1("generation", (name,))
-                        .ok()?
-                        .extract::<u64>()
-                        .ok()
-                })
-                .unwrap_or(0)
-        })
+        self.generations
+            .lock()
+            .unwrap()
+            .get(name)
+            .copied()
+            .unwrap_or(0)
     }
 }

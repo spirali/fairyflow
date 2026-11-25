@@ -9,6 +9,11 @@ impl Session {
         self.dry.preview = None;
         self.dry.grid = None;
         self.autosave.mark(transaction);
+        self.components_regenerated(transaction);
+        let warnings = std::mem::take(&mut self.live.borrow_mut().warnings);
+        for warning in warnings {
+            self.notice(crate::protocol::NoticeLevel::Warning, &warning, None);
+        }
         self.diagnostics_dirty = true;
         if !self.baking.failures.is_empty() {
             self.baking.failures.clear();
@@ -69,6 +74,7 @@ impl Session {
             self.settle_current_scene();
             let opened = self.current_scene.clone();
             self.update_components_of(&opened);
+            self.schedule_stale_check();
         }
     }
 

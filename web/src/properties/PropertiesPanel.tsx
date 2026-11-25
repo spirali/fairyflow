@@ -1,3 +1,5 @@
+import { ParamsSection } from "./ParamsSection";
+import { ComponentNotice } from "./ComponentNotice";
 import { useEffect, useRef } from "react";
 import type { PanelTab } from "../connection/generated/PanelTab";
 import type { PropertyRow } from "../connection/generated/PropertyRow";
@@ -110,6 +112,8 @@ export function PropertiesPanel() {
       ) : single ? (
         <>
           <PanelHeader view={single} />
+          {single.component && <ComponentNotice id={single.id} view={single.component} />}
+          {single.component && <ParamsSection id={single.id} view={single.component} readOnly={readOnly} />}
           {!single.alive && (
             <p data-testid="not-alive" className="m-0 text-[11.5px] text-warning">
               Not alive in this segment

@@ -19,6 +19,7 @@
 //! under Wayland with a throwaway profile.
 
 mod arrows;
+mod components;
 mod export;
 mod expressions;
 mod layout;
@@ -235,6 +236,18 @@ async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--reload") {
         let report = reload::run();
+        println!("{report:#}");
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--out")
+            .and_then(|i| args.get(i + 1))
+        {
+            std::fs::write(path, format!("{report:#}\n"))?;
+        }
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--components") {
+        let report = components::run();
         println!("{report:#}");
         if let Some(path) = args
             .iter()

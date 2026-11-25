@@ -349,7 +349,20 @@ class GenContext:
             x, y = at
             self._ports.append({"name": name, "at": [float(x), float(y)]})
         else:
-            self._ports.append({"name": name, "child": child._id, "anchor": anchor})
+            if isinstance(child, str):
+                # A child added with `c.add()`, by name: `c.port("out", child="cell0")`.
+                from . import api
+
+                found = [
+                    i for i in self._added
+                    if api.Element(self._ctx, self._scene, i)._data().get("name") == child
+                ]
+                if not found:
+                    raise ValueError(f"c.port(): no element named {child!r} was added with c.add()")
+                child_id = found[0]
+            else:
+                child_id = child._id
+            self._ports.append({"name": name, "child": child_id, "anchor": anchor})
 
     def measure(self, text, **style):
         """The `(w, h)` of `text` set with the project's fonts."""

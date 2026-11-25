@@ -27,6 +27,9 @@ pub struct ConsoleInput {
     pub record: bool,
     /// The editor clipboard as a serialized `ff2_core::copy::Clip`, when something was copied.
     pub clipboard: Option<String>,
+    /// The components marked stale in every scene, with the reason as `s.stale` prints it
+    /// (feature 023).
+    pub stale: Vec<(SceneId, ElementId, String)>,
 }
 
 pub enum ConsoleJob {
@@ -108,6 +111,9 @@ pub struct CommandResult {
     /// The command was told to go ahead where regenerating a component removes children that
     /// expressions refer to (`force=True`).
     pub force: bool,
+    /// Components to generate again with the current code (`s.regenerate()`,
+    /// `ff2.update_stale()`), in the same step as the command's other changes.
+    pub regenerate: Vec<(SceneId, ElementId)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,6 +231,8 @@ pub(crate) struct ConsoleControl {
     active: Option<(String, SceneId)>,
     /// Set while the running command came from the properties panel: the request to answer.
     panel_request: Option<u32>,
+    /// Why the last command's changes were refused because they would break references.
+    last_break: Option<String>,
     /// What to do once a GUI-built command finishes, set by its caller.
     pub(crate) gui_after: Option<GuiAfter>,
     /// The dry run in flight, if any, and the latest one waiting behind it.
@@ -270,6 +278,11 @@ impl Session {
                 .clipboard
                 .as_ref()
                 .and_then(|clip| serde_json::to_string(clip).ok()),
+            stale: self
+                .stale_marks()
+                .iter()
+                .map(|((scene, id), reason)| (scene.clone(), *id, reason.text().to_string()))
+                .collect(),
         })
     }
 
@@ -622,7 +635,11 @@ impl Session {
                 let ops = result.ops.clone();
                 let mut plain = result;
                 plain.summary = None;
+                self.console.last_break = None;
                 let ok = self.command_succeeded(plain, None);
+                if let Some(refusal) = self.console.last_break.take() {
+                    self.offer_break(&refusal, &text);
+                }
                 // The preview already shows exactly this, so no new frame is needed.
                 if ok
                     && pending
@@ -709,29 +726,41 @@ impl Session {
         result: CommandResult,
         active: Option<(String, SceneId)>,
     ) -> bool {
-        if !result.ops.is_empty() {
+        if !result.ops.is_empty() || !result.regenerate.is_empty() {
             if let Err(error) = self.check_function_bindings(&result.ops) {
                 self.console_line(ConsoleLineKind::Error, error.to_string());
                 return false;
             }
             let mut ops = result.ops;
             let mut allocator = result.allocator;
-            if let Err(error) = self.refresh_components(&mut ops, &mut allocator, result.force) {
+            if let Err(error) = self.refresh_components_with(
+                &mut ops,
+                &mut allocator,
+                result.force,
+                &result.regenerate,
+            ) {
+                if matches!(error, crate::components::Refusal::WouldBreak { .. }) {
+                    self.console.last_break = Some(error.to_string());
+                }
                 self.console_line(ConsoleLineKind::Error, error.to_string());
                 return false;
             }
-            let transaction = Transaction::new(ops);
-            match self
-                .history
-                .commit(Arc::make_mut(&mut self.document), transaction.clone())
-            {
-                Ok(()) => {
-                    self.id_allocator = allocator;
-                    self.after_change(&transaction);
-                }
-                Err(error) => {
-                    self.console_line(ConsoleLineKind::Error, error.to_string());
-                    return false;
+            // Generated again with output equal to what is stored: up to date, with no step.
+            self.regenerated_unchanged(&result.regenerate);
+            if !ops.is_empty() {
+                let transaction = Transaction::new(ops);
+                match self
+                    .history
+                    .commit(Arc::make_mut(&mut self.document), transaction.clone())
+                {
+                    Ok(()) => {
+                        self.id_allocator = allocator;
+                        self.after_change(&transaction);
+                    }
+                    Err(error) => {
+                        self.console_line(ConsoleLineKind::Error, error.to_string());
+                        return false;
+                    }
                 }
             }
         }

@@ -320,6 +320,41 @@ pub fn instantiate(
         if let Some(error) = failure {
             return Err(error);
         }
+        // Children an animated component has only at some moments get fresh IDs too, one per
+        // name path across all its stored outputs (R-17).
+        walk_mut(&mut copy, &mut |e| {
+            if failure.is_some() {
+                return;
+            }
+            if let ElementKind::Component(component) = &mut e.kind
+                && let Some(bake) = &mut component.bake
+            {
+                bake.map_children(&mut |child| {
+                    walk_mut(child, &mut |inner| {
+                        if failure.is_some() {
+                            return;
+                        }
+                        let fresh = match id_map.get(&inner.id) {
+                            Some(fresh) => *fresh,
+                            None => match allocator(inner.id.prefix()) {
+                                Ok(fresh) => {
+                                    id_map.insert(inner.id, fresh);
+                                    fresh
+                                }
+                                Err(error) => {
+                                    failure = Some(error);
+                                    return;
+                                }
+                            },
+                        };
+                        inner.id = fresh;
+                    });
+                });
+            }
+        });
+        if let Some(error) = failure {
+            return Err(error);
+        }
         let parent = landing_parent(clip_root);
         let taken = used_names.entry(parent).or_default();
         if let Some(wanted) = copy.name.clone() {
@@ -530,7 +565,7 @@ pub(crate) fn remap_ids(element: &mut Element, id_map: &HashMap<ElementId, Eleme
         }
         out
     }
-    walk_mut(element, &mut |e| {
+    fn exprs(e: &mut Element, id_map: &HashMap<ElementId, ElementId>) {
         let keys: Vec<_> = e.exprs.keys().copied().collect();
         for key in keys {
             let expr = &e.exprs[&key];
@@ -541,6 +576,15 @@ pub(crate) fn remap_ids(element: &mut Element, id_map: &HashMap<ElementId, Eleme
                 let fallback = expr.fallback().clone();
                 e.exprs.insert(key, parsed.with_fallback(fallback));
             }
+        }
+    }
+    walk_mut(element, &mut |e| {
+        exprs(e, id_map);
+        // The outputs an animated component stores at other moments, too.
+        if let ElementKind::Component(component) = &mut e.kind
+            && let Some(bake) = &mut component.bake
+        {
+            bake.map_children(&mut |child| walk_mut(child, &mut |inner| exprs(inner, id_map)));
         }
     });
 }
@@ -570,6 +614,17 @@ fn map_segments(root: &mut Element, clip: &Clip, target: &Scene, report: &mut Co
     let index_in_source = |id: &SegmentId| clip.segments.iter().position(|s| s == id);
     let target_id = |index: usize| *target.segments()[index.min(last)].id();
     walk_mut(root, &mut |e| {
+        // A bake has one entry per segment: by index, the last one repeated for extra segments.
+        if let ElementKind::Component(component) = &mut e.kind
+            && let Some(bake) = &mut component.bake
+            && !bake.segments.is_empty()
+        {
+            let source = std::mem::take(&mut bake.segments);
+            let source_last = source.len() - 1;
+            bake.segments = (0..count)
+                .map(|i| source[i.min(source_last)].clone())
+                .collect();
+        }
         for id in [&mut e.lifetime.from, &mut e.lifetime.to]
             .into_iter()
             .flatten()

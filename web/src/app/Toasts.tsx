@@ -28,6 +28,17 @@ export function Toasts() {
               Undo
             </button>
           )}
+          {toast.action === "update_stale" && (
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                send({ type: "console_run", text: "ff2.update_stale()" });
+                remove(toast.id);
+              }}
+            >
+              Update all
+            </button>
+          )}
         </div>
       ))}
     </div>

@@ -382,6 +382,11 @@ function handleMessage(message: ServerMessage): void {
         copyDrawingsQuestion: { request: message.request, count: message.count },
       });
       break;
+    case "confirm_break":
+      useEditor.setState({
+        confirmBreak: { text: message.text, references: message.references, command: message.command },
+      });
+      break;
     case "confirm_program":
       useEditor.setState({
         programQuestion: {

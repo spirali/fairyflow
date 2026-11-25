@@ -2,7 +2,7 @@
 
 import json
 
-from conftest import read_scene
+from conftest import ConsoleClient, read_scene, start_editor, stop_editor, wait_saved
 from test_console_api import errors
 
 STACK = '''
@@ -280,6 +280,57 @@ def test_reloading_the_prologue_updates_components_in_one_undo_step(console, edi
     assert console.value("[c.h for c in s.children]") == "[40, 40]"
 
 
+def reopened_with_changed_code(tmp_path):
+    """A project whose `block` generator changed while the editor was closed, opened again with
+    the prologue approved. Returns the editor and a console once the stale check has run."""
+    project, data = tmp_path / "talk", tmp_path / "data"
+    editor = start_editor(project, data)
+    client = ConsoleClient(editor)
+    (project / "prologue.py").write_text(generator_source(40))
+    client.ok("reload_prologue()")
+    client.ok("s = Component(block, x=0, y=0, w=200, h=300, name='s')")
+    wait_saved()
+    client.close()
+    stop_editor(editor)
+    (project / "prologue.py").write_text(generator_source(60))
+    editor = start_editor(project, data)
+    client = ConsoleClient(editor)
+    client.wait_for("prologue_question")
+    client.send(type="prologue_answer", approve=True)
+    client.wait_for_notice("differs from its generator", timeout=10)
+    return editor, client
+
+
+def test_code_changed_while_closed_is_offered_and_updated_in_one_undo_step(tmp_path):
+    editor, console = reopened_with_changed_code(tmp_path)
+    try:
+        assert console.value("[c.h for c in s.children]") == "[40, 40]"
+        assert console.value("s.stale") == "'code changed'"
+        assert console.value("[e.name for e in ff2.stale()]") == "['s']"
+        console.ok("ff2.update_stale()")
+        assert console.value("[c.h for c in s.children]") == "[60, 60]"
+        assert console.value("s.stale") == "None"
+        assert console.value("ff2.stale()") == "[]"
+        console.ok("undo()")
+        assert console.value("[c.h for c in s.children]") == "[40, 40]"
+    finally:
+        console.close()
+        stop_editor(editor)
+
+
+def test_regenerate_with_unchanged_code_makes_no_undo_step(console, editor):
+    (editor.project / "prologue.py").write_text(generator_source(40))
+    console.ok("reload_prologue()")
+    console.ok("s = Component(block, x=0, y=0, w=200, h=300, name='s')")
+    console.ok("s.regenerate()")
+    # The only step is the creation.
+    console.ok("undo()")
+    assert errors(console.run("scene['s']"))
+    console.ok("redo()")
+    console.ok("ff2.unregister_component('block')")
+    assert "is not registered" in " ".join(errors(console.run("s.regenerate()")))
+
+
 # ---- ports (US6) ----------------------------------------------------------------------
 
 
@@ -304,3 +355,140 @@ def test_ports_are_points_on_the_slide_with_a_ref_for_expressions(console):
     console.ok("s.x = 350")
     assert console.value("tuple(a.end)") in ("(450.0, 225.0)", "(450, 225)")
     assert "no port 'nope'" in "\n".join(errors(console.run("s.ports.nope")))
+
+
+# ---- parameters over time (US5) ---------------------------------------------------------
+
+
+def test_a_parameter_keys_and_binds_like_a_variable(console):
+    console.ok(STACK)
+    console.ok("s = Component(stack, x=0, y=0, w=200, h=400, items=['a', 'b'], name='s')")
+    console.ok("slider = Rect(x=100, y=0, w=10, h=10, name='slider')")
+    # Reads like its value.
+    assert float(console.value("s.params.gap")) == 10
+    assert console.value("s.params.gap + 1") in ("11", "11.0")
+    console.ok("s.params.gap = expr('slider.x / 10')")
+    assert console.value("s.params.gap.definition()") == 'Expr("slider.x / 10")'
+    assert console.value("s.cell1.y") in ("50", "50.0")
+    console.ok("slider.x = 300")
+    assert console.value("s.cell1.y") in ("70", "70.0")
+    console.ok("undo()")
+    assert console.value("s.cell1.y") in ("50", "50.0")
+
+
+def test_keying_a_parameter_bakes_the_component(console):
+    console.ok(STACK)
+    console.ok("s = Component(stack, x=0, y=0, w=200, h=400, items=['a', 'b'], name='s')")
+    console.ok("s.params.gap.key(40, at=1)")
+    assert console.value("s.params.gap.definition()") == "Keys(2 keys)"
+    console.ok("s.params.gap.ease_key('ease_in', 1)")
+    console.ok("s.params.gap.remove_key(1)")
+    assert console.value("s.params.gap.definition()") == "Keys(1 keys)"
+    # Without keys it holds its first key's value.
+    console.ok("s.params.gap.remove_key(0)")
+    assert console.value("s.params.gap.definition()") in ("Const(10)", "Const(10.0)")
+
+
+def test_list_parameters_are_not_keyed_or_bound(console):
+    console.ok(STACK)
+    console.ok("s = Component(stack, x=0, y=0, w=200, h=400, name='s')")
+    for command in ("s.params.items.key(['x'])", "s.params.items = expr('1')"):
+        text = " ".join(errors(console.run(command)))
+        assert "TypeError: list parameters are set as a whole, not keyed or bound" in text, text
+
+
+def test_the_panel_shows_one_row_per_parameter_and_edits_echo(console):
+    console.ok(STACK)
+    console.ok("s = Component(stack, x=0, y=0, w=200, h=400, items=['a', 'b'])")
+    view = console.view("component1")
+    rows = view["single"]["component"]["params"]
+    assert [(r["name"], r["type"], r["kind"]) for r in rows] == [
+        ("items", "list:string", "const"),
+        ("gap", "number", "const"),
+    ]
+    gap = rows[1]
+    assert (gap["min"], gap["max"], gap["editable"]) == (0, 80, True)
+    outcome = console.panel_edit(
+        ["component1"], {"type": "param", "action": "set", "name": "gap", "value": "24", "text": None}
+    )
+    assert outcome["type"] == "property_applied", outcome
+    echoed = [m["text"] for m in console.messages if m["type"] == "console_line" and m["kind"] == "echo"]
+    assert "component1.params.gap = 24" in echoed, echoed
+    assert float(console.value("component1.params.gap")) == 24
+    console.panel_edit(
+        ["component1"],
+        {"type": "param", "action": "set", "name": "items", "value": '["push", "pop", "peek"]', "text": None},
+    )
+    assert console.value("component1.params.items") == "['push', 'pop', 'peek']"
+
+
+def test_a_panel_edit_that_breaks_references_asks_and_the_answer_runs_with_force(console):
+    console.ok(STACK)
+    console.ok("s = Component(stack, x=0, y=0, w=200, h=400, items=['a', 'b'], name='s')")
+    console.ok("follower = Rect(x=0, y=0, w=10, h=10, name='follower')")
+    console.ok("follower.y = s.cell1.ref.top")
+    console.messages.clear()
+    console.send(
+        type="panel_edit", request=1, targets=["component1"],
+        change={"type": "param", "action": "set", "name": "items", "value": '["a"]', "text": None},
+    )
+    question = console.wait_for("confirm_break")
+    # The edit itself changed nothing.
+    assert console.wait_for("property_error")["request"] == 1
+    while console.wait_for("console_state")["state"] != "idle":
+        pass
+    assert len(question["references"]) == 1, question
+    assert question["references"][0].endswith('" follower.y -> s.cell1'), question
+    assert question["command"] == 'component1.params.update(items=["a"], force=True)', question
+    assert console.value("s.params.items") == "['a', 'b']"
+    console.ok(question["command"])
+    assert console.value("s.params.items") == "['a']"
+    assert console.value("[c.name for c in s.children if c.name.startswith('cell')]") == "['cell0']"
+
+
+RENAMING = '''
+@ff2.component
+def ends(c, prefix: str = "cell", n: float = 2):
+    for i in range(int(n)):
+        c.add(Rect(w=c.w, h=40, name=f"{prefix}{i}"), at=(0, i * 60))
+    c.port("input", at=(0, c.h / 2))
+    c.port("output", child=f"{prefix}0", anchor="right")
+    if n > 2:
+        c.port("extra", at=(c.w, c.h))
+'''
+
+
+def test_ports_by_child_name_survive_renamed_children(console):
+    console.ok(RENAMING)
+    console.ok("s = Component(ends, x=100, y=100, w=200, h=200, n=3, name='s')")
+    assert console.value("tuple(s.ports['output'])") in ("(300, 120)", "(300.0, 120.0)")
+    console.ok("a = Arrow((0, 0), (10, 10), name='a')")
+    console.ok("a.start = s.ports.input.ref")
+    console.ok("a.end = s.ports.output.ref")
+    # The generator renames its children and keeps its ports: the arrow stays attached.
+    console.ok("s.params.prefix = 'box'")
+    assert console.value("[c.name for c in s.children]") == "['box0', 'box1', 'box2']"
+    assert console.value("tuple(a.end)") in ("(300, 120)", "(300.0, 120.0)")
+
+
+def test_removing_a_used_port_is_refused_unless_forced(console):
+    console.ok(RENAMING)
+    console.ok("s = Component(ends, x=100, y=100, w=200, h=200, n=3, name='s')")
+    console.ok("a = Arrow((0, 0), (10, 10), name='a')")
+    console.ok("a.end = s.ports.extra.ref")
+    text = " ".join(errors(console.run("s.params.n = 2")))
+    assert "a.end -> s.ports.extra" in text and "force=True" in text, text
+    assert float(console.value("s.params.n")) == 3
+    console.ok("s.params.update(n=2, force=True)")
+    assert console.value("list(s.ports)") == "['input', 'output']"
+
+
+def test_a_port_named_like_a_python_keyword_is_refused_by_name(console):
+    # Port and parameter names are identifiers that are not Python keywords (recorded in
+    # programmable-components-validation.md), so `s.ports.input` always works.
+    console.ok(
+        "@ff2.component\ndef kw(c):\n    c.add(Rect(w=10, h=10, name='body'), at=(0, 0))\n"
+        "    c.port('in', at=(0, 0))\n"
+    )
+    text = " ".join(errors(console.run("s = Component(kw, x=0, y=0, w=10, h=10, name='s')")))
+    assert '"in" is not a valid name' in text, text

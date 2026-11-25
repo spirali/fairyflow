@@ -30,6 +30,7 @@ impl ConsoleDocument {
         };
         let document = self.working.document();
         let (root, calls, interrupts) = (&self.root, &*self.calls, &*self.interrupts);
+        let stale = self.stale_components();
         let asked = interrupts.load(Ordering::SeqCst);
         let result = py.detach(|| {
             write(&Request {
@@ -37,9 +38,7 @@ impl ConsoleDocument {
                 root,
                 target: path.as_deref().map(Path::new),
                 calls,
-                // TODO(023-US4): the components the editor marks as stale, once 023's stale
-                // check exists (feature 014, T029).
-                stale: &[],
+                stale: &stale,
                 interrupted: &|| interrupts.load(Ordering::SeqCst) != asked,
                 system_fonts: true,
             })

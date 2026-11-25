@@ -10,7 +10,10 @@ use ff2_core::{Ease, ElementId, Property, SegmentId};
 
 /// The variable a timeline row names: `vars.hours` is `hours`.
 pub(crate) fn variable_row(property: &str) -> Option<&str> {
-    property.strip_prefix("vars.")
+    // A component's parameter keeps its prefix: `params.gap` (feature 023).
+    property
+        .strip_prefix("vars.")
+        .or_else(|| property.starts_with("params.").then_some(property))
 }
 
 pub(crate) fn property_named(name: &str) -> Option<Property> {
@@ -25,6 +28,7 @@ pub(crate) fn pick_row(pick: &KeyPick) -> KeyPickRow {
     KeyPickRow {
         element: pick.element.to_string(),
         property: match &pick.variable {
+            Some(name) if name.starts_with("params.") => name.clone(),
             Some(name) => format!("vars.{name}"),
             None => pick.property.name().to_string(),
         },

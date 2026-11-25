@@ -3,6 +3,7 @@
 mod bindings;
 mod export;
 mod keys;
+mod params;
 mod scenes;
 mod shapes;
 mod timing;
@@ -60,6 +61,10 @@ pub struct ConsoleDocument {
     clipboard_out: Option<String>,
     /// `force=True` was given where regenerating would break references (feature 023).
     allow_break: bool,
+    /// The components the editor marks stale, with the reason (feature 023).
+    stale: Vec<(SceneId, ElementId, String)>,
+    /// Components to generate again once the command succeeds.
+    regenerate: Vec<(SceneId, ElementId)>,
 }
 
 fn py_error(error: OpError) -> PyErr {
@@ -205,7 +210,33 @@ impl ConsoleDocument {
             clipboard_in: None,
             clipboard_out: None,
             allow_break: false,
+            stale: Vec::new(),
+            regenerate: Vec::new(),
         }
+    }
+
+    /// Gives the command the components the editor marks stale.
+    pub fn with_stale(mut self, stale: Vec<(SceneId, ElementId, String)>) -> ConsoleDocument {
+        self.stale = stale;
+        self
+    }
+
+    /// The components the command asked to generate again.
+    pub fn take_regenerate(&mut self) -> Vec<(SceneId, ElementId)> {
+        std::mem::take(&mut self.regenerate)
+    }
+
+    /// The marks, as the export reports them (feature 014, FR-035).
+    pub fn stale_components(&self) -> Vec<ff2_export::StaleComponent> {
+        self.stale
+            .iter()
+            .filter(|(scene, id, _)| !self.regenerate.contains(&(scene.clone(), *id)))
+            .map(|(scene, id, reason)| ff2_export::StaleComponent {
+                scene: scene.clone(),
+                element: *id,
+                reason: reason.clone(),
+            })
+            .collect()
     }
 
     /// Gives the command the functions its expressions may call.
@@ -539,6 +570,53 @@ impl ConsoleDocument {
     /// (`force=True`).
     fn allow_break(&mut self) {
         self.allow_break = true;
+    }
+
+    /// Why the editor marks a component stale (`"code changed"`, `"not pure"`, `"failed"`),
+    /// or `None`. A component asked to regenerate in this command is no longer marked.
+    fn stale_reason(&self, scene: &str, id: &str) -> Option<String> {
+        let (scene, id) = (SceneId::parse(scene).ok()?, ElementId::parse(id).ok()?);
+        if self.regenerate.contains(&(scene.clone(), id)) {
+            return None;
+        }
+        self.stale
+            .iter()
+            .find(|(s, i, _)| *s == scene && *i == id)
+            .map(|(_, _, reason)| reason.clone())
+    }
+
+    /// The marked components of `scene`, in the editor's order, leaving out failures: those
+    /// have no update to offer.
+    fn stale_in(&self, scene: &str) -> Vec<String> {
+        let Ok(scene) = SceneId::parse(scene) else {
+            return Vec::new();
+        };
+        self.stale
+            .iter()
+            .filter(|(s, id, reason)| {
+                *s == scene && reason != "failed" && !self.regenerate.contains(&(s.clone(), *id))
+            })
+            .filter(|(_, id, _)| {
+                self.working
+                    .document()
+                    .scene(&scene)
+                    .is_some_and(|sc| sc.element(id).is_some())
+            })
+            .map(|(_, id, _)| id.to_string())
+            .collect()
+    }
+
+    /// Asks for the component to be generated again with the current code when the command
+    /// succeeds, in the same undo step as its other changes. Refused for anything but a
+    /// component whose generator is registered.
+    fn regenerate(&mut self, scene: &str, id: &str) -> PyResult<()> {
+        let scene = SceneId::parse(scene).map_err(value_error)?;
+        let id = ElementId::parse(id).map_err(value_error)?;
+        let key = (scene, id);
+        if !self.regenerate.contains(&key) {
+            self.regenerate.push(key);
+        }
+        Ok(())
     }
 
     /// The editor clipboard as `Clip` JSON: what this command copied, else what was there.

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from .. import components
-from ..expr import ColorValue, Expr
+import json
+
+from .. import checks, components
+from ..expr import Bound, ColorValue, Const, Expr, Keys
 
 from .geometry import Point
 
@@ -54,6 +56,159 @@ def _param_value(stored: dict):
     return one(type_, value)
 
 
+class Param:
+    """One parameter of a component. It reads as its value at the playhead, and keys and binds
+    like a variable: `s.params.gap.key(40)`, `s.params.gap = expr("slider.x / 10")`."""
+
+    __slots__ = ("_element", "_name")
+
+    def __init__(self, element, name):
+        self._element, self._name = element, name
+
+    def _label(self) -> str:
+        return f"{self._element._data()['generator']}.params.{self._name}"
+
+    def _stored(self) -> dict:
+        for stored in self._element._component_data()["params"]:
+            if stored["name"] == self._name:
+                return stored
+        raise AttributeError(f"no parameter {self._name}")
+
+    @property
+    def value(self):
+        """The parameter's value at the playhead."""
+        stored = self._stored()
+        if "value" in stored:
+            return _param_value(stored)
+        element = self._element
+        raw = json.loads(element._ctx.doc.param_value(element._scene, element._id, self._name))
+        return _param_value({**stored, "value": raw})
+
+    def key(self, value, at=None, segment=None, ease=None) -> None:
+        """Keys the parameter at the playhead (or `at` seconds into `segment`), as variables key.
+        The component is generated again over time when the command finishes."""
+        from .timeline import _EASES, _segment_position
+
+        member = f"{self._label()}.key()"
+        stored = self._stored()
+        type_ = _type_text(stored["type"])
+        if type_.startswith("list:"):
+            raise TypeError("list parameters are set as a whole, not keyed or bound")
+        if at is not None:
+            checks.non_negative(member, "at", at)
+        if ease is not None:
+            checks.choice(member, "ease", ease, _EASES)
+        checked = _param_json(self._element._data()["generator"], self._name, type_, value)["value"]
+        element = self._element
+        index = None
+        if segment is not None:
+            index = _segment_position(element._ctx, element._scene, segment, member, "segment")
+        element._ctx.doc.key_param(
+            element._scene, element._id, self._name, json.dumps(checked), ease or "linear",
+            index, None if at is None else at * 1000,
+        )
+        element._ctx.touch(element._scene, element._id, "keyed")
+
+    def _key_edit(self, member, action, at, segment, ease=None) -> None:
+        from .timeline import _segment_position
+
+        checks.non_negative(member, "at", at)
+        element = self._element
+        index = _segment_position(element._ctx, element._scene, segment, member, "segment")
+        element._ctx.doc.edit_param_key(
+            element._scene, element._id, self._name, action, index, at * 1000, ease
+        )
+        element._ctx.touch(element._scene, element._id, "changed")
+
+    def remove_key(self, at, segment=1) -> None:
+        """Removes the key at `at` seconds into `segment` (from 1, or a cue name)."""
+        self._key_edit(f"{self._label()}.remove_key()", "remove", at, segment)
+
+    def ease_key(self, ease, at, segment=1) -> None:
+        """Sets how the value approaches the key at `at` seconds into `segment`."""
+        from .timeline import _EASES
+
+        member = f"{self._label()}.ease_key()"
+        checks.choice(member, "ease", ease, _EASES)
+        self._key_edit(member, "ease", at, segment, ease)
+
+    def definition(self):
+        """How the parameter gets its value: `Const`, `Keys` or `Bound`."""
+        element = self._element
+        kind, detail = element._ctx.doc.param_definition(element._scene, element._id, self._name)
+        if kind == "expr":
+            return Bound(detail)
+        if kind == "keys":
+            return Keys(int(detail))
+        return Const(self.value)
+
+    # reads like its value
+    def __eq__(self, other):
+        return self.value == (other.value if isinstance(other, Param) else other)
+
+    __hash__ = None
+
+    def __float__(self):
+        return float(self.value)
+
+    def __int__(self):
+        return int(self.value)
+
+    def __bool__(self):
+        return bool(self.value)
+
+    def __str__(self):
+        return str(self.value)
+
+    def __repr__(self):
+        return repr(self.value)
+
+    def __format__(self, spec):
+        return format(self.value, spec)
+
+    def __iter__(self):
+        return iter(self.value)
+
+    def __len__(self):
+        return len(self.value)
+
+    def __getitem__(self, i):
+        return self.value[i]
+
+    def __add__(self, o):
+        return self.value + o
+
+    def __radd__(self, o):
+        return o + self.value
+
+    def __sub__(self, o):
+        return self.value - o
+
+    def __rsub__(self, o):
+        return o - self.value
+
+    def __mul__(self, o):
+        return self.value * o
+
+    def __rmul__(self, o):
+        return o * self.value
+
+    def __truediv__(self, o):
+        return self.value / o
+
+    def __lt__(self, o):
+        return self.value < o
+
+    def __gt__(self, o):
+        return self.value > o
+
+    def __le__(self, o):
+        return self.value <= o
+
+    def __ge__(self, o):
+        return self.value >= o
+
+
 class Params:
     """The parameters of a component: `s.params.gap`, `s.params.gap = 24`, `list(s.params)`.
 
@@ -69,13 +224,32 @@ class Params:
         return self._element._component_data()["params"]
 
     def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
         for stored in self._stored():
             if stored["name"] == name:
-                return _param_value(stored)
+                return Param(self._element, name)
         raise AttributeError(f"{self._element._data()['generator']} has no parameter {name!r}")
 
     def __setattr__(self, name, value):
+        if isinstance(value, Param):
+            value = value.value
+        if isinstance(value, Expr):
+            self._bind(name, value)
+            return
         self.update(**{name: value})
+
+    def _bind(self, name, value: Expr) -> None:
+        element = self._element
+        data = element._component_data()
+        stored = next((s for s in data["params"] if s["name"] == name), None)
+        if stored is None:
+            raise AttributeError(f"{data['generator']} has no parameter {name!r}")
+        if _type_text(stored["type"]).startswith("list:"):
+            raise TypeError("list parameters are set as a whole, not keyed or bound")
+        text = value._named() if value._scene_of is not None else value._text
+        element._ctx.doc.bind_param(element._scene, element._id, name, text)
+        element._ctx.touch(element._scene, element._id, "bound")
 
     def __iter__(self):
         return iter([stored["name"] for stored in self._stored()])
@@ -93,7 +267,7 @@ class Params:
 
     def __repr__(self) -> str:
         return "<params " + ", ".join(
-            f"{s['name']}={_param_value(s)!r}" for s in self._stored() if "value" in s
+            f"{s['name']}={Param(self._element, s['name']).value!r}" for s in self._stored()
         ) + ">"
 
 

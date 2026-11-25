@@ -41,6 +41,7 @@ mod python;
 pub mod render_worker;
 mod scene_commands;
 pub mod session;
+pub mod stale;
 pub mod thumbnails;
 pub mod ws;
 
@@ -340,6 +341,7 @@ async fn run_session<B: ConsoleBackend>(
                     Event::Console(reply) => session.console_reply(reply),
                     Event::Generated(done) => session.generated(*done),
                     Event::Baked(done) => session.bake_finished(*done),
+                    Event::StaleChecked(done) => session.stale_checked(*done),
                     Event::Thumbnail(message) => {
                         if let Some((_, sender)) = &client {
                             let _ = sender.send(encode(&message));
@@ -372,6 +374,12 @@ async fn run_session<B: ConsoleBackend>(
             let events = events.clone();
             std::thread::spawn(move || {
                 let _ = events.send(Event::Baked(Box::new(job.run())));
+            });
+        }
+        for job in session.take_stale_jobs() {
+            let events = events.clone();
+            std::thread::spawn(move || {
+                let _ = events.send(Event::StaleChecked(Box::new(job.run())));
             });
         }
         for job in session.take_background_jobs() {

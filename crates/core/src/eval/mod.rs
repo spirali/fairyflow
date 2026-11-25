@@ -35,10 +35,10 @@ use std::sync::Arc;
 
 pub(crate) mod bindings;
 mod calls;
-pub use bindings::{
-    evaluate_binding, evaluate_binding_with, evaluate_variable, evaluate_variable_with,
-};
+mod inputs;
+pub use bindings::{evaluate_binding, evaluate_binding_with};
 pub use calls::{CallSite, Calls, ChildInfo, Moment, NoCalls, Reader, SiteOwner};
+pub use inputs::{component_inputs, evaluate_variable, evaluate_variable_with};
 
 /// The size a missing image takes when the element does not set one.
 const MISSING_IMAGE_SIZE: (f64, f64) = (400.0, 300.0);
@@ -283,6 +283,9 @@ struct Resolver<'a, M: Measurer> {
     diagnostics: Vec<Diagnostic>,
     stack: Vec<usize>,
     cycle: Option<Vec<ElementId>>,
+    /// Elements whose expressions read a component's child that is not there at this moment
+    /// (feature 023, R-11): placed, but not drawn.
+    absent: HashSet<usize>,
 }
 
 impl<'a, M: Measurer> Resolver<'a, M> {
@@ -377,6 +380,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             world: (0..count).map(|_| Slot::Empty).collect(),
             metrics: vec![None; count],
             stack_positions: HashMap::new(),
+            absent: HashSet::new(),
             content: HashMap::new(),
             diagnostics: Vec::new(),
             stack: Vec::new(),
@@ -1207,6 +1211,8 @@ pub fn evaluate_with<M: Measurer>(
         segment: segment.min(scene.segments().len() - 1),
         t,
     };
+    let materialized = crate::component::materialize_scene(scene, moment.segment, moment.t);
+    let scene: &crate::model::Scene = &materialized;
     let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
     let mut out = ResolvedScene {
         at: (moment.segment, moment.t),
@@ -1244,6 +1250,21 @@ pub fn evaluate_with<M: Measurer>(
             }
         }
     }
+    if !resolver.absent.is_empty() {
+        let mut hidden = HashSet::new();
+        for &node in &resolver.absent {
+            let mut stack = vec![node];
+            while let Some(at) = stack.pop() {
+                hidden.insert(*resolver.nodes[at].element.id());
+                stack.extend(resolver.nodes[at].children.iter().copied());
+            }
+        }
+        for element in &mut out.elements {
+            if hidden.contains(&element.id) {
+                element.alive = false;
+            }
+        }
+    }
     let mut seen = HashSet::new();
     out.diagnostics = resolver
         .diagnostics
@@ -1276,6 +1297,8 @@ pub fn check_entries<M: Measurer>(
         segment: moment.segment.min(scene.segments().len() - 1),
         t: moment.t,
     };
+    let materialized = crate::component::materialize_scene(scene, moment.segment, moment.t);
+    let scene: &crate::model::Scene = &materialized;
     let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
     resolver.see_dead = true;
     resolver.force_everything();
@@ -1298,6 +1321,8 @@ pub fn run_entries<M: Measurer>(
         segment: moment.segment.min(scene.segments().len() - 1),
         t: moment.t,
     };
+    let materialized = crate::component::materialize_scene(scene, moment.segment, moment.t);
+    let scene: &crate::model::Scene = &materialized;
     let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
     for entry in entries {
         match entry {
@@ -1362,6 +1387,8 @@ fn entry_problems<M: Measurer>(
 pub(crate) fn find_cycle(scene: &Scene) -> Option<String> {
     let settings = Settings::default();
     let moment = Moment { segment: 0, t: 0.0 };
+    let materialized = crate::component::materialize_scene(scene, moment.segment, moment.t);
+    let scene: &crate::model::Scene = &materialized;
     let mut resolver = Resolver::new(
         scene,
         &settings,

@@ -90,6 +90,26 @@ fn pair(a: f64, b: f64) -> String {
 }
 
 /// The console expression for the elements a change applies to.
+/// A JSON value as Python source: what a parameter row sends, as the console takes it.
+fn python_value(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Null => "None".to_string(),
+        serde_json::Value::Bool(true) => "True".to_string(),
+        serde_json::Value::Bool(false) => "False".to_string(),
+        serde_json::Value::Number(n) => n.to_string(),
+        serde_json::Value::String(s) => literal(s),
+        serde_json::Value::Array(items) => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(python_value)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        serde_json::Value::Object(_) => "None".to_string(),
+    }
+}
+
 pub fn target(ids: &[ElementId]) -> String {
     crate::echo::target(ids)
 }
@@ -748,6 +768,41 @@ pub fn command(
             }
         }
         Change::BindTo { member, to } => bind_to_command(context, targets, member, to),
+        Change::Param {
+            action,
+            name,
+            value,
+            text,
+        } => {
+            let [id] = targets else {
+                return Err("parameters are edited one component at a time".to_string());
+            };
+            if !ff2_core::ids::is_valid_member_name(name) {
+                return Err(format!("{name} is not a parameter"));
+            }
+            let param = format!("{id}.params.{name}");
+            match action.as_str() {
+                "set" => {
+                    let json: serde_json::Value = value
+                        .as_deref()
+                        .and_then(|v| serde_json::from_str(v).ok())
+                        .ok_or_else(|| "no value".to_string())?;
+                    Ok(format!("{param} = {}", python_value(&json)))
+                }
+                "key" => match value.as_deref().and_then(|v| serde_json::from_str(v).ok()) {
+                    Some(json) => Ok(format!("{param}.key({})", python_value(&json))),
+                    None => Ok(format!("{param}.key({param}.value)")),
+                },
+                "bind" => {
+                    let text = text.as_deref().unwrap_or("").trim();
+                    if text.is_empty() || text.contains('\n') {
+                        return Err("type one expression, such as slider.x / 10".to_string());
+                    }
+                    Ok(format!("{param} = expr({})", literal(text)))
+                }
+                other => Err(format!("unknown parameter action {other}")),
+            }
+        }
         Change::Variable {
             action,
             name,

@@ -275,7 +275,7 @@ pub fn has_calls(scene: &Scene) -> bool {
 }
 
 /// The times, in milliseconds from the segment start, at which a `Step` key changes a value.
-fn step_times(scene: &Scene, segment: usize) -> BTreeSet<u32> {
+pub fn step_times(scene: &Scene, segment: usize) -> BTreeSet<u32> {
     let id = scene.segments()[segment].id();
     let mut times = BTreeSet::new();
     let mut collect = |keys: &[Key]| {
@@ -294,6 +294,13 @@ fn step_times(scene: &Scene, segment: usize) -> BTreeSet<u32> {
                 collect(track);
             }
         }
+        if let crate::model::ElementKind::Component(component) = element.kind() {
+            for param in &component.params {
+                if let crate::model::ParamValue::Scalar(VarValue::Keys(track)) = &param.value {
+                    collect(track);
+                }
+            }
+        }
     });
     for variable in scene.vars().values() {
         if let VarValue::Keys(track) = &variable.value {
@@ -304,7 +311,7 @@ fn step_times(scene: &Scene, segment: usize) -> BTreeSet<u32> {
 }
 
 /// The grid and step times of one segment, in order.
-fn segment_points(duration: u32, steps: &BTreeSet<u32>) -> Vec<TimePoint> {
+pub fn segment_points(duration: u32, steps: &BTreeSet<u32>) -> Vec<TimePoint> {
     // Frame `k` is at k * 1000 / 30 ms; the last frame is the first at or after the end.
     let frames = (u64::from(duration) * 30).div_ceil(1000) as u32;
     let mut points: Vec<TimePoint> = (0..=frames)

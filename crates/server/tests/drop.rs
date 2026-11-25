@@ -170,6 +170,7 @@ fn finish_ok(s: &mut Session) {
             created_files: Vec::new(),
             clipboard: None,
             force: false,
+            regenerate: Vec::new(),
         },
     )));
 }

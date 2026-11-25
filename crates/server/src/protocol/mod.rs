@@ -122,6 +122,10 @@ pub enum ClientMessage {
     DeleteScene {
         id: String,
     },
+    /// Keeps a stale component's stored output (feature 023, FR-019).
+    KeepStale {
+        id: String,
+    },
     Undo,
     Redo,
     FrameAck {
@@ -469,6 +473,14 @@ pub enum EditValue {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum Change {
+    /// A component's parameter (feature 023): `set` to `value` (JSON), `key` at the playhead
+    /// with its value there, or `bind` to the expression `text`.
+    Param {
+        action: String,
+        name: String,
+        value: Option<String>,
+        text: Option<String>,
+    },
     /// Replaces an expression by the value it gives now: `el.unbind(member)`.
     Unbind { member: String },
     /// A group's variable, or the slide's when the target is `slide`: `set` (value or
@@ -718,12 +730,22 @@ pub enum NoticeLevel {
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum NoticeAction {
     Undo,
+    /// Runs `ff2.update_stale()` in the console (feature 023).
+    UpdateStale,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum ServerMessage {
+    /// Regenerating a component for an edit made in the interface would break references
+    /// (feature 023, FR-012). Accepting runs `command`, the edit with `force=True`, in the
+    /// console.
+    ConfirmBreak {
+        text: String,
+        references: Vec<String>,
+        command: String,
+    },
     /// Only the selection changed (feature 024, FR-009a). Sent instead of `state`, followed by
     /// the track rows and the panel.
     Selection {

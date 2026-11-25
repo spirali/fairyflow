@@ -138,6 +138,14 @@ fn finish(
         .into_iter()
         .filter(|(_, _, _, old, new)| old != new)
         .map(|(id, property, variable, old, track)| match variable {
+            // A parameter without keys holds its first key's value, as a variable does.
+            Some(name) if name.starts_with("params.") => {
+                let value = match (track.is_empty(), old.first()) {
+                    (true, Some(first)) => crate::model::VarValue::Const(first.v.clone()),
+                    _ => crate::model::VarValue::Keys(track),
+                };
+                param_op(scene, &id, &name, value).expect("the track was read from the parameter")
+            }
             None => Op::SetTrack {
                 scene: scene.id().clone(),
                 id,
@@ -177,6 +185,43 @@ fn finish(
     KeyEditResult { ops, picks }
 }
 
+/// A component's scalar parameter named `params.<name>` (feature 023), with its value.
+fn param_value<'a>(
+    scene: &'a Scene,
+    id: &ElementId,
+    name: &str,
+) -> Option<&'a crate::model::VarValue> {
+    let param = name.strip_prefix("params.")?;
+    let crate::model::ElementKind::Component(component) = scene.element(id)?.kind() else {
+        return None;
+    };
+    match &component.param(param)?.value {
+        crate::model::ParamValue::Scalar(value) => Some(value),
+        crate::model::ParamValue::List(_) => None,
+    }
+}
+
+/// The op that sets parameter `params.<name>` of component `id` to `value`.
+fn param_op(
+    scene: &Scene,
+    id: &ElementId,
+    name: &str,
+    value: crate::model::VarValue,
+) -> Option<Op> {
+    let param = name.strip_prefix("params.")?;
+    let crate::model::ElementKind::Component(component) = scene.element(id)?.kind() else {
+        return None;
+    };
+    let mut component = component.clone();
+    let at = component.params.iter().position(|p| p.name == param)?;
+    component.params[at].value = crate::model::ParamValue::Scalar(value);
+    Some(Op::SetElementKind {
+        scene: scene.id().clone(),
+        id: *id,
+        kind: crate::model::ElementKind::Component(component),
+    })
+}
+
 fn variable_of<'a>(
     scene: &'a Scene,
     owner: Option<&ElementId>,
@@ -195,6 +240,10 @@ fn keys_of(scene: &Scene, (id, property, variable): &TrackId) -> Option<Track> {
             .element(id)
             .and_then(|e| e.track(*property))
             .map(<[Key]>::to_vec),
+        Some(name) if name.starts_with("params.") => match param_value(scene, id, name)? {
+            crate::model::VarValue::Keys(keys) => Some(keys.clone()),
+            _ => None,
+        },
         Some(name) => {
             let owner = (*id != ElementId::slide_owner()).then_some(id);
             match &variable_of(scene, owner, name)?.value {
@@ -384,11 +433,17 @@ fn add_here_variable(
     hold: bool,
 ) -> Result<KeyEditResult, OpError> {
     let owner = (*id != ElementId::slide_owner()).then_some(id);
-    let variable = variable_of(scene, owner, name)
-        .ok_or_else(|| OpError::UnknownKey(format!("no variable called {name}")))?;
+    let current = match param_value(scene, id, name) {
+        Some(value) => value,
+        None => {
+            &variable_of(scene, owner, name)
+                .ok_or_else(|| OpError::UnknownKey(format!("no variable called {name}")))?
+                .value
+        }
+    };
     let index = segment_index(scene, segment)?;
     let at = round_to_frame(f64::from(at));
-    let old: Track = match &variable.value {
+    let old: Track = match current {
         crate::model::VarValue::Keys(keys) => keys.clone(),
         // A constant becomes keyed: its value is the first key.
         crate::model::VarValue::Const(value) => vec![Key {
@@ -433,7 +488,10 @@ fn add_here_variable(
         segment: *segment,
         at,
     };
-    let op = if matches!(variable.value, crate::model::VarValue::Keys(_)) {
+    let op = if name.starts_with("params.") {
+        param_op(scene, id, name, crate::model::VarValue::Keys(new))
+            .expect("the parameter was read above")
+    } else if matches!(current, crate::model::VarValue::Keys(_)) {
         Op::SetVariableTrack {
             scene: scene.id().clone(),
             owner: owner.cloned(),
@@ -446,7 +504,9 @@ fn add_here_variable(
             owner: owner.cloned(),
             name: name.to_string(),
             var: Some(crate::model::Variable {
-                ty: variable.ty,
+                ty: variable_of(scene, owner, name)
+                    .map(|v| v.ty)
+                    .ok_or_else(|| OpError::UnknownKey(format!("no variable called {name}")))?,
                 value: crate::model::VarValue::Keys(new),
             }),
         }

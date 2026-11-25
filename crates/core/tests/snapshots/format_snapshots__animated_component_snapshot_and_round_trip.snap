@@ -1,0 +1,241 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 8,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "component1",
+      "name": "b",
+      "kind": "component",
+      "x": 100,
+      "y": 80,
+      "generator": "bars",
+      "w": 300,
+      "h": 300,
+      "bake": {
+        "segments": [
+          {
+            "runs": [
+              {
+                "start": {
+                  "frame": 0
+                },
+                "run": "held",
+                "output": {
+                  "children": [
+                    {
+                      "id": "rect1",
+                      "name": "bar0",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "w": 100,
+                      "h": 40,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    },
+                    {
+                      "id": "rect2",
+                      "name": "bar1",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 50,
+                      "w": 100,
+                      "h": 40,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    },
+                    {
+                      "id": "rect3",
+                      "name": "bar2",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 100,
+                      "w": 100,
+                      "h": 40,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "start": {
+                  "frame": 2
+                },
+                "run": "blended",
+                "template": {
+                  "children": [
+                    {
+                      "id": "rect1",
+                      "name": "bar0",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "w": 100,
+                      "h": 40,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    },
+                    {
+                      "id": "rect2",
+                      "name": "bar1",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 50,
+                      "w": 100,
+                      "h": 40,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    },
+                    {
+                      "id": "rect3",
+                      "name": "bar2",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 100,
+                      "w": 100,
+                      "h": 40,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    }
+                  ]
+                },
+                "slots": [
+                  9,
+                  24,
+                  39
+                ],
+                "frames": [
+                  [
+                    4000,
+                    4000,
+                    4000
+                  ],
+                  [
+                    4100,
+                    4100,
+                    4100
+                  ],
+                  [
+                    4200,
+                    4200,
+                    4200
+                  ],
+                  [
+                    4300,
+                    4300,
+                    4300
+                  ]
+                ]
+              },
+              {
+                "start": {
+                  "ms": 200
+                },
+                "run": "held",
+                "output": {
+                  "children": [
+                    {
+                      "id": "rect1",
+                      "name": "bar0",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 0,
+                      "w": 100,
+                      "h": 43,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    },
+                    {
+                      "id": "rect2",
+                      "name": "bar1",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 50,
+                      "w": 100,
+                      "h": 43,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    },
+                    {
+                      "id": "rect3",
+                      "name": "bar2",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 100,
+                      "w": 100,
+                      "h": 43,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    },
+                    {
+                      "id": "rect4",
+                      "name": "bar3",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 150,
+                      "w": 100,
+                      "h": 43,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    },
+                    {
+                      "id": "rect5",
+                      "name": "bar4",
+                      "kind": "rect",
+                      "x": 0,
+                      "y": 200,
+                      "w": 100,
+                      "h": 43,
+                      "fill": "#968ae0ff",
+                      "corner_radius": 0
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "children": [
+        {
+          "id": "rect1",
+          "name": "bar0",
+          "kind": "rect",
+          "x": 0,
+          "y": 0,
+          "w": 100,
+          "h": 40,
+          "fill": "#968ae0ff",
+          "corner_radius": 0
+        },
+        {
+          "id": "rect2",
+          "name": "bar1",
+          "kind": "rect",
+          "x": 0,
+          "y": 50,
+          "w": 100,
+          "h": 40,
+          "fill": "#968ae0ff",
+          "corner_radius": 0
+        },
+        {
+          "id": "rect3",
+          "name": "bar2",
+          "kind": "rect",
+          "x": 0,
+          "y": 100,
+          "w": 100,
+          "h": 40,
+          "fill": "#968ae0ff",
+          "corner_radius": 0
+        }
+      ]
+    }
+  ]
+}

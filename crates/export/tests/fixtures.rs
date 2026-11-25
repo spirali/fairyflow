@@ -255,6 +255,79 @@ fn extras_scenes() -> Vec<Scene> {
     vec![waves, progress]
 }
 
+/// An animated component (feature 023, US5): `bars` with `n` stepping from 3 to 5 at one second
+/// and the bars growing over two seconds, with the bake the editor stores for it.
+fn animated_scenes() -> Vec<Scene> {
+    use ff2_core::bake::{TimePoint, segment_points};
+    use ff2_core::component::Output;
+    use ff2_core::component::bake::{SegmentSamples, build_bake};
+    let bars = |n: usize, h: f64| Output {
+        children: (0..n)
+            .map(|i| {
+                Element::new(
+                    ElementId::new("rect", i as u64 + 1),
+                    Placement::at(px(i as i32 * 120), Coord::from_f64(400.0 - h).unwrap()),
+                    ElementKind::Rect(Rect::new(
+                        (px(100), Coord::from_f64(h).unwrap()),
+                        Some(literal(150, 138, 224)),
+                        None,
+                        Coord::ZERO,
+                    )),
+                )
+                .with_name(format!("bar{i}"))
+            })
+            .collect(),
+        ports: Vec::new(),
+    };
+    let points: Vec<TimePoint> = segment_points(2000, &[1000].into_iter().collect());
+    let outputs: Vec<Output> = points
+        .iter()
+        .map(|p| {
+            let t = p.ms();
+            bars(if t < 1000.0 { 3 } else { 5 }, 100.0 + 200.0 * t / 2000.0)
+        })
+        .collect();
+    let refs: Vec<&Output> = outputs.iter().collect();
+    let mut component = Component::new("bars", px(600), px(400));
+    component.params = vec![
+        Param {
+            name: "n".into(),
+            ty: ff2_core::model::ParamType::Number,
+            value: ff2_core::model::ParamValue::Scalar(VarValue::Keys(vec![
+                key(1, 0, 3.0),
+                Key {
+                    ease: Ease::Step,
+                    ..key(1, 1000, 5.0)
+                },
+            ])),
+        },
+        Param {
+            name: "grow".into(),
+            ty: ff2_core::model::ParamType::Number,
+            value: ff2_core::model::ParamValue::Scalar(VarValue::Keys(vec![
+                key(1, 0, 100.0),
+                key(1, 2000, 300.0),
+            ])),
+        },
+    ];
+    component.bake = Some(build_bake(&[SegmentSamples {
+        points: &points,
+        outputs: &refs,
+    }]));
+    let element = element(
+        "component",
+        1,
+        "b",
+        (300, 300),
+        ElementKind::Component(component),
+    )
+    .with_children(outputs[0].children.clone());
+    vec![
+        Scene::new(SceneId::parse("bars").unwrap(), "bars".to_string(), vec![element])
+            .with_segments(vec![Segment::new(SegmentId::new(1), None).with_min_ms(Some(2000))]),
+    ]
+}
+
 fn project_files(scenes: Vec<Scene>, manifest_rest: &str) -> Files {
     // The fixtures must be a valid document.
     Document::new(Settings::default(), scenes.clone()).unwrap();
@@ -334,7 +407,12 @@ fn generated() -> Files {
     );
     extras.insert("prologue.py".to_string(), PROLOGUE.as_bytes().to_vec());
 
+    let animated = project_files(animated_scenes(), "\n[defaults.fonts]\npaths = [\"../fonts\"]\n");
+
     let mut all = Files::new();
+    for (path, bytes) in animated {
+        all.insert(format!("export_animated/{path}"), bytes);
+    }
     for (path, bytes) in talk {
         all.insert(format!("export_talk/{path}"), bytes);
     }

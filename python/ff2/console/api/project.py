@@ -154,6 +154,7 @@ def bindings(ctx: Context) -> dict:
     """The names every command starts with, for the current scene."""
     current = ctx.doc.current_scene()
     scene = SceneRef(ctx, current)
+    ff2._ctx = ctx
     names = {
         "scene": scene,
         "sel": Collection((Element(ctx, current, e) for e in ctx.doc.selection()), ctx),

@@ -23,6 +23,8 @@ struct Stack {
     version: AtomicU64,
     /// How long a generation takes, in milliseconds.
     delay_ms: AtomicU64,
+    /// Makes every run give another output, as a generator that reads the clock would.
+    impure: AtomicBool,
 }
 
 impl Generators for Stack {
@@ -57,6 +59,7 @@ impl Generators for Stack {
             match (param.as_str(), arg) {
                 ("gap", ParamArg::Scalar(value)) => gap = value.as_number().unwrap_or(0.0),
                 ("items", ParamArg::List(items)) => count = items.len(),
+                ("n", ParamArg::Scalar(value)) => count = value.as_number().unwrap_or(0.0) as usize,
                 _ => {}
             }
         }
@@ -71,7 +74,14 @@ impl Generators for Stack {
                     ElementKind::Rect(Rect::new(
                         (
                             Coord::from_f64(inputs.w).unwrap(),
-                            Coord::from_pixels(40 + self.version.load(Ordering::SeqCst) as i32),
+                            Coord::from_pixels(
+                                40 + self.version.load(Ordering::SeqCst) as i32
+                                    + if self.impure.load(Ordering::SeqCst) {
+                                        self.calls.load(Ordering::SeqCst) as i32
+                                    } else {
+                                        0
+                                    },
+                            ),
                         ),
                         Color::from_rgba8(1, 2, 3, 255),
                         None,
@@ -540,6 +550,123 @@ fn a_component_whose_generator_fails_keeps_its_output_and_the_others_update() {
     assert_eq!(heights(&s, &first), vec![46.0]);
 }
 
+/// A project saved with `stack` at code version 0, opened again in a fresh session whose host
+/// has `generators`.
+fn reopened(dir: &tempfile::TempDir, generators: Arc<Stack>) -> Session {
+    let mut first = session(dir, Arc::default());
+    insert(&mut first, stack_component(vec![items(2), gap(10.0)]));
+    first.flush().unwrap();
+    drop(first);
+    session(dir, generators)
+}
+
+fn scene_files(dir: &tempfile::TempDir) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut files: Vec<_> = std::fs::read_dir(dir.path().join("talk/scenes"))
+        .unwrap()
+        .map(|e| {
+            let path = e.unwrap().path();
+            let bytes = std::fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn stale_of(s: &Session) -> Option<ff2_server::stale::StaleReason> {
+    s.stale_marks()
+        .get(&(s.current_scene().clone(), ElementId::new("component", 1)))
+        .cloned()
+}
+
+#[test]
+fn code_changed_while_closed_is_marked_and_never_applied() {
+    let dir = tempfile::tempdir().unwrap();
+    let generators = Arc::new(Stack::default());
+    generators.version.store(5, Ordering::SeqCst);
+    let mut s = reopened(&dir, generators.clone());
+    let saved = scene_files(&dir);
+    // Opening does not wait: nothing is marked until the check has run.
+    assert_eq!(stale_of(&s), None);
+    s.run_stale_checks_for_tests();
+    assert_eq!(
+        stale_of(&s),
+        Some(ff2_server::stale::StaleReason::CodeChanged)
+    );
+    // The document and the history are as they were, and a notice offers the update.
+    assert_eq!(heights(&s, &s.current_scene().clone()), vec![40.0, 40.0]);
+    assert!(!s.can_undo_for_tests());
+    let messages = s.take_outbound();
+    assert!(messages.iter().any(|m| matches!(
+        m,
+        ff2_server::protocol::ServerMessage::Notice {
+            action: Some(ff2_server::protocol::NoticeAction::UpdateStale),
+            ..
+        }
+    )));
+    // The panel says why.
+    s.handle(ClientMessage::Select {
+        ids: vec!["component1".to_string()],
+    });
+    let view = last_panel(&mut s).unwrap();
+    let component = view.single.unwrap().component.unwrap();
+    assert_eq!(component.stale.unwrap().reason, "code_changed");
+
+    // Keeping leaves the file byte-identical (SC-008), and the mark goes.
+    s.handle(ClientMessage::KeepStale {
+        id: "component1".to_string(),
+    });
+    assert_eq!(stale_of(&s), None);
+    s.flush().unwrap();
+    assert_eq!(scene_files(&dir), saved);
+    // It is not offered again in this session.
+    s.handle(ClientMessage::AddScene);
+    let first = s.document().scenes()[0].id().to_string();
+    s.handle(ClientMessage::OpenScene { id: first });
+    s.run_stale_checks_for_tests();
+    assert_eq!(stale_of(&s), None);
+}
+
+#[test]
+fn updating_stale_components_is_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let generators = Arc::new(Stack::default());
+    generators.version.store(5, Ordering::SeqCst);
+    let mut s = reopened(&dir, generators);
+    s.run_stale_checks_for_tests();
+    let scene = s.current_scene().clone();
+    s.update_stale_for_tests().unwrap();
+    assert_eq!(heights(&s, &scene), vec![45.0, 45.0]);
+    assert_eq!(stale_of(&s), None);
+    s.handle(ClientMessage::Undo);
+    assert_eq!(heights(&s, &scene), vec![40.0, 40.0]);
+    assert!(!s.can_undo_for_tests());
+}
+
+#[test]
+fn unchanged_code_marks_nothing_and_a_reload_after_the_check_applies() {
+    let dir = tempfile::tempdir().unwrap();
+    let generators = Arc::new(Stack::default());
+    let mut s = reopened(&dir, generators.clone());
+    s.run_stale_checks_for_tests();
+    assert_eq!(stale_of(&s), None);
+    // Once compared with the code, a later change of the code is a reload (FR-018).
+    generators.version.store(3, Ordering::SeqCst);
+    s.poll_generator_changes_for_tests();
+    let scene = s.current_scene().clone();
+    assert_eq!(heights(&s, &scene), vec![43.0, 43.0]);
+}
+
+#[test]
+fn a_generator_that_differs_on_every_run_is_reported_as_not_pure() {
+    let dir = tempfile::tempdir().unwrap();
+    let generators = Arc::new(Stack::default());
+    generators.impure.store(true, Ordering::SeqCst);
+    let mut s = reopened(&dir, generators);
+    s.run_stale_checks_for_tests();
+    assert_eq!(stale_of(&s), Some(ff2_server::stale::StaleReason::Impure));
+}
+
 /// The last properties view the session sent.
 fn last_panel(s: &mut Session) -> Option<ff2_server::protocol::PanelView> {
     s.take_outbound()
@@ -684,4 +811,244 @@ fn a_slow_generator_does_not_stall_a_panel_drag() {
     s.handle(ClientMessage::Undo);
     assert_eq!(widths(&s), before);
     drop(worker);
+}
+
+// ----- Parameters over time (US5) -----
+
+fn bound_gap(text: &str) -> Param {
+    Param {
+        name: "gap".into(),
+        ty: ff2_core::model::ParamType::Number,
+        value: ParamValue::Scalar(ff2_core::VarValue::Expr(
+            ff2_core::Expr::parse_for_variable(text, number(10.0)).unwrap(),
+        )),
+    }
+}
+
+fn slider() -> Element {
+    Element::new(
+        ElementId::new("rect", 50),
+        Placement::at(Coord::from_pixels(100), Coord::from_pixels(0)),
+        ElementKind::Rect(Rect::new(
+            (Coord::from_pixels(10), Coord::from_pixels(10)),
+            Color::from_rgba8(1, 1, 1, 255),
+            None,
+            Coord::ZERO,
+        )),
+    )
+    .with_name("slider")
+}
+
+fn move_slider(s: &Session, x: i32) -> Vec<Op> {
+    vec![Op::SetPlacement {
+        scene: s.current_scene().clone(),
+        id: ElementId::new("rect", 50),
+        placement: Placement::at(Coord::from_pixels(x), Coord::from_pixels(0)),
+    }]
+}
+
+#[test]
+fn a_parameter_bound_to_its_own_child_is_refused_as_a_cycle() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session(&dir, Arc::default());
+    insert(&mut s, stack_component(vec![items(2), gap(10.0)]));
+    let ops = vec![set_param(&s, bound_gap("s.cell0.h"))];
+    let error = s.commit_for_tests(ops).unwrap_err().to_string();
+    assert!(error.contains("cycle"), "{error}");
+}
+
+#[test]
+fn moving_what_a_bound_parameter_reads_regenerates_in_the_same_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session(&dir, Arc::default());
+    insert(&mut s, slider());
+    insert(&mut s, stack_component(vec![items(2), gap(10.0)]));
+    let ops = vec![set_param(&s, bound_gap("slider.x / 10"))];
+    s.commit_for_tests(ops).unwrap();
+    // gap = 100 / 10.
+    assert_eq!(ys(&s), vec![0.0, 50.0]);
+    let ops = move_slider(&s, 300);
+    s.commit_for_tests(ops).unwrap();
+    assert_eq!(ys(&s), vec![0.0, 70.0]);
+    // One step: the move and the new output undo together.
+    s.handle(ClientMessage::Undo);
+    assert_eq!(ys(&s), vec![0.0, 50.0]);
+    let slider_x = match s
+        .document()
+        .scene(s.current_scene())
+        .unwrap()
+        .element(&ElementId::new("rect", 50))
+        .unwrap()
+        .placement()
+    {
+        Placement::Absolute { x, .. } => x.to_f64(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(slider_x, 100.0);
+
+    // Without the generator, the same move is refused, naming the component.
+    let mut bare = s;
+    bare.set_generators(Arc::new(ff2_core::component::NoGenerators));
+    let ops = move_slider(&bare, 300);
+    let error = bare.commit_for_tests(ops).unwrap_err().to_string();
+    assert!(
+        error.contains("s reads this element") && error.contains("'stack'"),
+        "{error}"
+    );
+}
+
+#[test]
+fn keying_the_box_regenerates_at_each_frame_rather_than_stretching() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session(&dir, Arc::default());
+    insert(&mut s, stack_component(vec![items(2), gap(10.0)]));
+    // A two-second animated segment, with `w` keyed from 300 to 900.
+    let scene = s.current_scene().clone();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0].id();
+    let key = |at: u32, w: i32| ff2_core::Key {
+        seg: segment,
+        at,
+        v: Value::Number(ff2_core::Ratio::from_f64(f64::from(w)).unwrap()),
+        ease: ff2_core::Ease::Linear,
+    };
+    let ops = vec![
+        Op::SetSegmentLength {
+            scene: scene.clone(),
+            id: segment,
+            min_ms: Some(2000),
+        },
+        Op::SetTrack {
+            scene: scene.clone(),
+            id: ElementId::new("component", 1),
+            property: ff2_core::Property::W,
+            track: vec![key(0, 300), key(2000, 900)],
+        },
+    ];
+    s.commit_for_tests(ops).unwrap();
+    let ElementKind::Component(component) = component(&s).kind().clone() else {
+        panic!()
+    };
+    let bake = component
+        .bake
+        .expect("keying the box makes the component animated");
+    // At 1 s the box is 600 wide, and so is each bar: generated, not stretched.
+    let output = bake.output_at(0, 1000.0).unwrap();
+    let widths: Vec<f64> = output
+        .children
+        .iter()
+        .map(|c| match c.kind() {
+            ElementKind::Rect(r) => r.w().to_f64(),
+            _ => panic!(),
+        })
+        .collect();
+    assert_eq!(widths, vec![600.0, 600.0]);
+}
+
+#[test]
+fn a_binding_to_a_part_missing_at_some_times_warns_and_is_not_broken() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session(&dir, Arc::default());
+    let scene = s.current_scene().clone();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0].id();
+    // `n` steps from 3 to 5 at 1 s.
+    let key = |at: u32, n: f64, ease| ff2_core::Key {
+        seg: segment,
+        at,
+        v: number(n),
+        ease,
+    };
+    let n = Param {
+        name: "n".into(),
+        ty: ff2_core::model::ParamType::Number,
+        value: ParamValue::Scalar(ff2_core::VarValue::Keys(vec![
+            key(0, 3.0, ff2_core::Ease::Linear),
+            key(1000, 5.0, ff2_core::Ease::Step),
+        ])),
+    };
+    s.commit_for_tests(vec![Op::SetSegmentLength {
+        scene: scene.clone(),
+        id: segment,
+        min_ms: Some(2000),
+    }])
+    .unwrap();
+    insert(&mut s, stack_component(vec![n, gap(10.0)]));
+    s.take_outbound();
+    let follower = slider().with_expr(
+        ff2_core::PropKey::Y,
+        ff2_core::Expr::parse("s.cell4.top", ff2_core::PropKey::Y).unwrap(),
+    );
+    insert(&mut s, follower);
+    let warnings: Vec<String> = s
+        .take_outbound()
+        .into_iter()
+        .filter_map(|m| match m {
+            ff2_server::protocol::ServerMessage::Notice { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("s.cell4") && w.contains("missing at some times")),
+        "{warnings:?}"
+    );
+    // Not drawn before the step, drawn after, and never reported as broken.
+    let id = ElementId::new("rect", 50);
+    s.handle(ClientMessage::Seek {
+        segment: segment.to_string(),
+        ms: 500.0,
+    });
+    let before = s.resolved_for_tests();
+    assert!(!before.get(&id).unwrap().alive);
+    s.handle(ClientMessage::Seek {
+        segment: segment.to_string(),
+        ms: 1500.0,
+    });
+    let after = s.resolved_for_tests();
+    assert!(after.get(&id).unwrap().alive);
+    assert!(after.diagnostics.is_empty(), "{:?}", after.diagnostics);
+}
+
+#[test]
+fn a_click_on_a_child_selects_the_component_and_editing_inside_is_refused_with_a_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session(&dir, Arc::default());
+    insert(&mut s, stack_component(vec![items(2), gap(10.0)]));
+    let before = component(&s);
+    // The component is at (100, 100); cell0 covers its top 40 px.
+    s.handle(ClientMessage::Select { ids: Vec::new() });
+    support::drag(
+        &mut s,
+        (150.0, 120.0),
+        (150.0, 120.0),
+        ff2_server::protocol::Tool::Select,
+    );
+    assert_eq!(s.selection(), &[ElementId::new("component", 1)]);
+    // Inside it (a double-click reaches a child), a drag or Delete changes nothing and says why.
+    s.handle(ClientMessage::Select {
+        ids: vec!["rect1".to_string()],
+    });
+    s.take_outbound();
+    s.handle(ClientMessage::DeleteSelection);
+    support::drag(
+        &mut s,
+        (150.0, 120.0),
+        (190.0, 160.0),
+        ff2_server::protocol::Tool::Select,
+    );
+    assert_eq!(component(&s), before);
+    let said: Vec<String> = s
+        .take_outbound()
+        .into_iter()
+        .filter_map(|m| match m {
+            ff2_server::protocol::ServerMessage::Notice { text, .. } => Some(text),
+            ff2_server::protocol::ServerMessage::Refused { reason, .. } => Some(reason),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        said.iter()
+            .any(|t| t.contains("changes only through its parameters")),
+        "{said:?}"
+    );
 }

@@ -235,6 +235,8 @@ export interface EditorState {
   problems: Problem[];
   elementMessage: ElementMessage | null;
   programQuestion: ProgramQuestion | null;
+  /** A component edit that would break references, waiting for the author (feature 023). */
+  confirmBreak: { text: string; references: string[]; command: string } | null;
   copyDrawingsQuestion: CopyDrawingsQuestionState | null;
   /** The New drawing dialog: closed, open, or waiting for the server, with its refusal. */
   newDrawing: { pending: boolean; error: string | null } | null;
@@ -369,6 +371,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   problems: [],
   elementMessage: null,
   programQuestion: null,
+  confirmBreak: null,
   copyDrawingsQuestion: null,
   newDrawing: null,
   panel: null,

@@ -69,3 +69,75 @@ fn a_component_matches_its_golden_image_without_any_generator() {
     let pixmap = render(&context, &resolved, &settings, 960, None);
     assert_golden("component_stack", &pixmap);
 }
+
+/// `bars` mid-blend (feature 023, T053): three bars growing from 60 to 300 pixels over two
+/// seconds, stored as a bake. At 1.0 s, between grid frames, the player draws the blend.
+#[test]
+fn an_animated_component_mid_blend_matches_its_golden_image() {
+    use ff2_core::bake::TimePoint;
+    use ff2_core::component::Output;
+    use ff2_core::component::bake::{SegmentSamples, build_bake};
+    use ff2_core::{Segment, SegmentId};
+    let bar = |n: u64, h: f64| {
+        Element::new(
+            ElementId::new("rect", n),
+            Placement::at(
+                Coord::from_pixels((n as i32 - 1) * 160),
+                Coord::from_f64(320.0 - h).unwrap(),
+            ),
+            ElementKind::Rect(Rect::new(
+                (Coord::from_pixels(120), Coord::from_f64(h).unwrap()),
+                Color::from_rgba8(150, 138, 224, 255),
+                None,
+                Coord::from_pixels(8),
+            )),
+        )
+        .with_name(format!("bar{}", n - 1))
+    };
+    let frames = 61u32;
+    let outputs: Vec<Output> = (0..frames)
+        .map(|k| {
+            let h = 60.0 + 240.0 * f64::from(k) / f64::from(frames - 1);
+            Output {
+                children: (1..=3).map(|n| bar(n, h * n as f64 / 3.0)).collect(),
+                ports: Vec::new(),
+            }
+        })
+        .collect();
+    let points: Vec<TimePoint> = (0..frames).map(TimePoint::Frame).collect();
+    let refs: Vec<&Output> = outputs.iter().collect();
+    let mut component = Component::new("bars", Coord::from_pixels(440), Coord::from_pixels(320));
+    component.bake = Some(build_bake(&[SegmentSamples {
+        points: &points,
+        outputs: &refs,
+    }]));
+    let element = Element::new(
+        ElementId::new("component", 1),
+        Placement::at(Coord::from_pixels(260), Coord::from_pixels(110)),
+        ElementKind::Component(component),
+    )
+    .with_name("b")
+    .with_children(outputs[0].children.clone());
+    let scene = Scene::new(
+        SceneId::parse("bars").unwrap(),
+        "bars".to_string(),
+        vec![element],
+    )
+    .with_segments(vec![
+        Segment::new(SegmentId::new(1), None).with_min_ms(Some(2000)),
+    ]);
+    scene.validate().unwrap();
+    let context = test_context();
+    let settings = Settings::default();
+    let resolved = evaluate_with(
+        &scene,
+        &settings,
+        0,
+        1000.0,
+        &context,
+        &NoCalls,
+        &Place::alone(&scene),
+    );
+    let pixmap = render(&context, &resolved, &settings, 960, None);
+    assert_golden("component_bars_mid_blend", &pixmap);
+}

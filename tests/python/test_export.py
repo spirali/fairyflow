@@ -326,3 +326,46 @@ def test_ff2_play_reports_bad_arguments_and_opens_no_window(opened):
     result = ff2_play(project.root / "project.toml", "--twin")
     assert result.returncode == 2
     assert result.stderr.strip() == f"ff2: {project.root / 'project.toml'} is not a valid package"
+
+
+def test_a_stale_component_is_exported_as_stored_with_a_warning(tmp_path):
+    """Feature 014, FR-035: the author declined the update, so the stored children go into the
+    package, and the report says so."""
+    project, data = tmp_path / "talk", tmp_path / "data"
+    source = (
+        "@ff2.component\n"
+        "def block(c, n: float = 2):\n"
+        "    for i in range(int(n)):\n"
+        "        c.add(Rect(w=c.w, h={h}, name=f'cell{{i}}'), at=(0, i * 100))\n"
+    )
+    editor = start_editor(project, data)
+    console = ConsoleClient(editor)
+    (project / "prologue.py").write_text(source.format(h=40))
+    console.ok("reload_prologue()")
+    console.ok("s = Component(block, x=0, y=0, w=200, h=300, name='s')")
+    wait_saved()
+    console.close()
+    stop_editor(editor)
+    (project / "prologue.py").write_text(source.format(h=60))
+    editor = start_editor(project, data)
+    console = ConsoleClient(editor)
+    try:
+        console.wait_for("prologue_question")
+        console.send(type="prologue_answer", approve=True)
+        console.wait_for_notice("differs from its generator", timeout=10)
+        lines = output(console.ok("path = export_package()"))
+        assert any("component s is stale (code changed)" in line for line in lines), lines
+        path = Path(console.value("path").strip("'"))
+        cells = element(_only_scene(path), "s")
+        assert [c["h"] for c in cells["children"]] == [40, 40]
+    finally:
+        console.close()
+        stop_editor(editor)
+
+
+def _only_scene(path: Path) -> dict:
+    with zipfile.ZipFile(path) as package:
+        listed = manifest(path)["scenes"]
+        assert len(listed) == 1
+        return json.loads(package.read(listed[0]["file"]))
+

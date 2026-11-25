@@ -557,6 +557,16 @@ mod copy_tests {
     }
 }
 
+/// How a keyed variable or component parameter is written after its element: `vars.hours`, or
+/// `params.gap` for a parameter (feature 023).
+fn slot(name: &str) -> String {
+    if name.starts_with("params.") {
+        name.to_string()
+    } else {
+        format!("vars.{name}")
+    }
+}
+
 /// A timeline edit of a variable's keys as console commands (feature 017). Moving or stretching
 /// keys has no command of its own, so it is written as a comment.
 fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String {
@@ -581,7 +591,7 @@ fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String
             ..
         } => {
             let index = scene.segment_index(segment).map_or(1, |i| i + 1);
-            let var = format!("{}.vars.{name}", who(element));
+            let var = format!("{}.{}", who(element), slot(name));
             format!(
                 "{var}.key({var}.value, at={}, segment={index})",
                 seconds(f64::from(*at))
@@ -591,9 +601,9 @@ fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String
             .iter()
             .filter_map(|pick| {
                 Some(format!(
-                    "{}.vars.{}.ease_key(\"{}\", {}, {})",
+                    "{}.{}.ease_key(\"{}\", {}, {})",
                     who(&pick.element),
-                    pick.variable.as_ref()?,
+                    slot(pick.variable.as_ref()?),
                     ease_label(*ease),
                     seconds(f64::from(pick.at)),
                     segment_number(pick)
@@ -605,9 +615,9 @@ fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String
             .iter()
             .filter_map(|pick| {
                 Some(format!(
-                    "{}.vars.{}.remove_key({}, {})",
+                    "{}.{}.remove_key({}, {})",
                     who(&pick.element),
-                    pick.variable.as_ref()?,
+                    slot(pick.variable.as_ref()?),
                     seconds(f64::from(pick.at)),
                     segment_number(pick)
                 ))
@@ -617,7 +627,13 @@ fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String
         _ => {
             let names: Vec<String> = picks
                 .iter()
-                .filter_map(|p| Some(format!("{}.vars.{}", who(&p.element), p.variable.as_ref()?)))
+                .filter_map(|p| {
+                    Some(format!(
+                        "{}.{}",
+                        who(&p.element),
+                        slot(p.variable.as_ref()?)
+                    ))
+                })
                 .collect();
             format!("# moved the keys of {}", names.join(", "))
         }

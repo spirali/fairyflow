@@ -280,6 +280,11 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 
     fn report(&mut self, node: usize, property: &str, problem: Problem) {
+        // Not broken: the element is placed but not drawn at this moment (R-11).
+        if matches!(problem, Problem::Absent(_)) {
+            self.absent.insert(node);
+            return;
+        }
         self.diagnostics.push(Diagnostic::Expression {
             element: Some(*self.nodes[node].element.id()),
             property: property.to_string(),
@@ -398,7 +403,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
 
     // ----- Variables -----
 
-    fn vars_of(&self, owner: Option<usize>) -> &'a BTreeMap<String, Variable> {
+    pub(super) fn vars_of(&self, owner: Option<usize>) -> &'a BTreeMap<String, Variable> {
         match owner {
             Some(node) => self.nodes[node].element.vars(),
             None => self.scene.vars(),
@@ -944,6 +949,16 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         {
             return Ok(EvalValue::Element(child));
         }
+        // A child an animated component has at other moments only (R-11).
+        if let ElementKind::Component(component) = element.kind()
+            && none
+            && component
+                .bake
+                .as_ref()
+                .is_some_and(|bake| bake.has_child_named(name))
+        {
+            return Err(Problem::Absent(name.to_string()));
+        }
         self.box_member(context, &EvalValue::Element(node), name, args)
     }
 
@@ -1402,6 +1417,8 @@ pub fn evaluate_binding_with<M: Measurer>(
         segment: segment.min(scene.segments().len() - 1),
         t,
     };
+    let materialized = crate::component::materialize_scene(scene, moment.segment, moment.t);
+    let scene: &crate::model::Scene = &materialized;
     let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
     let node = *resolver.by_id.get(id)?;
     let value = resolver.expr_value(node, key)?;
@@ -1414,57 +1431,6 @@ pub fn evaluate_binding_with<M: Measurer>(
         ),
         _ => return None,
     })
-}
-
-/// The value of a variable at a moment; `owner` is the group that holds it, `None` the slide.
-pub fn evaluate_variable<M: Measurer>(
-    scene: &crate::model::Scene,
-    settings: &crate::model::Settings,
-    segment: usize,
-    t: f64,
-    measurer: &M,
-    owner: Option<&crate::ids::ElementId>,
-    name: &str,
-) -> Option<Value> {
-    evaluate_variable_with(
-        scene,
-        settings,
-        segment,
-        t,
-        measurer,
-        &super::NoCalls,
-        &super::Place::alone(scene),
-        owner,
-        name,
-    )
-}
-
-/// `evaluate_variable` with the functions expressions may call.
-#[allow(clippy::too_many_arguments)]
-pub fn evaluate_variable_with<M: Measurer>(
-    scene: &crate::model::Scene,
-    settings: &crate::model::Settings,
-    segment: usize,
-    t: f64,
-    measurer: &M,
-    calls: &dyn super::Calls,
-    place: &super::Place,
-    owner: Option<&crate::ids::ElementId>,
-    name: &str,
-) -> Option<Value> {
-    let moment = super::Moment {
-        segment: segment.min(scene.segments().len() - 1),
-        t,
-    };
-    let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
-    let owner = match owner {
-        Some(id) => Some(*resolver.by_id.get(id)?),
-        None => None,
-    };
-    if !resolver.vars_of(owner).contains_key(name) {
-        return None;
-    }
-    to_value(resolver.var_value(owner, name))
 }
 
 pub(super) fn to_value(value: EvalValue) -> Option<Value> {

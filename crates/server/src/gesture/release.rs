@@ -429,6 +429,10 @@ impl Session {
                             self.move_playhead_within_segment(ms);
                         }
                     }
+                    // Resizing a component would break references: ask (FR-012).
+                    Err(error) if error.to_string().contains("pass force=True") => {
+                        self.offer_break(&error.to_string(), &text);
+                    }
                     Err(error) => self.refuse("pointer_up", error),
                 }
                 self.request_frame();

@@ -3,6 +3,7 @@ import { register } from "./actions";
 import { registerLayoutActions } from "./layoutActions";
 import { openProjectFile } from "./ProjectFileEditor";
 import {
+  ArrowsClockwiseIcon,
   FileCodeIcon,
   FilePdfIcon,
   GearSixIcon,
@@ -62,6 +63,30 @@ export function registerActions(): void {
       run: () => send({ type: "console_run", text: `${name}()` }),
     });
   }
+  // Feature 023: generate a component again with the current code, or every stale one.
+  register({
+    id: "component.regenerate",
+    consoleName: "regenerate()",
+    label: "Regenerate",
+    icon: ArrowsClockwiseIcon,
+    enabled: (state) => {
+      const component = state.panel?.single?.component;
+      if (!component) return "Select a component.";
+      return component.available ? true : (component.note ?? "Its generator is not registered.");
+    },
+    run: () => {
+      const component = useEditor.getState().panel?.single?.component;
+      if (component) send({ type: "console_run", text: `${component.console_name}.regenerate()` });
+    },
+  });
+  register({
+    id: "component.update_stale",
+    consoleName: "ff2.update_stale()",
+    label: "Update stale components",
+    icon: ArrowsClockwiseIcon,
+    enabled: () => true,
+    run: () => send({ type: "console_run", text: "ff2.update_stale()" }),
+  });
   // Feature 017: replaces every expression of the selected element by the value it gives now.
   register({
     id: "unbind",

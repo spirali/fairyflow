@@ -72,6 +72,7 @@ impl Session {
             return;
         }
         self.calls_generation = generation;
+        self.functions_changed_for_components();
         self.eval_cache.invalidate();
         self.diagnostics_dirty = true;
         self.thumbnails_changed();

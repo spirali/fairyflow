@@ -12,7 +12,7 @@ from ff2 import _native
 from ._common import _NO_HEAD, _TRANSFORM_DEFAULTS, _element_label, _head_json, _is_point, _labelled, _number
 from ._fields import _BINDABLE, _MEMBERS, _align_value, _check_head, _length, _shown_kind, _stored_length
 from .geometry import Point
-from .params import Params, Ports, _param_json, _type_text
+from .params import Param, Params, Ports, _param_json, _type_text
 from .paths import NodeList, _nodes_json
 
 if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only annotations use
@@ -274,6 +274,30 @@ class _ComponentMembers:
         """The name of the generator that builds this component's children."""
         return self._component_data()["generator"]
 
+    @property
+    def stale(self) -> str | None:
+        """Why the editor marks this component stale: `"code changed"` when its generator's
+        current code makes other children than the stored ones, `"not pure"` when two runs with
+        the same inputs differed, `"failed"` when the generator failed; else `None`."""
+        self._component_data()
+        return self._ctx.doc.stale_reason(self._scene, self._id)
+
+    def regenerate(self, force: bool = False) -> None:
+        """Runs the generator again with the current code and stores what it makes, as one undo
+        step. With `force=True` it goes ahead even when that removes children that arrows or
+        expressions refer to."""
+        data = self._component_data()
+        if not components.REGISTRY.has(data["generator"]):
+            label = data.get("name") or self._id
+            raise RuntimeError(
+                f"generator '{data['generator']}' is not registered; the parameters and size of "
+                f"{label} are locked"
+            )
+        if force:
+            self._ctx.doc.allow_break()
+        self._ctx.doc.regenerate(self._scene, self._id)
+        self._ctx.touch(self._scene, self._id, "regenerated")
+
     def _set_params(self, values: dict, force: bool = False) -> None:
         data = self._component_data()
         registered = components.REGISTRY.get(data["generator"])
@@ -283,6 +307,8 @@ class _ComponentMembers:
         for name, value in values.items():
             if name not in current:
                 raise AttributeError(f"{data['generator']} has no parameter {name!r}")
+            if isinstance(value, Param):
+                value = value.value
             type_ = _type_text(current[name]["type"])
             range_ = specs[name].range if name in specs else None
             changed.append(_param_json(data["generator"], name, type_, value, range_))

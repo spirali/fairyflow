@@ -28,6 +28,12 @@ pub struct PanelInput<'a> {
     pub colors: &'a [(String, ff2_core::Color)],
     /// The registered functions, to say where a bound function was defined.
     pub calls: &'a dyn ff2_core::Calls,
+    /// The registered generators of programmable components (feature 023).
+    pub generators: &'a dyn ff2_core::component::Generators,
+    /// The components marked stale (feature 023).
+    pub stale: &'a crate::stale::StaleMarks,
+    /// The selected component's inputs at the playhead, for its parameter rows.
+    pub component_inputs: Option<&'a ff2_core::component::Inputs>,
 }
 
 /// Two decimals, as files store values.
@@ -543,8 +549,19 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             ));
         }
         ElementKind::Component(component) => {
-            rows.push(length_row("w", Some(component.w), px.0, false, true));
-            rows.push(length_row("h", Some(component.h), px.1, false, true));
+            // Without its generator the box cannot change: the children would not follow.
+            let available = ctx.input.generators.has(&component.generator);
+            for (member, length, measured) in [("w", component.w, px.0), ("h", component.h, px.1)] {
+                let mut row = length_row(member, Some(length), measured, false, true);
+                if !available {
+                    row.editable = false;
+                    row.hint = Some(format!(
+                        "generator '{}' is not registered",
+                        component.generator
+                    ));
+                }
+                rows.push(row);
+            }
         }
         ElementKind::Ellipse(ellipse) => {
             rows.push(length_row("w", Some(ellipse.w()), px.0, false, true));
@@ -1069,7 +1086,123 @@ fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
         group,
         child: child_placement(scene, element),
         variables: variable_views(ctx, Some(element.id()), element.vars()),
+        component: component_view(ctx, element),
     }
+}
+
+/// The generator of a component, whether it is there, and its stale mark.
+fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::ComponentView> {
+    use crate::stale::StaleReason;
+    let ElementKind::Component(component) = element.kind() else {
+        return None;
+    };
+    let available = ctx.input.generators.has(&component.generator);
+    let label = element.label().to_string();
+    let note = (!available).then(|| {
+        format!(
+            "generator '{}' is not registered; the parameters and size of {label} are locked",
+            component.generator
+        )
+    });
+    let key = (ctx.scene().id().clone(), *element.id());
+    let stale = ctx.input.stale.get(&key).map(|reason| {
+        let (code, text, error) = match reason {
+            StaleReason::CodeChanged => (
+                "code_changed",
+                "The generator's current code makes other children than the stored ones."
+                    .to_string(),
+                None,
+            ),
+            StaleReason::Impure => (
+                "impure",
+                "The generator does not appear to be pure: two runs with the same inputs gave different children.".to_string(),
+                None,
+            ),
+            StaleReason::Failed(error) => (
+                "failed",
+                "The generator failed; the stored children stay in use.".to_string(),
+                Some(error.clone()),
+            ),
+        };
+        crate::protocol::StaleView {
+            reason: code.to_string(),
+            text,
+            error,
+        }
+    });
+    let signature = if available {
+        ctx.input.generators.signature(&component.generator)
+    } else {
+        None
+    };
+    let params = component
+        .params
+        .iter()
+        .map(|param| {
+            use ff2_core::model::{ParamType, ParamValue};
+            let ty = match param.ty {
+                ParamType::List(item) => format!("list:{}", item.name()),
+                other => other
+                    .scalar()
+                    .map(|t| t.name().to_string())
+                    .unwrap_or_default(),
+            };
+            let (kind, text, keys) = match &param.value {
+                ParamValue::List(_) | ParamValue::Scalar(ff2_core::VarValue::Const(_)) => {
+                    ("const", None, 0)
+                }
+                ParamValue::Scalar(ff2_core::VarValue::Keys(keys)) => {
+                    ("keys", None, keys.len() as u32)
+                }
+                ParamValue::Scalar(ff2_core::VarValue::Expr(expr)) => {
+                    ("expr", Some(expr.text().to_string()), 0)
+                }
+            };
+            let now = ctx
+                .input
+                .component_inputs
+                .and_then(|inputs| inputs.params.iter().find(|(n, _)| n == &param.name))
+                .map(|(_, arg)| arg.clone());
+            let value = match (now, &param.value) {
+                (Some(ff2_core::component::ParamArg::Scalar(v)), _) => serde_json::to_string(&v),
+                (Some(ff2_core::component::ParamArg::List(v)), _) => serde_json::to_string(&v),
+                (None, ParamValue::List(v)) => serde_json::to_string(v),
+                (None, ParamValue::Scalar(ff2_core::VarValue::Const(v))) => {
+                    serde_json::to_string(v)
+                }
+                (None, ParamValue::Scalar(ff2_core::VarValue::Keys(k))) => {
+                    serde_json::to_string(&k.first().map(|k| k.v.clone()))
+                }
+                (None, ParamValue::Scalar(ff2_core::VarValue::Expr(e))) => {
+                    serde_json::to_string(e.fallback())
+                }
+            }
+            .unwrap_or_default();
+            let range = signature
+                .as_ref()
+                .and_then(|s| s.iter().find(|p| p.name == param.name))
+                .and_then(|p| p.range);
+            crate::protocol::ParamView {
+                name: param.name.clone(),
+                ty,
+                kind: kind.to_string(),
+                value,
+                text,
+                keys,
+                min: range.map(|r| r.0),
+                max: range.map(|r| r.1),
+                editable: available && !ctx.input.playing,
+            }
+        })
+        .collect();
+    Some(crate::protocol::ComponentView {
+        generator: component.generator.clone(),
+        available,
+        note,
+        stale,
+        console_name: label,
+        params,
+    })
 }
 
 /// The variables of a group (or of the slide), with their values at the playhead.

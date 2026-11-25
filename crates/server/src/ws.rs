@@ -56,6 +56,8 @@ pub enum Event {
     ImagesChanged(Vec<std::path::PathBuf>),
     /// A scene has been baked for Play or Present (feature 021).
     Baked(Box<crate::baking::BakeDone>),
+    /// A scene's components have been compared with their code (feature 023).
+    StaleChecked(Box<crate::stale::StaleChecked>),
     /// Changed image files have been read.
     ImagesLoaded(Vec<crate::image_reload::Loaded>),
     /// A program the editor started has exited.

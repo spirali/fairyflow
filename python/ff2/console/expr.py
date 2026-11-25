@@ -460,6 +460,37 @@ class _Namespace:
         """`{name: origin}` of every registered generator."""
         return _components.REGISTRY.origins()
 
+    # The running command's context, set for each command (`api.project.bindings`).
+    _ctx = None
+
+    def stale(self):
+        """The components of the open scene whose stored children differ from what their
+        generator's current code makes. The editor finds them when a scene is first opened in a
+        session; nothing changes until you update them."""
+        from ff2.console.api import Element
+
+        ctx = self._ctx
+        scene = ctx.doc.current_scene()
+        return [Element(ctx, scene, element) for element in ctx.doc.stale_in(scene)]
+
+    def allow_break(self):
+        """Lets this command go ahead where regenerating a component removes children or ports
+        that arrows or expressions refer to; they then report the missing element. The editor
+        writes it before a command whose "would break references" dialog you accepted."""
+        self._ctx.doc.allow_break()
+
+    def update_stale(self):
+        """Generates every stale component of the open scene again with the current code, as one
+        undo step. Prints how many it updated."""
+        ctx = self._ctx
+        scene = ctx.doc.current_scene()
+        found = ctx.doc.stale_in(scene)
+        for element in found:
+            ctx.doc.regenerate(scene, element)
+            ctx.touch(scene, element, "regenerated")
+        if not found:
+            print("no stale components in this scene")
+
     BUILTIN_FUNCTIONS = tuple(_native.BUILTIN_FUNCTIONS)
     CycleError = _functions.CycleError
 

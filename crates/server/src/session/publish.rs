@@ -135,6 +135,25 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
+        // The selected component's parameters at the playhead (feature 023).
+        let inputs = match self.selection.as_slice() {
+            [id] if scene
+                .element(id)
+                .is_some_and(|e| matches!(e.kind(), ff2_core::ElementKind::Component(_))) =>
+            {
+                ff2_core::eval::component_inputs(
+                    scene,
+                    self.document.settings(),
+                    self.timeline.index(),
+                    self.timeline.ms(),
+                    &*self.context,
+                    &*self.calls,
+                    &self.document.place_for(scene),
+                    id,
+                )
+            }
+            _ => None,
+        };
         let view = crate::properties::panel_view(&crate::properties::PanelInput {
             scene,
             resolved,
@@ -145,6 +164,9 @@ impl Session {
             busy: self.console_busy(),
             colors: &self.document.settings().colors,
             calls: &*self.calls,
+            generators: &*self.generators,
+            stale: self.stale_marks(),
+            component_inputs: inputs.as_ref(),
         });
         if self.sent_properties.as_ref() != Some(&view) {
             self.sent_properties = Some(view.clone());

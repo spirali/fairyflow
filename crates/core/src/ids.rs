@@ -253,6 +253,8 @@ pub const RESERVED: &[&str] = &[
     "params",
     "ports",
     "generator",
+    "stale",
+    "regenerate",
     "content",
     "fill",
     "rel",

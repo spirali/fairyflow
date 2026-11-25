@@ -555,3 +555,71 @@ fn ids_references_inside_a_copy_follow_the_copied_elements() {
         format!("ids.{new_rect}.y + 5 + ids.rect9.y")
     );
 }
+
+#[test]
+fn copying_an_animated_component_gives_its_baked_children_fresh_ids_by_path() {
+    use ff2_core::bake::TimePoint;
+    use ff2_core::component::Output;
+    use ff2_core::component::bake::{SegmentSamples, build_bake};
+    let mut element = component_with_cells();
+    // A third cell exists only in the later output.
+    let later = Output {
+        children: vec![
+            rect(1, 0.0, 0.0).with_name("cell0"),
+            rect(2, 0.0, 60.0).with_name("cell1"),
+            rect(7, 0.0, 120.0).with_name("cell2"),
+        ],
+        ports: Vec::new(),
+    };
+    let first = Output {
+        children: element.children().to_vec(),
+        ports: Vec::new(),
+    };
+    let points = [TimePoint::Frame(0), TimePoint::Frame(1)];
+    let outputs = [&first, &later];
+    let bake = build_bake(&[SegmentSamples {
+        points: &points,
+        outputs: &outputs,
+    }]);
+    let ElementKind::Component(mut component) = element.kind().clone() else {
+        panic!()
+    };
+    component.bake = Some(bake);
+    element = Element::new(
+        *element.id(),
+        element.placement().clone(),
+        ElementKind::Component(component),
+    )
+    .with_name("s")
+    .with_children(first.children.clone());
+    // Into a scene that already has these IDs, so every copied ID must change.
+    let a = scene("a", 1, vec![element]);
+    let clip = snap(&a, &["component1"]);
+    let made = copy_into(&clip, &a, &options("a")).unwrap();
+    let root = &made.roots[0];
+    let ElementKind::Component(copy) = root.kind() else {
+        panic!()
+    };
+    let outputs = copy.bake.as_ref().unwrap().outputs();
+    let id_of = |output: &Output, name: &str| {
+        *output
+            .children
+            .iter()
+            .find(|c| c.name() == Some(name))
+            .unwrap()
+            .id()
+    };
+    // One ID per path across the base and every stored output, none of them the originals.
+    let base_cell1 = *root
+        .children()
+        .iter()
+        .find(|c| c.name() == Some("cell1"))
+        .unwrap()
+        .id();
+    for output in &outputs {
+        assert_eq!(id_of(output, "cell1"), base_cell1);
+    }
+    let cell2 = id_of(outputs.last().unwrap(), "cell2");
+    assert_ne!(cell2, ElementId::new("rect", 7));
+    assert_ne!(base_cell1, ElementId::new("rect", 2));
+}

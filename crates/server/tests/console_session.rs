@@ -27,6 +27,7 @@ fn result(status: CommandStatus, ops: Vec<Op>) -> CommandResult {
         created_files: Vec::new(),
         clipboard: None,
         force: false,
+        regenerate: Vec::new(),
     }
 }
 

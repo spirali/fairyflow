@@ -51,6 +51,60 @@ pub struct SingleView {
     pub child: Option<ChildPlacement>,
     /// A group's variables, in name order (feature 017).
     pub variables: Vec<VariableView>,
+    /// For a programmable component: its generator and whether it can change (feature 023).
+    pub component: Option<ComponentView>,
+}
+
+/// What the panel shows of a programmable component.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ComponentView {
+    pub generator: String,
+    /// The generator is registered now: the parameters and the size can change.
+    pub available: bool,
+    /// Why the parameters and size are locked, when they are.
+    pub note: Option<String>,
+    /// The editor found that the stored children differ from the current code's.
+    pub stale: Option<StaleView>,
+    /// The console name of the component, for the commands its notice runs.
+    pub console_name: String,
+    /// One row per parameter, in declaration order (FR-021).
+    pub params: Vec<ParamView>,
+}
+
+/// One parameter row of a component.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ParamView {
+    pub name: String,
+    /// `number`, `bool`, `string`, `color`, `point`, or `list:<item>`.
+    #[serde(rename = "type")]
+    #[ts(rename = "type")]
+    pub ty: String,
+    /// `const`, `keys` or `expr`.
+    pub kind: String,
+    /// The value at the playhead, as JSON.
+    pub value: String,
+    /// The expression, for `expr`.
+    pub text: Option<String>,
+    pub keys: u32,
+    /// The range the generator declares, for numbers.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// False when the generator is missing or the panel is read-only.
+    pub editable: bool,
+}
+
+/// A stale component's notice.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct StaleView {
+    /// `code_changed`, `impure` or `failed`.
+    pub reason: String,
+    /// The notice's text.
+    pub text: String,
+    /// The generator's error, for `failed`.
+    pub error: Option<String>,
 }
 
 /// One variable of a group.

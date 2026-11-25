@@ -47,6 +47,10 @@ pub enum Problem {
     /// A registered function failed; the message is its error as given.
     #[error("{0}")]
     Function(String),
+    /// A component's child that its stored output has at other moments, not at this one
+    /// (feature 023, R-11). The element reading it is not drawn here; it is not an error.
+    #[error("`{0}` is not there at this moment")]
+    Absent(String),
 }
 
 /// A syntax error: the byte position and what was expected there.

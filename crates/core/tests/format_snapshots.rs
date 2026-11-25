@@ -963,3 +963,68 @@ fn keyed_sizes_snapshot_and_round_trip() {
     insta::assert_snapshot!(text);
     assert_eq!(write_scene(&parse_scene("demo", &text).unwrap()), text);
 }
+
+/// Feature 023 (R-07, R-16): an animated component's bake, with a held run, a blended run that
+/// stores only the varying numbers, a step-key run at an exact millisecond, and a structure
+/// switch, written deterministically and read back unchanged.
+#[test]
+fn animated_component_snapshot_and_round_trip() {
+    use ff2_core::bake::TimePoint;
+    use ff2_core::component::Output;
+    use ff2_core::component::bake::{SegmentSamples, build_bake};
+    let bar = |n: u64, h: i32| {
+        Element::new(
+            ElementId::new("rect", n),
+            Placement::at(
+                Coord::from_pixels(0),
+                Coord::from_pixels((n as i32 - 1) * 50),
+            ),
+            ElementKind::Rect(Rect::new(
+                (Coord::from_pixels(100), Coord::from_pixels(h)),
+                Color::from_rgba8(150, 138, 224, 255),
+                None,
+                Coord::ZERO,
+            )),
+        )
+        .with_name(format!("bar{}", n - 1))
+    };
+    let bars = |count: u64, h: i32| Output {
+        children: (1..=count).map(|n| bar(n, h)).collect(),
+        ports: Vec::new(),
+    };
+    // Frames 0-2 held at 40, a blend to 43 over frames 2-5, then a step at 200 ms to 5 bars.
+    let mut points: Vec<TimePoint> = (0..6).map(TimePoint::Frame).collect();
+    points.push(TimePoint::Ms(200));
+    points.extend((7..9).map(TimePoint::Frame));
+    let outputs = [
+        bars(3, 40),
+        bars(3, 40),
+        bars(3, 40),
+        bars(3, 41),
+        bars(3, 42),
+        bars(3, 43),
+        bars(5, 43),
+        bars(5, 43),
+        bars(5, 43),
+    ];
+    let refs: Vec<&Output> = outputs.iter().collect();
+    let bake = build_bake(&[SegmentSamples {
+        points: &points,
+        outputs: &refs,
+    }]);
+    let mut component = Component::new("bars", Coord::from_pixels(300), Coord::from_pixels(300));
+    component.bake = Some(bake);
+    let element = Element::new(
+        ElementId::new("component", 1),
+        Placement::at(Coord::from_pixels(100), Coord::from_pixels(80)),
+        ElementKind::Component(component),
+    )
+    .with_name("b")
+    .with_children(outputs[0].children.clone());
+    let scene = scene_of(vec![element]);
+    let text = write_scene(&scene);
+    insta::assert_snapshot!(text);
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+    assert_eq!(parsed, scene);
+}

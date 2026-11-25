@@ -25,6 +25,14 @@ pub fn extras_package() -> (Project, Vec<u8>) {
     (project, bytes)
 }
 
+/// The animated-component fixture's package (feature 023, US5): no Python, no generator.
+pub fn animated_package() -> (Project, Vec<u8>) {
+    let project = Project::new("export_animated");
+    let report = project.export_with(&NoCalls, &[]).unwrap();
+    let bytes = std::fs::read(report.path).unwrap();
+    (project, bytes)
+}
+
 pub fn player() -> Player {
     let (_project, bytes) = talk_package();
     Player::new(LoadedTalk::from_bytes(&bytes).unwrap(), 0)

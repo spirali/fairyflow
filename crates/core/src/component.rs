@@ -13,10 +13,67 @@ use std::collections::HashSet;
 pub use bake::ComponentBake;
 
 /// What a generator produced: the children and the ports, with scratch IDs.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Output {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Element>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<Port>,
+}
+
+/// The children and ports of a component at a moment, from stored data only (R-08): the base
+/// output without a bake, else the bake's output there. Never calls a generator.
+pub fn materialize_output(
+    element: &Element,
+    segment: usize,
+    t: f64,
+) -> Option<std::borrow::Cow<'_, Output>> {
+    let ElementKind::Component(component) = element.kind() else {
+        return None;
+    };
+    component.bake.as_ref()?.output_at(segment, t)
+}
+
+/// The component's children at a moment (R-08).
+pub fn materialize(element: &Element, segment: usize, t: f64) -> std::borrow::Cow<'_, [Element]> {
+    use std::borrow::Cow;
+    match materialize_output(element, segment, t) {
+        Some(Cow::Borrowed(output)) => Cow::Borrowed(&output.children),
+        Some(Cow::Owned(output)) => Cow::Owned(output.children),
+        None => Cow::Borrowed(element.children()),
+    }
+}
+
+/// `scene` with every animated component's children and ports as they are at the moment, or the
+/// scene itself when it has none. The evaluator reads this, so the editor, Play, Present and the
+/// player all draw the same stored output (SC-006).
+pub fn materialize_scene(scene: &Scene, segment: usize, t: f64) -> std::borrow::Cow<'_, Scene> {
+    use std::borrow::Cow;
+    fn animated(elements: &[Element]) -> bool {
+        elements.iter().any(|e| {
+            matches!(e.kind(), ElementKind::Component(c) if c.bake.is_some())
+                || animated(e.children())
+        })
+    }
+    fn replace(elements: &mut [Element], segment: usize, t: f64) {
+        for element in elements {
+            let output = materialize_output(element, segment, t).map(|o| o.into_owned());
+            if let Some(output) = output {
+                element.children = output.children;
+                if let ElementKind::Component(component) = &mut element.kind {
+                    component.ports = output.ports;
+                }
+            } else {
+                replace(&mut element.children, segment, t);
+            }
+        }
+    }
+    if !animated(scene.elements()) {
+        return Cow::Borrowed(scene);
+    }
+    let mut copy = scene.clone();
+    replace(&mut copy.elements, segment, t);
+    Cow::Owned(copy)
 }
 
 /// One parameter's value at the moment being generated.
@@ -79,6 +136,16 @@ pub trait Generators {
         inputs: &Inputs,
         env: &dyn std::any::Any,
     ) -> Result<Output, GenerateError>;
+    /// `generate`, run again even when the host remembers a result for these inputs. The stale
+    /// check uses it to tell whether a generator gives the same output twice (FR-020).
+    fn generate_fresh(
+        &self,
+        name: &str,
+        inputs: &Inputs,
+        env: &dyn std::any::Any,
+    ) -> Result<Output, GenerateError> {
+        self.generate(name, inputs, env)
+    }
     /// Bumped whenever `name` is registered again or removed.
     fn generation(&self, name: &str) -> u64;
     /// The registered generators, for the palette.
@@ -272,6 +339,8 @@ pub enum RefTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reference {
     pub scene: SceneId,
+    /// The scene's name, for messages.
+    pub scene_name: String,
     /// The element that owns the expression, or the group or component a variable or parameter
     /// belongs to. `None` is a slide variable.
     pub owner: Option<ElementId>,
@@ -311,6 +380,7 @@ pub fn references_in(home: &Scene, component: &ElementId) -> Vec<Reference> {
                 if let Some(hit) = reach(home, scope, &chain, target) {
                     found.push(Reference {
                         scene: scene.clone(),
+                        scene_name: home.name().to_string(),
                         owner: owner.map(|e| *e.id()),
                         owner_name: owner
                             .map_or_else(|| "slide".to_string(), |e| e.label().to_string()),
@@ -411,9 +481,17 @@ fn reach(
         "ports" => tail.first().map(|name| RefTarget::Port(name.clone())),
         _ => {
             let mut path = vec![next.clone()];
+            // The base output, then what an animated component has at other moments (R-11).
+            let baked: Vec<Output> = match target.kind() {
+                ElementKind::Component(c) => {
+                    c.bake.as_ref().map(|b| b.outputs()).unwrap_or_default()
+                }
+                _ => Vec::new(),
+            };
             let mut level = target
                 .children()
                 .iter()
+                .chain(baked.iter().flat_map(|o| o.children.iter()))
                 .find(|c| c.name() == Some(next.as_str()))?;
             for step in tail {
                 match level

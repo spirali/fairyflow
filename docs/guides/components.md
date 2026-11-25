@@ -99,15 +99,42 @@ other change.
 
 Reloading the prologue (`reload_prologue()`) rebuilds the components that use a changed generator
 in the open scene as one undo step; other scenes are updated when you open them. A generator that
-fails keeps its component's output as it was.
+fails keeps its component's output as it was. `s.regenerate()` runs the current code for one
+component.
+
+If the code changed while the editor was closed, nothing changes by itself. When you open a scene,
+the editor compares each component with what its generator makes now, in the background. A
+component that differs gets a notice in the panel, with **Update** (`s.regenerate()`) and **Keep**,
+and a note offers **Update all** (`ff2.update_stale()`). Keeping leaves the scene file exactly as it
+was. `s.stale` says why a component is marked: `"code changed"`, or `"not pure"` when two runs with
+the same parameters gave different children (a generator that reads the clock or unseeded
+randomness). `ff2.stale()` lists the marked components of the open scene. An export takes them as
+they are stored and says so in its report.
+
+## Parameters over time
+
+Select a component and its panel shows one row per parameter, in the order the generator declares
+them, with a list editor (one item per line) for lists. Edits are echoed as console commands.
+
+A number, switch, text, color or point parameter can be keyed and bound like a variable, and so can
+the box:
+
+```python
+s.params.gap.key(40, at=1)               # keyed: from its value now to 40 at one second
+s.params.gap = expr("slider.x / 10")    # bound: follows the slider
+s.w = expr("slide.w / 2")
+```
+
+The generator then runs for each frame where its inputs differ (30 per second), and what it made
+is stored with the component: changing numbers blend between frames, and a change of structure
+(another number of children, other text) switches at that frame. Playing, presenting and exporting
+read that, so they never run Python. A part that exists only at some moments, such as `cell4` when
+a keyed count steps from 3 to 5, can still be referred to: what refers to it is not drawn while the
+part is missing, and the editor warns once. A parameter bound to the component's own children
+would depend on itself and is refused. Without the generator, an edit that would change a bound
+parameter (moving the slider above) is refused, naming the component.
 
 ## Copying
 
 Copying a component copies its generator name, parameters, ports and children, so a copy keeps
 working in a project that does not have the generator.
-
-!!! todo "Not built yet"
-    Animated parameters (keys and expressions on a parameter or on the size), stale-code notices
-    for changes made while the editor was closed, and the panel's parameter rows are specified in
-    `specs/023-programmable-components` but not built yet. Parameters can be set from the console
-    and by resizing.

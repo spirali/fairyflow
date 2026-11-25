@@ -146,3 +146,35 @@ fn the_player_links_no_python() {
         );
     }
 }
+
+/// Feature 023 SC-006 in a package (feature 014, T036): an animated component plays from its
+/// stored bake, with no generator, and every grid frame is the editor's.
+#[test]
+fn an_animated_component_plays_the_editors_frames_without_python() {
+    let (project, bytes) = support::animated_package();
+    let document = project.document();
+    let talk = LoadedTalk::from_bytes(&bytes).unwrap();
+    let (editor, _) = RenderContext::for_project(&project.root, &document.settings().fonts, true);
+    let scene = &document.scenes()[0];
+    let place = document.place_of(scene.id()).unwrap();
+    let duration = scene.durations()[0];
+    let frames = (u64::from(duration) * 30).div_ceil(1000);
+    let mut counts = std::collections::BTreeSet::new();
+    for frame in 0..=frames {
+        let t = (frame as f64 * 1000.0 / FRAMES_PER_SECOND).min(f64::from(duration));
+        let ours = talk.evaluate(0, 0, t);
+        let theirs = evaluate_with(
+            scene,
+            document.settings(),
+            0,
+            t,
+            &editor,
+            &ff2_core::NoCalls,
+            &place,
+        );
+        assert_eq!(ours.elements, theirs.elements, "{t} ms");
+        counts.insert(ours.elements.len());
+    }
+    // The step from three bars to five is in the package.
+    assert_eq!(counts.len(), 2, "{counts:?}");
+}

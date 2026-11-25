@@ -32,6 +32,8 @@ pub(crate) struct Live {
     /// The latest failure, kept for the drag's end.
     error: Option<GenerateError>,
     jobs: Vec<GenerateJob>,
+    /// Warnings of the last regeneration, shown once its edit is committed (US5-8).
+    pub(crate) warnings: Vec<String>,
 }
 
 /// The values a component's generator reads, for the base output: constants as they are, and
@@ -61,6 +63,214 @@ pub(crate) fn base_inputs(component: &Component) -> Inputs {
         w: component.w.to_f64(),
         h: component.h.to_f64(),
         params,
+    }
+}
+
+/// What a component's generator reads: one input for a constant component, or one per point of
+/// each segment for an animated one (R-06).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Sampled {
+    Constant(Inputs),
+    Animated(Vec<SegmentInputs>),
+}
+
+/// The inputs at each grid frame (and step-key time) of one segment.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SegmentInputs {
+    pub points: Vec<ff2_core::bake::TimePoint>,
+    pub inputs: Vec<Inputs>,
+}
+
+/// Whether a component's output changes over time (R-06): a parameter or its box is keyed or
+/// bound, or its parent lays it out.
+pub(crate) fn is_animated(scene: &Scene, element: &Element) -> bool {
+    use ff2_core::track::{PropKey, Property};
+    let ElementKind::Component(component) = element.kind() else {
+        return false;
+    };
+    let params = component.params.iter().any(|p| {
+        matches!(
+            p.value,
+            ParamValue::Scalar(VarValue::Keys(_) | VarValue::Expr(_))
+        )
+    });
+    let size = element.track(Property::W).is_some()
+        || element.track(Property::H).is_some()
+        || element.expr(PropKey::W).is_some()
+        || element.expr(PropKey::H).is_some();
+    let laid_out = scene
+        .locate(element.id())
+        .and_then(|(parent, _)| parent)
+        .is_some_and(|parent| parent.kind().lays_out());
+    params || size || laid_out
+}
+
+/// What the evaluator needs to read inputs over time.
+pub(crate) struct SampleEnv<'a> {
+    pub settings: &'a Settings,
+    pub measurer: &'a RenderContext,
+    pub calls: &'a dyn ff2_core::Calls,
+    pub place: ff2_core::eval::Place,
+}
+
+/// Samples what `element`'s generator reads, evaluating `scene` where it must (R-06).
+pub(crate) fn sample(scene: &Scene, element: &Element, env: &SampleEnv<'_>) -> Sampled {
+    let ElementKind::Component(component) = element.kind() else {
+        return Sampled::Constant(Inputs {
+            w: 0.0,
+            h: 0.0,
+            params: Vec::new(),
+        });
+    };
+    if !is_animated(scene, element) {
+        return Sampled::Constant(base_inputs(component));
+    }
+    let durations = scene.durations();
+    let fallback = base_inputs(component);
+    Sampled::Animated(
+        (0..scene.segments().len())
+            .map(|segment| {
+                let steps = ff2_core::bake::step_times(scene, segment);
+                let points = ff2_core::bake::segment_points(durations[segment], &steps);
+                let inputs = points
+                    .iter()
+                    .map(|point| {
+                        ff2_core::eval::component_inputs(
+                            scene,
+                            env.settings,
+                            segment,
+                            point.ms(),
+                            env.measurer,
+                            env.calls,
+                            &env.place,
+                            element.id(),
+                        )
+                        .unwrap_or_else(|| fallback.clone())
+                    })
+                    .collect();
+                SegmentInputs { points, inputs }
+            })
+            .collect(),
+    )
+}
+
+/// What one regeneration made, with document IDs.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Produced {
+    pub children: Vec<Element>,
+    pub ports: Vec<ff2_core::Port>,
+    pub bake: Option<ff2_core::component::ComponentBake>,
+}
+
+/// Every output a component stores: its base output and each baked one.
+pub(crate) fn stored_outputs(element: &Element) -> Vec<Output> {
+    let mut outputs = vec![Output {
+        children: element.children().to_vec(),
+        ports: match element.kind() {
+            ElementKind::Component(c) => c.ports.clone(),
+            _ => Vec::new(),
+        },
+    }];
+    if let ElementKind::Component(component) = element.kind()
+        && let Some(bake) = &component.bake
+    {
+        outputs.extend(bake.outputs());
+    }
+    outputs
+}
+
+/// Runs `element`'s generator for every distinct sampled input and gives the outputs document
+/// IDs, one per name path across all of them (R-04). `fresh` runs it even where the host
+/// remembers a result (the purity check of the stale check).
+pub(crate) fn produce(
+    generators: &dyn ff2_core::component::Generators,
+    scene: &Scene,
+    element: &Element,
+    sampled: &Sampled,
+    env: &GenerateEnv,
+    alloc: &mut IdAllocator,
+    fresh: bool,
+) -> Result<Produced, GenerateError> {
+    let ElementKind::Component(component) = element.kind() else {
+        return Ok(Produced {
+            children: Vec::new(),
+            ports: Vec::new(),
+            bake: None,
+        });
+    };
+    let name = &component.generator;
+    let run = |inputs: &Inputs| {
+        if fresh {
+            generators.generate_fresh(name, inputs, env)
+        } else {
+            generators.generate(name, inputs, env)
+        }
+    };
+    let stored = stored_outputs(element);
+    let mut known: Vec<Vec<Element>> = stored.iter().map(|o| o.children.clone()).collect();
+    let mut assign = |output: &mut Output, known: &mut Vec<Vec<Element>>| {
+        let lists: Vec<&[Element]> = known.iter().map(Vec::as_slice).collect();
+        assign_ids(&lists, &mut output.children, alloc, scene);
+        known.push(output.children.clone());
+    };
+    match sampled {
+        Sampled::Constant(inputs) => {
+            let mut output = run(inputs)?;
+            assign(&mut output, &mut known);
+            Ok(Produced {
+                children: output.children,
+                ports: output.ports,
+                bake: None,
+            })
+        }
+        Sampled::Animated(segments) => {
+            // One run per distinct input, in the order first met.
+            let mut distinct: Vec<(&Inputs, Output)> = Vec::new();
+            let mut index: Vec<Vec<usize>> = Vec::new();
+            for segment in segments {
+                let mut at = Vec::with_capacity(segment.inputs.len());
+                for inputs in &segment.inputs {
+                    let found = distinct.iter().position(|(seen, _)| *seen == inputs);
+                    let i = match found {
+                        Some(i) => i,
+                        None => {
+                            let mut output = run(inputs)?;
+                            assign(&mut output, &mut known);
+                            distinct.push((inputs, output));
+                            distinct.len() - 1
+                        }
+                    };
+                    at.push(i);
+                }
+                index.push(at);
+            }
+            let outputs: Vec<&Output> = distinct.iter().map(|(_, o)| o).collect();
+            let per_segment: Vec<Vec<&Output>> = index
+                .iter()
+                .map(|at| at.iter().map(|&i| outputs[i]).collect())
+                .collect();
+            let samples: Vec<ff2_core::component::bake::SegmentSamples<'_>> = segments
+                .iter()
+                .zip(&per_segment)
+                .map(
+                    |(segment, outputs)| ff2_core::component::bake::SegmentSamples {
+                        points: &segment.points,
+                        outputs,
+                    },
+                )
+                .collect();
+            let bake = ff2_core::component::bake::build_bake(&samples);
+            let base = per_segment
+                .first()
+                .and_then(|o| o.first())
+                .map(|o| (*o).clone())
+                .unwrap_or_default();
+            Ok(Produced {
+                children: base.children,
+                ports: base.ports,
+                bake: Some(bake),
+            })
+        }
     }
 }
 
@@ -108,7 +318,7 @@ impl std::fmt::Display for Refusal {
                         };
                         format!(
                             "scene \"{}\" {owner}.{} -> {component}.{target}",
-                            r.scene, r.site
+                            r.scene_name, r.site
                         )
                     })
                     .collect();
@@ -150,6 +360,114 @@ fn adds_component(op: &Op) -> bool {
     }
 }
 
+/// Refuses a parameter or box bound to an expression that reads the component's own children:
+/// the output would depend on itself (FR-024).
+fn check_cycles(scene: &Scene) -> Result<(), Refusal> {
+    for id in components_of(scene) {
+        let Some(element) = scene.element(&id) else {
+            continue;
+        };
+        for reference in references_in(scene, &id) {
+            let input = reference.site.starts_with("params.")
+                || matches!(reference.site.as_str(), "w" | "h");
+            if reference.owner == Some(id)
+                && input
+                && matches!(reference.target, RefTarget::Child(_))
+            {
+                return Err(Refusal::Op(OpError::InvalidBinding(format!(
+                    "{}.{} = {} would depend on itself (cycle): it reads the component's own children",
+                    element.label(),
+                    reference.site,
+                    reference.text
+                ))));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The references into animated components whose target exists at some moments and not at
+/// others (R-11), as messages.
+fn partial_references(scene: &Scene) -> Vec<String> {
+    let mut found = Vec::new();
+    for id in components_of(scene) {
+        let Some(element) = scene.element(&id) else {
+            continue;
+        };
+        let ElementKind::Component(component) = element.kind() else {
+            continue;
+        };
+        if component.bake.is_none() {
+            continue;
+        }
+        let outputs = stored_outputs(element);
+        let per_output: Vec<Vec<Vec<String>>> = outputs
+            .iter()
+            .map(|o| {
+                let mut all = Vec::new();
+                paths(&o.children, &mut Vec::new(), &mut all);
+                all
+            })
+            .collect();
+        for reference in references_in(scene, &id) {
+            if let RefTarget::Child(path) = &reference.target {
+                let present = per_output.iter().filter(|p| p.contains(path)).count();
+                if present > 0 && present < per_output.len() {
+                    found.push(format!(
+                        "{}.{} -> {}.{} is missing at some times; {} is not drawn then",
+                        reference.owner_name,
+                        reference.site,
+                        element.label(),
+                        path.join("."),
+                        reference.owner_name
+                    ));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// A console command as it runs when the author accepted breaking references: a parameter
+/// assignment becomes `params.update(..., force=True)`, anything else is preceded by
+/// `ff2.allow_break()`.
+pub(crate) fn forced_command(command: &str) -> String {
+    let single = !command.contains('\n');
+    if single
+        && let Some((left, value)) = command.split_once(" = ")
+        && let Some((target, name)) = left.rsplit_once(".params.")
+        && ff2_core::ids::is_valid_member_name(name)
+    {
+        return format!("{target}.params.update({name}={value}, force=True)");
+    }
+    format!("ff2.allow_break()\n{command}")
+}
+
+/// Whether a component's parameters or box are bound to expressions that call functions.
+fn calls_functions(element: &Element) -> bool {
+    use ff2_core::track::PropKey;
+    let ElementKind::Component(component) = element.kind() else {
+        return false;
+    };
+    let calls = |expr: &ff2_core::Expr| {
+        let mut found = false;
+        expr.ast().walk(&mut |node| {
+            if let ff2_core::expr::Node::Call(callee, _) = &node.node
+                && ff2_core::expr::interp::is_external_call(callee).is_some()
+            {
+                found = true;
+            }
+        });
+        found
+    };
+    component.params.iter().any(|p| match &p.value {
+        ParamValue::Scalar(VarValue::Expr(expr)) => calls(expr),
+        _ => false,
+    }) || [PropKey::W, PropKey::H]
+        .into_iter()
+        .any(|key| element.expr(key).is_some_and(calls))
+}
+
 fn components_of(scene: &Scene) -> Vec<ElementId> {
     let mut found = Vec::new();
     scene.walk(&mut |e| {
@@ -178,7 +496,25 @@ impl Session {
         alloc: &mut IdAllocator,
         force: bool,
     ) -> Result<(), Refusal> {
-        let mut scenes: Vec<SceneId> = Vec::new();
+        self.refresh_components_with(ops, alloc, force, &[])
+    }
+
+    /// `refresh_components`, also running the generators of `regenerate` with the current code
+    /// even where their inputs are unchanged (`s.regenerate()`, `ff2.update_stale()`).
+    pub(crate) fn refresh_components_with(
+        &self,
+        ops: &mut Vec<Op>,
+        alloc: &mut IdAllocator,
+        force: bool,
+        regenerate: &[(SceneId, ElementId)],
+    ) -> Result<(), Refusal> {
+        self.live.borrow_mut().warnings.clear();
+        let mut scenes: Vec<SceneId> = regenerate
+            .iter()
+            .filter(|(scene, _)| self.document.scene(scene).is_some())
+            .map(|(scene, _)| scene.clone())
+            .collect();
+        scenes.dedup();
         for op in ops.iter() {
             // A scene the same edit creates has no stored output to refresh yet.
             if let Some(scene) = op.scene()
@@ -214,7 +550,9 @@ impl Session {
                 .document
                 .preview_scene(&scene_id, &scene_ops)
                 .map_err(Refusal::from)?;
+            check_cycles(&after)?;
             let before = self.document.scene(&scene_id);
+            let start = added.len();
             for id in components_of(&after) {
                 let Some(element) = after.element(&id) else {
                     continue;
@@ -222,25 +560,44 @@ impl Session {
                 let ElementKind::Component(component) = element.kind() else {
                     continue;
                 };
-                let inputs = base_inputs(component);
-                let previous = before
-                    .and_then(|scene| scene.element(element.id()))
-                    .and_then(|e| match e.kind() {
-                        ElementKind::Component(c) => Some(c),
-                        _ => None,
-                    });
-                let is_new = previous.is_none();
-                let changed = previous.is_some_and(|p| {
-                    base_inputs(p) != inputs || p.generator != component.generator
+                let previous_element = before.and_then(|scene| scene.element(element.id()));
+                let previous = previous_element.and_then(|e| match e.kind() {
+                    ElementKind::Component(c) => Some(c),
+                    _ => None,
                 });
+                let is_new = previous.is_none();
+                let asked = regenerate.contains(&(scene_id.clone(), id));
+                let sampled = sample(&after, element, &self.sample_env(&after));
+                // Its own parameters, box, keys or bindings changed, as opposed to something
+                // its bound inputs read.
+                let own = previous_element.is_some_and(|p| {
+                    p.kind() != element.kind()
+                        || p.tracks() != element.tracks()
+                        || p.exprs() != element.exprs()
+                });
+                let changed = asked
+                    || match (previous, previous_element, before) {
+                        (Some(p), Some(pe), Some(before)) => {
+                            p.generator != component.generator
+                                || sample(before, pe, &self.sample_env(before)) != sampled
+                        }
+                        _ => false,
+                    };
                 // A pasted component brings its output; only a new empty one is generated.
                 let needs = changed || (is_new && element.children().is_empty());
                 if !needs {
                     continue;
                 }
                 if !self.generators.has(&component.generator) {
-                    if changed {
+                    if changed && (own || asked) {
                         return Err(locked(component, &element.label()).into());
+                    }
+                    if changed {
+                        return Err(Refusal::Op(OpError::InvalidBinding(format!(
+                            "{} reads this element through its parameters and its generator '{}' is missing",
+                            element.label(),
+                            component.generator
+                        ))));
                     }
                     continue;
                 }
@@ -249,23 +606,40 @@ impl Session {
                     alloc,
                     force,
                 };
-                added.extend(self.regenerate(&after, element, &inputs, &mut run)?);
+                added.extend(self.regenerate(&after, element, &sampled, &mut run)?);
+            }
+            // References to parts that the new outputs have only at some moments (US5-8).
+            let mut all_ops = scene_ops.clone();
+            all_ops.extend(added[start..].iter().cloned());
+            if let Ok(last) = self.document.preview_scene(&scene_id, &all_ops) {
+                let earlier = before.map(partial_references).unwrap_or_default();
+                let mut live = self.live.borrow_mut();
+                live.warnings.extend(
+                    partial_references(&last)
+                        .into_iter()
+                        .filter(|w| !earlier.contains(w)),
+                );
             }
         }
         ops.extend(added);
         Ok(())
     }
 
-    /// The ops that bring every component of `scene` whose generator is registered up to date.
-    /// A component whose generator fails, or whose update would break references, keeps its
+    /// The ops that bring the components of `scene` that `outdated` names up to date. A
+    /// component whose generator fails, or whose update would break references, keeps its
     /// output; the others still update, and the reasons come back with the ops.
-    fn scene_refresh_ops(&self, scene: &Scene, force: bool) -> (Vec<Op>, Vec<String>) {
+    fn scene_refresh_ops(
+        &self,
+        scene: &Scene,
+        outdated: &[ElementId],
+        force: bool,
+    ) -> (Vec<Op>, Vec<String>) {
         let env = self.generate_env();
         let mut allocator = self.id_allocator.clone();
         let mut ops = Vec::new();
         let mut problems = Vec::new();
-        for id in components_of(scene) {
-            let Some(element) = scene.element(&id) else {
+        for id in outdated {
+            let Some(element) = scene.element(id) else {
                 continue;
             };
             let ElementKind::Component(component) = element.kind() else {
@@ -274,13 +648,13 @@ impl Session {
             if !self.generators.has(&component.generator) {
                 continue;
             }
-            let inputs = base_inputs(component);
+            let sampled = sample(scene, element, &self.sample_env(scene));
             let mut run = Run {
                 env: &env,
                 alloc: &mut allocator,
                 force,
             };
-            match self.regenerate(scene, element, &inputs, &mut run) {
+            match self.regenerate(scene, element, &sampled, &mut run) {
                 Ok(op) => ops.extend(op),
                 Err(refusal) => problems.push(refusal.to_string()),
             }
@@ -288,21 +662,50 @@ impl Session {
         (ops, problems)
     }
 
+    /// The components of `scene` whose output came from an older version of their generator's
+    /// code in this session. Components never compared with the code are not among them: the
+    /// stale check offers those, and never applies them (FR-019).
+    fn outdated_components(&self, scene: &Scene) -> Vec<ElementId> {
+        components_of(scene)
+            .into_iter()
+            .filter(|id| {
+                let Some(ElementKind::Component(component)) = scene.element(id).map(|e| e.kind())
+                else {
+                    return false;
+                };
+                if !self.generators.has(&component.generator) {
+                    return false;
+                }
+                let generation = self.generators.generation(&component.generator);
+                self.stale
+                    .checked
+                    .get(&(scene.id().clone(), *id))
+                    .is_some_and(|seen| *seen != generation)
+            })
+            .collect()
+    }
+
     /// Reloading code (or registering a generator) updates the open scene's components in one
-    /// step, and marks the other scenes to be updated when they are opened (FR-018).
+    /// step, and marks the other scenes to be updated when they are opened (FR-018). A generator
+    /// seen for the first time in this session starts the stale check instead.
     pub(crate) fn poll_generator_changes(&mut self) {
         let changes = self.generators.changes();
         if changes == self.generator_changes {
             return;
         }
         self.generator_changes = changes;
-        for scene in self.document.scenes() {
-            if !components_of(scene).is_empty() {
-                self.outdated_scenes.insert(scene.id().clone());
-            }
-        }
+        let outdated: Vec<SceneId> = self
+            .document
+            .scenes()
+            .iter()
+            .filter(|scene| !self.outdated_components(scene).is_empty())
+            .map(|scene| scene.id().clone())
+            .collect();
+        self.outdated_scenes.extend(outdated);
         let current = self.current_scene.clone();
         self.update_components_of(&current);
+        self.schedule_stale_check();
+        self.publish_properties();
     }
 
     /// Brings `scene`'s components up to date with their generators as one undo step, if any
@@ -316,15 +719,74 @@ impl Session {
         let Some(found) = self.document.scene(scene).cloned() else {
             return;
         };
-        let (ops, problems) = self.scene_refresh_ops(&found, false);
+        let mut outdated = self.outdated_components(&found);
+        // Components whose bound inputs call a function that was registered again (R-12).
+        let called: Vec<ElementId> = self
+            .function_outdated
+            .iter()
+            .filter(|(s, _)| s == scene)
+            .map(|(_, id)| *id)
+            .collect();
+        for id in called {
+            self.function_outdated.remove(&(scene.clone(), id));
+            if !outdated.contains(&id) {
+                outdated.push(id);
+            }
+        }
+        let (ops, problems) = self.scene_refresh_ops(&found, &outdated, false);
         if !ops.is_empty()
             && let Err(refusal) = self.commit_forced(ops, false)
         {
             self.component_notice(&refusal.to_string());
         }
+        // Each was compared with the current code, whether it changed, failed or not.
+        for id in outdated {
+            if let Some(ElementKind::Component(component)) = found.element(&id).map(|e| e.kind()) {
+                let generation = self.generators.generation(&component.generator);
+                self.stale.checked.insert((scene.clone(), id), generation);
+            }
+        }
         for problem in problems {
             self.component_notice(&problem);
         }
+    }
+
+    /// A function was registered again: components whose bound inputs call functions are
+    /// generated again, the open scene's now and the others when opened (R-12, T060).
+    pub(crate) fn functions_changed_for_components(&mut self) {
+        let mut found = Vec::new();
+        for scene in self.document.scenes() {
+            for id in components_of(scene) {
+                if scene.element(&id).is_some_and(calls_functions) {
+                    found.push((scene.id().clone(), id));
+                }
+            }
+        }
+        if found.is_empty() {
+            return;
+        }
+        for (scene, id) in found {
+            self.outdated_scenes.insert(scene.clone());
+            self.function_outdated.insert((scene, id));
+        }
+        let current = self.current_scene.clone();
+        self.update_components_of(&current);
+    }
+
+    /// Asks the author whether to break the references `refusal` lists; accepting runs
+    /// `command` with `force=True` (FR-012, T032).
+    pub(crate) fn offer_break(&mut self, refusal: &str, command: &str) {
+        let references = refusal
+            .split_once("reference: ")
+            .or_else(|| refusal.split_once("references: "))
+            .map(|(_, rest)| rest.split("; pass force=True").next().unwrap_or(rest))
+            .map(|list| list.split(", ").map(str::to_string).collect())
+            .unwrap_or_default();
+        self.send(crate::protocol::ServerMessage::ConfirmBreak {
+            text: refusal.lines().next().unwrap_or(refusal).to_string(),
+            references,
+            command: forced_command(command),
+        });
     }
 
     fn component_notice(&mut self, text: &str) {
@@ -422,12 +884,13 @@ impl Session {
                 if let Some((children, ports)) = self.live.borrow().outputs.get(&id).cloned() {
                     let mut children = children;
                     assign_ids(&[element.children()], &mut children, &mut allocator, &after);
+                    // A drag shows the base output; the commit bakes again.
                     shown.push(Op::SetComponentOutput {
                         scene: scene_id.clone(),
                         id,
                         children,
                         ports,
-                        bake: component.bake.clone(),
+                        bake: None,
                     });
                 }
             }
@@ -491,20 +954,25 @@ impl Session {
         &self,
         scene: &Scene,
         element: &Element,
-        inputs: &Inputs,
+        sampled: &Sampled,
         run: &mut Run<'_>,
     ) -> Result<Option<Op>, Refusal> {
         let ElementKind::Component(component) = element.kind() else {
             return Ok(None);
         };
         let (env, alloc, force) = (run.env, &mut *run.alloc, run.force);
-        let mut output: Output = self
-            .generators
-            .generate(&component.generator, inputs, env)
-            .map_err(|error| failure(&element.label(), &error))?;
-        assign_ids(&[element.children()], &mut output.children, alloc, scene);
+        let produced = produce(
+            &*self.generators,
+            scene,
+            element,
+            sampled,
+            env,
+            alloc,
+            false,
+        )
+        .map_err(|error| failure(&element.label(), &error))?;
         if !force {
-            let broken = broken_references(scene, element, component, &output);
+            let broken = broken_references(scene, element, &produced);
             if !broken.is_empty() {
                 return Err(Refusal::WouldBreak {
                     component: element.label().to_string(),
@@ -512,16 +980,29 @@ impl Session {
                 });
             }
         }
-        if output.children == element.children() && output.ports == component.ports {
+        if produced.children == element.children()
+            && produced.ports == component.ports
+            && produced.bake == component.bake
+        {
             return Ok(None);
         }
         Ok(Some(Op::SetComponentOutput {
             scene: scene.id().clone(),
             id: *element.id(),
-            children: output.children,
-            ports: output.ports,
-            bake: component.bake.clone(),
+            children: produced.children,
+            ports: produced.ports,
+            bake: produced.bake,
         }))
+    }
+
+    /// What sampling inputs reads from the session.
+    pub(crate) fn sample_env<'a>(&'a self, scene: &Scene) -> SampleEnv<'a> {
+        SampleEnv {
+            settings: self.document.settings(),
+            measurer: &self.context,
+            calls: &*self.calls,
+            place: self.document.place_for(scene),
+        }
     }
 }
 
@@ -535,25 +1016,33 @@ fn paths(children: &[Element], prefix: &mut Vec<String>, out: &mut Vec<Vec<Strin
     }
 }
 
-/// The references that name a child or port the new output lacks, though the stored one has it.
-fn broken_references(
-    scene: &Scene,
-    element: &Element,
-    component: &Component,
-    output: &Output,
-) -> Vec<Reference> {
-    let mut before = Vec::new();
-    paths(element.children(), &mut Vec::new(), &mut before);
-    let mut after = Vec::new();
-    paths(&output.children, &mut Vec::new(), &mut after);
+/// The references that name a child or port that some stored output has and no new one has
+/// (R-10): a part present at only some moments does not break (R-11).
+fn broken_references(scene: &Scene, element: &Element, produced: &Produced) -> Vec<Reference> {
+    let before_outputs = stored_outputs(element);
+    let mut after_outputs = vec![Output {
+        children: produced.children.clone(),
+        ports: produced.ports.clone(),
+    }];
+    if let Some(bake) = &produced.bake {
+        after_outputs.extend(bake.outputs());
+    }
+    let collect = |outputs: &[Output]| {
+        let mut found = Vec::new();
+        let mut ports = Vec::new();
+        for output in outputs {
+            paths(&output.children, &mut Vec::new(), &mut found);
+            ports.extend(output.ports.iter().map(|p| p.name.clone()));
+        }
+        (found, ports)
+    };
+    let (before, before_ports) = collect(&before_outputs);
+    let (after, after_ports) = collect(&after_outputs);
     references_in(scene, element.id())
         .into_iter()
         .filter(|reference| match &reference.target {
             RefTarget::Child(path) => before.contains(path) && !after.contains(path),
-            RefTarget::Port(name) => {
-                component.ports.iter().any(|p| &p.name == name)
-                    && !output.ports.iter().any(|p| &p.name == name)
-            }
+            RefTarget::Port(name) => before_ports.contains(name) && !after_ports.contains(name),
             RefTarget::Param(_) => false,
         })
         .collect()

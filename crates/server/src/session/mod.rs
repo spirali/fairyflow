@@ -78,6 +78,10 @@ pub struct Session {
     /// with them when they are opened (feature 023).
     pub(crate) generator_changes: u64,
     pub(crate) outdated_scenes: std::collections::BTreeSet<SceneId>,
+    /// Components to generate again because a function their inputs call changed (feature 023).
+    pub(crate) function_outdated: std::collections::BTreeSet<(SceneId, ElementId)>,
+    /// Which components were compared with their code, and which differ (feature 023, R-12).
+    pub(crate) stale: crate::stale::StaleState,
     /// Bakes of scenes that call functions, for Play and Present (feature 021).
     pub(crate) baking: crate::baking::Baking,
     /// The generation of `calls` the session last drew with.
@@ -265,6 +269,8 @@ impl Session {
             generators: Arc::new(ff2_core::component::NoGenerators),
             generator_changes: 0,
             outdated_scenes: Default::default(),
+            function_outdated: Default::default(),
+            stale: Default::default(),
             baking: Default::default(),
             calls_generation: 0,
             editor: None,
@@ -454,6 +460,11 @@ impl Session {
             ClientMessage::DeleteSelection => self.delete_selection(),
             ClientMessage::RenameElement { id, name } => self.rename_element(&id, name),
             ClientMessage::OpenScene { id } => self.open_scene(&id),
+            ClientMessage::KeepStale { id } => {
+                if let Ok(id) = ElementId::parse(&id) {
+                    self.keep_stale(&id);
+                }
+            }
             ClientMessage::AddScene => self.add_scene(),
             ClientMessage::DuplicateScene { id, with_history } => {
                 self.duplicate_scene(&id, with_history)
@@ -726,6 +737,7 @@ impl Session {
         generators: Arc<dyn ff2_core::component::Generators + Send + Sync>,
     ) {
         self.generators = generators;
+        self.schedule_stale_check();
     }
 
     /// Sends the state (and the panel view) again, for tests outside this crate.
@@ -752,6 +764,46 @@ impl Session {
     #[doc(hidden)]
     pub fn poll_generator_changes_for_tests(&mut self) {
         self.poll_generator_changes();
+    }
+
+    /// Whether there is a step to undo, for tests outside this crate.
+    #[doc(hidden)]
+    pub fn can_undo_for_tests(&self) -> bool {
+        self.history.can_undo()
+    }
+
+    /// Runs the stale checks the session asked for, on this thread, for tests outside this
+    /// crate.
+    #[doc(hidden)]
+    pub fn run_stale_checks_for_tests(&mut self) {
+        for job in self.take_stale_jobs() {
+            let done = job.run();
+            self.stale_checked(done);
+        }
+    }
+
+    /// Generates the stale components of the open scene again, as `ff2.update_stale()` does,
+    /// for tests outside this crate.
+    #[doc(hidden)]
+    pub fn update_stale_for_tests(&mut self) -> Result<(), crate::components::Refusal> {
+        let scene = self.current_scene.clone();
+        let asked: Vec<(SceneId, ElementId)> = self
+            .stale_in_current()
+            .into_iter()
+            .map(|id| (scene.clone(), id))
+            .collect();
+        let mut ops = Vec::new();
+        let mut allocator = self.id_allocator.clone();
+        self.refresh_components_with(&mut ops, &mut allocator, false, &asked)?;
+        self.regenerated_unchanged(&asked);
+        if !ops.is_empty() {
+            let transaction = Transaction::new(ops);
+            self.history
+                .commit(Arc::make_mut(&mut self.document), transaction.clone())?;
+            self.id_allocator = allocator;
+            self.after_change(&transaction);
+        }
+        Ok(())
     }
 
     /// Applies ops the way an edit would, for tests outside this crate.
@@ -1028,6 +1080,41 @@ impl Session {
             }
         }
         if self.selection.is_empty() || selected {
+            let params: Vec<(String, &ff2_core::Track)> = match element.kind() {
+                ff2_core::ElementKind::Component(component) => component
+                    .params
+                    .iter()
+                    .filter_map(|p| match &p.value {
+                        ff2_core::model::ParamValue::Scalar(ff2_core::VarValue::Keys(track)) => {
+                            Some((format!("params.{}", p.name), track))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            for (property, track) in params {
+                let keys: Vec<KeyInfo> = track
+                    .iter()
+                    .filter(|k| &k.seg == segment)
+                    .map(|k| KeyInfo {
+                        at: k.at,
+                        ease: crate::echo::ease_label(k.ease).to_string(),
+                        value: key_value_label(&k.v),
+                    })
+                    .collect();
+                if !keys.is_empty() || (selected && !self.selection.is_empty()) {
+                    rows.push(TrackRow {
+                        element: element.id().to_string(),
+                        label: element.label().to_string(),
+                        property,
+                        parent: parent.map(ToString::to_string),
+                        depth,
+                        alive,
+                        keys,
+                    });
+                }
+            }
             for (name, var) in element.vars() {
                 let ff2_core::VarValue::Keys(track) = &var.value else {
                     continue;

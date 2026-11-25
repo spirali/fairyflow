@@ -65,9 +65,8 @@ fn a_stale_component_is_a_warning() {
     );
 }
 
-/// Enabled when animated components exist (feature 023, US5; feature 014, T036).
+/// Feature 023 US5, feature 014 T036.
 #[test]
-#[ignore = "animated components are not built yet (feature 023, US5)"]
 fn an_animated_component_round_trips_with_its_stored_bake() {
     // A parameter keyed 3 → 5 at a cue: the component's `bake` is written and read unchanged.
     let project = Project::new("export_animated");

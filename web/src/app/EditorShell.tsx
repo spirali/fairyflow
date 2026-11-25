@@ -1,3 +1,4 @@
+import { ConfirmBreakDialog } from "../canvas/ConfirmBreakDialog";
 import { FrameView } from "../canvas/FrameView";
 import { Popovers } from "../canvas/Popovers";
 import { ConsolePanel } from "../console/ConsolePanel";
@@ -53,6 +54,7 @@ export function EditorShell() {
       <Toasts />
       <ElementNotice />
       <ProgramQuestionPopover />
+      <ConfirmBreakDialog />
       <CopyDrawingsQuestion />
       <NewDrawingDialog />
       <CommandPalette />

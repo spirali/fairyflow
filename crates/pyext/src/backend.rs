@@ -95,6 +95,7 @@ impl PythonBackend {
                 input.record,
             )
             .with_clipboard(input.clipboard)
+            .with_stale(input.stale)
             .with_calls(calls)
             .with_project(self.root.clone(), Arc::clone(&self.shared.interrupts)),
         )
@@ -141,6 +142,7 @@ impl PythonBackend {
                 decoded.created_files = created_files;
                 decoded.clipboard = document.borrow_mut().take_clipboard_out();
                 decoded.force = document.borrow().break_allowed();
+                decoded.regenerate = document.borrow_mut().take_regenerate();
                 decoded
             }
             Err(error) => {
@@ -266,6 +268,7 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         created_files: Vec::new(),
         clipboard: None,
         force: false,
+        regenerate: Vec::new(),
     }
 }
 
@@ -337,6 +340,7 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
         created_files: Vec::new(),
         clipboard: None,
         force: false,
+        regenerate: Vec::new(),
     })
 }
 

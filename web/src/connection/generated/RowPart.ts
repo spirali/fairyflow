@@ -4,4 +4,8 @@ import type { RowSource } from "./RowSource";
 /**
  * One value inside a combined row, such as a stroke's colour or width.
  */
-export type RowPart = { member: string, label: string, source: RowSource, keyable: boolean, bindable: boolean, };
+export type RowPart = { member: string, label: string, source: RowSource, keyable: boolean, bindable: boolean, 
+/**
+ * As on the row (feature 028).
+ */
+styled: boolean, inherited_from: string | null, };

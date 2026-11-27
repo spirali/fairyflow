@@ -2,61 +2,68 @@
 source: crates/project/tests/manifest.rs
 expression: new_text()
 ---
-schema_version = 8
+schema_version = 9
 resolution = [1920, 1080]
 scenes = ["main"]
-
-[defaults]
+# The background of slides that set none: a color or a color constant's name.
 background = "#14151fff"
-fill = "#968ae0ff"
-stroke_width = 0
-corner_radius = 0
-
-[defaults.fonts]
-paths = []
-
-# ── Options you can set ─────────────────────────────────────────────
-# Uncomment a line to use it. More in docs/guides/project-files.md.
-
-# [defaults]
-# Outline color for shapes; used when stroke_width is above 0.
-# stroke = "#ffffffff"
-# Dash pattern and line ends of new outlines and lines; without them, solid and flat.
-# dash = [8, 4]
-# line_cap = "round"   # flat, round or square
 # Time and easing of transitions between segments, in milliseconds.
 # transition_ms = 300
 # transition_ease = "ease_out"   # linear, ease_in, ease_out, ease_in_out or step
 
-# [defaults.text]
-# Copied into each new text when it is created; later changes do not restyle it.
-# font = "sans-serif"
-# size = 48
-# weight = 400   # 1 to 1000, or "normal" / "bold"
-# italic = false
-# color = "#ffffffff"   # a color, or a name from [colors]
+[fonts]
+paths = []
 
-# [defaults.code]
-# The same keys as [defaults.text], plus the syntax highlighting theme.
-# font = "monospace"
-# size = 32
-# weight = 400
-# italic = false
-# color = "#ffffffff"
-# theme = "base16-ocean.dark"
+[styles.shape]
+fill = "#968ae0ff"
+stroke_color = "#968ae0ff"
+stroke_width = 0
+corner_radius = 0
 
-# [defaults.fonts]
+[styles.line]
+stroke_color = "#968ae0ff"
+stroke_width = 2
+
+[styles.arrow]
+stroke_color = "#968ae0ff"
+stroke_width = 2
+end_head = "triangle"
+end_head_size = 20
+
+[styles.text]
+font = "sans-serif"
+size = 48
+weight = 400
+italic = false
+color = "#ffffffff"
+
+[styles.code]
+font = "monospace"
+size = 32
+weight = 400
+italic = false
+theme = "base16-ocean.dark"
+
+# ── Options you can set ─────────────────────────────────────────────
+# Uncomment a line to use it. More in docs/guides/project-files.md.
+
+# [fonts]
 # Map a generic family to an installed font. Folders with font files go in paths.
 # sans-serif = "DejaVu Sans"
 # monospace = "DejaVu Sans Mono"
 
-# [colors]
-# Named colors; use the name anywhere a color goes. Changing one recolors every use.
-# accent = "#f0a030"
-
 # [constants]
-# Read-only values for expressions and the console, as project.constants.
+# Named values for styles, expressions and the console. A color constant is a project
+# color: use its name anywhere a color goes.
+# accent = { color = "#f0a030" }
 # margin = 24
+# dashed = { dash = [12, 6] }
+
+# [styles.connector]
+# A style of your own. Elements that name it follow every change to it.
+# base = "line"
+# stroke_color = "accent"
+# stroke_width = 4
 
 # [editors]
 # The program that "Open in" starts for each image file extension.

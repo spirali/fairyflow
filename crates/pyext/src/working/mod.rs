@@ -6,6 +6,7 @@ mod keys;
 mod params;
 mod scenes;
 mod shapes;
+mod styles;
 mod timing;
 mod variables;
 
@@ -162,16 +163,6 @@ fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
     Ratio::from_f64(number)
         .map(TrackValue::Number)
         .map_err(value_error)
-}
-
-/// A new element's stroke as the constructors take it.
-fn stroke_json(stroke: &ff2_core::Stroke) -> Value {
-    serde_json::json!({
-        "color": stroke.color.to_string(),
-        "width": stroke.width.to_f64(),
-        "dash": stroke.dash,
-        "line_cap": stroke.line_cap.name(),
-    })
 }
 
 /// A keyed value as the console reads it: a dash pattern is its list of lengths.
@@ -340,8 +331,7 @@ impl ConsoleDocument {
         EditContext {
             playhead: self.playhead,
             record: self.record,
-            defaults: &self.working.document().settings().defaults,
-            colors: &self.working.document().settings().colors,
+            settings: self.working.document().settings(),
             preview: false,
             resolved,
         }
@@ -567,7 +557,7 @@ impl ConsoleDocument {
                 element,
                 p,
                 at,
-                &self.working.document().settings().colors,
+                &self.working.document().settings().constants,
             )
             .as_number()
             .unwrap_or_default()
@@ -739,46 +729,6 @@ impl ConsoleDocument {
         self.apply(Op::SetProjectSettings { settings })
     }
 
-    /// The project's defaults, as `{name: value}` JSON: the shape defaults, the complete styles
-    /// new text and code get, and the project colors.
-    fn defaults_json(&self) -> String {
-        let settings = self.working.document().settings();
-        let defaults = &settings.defaults;
-        let style_json = |style: &ff2_core::TextStyle| {
-            serde_json::json!({
-                "font": style.font,
-                "size": style.size.to_f64(),
-                "weight": style.weight,
-                "italic": style.italic,
-                "color": style.color.to_string(),
-            })
-        };
-        let (code_style, theme) = defaults.code_style();
-        let mut code = style_json(&code_style);
-        code["theme"] = theme.into();
-        let colors: serde_json::Map<String, Value> = settings
-            .colors
-            .iter()
-            .map(|(name, color)| (name.clone(), color.to_string().into()))
-            .collect();
-        serde_json::json!({
-            "background": defaults.background.to_string(),
-            "text": style_json(&defaults.text_style()),
-            "code": code,
-            "colors": colors,
-            "fill": defaults.fill.to_string(),
-            "stroke": defaults.stroke.as_ref().map(|c| c.to_string()),
-            "stroke_width": defaults.stroke_width.to_f64(),
-            "dash": defaults.dash,
-            "line_cap": defaults.line_cap.name(),
-            "corner_radius": defaults.corner_radius.to_f64(),
-            // What a new shape and a new line get, from the core (feature 024, FR-015).
-            "outline": defaults.outline().as_ref().map(stroke_json),
-            "line": stroke_json(&defaults.line_stroke()),
-        })
-        .to_string()
-    }
-
     fn scene_ids(&self) -> Vec<String> {
         self.working
             .document()
@@ -870,8 +820,8 @@ impl ConsoleDocument {
 
     /// An element's own fields as JSON, without its children.
     fn element_json(&self, scene: &str, id: &str) -> PyResult<String> {
-        let element = self.find(scene, id)?.without_children();
-        serde_json::to_string(&element).map_err(value_error)
+        let view = styles::element_view(self.find(scene, id)?)?;
+        serde_json::to_string(&view).map_err(value_error)
     }
 
     fn children(&self, scene: &str, id: &str) -> PyResult<Vec<String>> {
@@ -965,31 +915,6 @@ impl ConsoleDocument {
     }
 
     // ----- Variables (feature 017) -----
-}
-
-/// Adds the style members a new text or code body leaves out, from the project defaults.
-fn fill_style(object: &mut serde_json::Map<String, Value>, defaults: &ff2_core::Defaults) {
-    let (style, theme) = match object.get("kind").and_then(Value::as_str) {
-        Some("text") => (defaults.text_style(), None),
-        Some("code") => {
-            let (style, theme) = defaults.code_style();
-            (style, Some(theme))
-        }
-        _ => return,
-    };
-    let mut fill = |key: &str, value: Value| {
-        if object.get(key).is_none_or(Value::is_null) {
-            object.insert(key.to_string(), value);
-        }
-    };
-    fill("font", style.font.into());
-    fill("size", serde_json::json!(style.size.to_f64()));
-    fill("weight", style.weight.into());
-    fill("italic", style.italic.into());
-    fill("color", style.color.to_string().into());
-    if let Some(theme) = theme {
-        fill("theme", theme.into());
-    }
 }
 
 #[cfg(test)]

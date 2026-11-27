@@ -18,7 +18,7 @@ Text("<text size='64'>Big, <text italic='true'>italic</text> and <text font='Dej
 
 | Attribute | Example |
 |---|---|
-| `color` | `color='red'`, `color='#a8a4c8'`, or a [project color](project-files.md#colors) such as `color='accent'` |
+| `color` | `color='red'`, `color='#a8a4c8'`, or a [color constant](project-files.md#constants) such as `color='accent'` |
 | `size` | `size='60'` (slide pixels) |
 | `font` | `font='DejaVu Sans Mono'` |
 | `weight` | `weight='bold'` |
@@ -45,9 +45,10 @@ t.weight = 700        # or "bold"; 400 is "normal"
 t.italic = True
 ```
 
-Every text always has all five. A new text copies them from `[defaults.text]` in
-[project.toml](project-files.md#projecttoml) once, when it is created, so changing the defaults
-later never restyles slides you already made. `None` is refused.
+Each of the five comes from the text's [style](styles.md), the built-in `text` style unless you
+name another with `style=`, until you set it on the element. Changing the style restyles every
+text that does not set that property itself. `t.inherit("size")` takes it from the style again;
+`None` is refused.
 
 ## Line breaks
 

@@ -68,6 +68,7 @@ fn a_rectangle_shows_its_header_and_rows_in_order() {
     assert_eq!(
         members(&view),
         [
+            "style",
             "x",
             "y",
             "w",
@@ -82,10 +83,10 @@ fn a_rectangle_shows_its_header_and_rows_in_order() {
             "pivot"
         ]
     );
-    let x = &single.rows[0];
+    let x = &single.rows[1];
     assert_eq!(x.value, RowValue::Number { value: 100.0 });
     assert_eq!(x.state, RowState::Static);
-    let w = &single.rows[2];
+    let w = &single.rows[3];
     assert!(w.units.is_empty());
     let stroke = single.rows.iter().find(|r| r.member == "stroke").unwrap();
     assert!(stroke.optional);
@@ -140,7 +141,7 @@ fn keyframe_states_follow_the_playhead() {
     }])
     .unwrap();
     let view = select(&mut s, &["rect1"]);
-    let y = view.single.unwrap().rows[1].clone();
+    let y = row(&view, "y").clone();
     assert_eq!((y.state, y.keys), (RowState::OnKey, 2));
     s.handle(ClientMessage::Seek {
         segment: segment.to_string(),
@@ -148,7 +149,7 @@ fn keyframe_states_follow_the_playhead() {
     });
     s.publish_state_for_tests();
     let view = latest_view(&mut s).unwrap();
-    let y = view.single.unwrap().rows[1].clone();
+    let y = view.single.unwrap().rows[2].clone();
     assert_eq!(y.state, RowState::Interpolated);
     assert_eq!(y.value, RowValue::Number { value: 300.0 });
     let x = &latest_or_select(&mut s);
@@ -157,7 +158,7 @@ fn keyframe_states_follow_the_playhead() {
 
 fn latest_or_select(s: &mut Session) -> ff2_server::protocol::PropertyRow {
     let view = select(s, &["rect1"]);
-    view.single.unwrap().rows[0].clone()
+    view.single.unwrap().rows[1].clone()
 }
 
 #[test]
@@ -189,7 +190,7 @@ fn add_text_and_code(session: &mut Session) {
             element: Element::new(
                 ElementId::new("text", 1),
                 at(10),
-                ElementKind::Text(Text::new("hi", TextStyle::builtin_text())),
+                ElementKind::Text(Text::new("hi", TextStyle::default())),
             ),
         },
         Op::InsertElement {
@@ -203,7 +204,7 @@ fn add_text_and_code(session: &mut Session) {
                     "x",
                     "rust",
                     "base16-ocean.dark",
-                    TextStyle::builtin_code(),
+                    ff2_core::style::code_text_style(),
                 )),
             ),
         },
@@ -249,25 +250,11 @@ fn text_and_code_show_their_whole_style_with_concrete_values() {
 
 #[test]
 fn a_missing_font_is_a_problem_at_the_font_field_until_it_is_fixed() {
-    use ff2_core::{ElementKind, TextStyle};
     let (_dir, mut s) = setup();
     add_text_and_code(&mut s);
     let set_font = |s: &mut Session, font: &str| {
-        let id = ElementId::parse("text1").unwrap();
-        let scene = s.document().scene(s.current_scene()).unwrap();
-        let ElementKind::Text(text) = scene.element(&id).unwrap().kind() else {
-            panic!()
-        };
-        let kind = ElementKind::Text(ff2_core::Text::new(
-            text.markup(),
-            TextStyle {
-                font: font.to_string(),
-                ..text.style()
-            },
-        ));
-        let scene = s.current_scene().clone();
-        s.commit_for_tests(vec![Op::SetElementKind { scene, id, kind }])
-            .unwrap();
+        let op = font_op(s, "text1", font);
+        s.commit_for_tests(vec![op]).unwrap();
     };
     set_font(&mut s, "Nonexistent Sans");
     let view = select(&mut s, &["text1"]);
@@ -289,7 +276,7 @@ fn a_span_font_is_not_a_problem_of_the_field() {
     let scene = s.current_scene().clone();
     let kind = ElementKind::Text(ff2_core::Text::new(
         "<text font='Nonexistent Sans'>x</text>",
-        TextStyle::builtin_text(),
+        TextStyle::default(),
     ));
     s.commit_for_tests(vec![Op::SetElementKind { scene, id, kind }])
         .unwrap();
@@ -375,7 +362,7 @@ fn a_combined_row_is_mixed_when_only_one_part_is_keyed() {
     assert_eq!(
         parts,
         vec![
-            ("stroke_color", RowSource::Static),
+            ("stroke_color", RowSource::Inherited),
             ("stroke_width", RowSource::OnKey)
         ]
     );
@@ -444,7 +431,7 @@ fn double_clicking_a_rect_in_a_column_selects_it() {
     let root = dir.path().join("talk");
     let id = session_at(&root).current_scene().to_string();
     let scene = format!(
-        r##"{{ "schema_version": 8, "id": "{id}", "elements": [
+        r##"{{ "schema_version": 9, "id": "{id}", "elements": [
             {{ "id": "column1", "kind": "group", "x": 100, "y": 100, "direction": "column",
                "children": [
                  {{ "id": "rect1", "kind": "rect", "w": 100, "h": 40, "fill": "#112233ff", "corner_radius": 0 }}

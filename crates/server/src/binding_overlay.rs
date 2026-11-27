@@ -122,7 +122,7 @@ impl Session {
         // Only this scene is copied (FR-006); an unknown color name is refused as a commit would.
         let copy = self.document.preview_scene(&scene_id, &ops).ok()?;
         if copy
-            .unknown_color(&self.document.settings().colors)
+            .unknown_color(&self.document.settings().constants)
             .is_some()
         {
             return None;

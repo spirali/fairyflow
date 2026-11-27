@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "everykind",
   "elements": [
     {
@@ -31,10 +31,8 @@
           }
         ]
       },
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      }
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2
     },
     {
       "id": "text1",
@@ -56,12 +54,12 @@
       "x": 100,
       "y": 140,
       "markup": "plain <text> words",
+      "rich": false,
       "font": "sans-serif",
       "size": 48,
       "weight": 400,
       "italic": false,
-      "color": "#ffffffff",
-      "rich": false
+      "color": "#ffffffff"
     },
     {
       "id": "code2",
@@ -71,13 +69,13 @@
       "y": 300,
       "source": "fn <text weight='800'>main</text>() {}",
       "language": "rust",
-      "theme": "base16-ocean.dark",
+      "rich": true,
       "font": "monospace",
       "size": 32,
       "weight": 400,
       "italic": false,
       "color": "#c0c5ceff",
-      "rich": true
+      "theme": "base16-ocean.dark"
     },
     {
       "id": "code1",
@@ -87,12 +85,12 @@
       "y": 200,
       "source": "fn «f:main»() {}",
       "language": "rust",
-      "theme": "base16-ocean.dark",
       "font": "monospace",
       "size": 24,
       "weight": 400,
       "italic": false,
-      "color": "#c0c5ceff"
+      "color": "#c0c5ceff",
+      "theme": "base16-ocean.dark"
     },
     {
       "id": "img1",

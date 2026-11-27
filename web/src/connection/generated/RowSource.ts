@@ -3,4 +3,4 @@
 /**
  * Where a row's value comes from.
  */
-export type RowSource = "static" | "on_key" | "interpolated" | "bound" | "bound_error" | "mixed";
+export type RowSource = "static" | "on_key" | "interpolated" | "bound" | "bound_error" | "mixed" | "inherited";

@@ -34,8 +34,8 @@ fn text(id: &str, x: f64, y: f64, markup: &str, size: u32) -> Value {
 fn arrow(id: &str, x: f64, y: f64, dx: f64, dy: f64) -> Value {
     json!({ "id": id, "name": id, "kind": "path", "x": x, "y": y,
             "shape": { "closed": false, "nodes": [{ "x": 0, "y": 0 }, { "x": dx, "y": dy }] },
-            "stroke": { "color": "#ee9933ff", "width": 3 },
-            "end_head": { "style": "triangle", "size": 16 },
+            "stroke_color": "#ee9933ff", "stroke_width": 3,
+            "end_head": "triangle", "end_head_size": 16,
             "end": [x + dx, y + dy] })
 }
 
@@ -118,7 +118,7 @@ pub fn scene() -> Value {
         let x = 60.0 + f64::from(i) * 84.0;
         elements.push(arrow(&format!("path{}", i + 1), x, 790.0, 40.0, -30.0));
     }
-    json!({ "schema_version": 8, "id": "many", "name": "many", "elements": elements })
+    json!({ "schema_version": 9, "id": "many", "name": "many", "elements": elements })
 }
 
 /// Counts elements, group children included.
@@ -143,9 +143,9 @@ fn project(root: &Path, fixtures: &Path) {
     std::fs::write(
         root.join("project.toml"),
         format!(
-            "schema_version = 8\nresolution = [1920, 1080]\nscenes = [\"many\"]\n\n\
-             [defaults.text]\nfont = \"DejaVu Sans\"\n\n[defaults.code]\nfont = \"DejaVu Sans Mono\"\n\n\
-             [defaults.fonts]\npaths = [{:?}]\n",
+            "schema_version = 9\nresolution = [1920, 1080]\nscenes = [\"many\"]\n\n\
+             [styles.text]\nfont = \"DejaVu Sans\"\n\n[styles.code]\nfont = \"DejaVu Sans Mono\"\n\n\
+             [fonts]\npaths = [{:?}]\n",
             fonts.display().to_string()
         ),
     )
@@ -207,6 +207,7 @@ fn pointer_down(x: f64, y: f64) -> ClientMessage {
         tool: Tool::Select,
         extend: false,
         snap: false,
+        alt: false,
         image: None,
         tool_session: 0,
     }
@@ -294,6 +295,7 @@ fn panel_drag(session: &mut Session) -> Value {
     session.handle(pointer_up(80.0, 140.0));
     drain(session);
     session.handle(ClientMessage::PanelGestureBegin {
+        target: Default::default(),
         targets: vec!["rect1".to_string()],
         member: "x".to_string(),
     });

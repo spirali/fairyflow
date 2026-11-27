@@ -59,7 +59,7 @@ impl ConsoleDocument {
             self.find(scene, id)?,
             property(name)?,
             (index, ms),
-            &self.working.document().settings().colors,
+            &self.working.document().settings().constants,
         );
         console_json(&value)
     }
@@ -91,7 +91,7 @@ impl ConsoleDocument {
         }
         let ease = match ease {
             Some(text) => easing(text)?,
-            None => self.working.document().settings().defaults.transition_ease,
+            None => self.working.document().settings().transition_ease,
         };
         let edit = KeyEdit::HoldHere {
             element: element_id(id)?,
@@ -102,7 +102,7 @@ impl ConsoleDocument {
         };
         let result = apply(
             target,
-            &self.working.document().settings().colors,
+            &self.working.document().settings().constants,
             &[],
             &edit,
         )
@@ -236,7 +236,7 @@ impl ConsoleDocument {
         let count = picks.len();
         let result = apply(
             target,
-            &self.working.document().settings().colors,
+            &self.working.document().settings().constants,
             &picks,
             &edit,
         )
@@ -268,7 +268,7 @@ impl ConsoleDocument {
                 element,
                 p,
                 self.at_for(&scene_value),
-                &self.working.document().settings().colors,
+                &self.working.document().settings().constants,
             )
             .as_number()
             .unwrap_or_default()
@@ -310,7 +310,7 @@ impl ConsoleDocument {
         if !at.is_finite() || at < 0.0 || at > f64::from(u32::MAX) {
             return Err(PyValueError::new_err("that time is out of range"));
         }
-        let default_ease = self.working.document().settings().defaults.transition_ease;
+        let default_ease = self.working.document().settings().transition_ease;
         let ease = match ease {
             Some(text) => easing(text)?,
             None => default_ease,
@@ -386,7 +386,7 @@ impl ConsoleDocument {
                         element,
                         property,
                         self.at_for(&scene_value),
-                        &self.working.document().settings().colors,
+                        &self.working.document().settings().constants,
                     ));
                 }
                 Vec::new()
@@ -495,7 +495,7 @@ impl ConsoleDocument {
             element,
             fade_side(side)?,
             ms,
-            &self.working.document().settings().defaults,
+            self.working.document().settings(),
         )
         .map_err(|error| match error {
             OpError::InvalidBinding(text) => PyValueError::new_err(text),

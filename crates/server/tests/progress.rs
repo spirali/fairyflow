@@ -35,7 +35,7 @@ fn a_text_reading_the_decks_steps_follows_a_cue_added_in_another_scene() {
             Placement::at(Coord::from_pixels(10), Coord::from_pixels(10)),
             ElementKind::Text(Text::new(
                 "{deck.step + 1} of {deck.steps} in {deck.scenes}",
-                TextStyle::builtin_text(),
+                TextStyle::default(),
             )),
         ),
     }])

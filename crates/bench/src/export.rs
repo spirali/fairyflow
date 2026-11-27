@@ -69,7 +69,7 @@ fn scene(index: u64) -> Result<Scene> {
     let style = TextStyle {
         font: "DejaVu Sans".to_string(),
         size: px(64),
-        ..TextStyle::builtin_text()
+        ..TextStyle::default()
     };
     let code: String = (0..16)
         .map(|i| format!("let value{i} = {};\n", index * 100 + i))
@@ -132,7 +132,7 @@ fn finish(index: u64, mut elements: Vec<Element>, style: TextStyle, code: String
                 TextStyle {
                     font: "DejaVu Sans Mono".to_string(),
                     size: px(18),
-                    ..TextStyle::builtin_code()
+                    ..TextStyle::default()
                 },
             )),
         ),

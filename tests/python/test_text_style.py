@@ -1,4 +1,4 @@
-"""Text and code styles are explicit and copied from the defaults once (feature 015, US1)."""
+"""Text and code appearance follows their styles unless set on the element (feature 028)."""
 
 import json
 
@@ -7,16 +7,16 @@ from conftest import ConsoleClient, read_scene, start_editor, stop_editor, wait_
 errors = ConsoleClient.error_texts
 
 
-MANIFEST = """schema_version = 8
+MANIFEST = """schema_version = 9
 resolution = [1920, 1080]
 scenes = ["a"]
 
-[defaults.text]
+[styles.text]
 font = "DejaVu Sans"
 weight = {weight}
 italic = true
 
-[defaults.code]
+[styles.code]
 font = "DejaVu Sans Mono"
 size = 20
 theme = "InspiredGitHub"
@@ -29,7 +29,7 @@ def make_project(tmp_path, weight):
     (project / "project.toml").write_text(MANIFEST.format(weight=weight))
     scene = project / "scenes" / "a.json"
     if not scene.exists():
-        scene.write_text(json.dumps({"schema_version": 8, "id": "aaaa", "elements": []}))
+        scene.write_text(json.dumps({"schema_version": 9, "id": "aaaa", "elements": []}))
     return project
 
 
@@ -46,7 +46,7 @@ def run_in(project, *commands):
         stop_editor(editor)
 
 
-def test_new_text_and_code_copy_every_style_member_from_the_defaults(tmp_path):
+def test_new_text_and_code_take_every_member_from_their_styles(tmp_path):
     project = make_project(tmp_path, 300)
     editor = start_editor(project)
     client = ConsoleClient(editor)
@@ -63,22 +63,27 @@ def test_new_text_and_code_copy_every_style_member_from_the_defaults(tmp_path):
         assert client.value("c.weight") == "400"
         assert client.value("c.italic") == "False"
         assert client.value("c.theme") == "'InspiredGitHub'"
-        # Without a configured color, code takes its theme's foreground.
+        # Without a color in its styles, code takes its theme's foreground.
         assert client.value("c.color") == "'#323232ff'"
     finally:
         client.close()
         stop_editor(editor)
 
 
-def test_changing_the_defaults_never_restyles_existing_elements(tmp_path):
+def test_changing_a_style_restyles_what_does_not_set_it(tmp_path):
     project = make_project(tmp_path, 300)
     run_in(project, 'Text("first", x=0, y=0, name="first")')
     before = read_scene(project, "a")["elements"][0]
     make_project(tmp_path, 700)
-    run_in(project, 'Text("second", x=0, y=100, name="second")')
-    first, second = read_scene(project, "a")["elements"]
-    assert first == before, "the existing text is unchanged (SC-002)"
-    assert (first["weight"], second["weight"]) == (300, 700)
+    editor = start_editor(project)
+    client = ConsoleClient(editor)
+    try:
+        assert client.value("first.weight") == "700"
+        wait_saved()
+    finally:
+        client.close()
+        stop_editor(editor)
+    assert read_scene(project, "a")["elements"][0] == before, "the scene file is unchanged"
 
 
 def test_style_members_are_one_undo_step_each(console):

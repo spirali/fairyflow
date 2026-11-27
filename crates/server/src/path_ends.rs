@@ -3,6 +3,7 @@
 //! with the node tool.
 
 use crate::protocol::{ArrowSide, OverlayArrow};
+use ff2_core::Settings;
 use ff2_core::path_end::{Head, PathEnd, straight_body};
 use ff2_core::{
     Coord, Element, ElementId, ElementKind, Op, Path, Placement, ResolvedKind, ResolvedScene,
@@ -77,28 +78,35 @@ impl EndChoice {
     }
 }
 
-/// A new top-level arrow from `start` to `end`, styled by the defaults.
+/// A new top-level arrow from `start` to `end`, with the style `style` (`None` for the
+/// built-in `arrow` style).
 pub fn new_arrow(
+    settings: &Settings,
+    style: Option<&str>,
     id: ElementId,
     start: &EndChoice,
     end: &EndChoice,
-    stroke: Stroke,
 ) -> Option<Element> {
     let same = |p| p;
     let Some(Placement::Absolute { x: ex, y: ey }) = end.placement(same) else {
         return None;
     };
     let start_placement = start.placement(same)?;
-    Some(Element::new(
+    // The look follows from the style: only the geometry is given here.
+    let placeholder = Stroke::solid(ff2_core::model::UNKNOWN_COLOR, Coord::from_pixels(1));
+    let kind = ElementKind::Path(Path::arrow(
+        PathEnd::at(ex, ey),
+        straight_body(),
+        placeholder,
+        Head::none(),
+        Head::triangle(),
+    ));
+    Some(ff2_core::edit::new_element(
+        settings,
         id,
         start_placement,
-        ElementKind::Path(Path::arrow(
-            PathEnd::at(ex, ey),
-            straight_body(),
-            stroke,
-            Head::none(),
-            Head::triangle(),
-        )),
+        kind,
+        style,
     ))
 }
 

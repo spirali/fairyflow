@@ -104,20 +104,20 @@ def test_with_record_off_a_drag_between_keys_shifts_the_track(box):
     assert box.value("[k[2] for k in r.keys('x')]") == "[22, 122]"
 
 
-def test_the_transition_uses_the_project_defaults(tmp_path):
+def test_the_transition_uses_the_project_settings(tmp_path):
     from conftest import ConsoleClient, start_editor, stop_editor
 
     project = tmp_path / "talk"
     project.mkdir()
     (project / "project.toml").write_text(
-        'schema_version = 8\nresolution = [1920, 1080]\nscenes = []\n\n'
-        '[defaults]\ntransition_ms = 250\ntransition_ease = "linear"\n'
+        'schema_version = 9\nresolution = [1920, 1080]\nscenes = []\n\n'
+        'transition_ms = 250\ntransition_ease = "linear"\n'
     )
     (project / "scenes").mkdir()
-    (project / "scenes/a.json").write_text('{"schema_version": 8, "id": "aaaa", "elements": []}\n')
+    (project / "scenes/a.json").write_text('{"schema_version": 9, "id": "aaaa", "elements": []}\n')
     (project / "project.toml").write_text(
-        'schema_version = 8\nresolution = [1920, 1080]\nscenes = ["a"]\n\n'
-        '[defaults]\ntransition_ms = 250\ntransition_ease = "linear"\n'
+        'schema_version = 9\nresolution = [1920, 1080]\nscenes = ["a"]\n\n'
+        'transition_ms = 250\ntransition_ease = "linear"\n'
     )
     editor = start_editor(project)
     client = ConsoleClient(editor)

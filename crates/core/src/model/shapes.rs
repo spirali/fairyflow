@@ -107,11 +107,13 @@ pub(super) fn size_is_valid(value: Coord) -> bool {
 pub struct Rect {
     pub(crate) w: Coord,
     pub(crate) h: Coord,
-    /// Absent means no fill, as for ellipses (feature 012, FR-022).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Absent means no fill, as for ellipses (feature 012, FR-022). Like the stroke and the
+    /// corner radius, derived from the element's style link, so not part of the file.
+    #[serde(skip)]
     pub(crate) fill: Option<ColorRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub(crate) stroke: Option<Stroke>,
+    #[serde(skip)]
     pub(crate) corner_radius: Coord,
 }
 
@@ -163,9 +165,9 @@ impl Rect {
 pub struct Ellipse {
     pub(crate) w: Coord,
     pub(crate) h: Coord,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub(crate) fill: Option<ColorRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub(crate) stroke: Option<Stroke>,
 }
 

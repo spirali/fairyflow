@@ -124,7 +124,7 @@ export function ImageDialog() {
           style={{ boxShadow: "var(--shadow-lg)" }}
         >
           <header className="flex items-center">
-            <Dialog.Title className="flex-1 text-[13px] text-neutral-100">Place image</Dialog.Title>
+            <Dialog.Title className="m-0 flex-1 text-[13px] text-neutral-100">Place image</Dialog.Title>
             <button type="button" aria-label="Close" onClick={cancel} className="text-neutral-400">
               <XIcon size={14} />
             </button>

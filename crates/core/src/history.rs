@@ -40,7 +40,7 @@ impl History {
         let Some(transaction) = self.undo.pop() else {
             return Ok(None);
         };
-        let inverse = document.apply_transaction(transaction.clone())?;
+        let inverse = document.revert_transaction(transaction.clone())?;
         self.redo.push(inverse);
         Ok(Some(transaction))
     }
@@ -50,7 +50,7 @@ impl History {
         let Some(transaction) = self.redo.pop() else {
             return Ok(None);
         };
-        let inverse = document.apply_transaction(transaction.clone())?;
+        let inverse = document.revert_transaction(transaction.clone())?;
         self.undo.push(inverse);
         Ok(Some(transaction))
     }

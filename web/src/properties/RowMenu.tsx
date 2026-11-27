@@ -31,6 +31,7 @@ export function RowMenu({
   onNav: (nav: Navigation, member: string) => void;
 }) {
   const later = useRef<(() => void) | null>(null);
+  const label = useRef<HTMLButtonElement>(null);
   if (items.length === 0)
     return (
       <span className="truncate" title={row.label}>
@@ -77,6 +78,7 @@ export function RowMenu({
     <DropdownMenu.Root open={open} onOpenChange={onOpenChange} modal={false}>
       <DropdownMenu.Trigger asChild>
         <button
+          ref={label}
           type="button"
           data-testid={`label-${row.member}`}
           title={row.label}
@@ -97,7 +99,8 @@ export function RowMenu({
             const run = later.current;
             later.current = null;
             if (run) run();
-            else focusField(row.member);
+            // The field of this grid: the Styles window has members the panel shows too.
+            else focusField(row.member, undefined, label.current?.closest('[data-testid="property-grid"]'));
           }}
         >
           {items.map(render)}

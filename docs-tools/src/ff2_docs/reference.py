@@ -166,7 +166,9 @@ def console_pages() -> list[Page]:
         Page("segment", "Segment", "One span between cues, from `scene.segments`.", cls=api.Segment),
         Page("segments", "Segments", "The segments of a scene, by number or cue name.", cls=api.Segments),
         Page("playhead", "Playhead", "The playhead of the current scene.", cls=api.Playhead),
-        Page("project", "Project", "The open project: scenes, resolution and external editors.", cls=api.Project),
+        Page("project", "Project", "The open project: scenes, styles, constants, resolution and external editors.", cls=api.Project),
+        Page("styles", "Styles", "The project's styles, as `project.styles`. See [Styles](../guides/styles.md).", cls=api.Styles),
+        Page("style", "Style", "One style, such as `project.styles.connector`.", cls=api.Style),
         Page("scenes", "Scenes", "The project's scenes, in order.", cls=api.Scenes),
         Page("slide", "Slide", "The slide's own box.", cls=api.Slide),
     ]

@@ -72,10 +72,7 @@ fn with_source(kind: &ElementKind, source: &str) -> Result<ElementKind, MarkupEr
         }
         _ => {
             markup::parse_text(source)?;
-            ElementKind::Text(Text::new(
-                source,
-                ff2_core::Defaults::default().text_style(),
-            ))
+            ElementKind::Text(Text::new(source, Default::default()))
         }
     })
 }
@@ -275,10 +272,15 @@ impl Session {
                 scene: scene_id.clone(),
                 parent: pending.parent,
                 index: pending.index,
-                element: ff2_core::Element::new(
+                element: ff2_core::edit::new_element(
+                    self.document.settings(),
                     session.element,
                     pending.placement.clone(),
                     kind.clone(),
+                    match pending.commit {
+                        PendingCommit::Ops { tool } => self.tool_style(tool),
+                        PendingCommit::Console { .. } => None,
+                    },
                 ),
             },
             None => Op::SetElementKind {
@@ -418,19 +420,27 @@ impl Session {
                     ff2_core::Placement::Absolute { x, y } => (*x, *y),
                     _ => (ff2_core::Coord::ZERO, ff2_core::Coord::ZERO),
                 };
+                let style = self.tool_style(tool).map(str::to_string);
+                let style = style.as_deref();
                 let text = match (&pending.parent, language) {
                     (Some(group), _) => {
-                        crate::echo::text_in(group, pending.index, source, language)
+                        crate::echo::text_in(group, pending.index, source, language, style)
                     }
-                    (None, Some(language)) => crate::echo::code(source, language, x, y),
-                    (None, None) => crate::echo::text(source, x, y),
+                    (None, Some(language)) => crate::echo::code(source, language, x, y, style),
+                    (None, None) => crate::echo::text(source, x, y, style),
                 };
                 let id = session.element;
                 let op = Op::InsertElement {
                     scene: self.current_scene.clone(),
                     parent: pending.parent,
                     index: pending.index,
-                    element: ff2_core::Element::new(id, pending.placement, kind),
+                    element: ff2_core::edit::new_element(
+                        self.document.settings(),
+                        id,
+                        pending.placement,
+                        kind,
+                        style,
+                    ),
                 };
                 match self.commit(vec![op]) {
                     Ok(()) => {
@@ -511,10 +521,8 @@ impl Session {
         let end = crate::path_ends::EndChoice::Point(end_point);
         let reference = crate::path_ends::reference_path(&preview, &session.element);
         let id = self.peek_element_id("path");
-        let Some(stroke) = self.pen_stroke() else {
-            return;
-        };
-        let Some(arrow) = crate::path_ends::new_arrow(id, &start, &end, stroke) else {
+        let settings = self.document.settings();
+        let Some(arrow) = crate::path_ends::new_arrow(settings, None, id, &start, &end) else {
             return;
         };
         // The end follows the tag: it is bound to the tag's left edge.

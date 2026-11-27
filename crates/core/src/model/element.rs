@@ -10,6 +10,11 @@ pub struct Element {
     pub(crate) name: Option<String>,
     pub(crate) placement: Placement,
     pub(crate) kind: ElementKind,
+    /// The style the element uses; `None` for the built-in style of its kind (feature 028).
+    pub(crate) style: Option<String>,
+    /// The appearance properties set on the element itself. The appearance fields of `kind`
+    /// follow from these and the project's styles.
+    pub(crate) own: StyleProps,
     pub(crate) transform: Transform,
     pub(crate) lifetime: Lifetime,
     pub(crate) tracks: BTreeMap<Property, Track>,
@@ -45,6 +50,10 @@ pub(super) struct ElementOut<'a> {
     pub(super) placement: PlacementFile,
     #[serde(flatten)]
     pub(super) fields: KindFields<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) style: Option<&'a str>,
+    #[serde(flatten)]
+    pub(super) own: &'a StyleProps,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) scale_x: Option<Ratio>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -83,6 +92,10 @@ pub(super) struct ElementIn {
     pub(super) placement: PlacementFile,
     #[serde(flatten)]
     pub(super) kind: ElementKind,
+    #[serde(default)]
+    pub(super) style: Option<String>,
+    #[serde(flatten)]
+    pub(super) own: StyleProps,
     #[serde(default = "ratio_one")]
     pub(super) scale_x: Ratio,
     #[serde(default = "ratio_one")]
@@ -129,6 +142,8 @@ impl Serialize for Element {
             kind: self.kind.name(),
             placement: self.placement.clone().into(),
             fields,
+            style: self.style.as_deref(),
+            own: &self.own,
             scale_x: (always || transform.scale_x != Ratio::ONE).then_some(transform.scale_x),
             scale_y: (always || transform.scale_y != Ratio::ONE).then_some(transform.scale_y),
             rotation: (always || transform.rotation != Coord::ZERO).then_some(transform.rotation),
@@ -153,6 +168,8 @@ impl<'de> Deserialize<'de> for Element {
             id: file.id,
             placement: file.placement.into(),
             kind: file.kind,
+            style: file.style,
+            own: file.own,
             transform: Transform {
                 scale_x: file.scale_x,
                 scale_y: file.scale_y,
@@ -171,12 +188,30 @@ impl<'de> Deserialize<'de> for Element {
 }
 
 impl Element {
+    /// An element that looks as `kind` says: its appearance is all set on the element itself.
     pub fn new(id: ElementId, placement: Placement, kind: ElementKind) -> Element {
+        let own = crate::style::own_from_kind(&kind);
+        Element::linked(id, placement, kind, None, own)
+    }
+
+    /// An element with a style link: the appearance fields of `kind` are replaced by what
+    /// `style`, `own` and the project's styles give once it is in a document. A style that is
+    /// the built-in one of the kind is not stored.
+    pub fn linked(
+        id: ElementId,
+        placement: Placement,
+        kind: ElementKind,
+        style: Option<String>,
+        own: StyleProps,
+    ) -> Element {
+        let style = style.filter(|s| Some(s.as_str()) != crate::style::builtin_style_for(&kind));
         Element {
             name: None,
             id,
             placement,
             kind,
+            style,
+            own,
             transform: Transform::identity(),
             lifetime: Lifetime::default(),
             tracks: BTreeMap::new(),
@@ -184,6 +219,14 @@ impl Element {
             vars: BTreeMap::new(),
             children: Vec::new(),
         }
+    }
+
+    /// This element with a style that is the built-in one of its kind left out, as files and
+    /// ops write it.
+    pub fn with_plain_link(mut self) -> Element {
+        let builtin = crate::style::builtin_style_for(&self.kind);
+        self.style = self.style.filter(|s| Some(s.as_str()) != builtin);
+        self
     }
 
     pub fn with_placement(mut self, placement: Placement) -> Element {
@@ -234,6 +277,8 @@ impl Element {
             name: self.name.clone(),
             placement: self.placement.clone(),
             kind: self.kind.clone(),
+            style: self.style.clone(),
+            own: self.own.clone(),
             transform: self.transform,
             lifetime: self.lifetime.clone(),
             tracks: self.tracks.clone(),
@@ -288,6 +333,18 @@ impl Element {
     pub fn children(&self) -> &[Element] {
         &self.children
     }
+    /// The style the element names; `None` for the built-in style of its kind.
+    pub fn style(&self) -> Option<&str> {
+        self.style.as_deref()
+    }
+    /// The appearance properties set on the element itself.
+    pub fn own(&self) -> &StyleProps {
+        &self.own
+    }
+    /// Whether the element's kind has a style: shapes, paths, text and code (FR-004).
+    pub fn has_style(&self) -> bool {
+        crate::style::builtin_style_for(&self.kind).is_some()
+    }
     pub fn transform(&self) -> &Transform {
         &self.transform
     }
@@ -324,6 +381,13 @@ impl Element {
         {
             return Err(OpError::InvalidName(name.clone()));
         }
+        if !self.has_style() && (self.style.is_some() || !self.own.is_empty()) {
+            return Err(OpError::PropertyNotOnKind(
+                "style".to_string(),
+                self.kind.name().to_string(),
+            ));
+        }
+        self.own.validate_own(&self.kind)?;
         if !self.children.is_empty() && !self.kind.can_have_children() {
             return Err(OpError::CannotHaveChildren(self.kind.name().to_string()));
         }

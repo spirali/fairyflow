@@ -8,7 +8,7 @@ A project is a flat folder:
 
 ```text
 my_talk/
-├── project.toml     # scene order, resolution, defaults, font paths, editors
+├── project.toml     # scene order, resolution, styles, constants, fonts, editors
 ├── prologue.py      # optional console helpers
 ├── assets/          # images, including new drawings
 ├── .history/        # console history, per scene
@@ -23,55 +23,126 @@ The manifest is small and partly hand-edited, so it is TOML. The editor rewrites
 keeps your comments and ordering.
 
 ```toml
-schema_version = 8
+schema_version = 9
 resolution = [1920, 1080]
-scenes = ["intro", "results"]   # the order of the talk
+scenes = ["intro", "results"]       # the order of the talk
+background = "#14151f"              # a color or a color constant's name
+transition_ms = 500                 # recorded transitions between segments
+transition_ease = "ease_in_out"     # linear, ease_in, ease_out, ease_in_out or step
 
-[defaults]
-background = "#14151fff"
-fill = "#968ae0ff"
-stroke = "#ffffffff"            # optional; used when an outline width is set
+[fonts]
+paths = ["../fonts"]                # relative to the project, or absolute
+monospace = "JetBrains Mono"
+
+[constants]
+accent = { color = "#f5a623" }
+thick  = 6
+dashed = { dash = [12, 6] }
+
+[styles.shape]
+fill = "#968ae0"
 stroke_width = 0
-dash = [8, 4]                   # optional: dashes of new outlines and lines
-line_cap = "round"              # optional: "flat" (default), "round" or "square"
 corner_radius = 0
 
-[defaults.text]                 # copied into each new text; every key is optional
-font = "DejaVu Sans"            # default "sans-serif"
-size = 48
-weight = 400                    # 1 to 1000, or "normal" / "bold"
-italic = false
-color = "#ffffffff"
+[styles.line]
+stroke_color = "white"
+stroke_width = 2
 
-[defaults.code]                 # the same keys, plus the highlighting theme
-font = "DejaVu Sans Mono"       # default "monospace"
+[styles.arrow]
+stroke_color = "white"
+stroke_width = 2
+end_head = "triangle"
+
+[styles.text]
+font = "sans-serif"
+size = 48
+color = "white"
+
+[styles.code]
+font = "monospace"
 size = 32
 theme = "base16-ocean.dark"
 
-[defaults.fonts]
-paths = ["../fonts"]            # relative to the project, or absolute
+[styles.connector]                  # a style of your own
+stroke_color = "accent"
+stroke_width = "thick"
 
 [editors]
-svg = "inkscape"                # opens .svg images from "Open in"
+svg = "inkscape"                    # opens .svg images from "Open in"
 ```
 
-`dash` and `line_cap` under `[defaults]` give every new shape outline, line and arrow its
-[dashes and line ends](shapes.md#dashes-and-line-ends), from the tools and the console alike, and so
-does a stroke added to an element that had none. What the console call says wins (`dash=[]` for
-solid). Changing the defaults later leaves existing elements as they are. A negative length or an
-unknown line end is an error that names the setting.
-
-Every `[defaults]` entry except `background`, `fill`, `stroke_width` and `corner_radius` is
-optional. The gear button in the top bar, or `project.edit()` in the console, opens
-`project.toml` in the editor itself. Save with Ctrl+S: the change applies at once and undoes in one
-step. Settings that are not valid are not saved; the error shows its line. If the file changed on
-disk since you opened it, the editor asks before overwriting it. A `toml` entry under `[editors]` is
-no longer used; image editors under `[editors]` still are. Editing the file elsewhere works too (see
+`resolution` and `scenes` are required; the rest is optional. The gear button in the top bar, or
+`project.edit()` in the console, opens `project.toml` in the editor itself. Save with Ctrl+S: the
+change applies at once and undoes in one step. A file that cannot be read is not saved; the error
+shows its line. If the file changed on disk since you opened it, the editor asks before
+overwriting it. A `toml` entry under `[editors]` is no longer used; image editors under
+`[editors]` still are. Editing the file elsewhere works too (see
 [Changes on disk](#changes-on-disk)).
 
 From the console, `project.background = "white"` changes the default background, and
 `scene.background = "green"` gives one scene its own; set it to `None` to use the project's again.
 A scene's own background is stored in its scene file.
+
+## Styles
+
+Each `[styles.<name>]` table is a [style](styles.md): a named set of appearance properties that
+elements share. The five built-in styles `shape`, `line`, `arrow`, `text` and `code` give new
+elements their look, and every element that does not set a property itself follows them.
+
+| Property | How to write it |
+|---|---|
+| `fill`, `stroke_color`, `color` | `"#rrggbb"` or `"#rrggbbaa"`, a standard color name, or a color constant's name; `fill` also takes `"none"` |
+| `stroke_width`, `dash_offset`, `corner_radius`, `start_head_size`, `end_head_size`, `size` | a number, or a number constant's name |
+| `dash` | `[12, 6]` (`[]` is solid), or a dash constant's name |
+| `line_cap` | `"flat"`, `"round"` or `"square"` |
+| `start_head`, `end_head` | `"none"`, `"triangle"`, `"chevron"` or `"dot"` |
+| `font`, `theme` | text, always taken as written |
+| `weight` | 1 to 1000, `"normal"` or `"bold"` |
+| `italic` | `true` or `false` |
+| `base` | another style's name (not on a built-in style) |
+
+## Constants
+
+Named values go in `[constants]`. How an entry is written decides its type; the editor never
+guesses it from the text of a string.
+
+```toml
+[constants]
+margin = 24                          # number
+numbered = false                     # bool
+title  = "#f5a623"                   # text, always
+accent = { color = "#f5a623" }       # color
+ink    = { color = "white" }         # color, by a standard name
+spot   = { point = [100, 200] }      # point
+dashed = { dash = [12, 6] }          # dash pattern
+```
+
+The TOML forms follow the console's own rule: a string is text, and a color is made explicitly
+(`{ color = "…" }` in `project.toml`, `ff2.color("…")` in the console).
+
+A **color constant** is a project color. Use its name anywhere a color is accepted: fills,
+outlines, text and code colors, backgrounds, keyframes, styles and `<text color='…'>` spans.
+
+```python
+r = Rect(fill="accent")
+t = Text("A <text color='ink'>plain</text> word")
+t.color = "accent"
+project.constants.margin             # 24
+```
+
+Every color field in the Properties panel has a menu of the color constants, in the order of the
+file. Styles may name number and dash constants too. Expressions read constants by name; the
+console reads them as `project.constants`, and they can be changed only in `project.toml`.
+
+- An element or a style keeps the name, so changing the value recolors, or resizes, everything
+  that uses it. Undo puts the old value back.
+- Removing a constant that is still used, or giving it a value of another type, turns each use
+  into its last value, and a message says how many there were. Undo brings the name back.
+- A name follows the rules of element names, so words the console already uses, such as
+  `origin`, are not allowed. A constant cannot be named like a standard color, such as `red`, or
+  `none`.
+- A bare list such as `[100, 200]`, a table with a key other than `color`, `point` or `dash` (or
+  more than one), and a color that is not a color are reported, and the entry is skipped.
 
 ## Creating a project
 
@@ -84,10 +155,27 @@ A scene's own background is stored in its scene file.
 Without a terminal, pass `--yes` to create the project without asking. `--theme dark` or
 `--theme light` picks the theme without asking.
 
-A new `project.toml` ends with every option as a comment, with a line or two on what it does, so
-uncomment what you need. The editor keeps these comments when it rewrites the file. Existing
-projects do not get them. A setting the editor does not know, such as a misspelled key, is reported
-in Problems, and the rest of the file still applies.
+A new `project.toml` holds the five built-in styles of its theme, and shows every other option as a
+comment, with a line or two on what it does, so uncomment what you need. The editor keeps these
+comments when it rewrites the file. Existing projects do not get them.
+
+## Problems
+
+A setting the editor does not know, such as a misspelled key, is reported in Problems, and the rest
+of the file still applies. So are:
+
+- a `[defaults]` or `[colors]` table (styles and constants replace them);
+- a constant that cannot be read;
+- a style property that is unknown or has a value it cannot take;
+- a style that names no constant of the right type, such as a text constant used as a color
+  (write it as `{ color = "…" }`);
+- a `base` that names no style, forms a cycle, or is set on a built-in style;
+- a missing built-in style (the editor's built-in values are used);
+- an element naming a style the project does not define (it is drawn with its built-in style, and
+  defining the style fixes it).
+
+Only the key concerned is ignored. A color name that cannot be used is drawn magenta, and a number
+or dash that cannot be used is inherited instead.
 
 ## Scene files
 
@@ -99,11 +187,12 @@ the human view. They are still friendly to version control:
 - whole milliseconds for times and rounded coordinates, so there is no float noise in diffs;
 - a schema version, so older projects open in newer versions.
 
-An outline is stored with its color and width, and, only when they are not the usual ones, its
-dashes and line ends:
+An element writes the name of its style, unless it is the built-in one of its kind, and only the
+appearance properties set on the element itself:
 
 ```json
-"stroke": { "color": "#222222ff", "width": 2, "dash": [12, 6], "dash_offset": 3, "line_cap": "round" }
+"style": "connector",
+"stroke_width": 6
 ```
 
 ## Changes on disk
@@ -112,46 +201,15 @@ When a scene file or `project.toml` changes on disk while the editor is open (a 
 pull, a hand edit), the editor loads it as a change you can undo. Image files reload too, but are
 never part of undo.
 
-`[defaults.text]` and `[defaults.code]` are used only when an element is created: changing them
-never restyles existing slides. A value that cannot be used is reported, and only that key falls
-back to its built-in value.
-
-## Colors
-
-A talk usually has a small palette. Name its colors once under `[colors]` and use the names
-anywhere a color is accepted: fills, outlines, text and code colors, backgrounds, keyframes and
-`<text color='…'>` spans.
-
-```toml
-[colors]
-accent = "orange"       # brand
-muted = "#a8a4c8"
-```
-
-```python
-r = Rect(fill="accent")
-t = Text("A <text color='muted'>quiet</text> word")
-t.color = "accent"
-```
-
-Every color field in the Properties panel has a menu of these colors, in the order of the file.
-
-- An element keeps the name, so changing the value in `project.toml` recolors everything that
-  uses it. Undo puts the old value back.
-- Removing a color that is still used turns each use into its last value, and a message says how
-  many there were. Undo brings the name back.
-- A name uses lowercase letters, digits, `_` and `-`. It cannot be a standard color name such as
-  `red`, and its value must be a real color, not another name. If a value you type is not a
-  color, the name keeps its previous value and the problem is reported.
-- `[defaults]`, `[defaults.text]` and `[defaults.code]` may name a project color too. A new
-  element then keeps the name.
+A change to a style or a constant restyles every element that uses it, without changing the scene
+files.
 
 ## Fonts
 
-All font settings live under `[defaults.fonts]`:
+All font settings live under `[fonts]`:
 
 ```toml
-[defaults.fonts]
+[fonts]
 paths = ["../fonts"]            # folders to load fonts from, besides the system's
 monospace = "JetBrains Mono"    # what the generic family "monospace" means
 sans-serif = "Inter"
@@ -163,8 +221,8 @@ sans-serif = "Inter"
   `fantasy`, `system-ui`, `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded`, `emoji`,
   `math` or `fangsong`. Without an alias, the system decides, so a project can look different on
   another machine.
-- New text gets the font `sans-serif` and new code `monospace` unless `[defaults.text]` or
-  `[defaults.code]` say otherwise, so these two aliases decide what new elements look like.
+- The built-in `text` style uses `sans-serif` and `code` uses `monospace`, so these two aliases
+  decide what most text looks like.
 - An alias to a font that is not found is reported, and the system's choice is used.
 - With `FF2_SYSTEM_FONTS=0` the editor uses only the project's fonts, which is how the
   documentation's pictures look the same on any machine.

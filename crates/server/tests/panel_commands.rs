@@ -24,6 +24,7 @@ fn setup() -> (tempfile::TempDir, Session) {
 /// The command a panel change runs, or the error sent back to the field.
 fn command(session: &mut Session, targets: &[&str], change: Change) -> Result<String, String> {
     session.handle(ClientMessage::PanelEdit {
+        target: Default::default(),
         request: 7,
         targets: targets.iter().map(|t| t.to_string()).collect(),
         change,
@@ -189,14 +190,20 @@ fn values_are_formatted_as_the_console_writes_them() {
 #[test]
 fn stroke_parts_keep_the_other_part() {
     let (_dir, mut s) = setup();
-    let text = command(
-        &mut s,
-        &["rect1"],
-        set("stroke_width", EditValue::Number(4.0)),
-    )
-    .unwrap();
-    assert!(text.starts_with("rect1.stroke = (\"#"), "{text}");
-    assert!(text.ends_with(", 4)"), "{text}");
+    let cases = [
+        (
+            set("stroke_width", EditValue::Number(4.0)),
+            "rect1.stroke_width = 4",
+        ),
+        (
+            set("stroke_color", EditValue::Text("red".into())),
+            "rect1.stroke_color = \"red\"",
+        ),
+    ];
+    for (change, expected) in cases {
+        assert_eq!(command(&mut s, &["rect1"], change).unwrap(), expected);
+        finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    }
 }
 
 #[test]
@@ -284,7 +291,7 @@ fn add_text(session: &mut Session) {
             element: Element::new(
                 ElementId::new("text", 1),
                 Placement::at(Coord::from_pixels(10), Coord::from_pixels(10)),
-                ElementKind::Text(Text::new("hi", TextStyle::builtin_text())),
+                ElementKind::Text(Text::new("hi", TextStyle::default())),
             ),
         }])
         .unwrap();
@@ -337,24 +344,6 @@ fn clearing_a_style_member_is_refused_at_the_field() {
 }
 
 /// The text with another font, as the console would change it.
-fn with_font(session: &Session, font: &str) -> Op {
-    use ff2_core::{ElementId, ElementKind, TextStyle};
-    let id = ElementId::parse("text1").unwrap();
-    let scene = session.document().scene(session.current_scene()).unwrap();
-    let ElementKind::Text(text) = scene.element(&id).unwrap().kind() else {
-        panic!("text1 is a text")
-    };
-    let style = TextStyle {
-        font: font.to_string(),
-        ..text.style()
-    };
-    Op::SetElementKind {
-        scene: session.current_scene().clone(),
-        id,
-        kind: ElementKind::Text(ff2_core::Text::new(text.markup(), style)),
-    }
-}
-
 fn font_warnings(session: &mut Session) -> Vec<String> {
     session.handle(ClientMessage::Viewport {
         width: 960.0,
@@ -389,10 +378,10 @@ fn notices_after_setting_a_missing_font(from_panel: bool, selected: bool) -> Vec
             set("font", EditValue::Text("Nonexistent Sans".into())),
         )
         .unwrap();
-        let op = with_font(&s, "Nonexistent Sans");
+        let op = font_op(&s, "text1", "Nonexistent Sans");
         finish(&mut s, CommandStatus::Ok, vec![op], None);
     } else {
-        let op = with_font(&s, "Nonexistent Sans");
+        let op = font_op(&s, "text1", "Nonexistent Sans");
         s.commit_for_tests(vec![op]).unwrap();
     }
     font_warnings(&mut s)

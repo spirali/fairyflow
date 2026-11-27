@@ -17,7 +17,9 @@ fn scene() -> (tempfile::TempDir, Session, Swatches) {
     let mut session = session_at(dir.path());
     let mut settings = session.document().settings().clone();
     let accent = Color::from_rgba8(0xff, 0xa5, 0x00, 0xff);
-    settings.colors.push(("accent".into(), accent));
+    settings
+        .constants
+        .push(("accent".into(), ff2_core::ConstValue::Color(accent)));
     session
         .commit_for_tests(vec![Op::SetProjectSettings { settings }])
         .unwrap();
@@ -30,10 +32,10 @@ fn scene() -> (tempfile::TempDir, Session, Swatches) {
       { "seg": "s1", "at": 0, "v": "#ff0000ff", "ease": "linear" },
       { "seg": "s1", "at": 1000, "v": "#0000ffff", "ease": "linear" } ] } },
   { "id": "rect2", "kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10,
-    "fill": "#3fa34dff", "stroke": { "color": "#222222ff", "width": 2 }, "corner_radius": 0 },
+    "fill": "#3fa34dff", "stroke_color": "#222222ff", "stroke_width": 2, "corner_radius": 0 },
   { "id": "path1", "kind": "path", "x": 0, "y": 0,
     "shape": { "closed": false, "nodes": [ { "x": 0, "y": 0 }, { "x": 100, "y": 0 } ] },
-    "stroke": { "color": "#ff0000ff", "width": 3 } },
+    "stroke_color": "#ff0000ff", "stroke_width": 3 },
   { "id": "text1", "kind": "text", "x": 0, "y": 0, "markup": "hi", "color": "#33aa5580",
     "font": "DejaVu Sans", "size": 48, "weight": 400, "italic": false },
   { "id": "text2", "kind": "text", "x": 0, "y": 0, "markup": "hi", "color": "accent",
@@ -41,11 +43,11 @@ fn scene() -> (tempfile::TempDir, Session, Swatches) {
   { "id": "code1", "kind": "code", "x": 0, "y": 0, "source": "fn main() {}", "language": "rust",
     "theme": "base16-ocean.dark", "color": "#c0c5ceff", "font": "DejaVu Sans", "size": 48, "weight": 400, "italic": false },
   { "id": "ellipse1", "kind": "ellipse", "x": 0, "y": 0, "w": 10, "h": 10,
-    "fill": "#00000000", "stroke": { "color": "#12345600", "width": 1 } },
+    "fill": "#00000000", "stroke_color": "#12345600", "stroke_width": 1 },
   { "id": "group1", "kind": "group", "x": 0, "y": 0, "w": 10, "h": 10, "children": [] }
 "##;
     let text =
-        format!(r##"{{ "schema_version": 8, "id": "{scene}", "elements": [ {elements} ] }}"##);
+        format!(r##"{{ "schema_version": 9, "id": "{scene}", "elements": [ {elements} ] }}"##);
     let path = dir.path().join("scenes/scene-1.json");
     std::fs::write(&path, text).unwrap();
     session.take_outbound();

@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "abc",
   "elements": [
     {
@@ -58,6 +58,7 @@ expression: text
           "w": 100,
           "h": 40,
           "fill": "#968ae0ff",
+          "stroke_width": 0,
           "corner_radius": 0
         },
         {
@@ -69,6 +70,7 @@ expression: text
           "w": 100,
           "h": 40,
           "fill": "#968ae0ff",
+          "stroke_width": 0,
           "corner_radius": 0
         }
       ]

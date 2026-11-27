@@ -50,7 +50,7 @@ fn style(font: &str, size: i32, weight: u16) -> TextStyle {
         font: font.to_string(),
         size: px(size),
         weight,
-        ..TextStyle::builtin_text()
+        ..TextStyle::default()
     }
 }
 
@@ -144,7 +144,7 @@ fn talk_scenes() -> Vec<Scene> {
             TextStyle {
                 font: "monospace".to_string(),
                 size: px(48),
-                ..TextStyle::builtin_code()
+                ..TextStyle::default()
             },
         )),
     )
@@ -396,8 +396,8 @@ fn generated() -> Files {
     let read = |path: &str| std::fs::read(fixtures().join(path)).unwrap();
     let mut talk = project_files(
         talk_scenes(),
-        "\n[defaults.fonts]\npaths = [\"fonts\"]\nmonospace = \"DejaVu Sans Mono\"\n\
-         \n[colors]\naccent = \"#e9c46aff\"\n\n[constants]\nspacing = 24\n",
+        "\n[fonts]\npaths = [\"fonts\"]\nmonospace = \"DejaVu Sans Mono\"\n\
+         \n[constants]\naccent = { color = \"#e9c46aff\" }\nspacing = 24\n",
     );
     for font in ["DejaVuSans-Bold.ttf", "DejaVuSansMono.ttf"] {
         talk.insert(format!("fonts/{font}"), read(&format!("fonts/{font}")));
@@ -407,16 +407,10 @@ fn generated() -> Files {
         read("content/drawing.kra"),
     );
 
-    let mut extras = project_files(
-        extras_scenes(),
-        "\n[defaults.fonts]\npaths = [\"../fonts\"]\n",
-    );
+    let mut extras = project_files(extras_scenes(), "\n[fonts]\npaths = [\"../fonts\"]\n");
     extras.insert("prologue.py".to_string(), PROLOGUE.as_bytes().to_vec());
 
-    let animated = project_files(
-        animated_scenes(),
-        "\n[defaults.fonts]\npaths = [\"../fonts\"]\n",
-    );
+    let animated = project_files(animated_scenes(), "\n[fonts]\npaths = [\"../fonts\"]\n");
 
     let mut all = Files::new();
     for (path, bytes) in animated {

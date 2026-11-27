@@ -87,6 +87,16 @@ files the same way. Undo removes the image but keeps the copied file. Files over
 copied; type their path instead. **New drawing** creates a Krita drawing (see
 [Images and drawings](images.md)).
 
+**Styles:** the palette button in the top bar, beside the prologue button, opens the project's
+[styles](styles.md) in a window of their own. It lists them, built-in ones first; picking one shows
+its properties to edit, its base and chain, and how many elements use it. A style's row menu renames
+or deletes it. The rest of the editor stays usable, so changes show as you make them; Escape or the
+close button shuts the window.
+
+**Tool styles:** with a creation tool active and nothing selected, a chip beside the tools names
+the [style](styles.md) the tool gives new elements; click it to choose another. The choice lasts
+until the editor closes, and the tool's command is echoed with `style="…"`.
+
 **Commands (Ctrl+K)** lists the tools and the layout actions by their console names, such as
 `grid() · Arrange in grid…`; type to filter and press Enter. **Ctrl+G** opens the group menu at the
 selection: Group, Wrap in column, Wrap in row and Arrange in grid….
@@ -106,8 +116,13 @@ selection: Group, Wrap in column, Wrap in row and Arrange in grid….
 - Click to select. Shift+click (or Ctrl+click) adds to the selection.
 - Drag from an empty part of the slide to select with a box: everything the box touches is
   selected. Hold Alt to select only what lies completely inside it, and Shift to add to the
-  selection. Elements inside a group select the group, as a click does. Some Linux desktops use
-  Alt+drag to move windows; GNOME and KDE use the Super key for that by default.
+  selection. Elements inside a group select the group, as a click does. With something already
+  selected, press Alt after the drag has started.
+- Hold Alt and drag to move the selection from anywhere on the slide, whatever is under the
+  pointer. This reaches an element that is mostly see-through or covered by others: pick it in the
+  element tree, then Alt+drag. Rows and columns react to the pointer as in any drag.
+- Some Linux desktops use Alt+drag to move windows; GNOME and KDE use the Super key for that by
+  default.
 - To select by a rule, use the console: `scene.find(lambda e: e.y > 500).select()`.
 - Clicking a child of a group selects the outermost group. To reach a child, pick it in the
   element tree.
@@ -202,6 +217,12 @@ label.left = box.ref.right + 40
 box.select()
 ```
 
+- **Style:** the Style tab starts with the element's style, and picking another applies it to every
+  selected element. **New style from selection…**, **Update style** and **Reset all to style** are
+  there too.
+- **Inherited values:** a dimmed value comes from the element's style, and pointing at it says
+  which style, or that it is built in. Editing it sets it on the element; **Reset to style** in its
+  row menu takes it from the style again.
 - **Tabs:** the panel's properties are in tabs under its header: Text (text and code), Position
   (place, size, expressions and transform), Style (fill, stroke, corners, heads and text styling),
   Layout (groups, rows and columns), Image and Lifetime. Only the tabs that apply show, the open tab
@@ -216,7 +237,7 @@ box.select()
 - **Sizes:** a width or height has a unit menu: pixels, `fill`, or a fraction of the parent with
   an offset. Typing `fill` or `rel(0.5, -40)` works too.
 - **Where a value comes from:** the first column of every row shows one glyph. Nothing means a
-  plain value; a filled ◆ means the playhead is on a keyframe, and an edit changes that key; a
+  plain value (dimmed when it comes from the style); a filled ◆ means the playhead is on a keyframe, and an edit changes that key; a
   hollow ◆ means it is between keyframes, and an edit shifts the whole track (the hint says by how
   much); a teal **=** means an expression sets it, and a red **=** that the expression fails and the
   fallback is shown; **–** means the selected elements, or the parts of a combined row such as

@@ -26,6 +26,12 @@ pub enum Diagnostic {
         element: ElementId,
         name: String,
     },
+    /// A style the project does not define (feature 028): the element is drawn with the
+    /// built-in style of its kind.
+    UnknownStyle {
+        element: ElementId,
+        name: String,
+    },
     UnknownLanguage(String),
     UnknownTheme(String),
     MissingImage {
@@ -60,6 +66,7 @@ impl Diagnostic {
             | Diagnostic::MissingLines { element }
             | Diagnostic::EmptySize { element }
             | Diagnostic::UnknownColor { element, .. }
+            | Diagnostic::UnknownStyle { element, .. }
             | Diagnostic::Expression {
                 element: Some(element),
                 ..
@@ -81,6 +88,9 @@ impl fmt::Display for Diagnostic {
             }
             Diagnostic::UnknownColor { name, .. } => {
                 write!(f, "The color \"{name}\" is not a project color.")
+            }
+            Diagnostic::UnknownStyle { element, name } => {
+                write!(f, "{element}: the project has no style \"{name}\".")
             }
             Diagnostic::UnknownLanguage(name) => {
                 write!(

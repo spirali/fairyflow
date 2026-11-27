@@ -14,7 +14,7 @@ use crate::coord::{Coord, Ratio};
 use crate::eval::ResolvedScene;
 use crate::ids::{ElementId, SegmentId};
 use crate::model::{
-    Defaults, Element, ElementKind, Lifetime, Placement, Scene, Segment, Stroke, Transform,
+    ConstValue, Element, ElementKind, Lifetime, Placement, Scene, Segment, Settings, Transform,
 };
 use crate::op::{Op, OpError, apply_element_op};
 use crate::shape::Shape;
@@ -76,7 +76,7 @@ fn insert_after(scene: &Scene, index: usize, new: &SegmentId, name: Option<Strin
 fn split_track(
     track: &[Key],
     scene: &Scene,
-    colors: &[(String, Color)],
+    colors: &[(String, ConstValue)],
     index: usize,
     t: u32,
     new: &SegmentId,
@@ -132,7 +132,7 @@ fn split_track(
 /// at a segment's end it adds a new empty segment after it.
 pub fn add_cue(
     scene: &Scene,
-    colors: &[(String, Color)],
+    colors: &[(String, ConstValue)],
     index: usize,
     ms: f64,
     name: Option<String>,
@@ -263,9 +263,9 @@ pub struct EditContext<'a> {
     /// The segment's position and the milliseconds into it.
     pub playhead: (usize, f64),
     pub record: bool,
-    pub defaults: &'a Defaults,
-    /// The project colors, for sampling color transitions between them.
-    pub colors: &'a [(String, Color)],
+    /// The project's transition length and easing, its styles, and the color constants that
+    /// color transitions are sampled between.
+    pub settings: &'a Settings,
     /// For showing an edit while it is in progress: a change that will become a
     /// transition is shown at the playhead instead.
     pub preview: bool,
@@ -440,7 +440,7 @@ pub fn edit_properties(
         let Some(op) = fix_size_op(&base, id, *property, context.resolved)? else {
             continue;
         };
-        crate::op::apply_element_op(&mut base, op.clone())?;
+        crate::op::apply_element_op(&mut base, op.clone(), context.settings)?;
         fixed.push(op);
     }
     if let Some(resolved) = context.resolved {
@@ -464,7 +464,7 @@ pub fn edit_properties(
                     ),
                 };
                 let mut doc_scene = base.clone();
-                crate::op::apply_element_op(&mut doc_scene, op.clone())?;
+                crate::op::apply_element_op(&mut doc_scene, op.clone(), context.settings)?;
                 base = doc_scene;
                 fixed.push(op);
             }
@@ -478,7 +478,7 @@ pub fn edit_properties(
     let duration = durations[index];
     // A change at a segment's end animates into that end, in this segment.
     let transition = context.record && !context.preview && at >= duration;
-    let length = context.defaults.transition_ms;
+    let length = context.settings.transition_ms;
     let (start, end) = (duration.saturating_sub(length), duration.max(length));
 
     let mut draft = scene.clone();
@@ -492,7 +492,13 @@ pub fn edit_properties(
             .element(id)
             .ok_or_else(|| OpError::UnknownElement(id.to_string()))?
             .clone();
-        let old = value_at(scene, &element, property, (index, ms), context.colors);
+        let old = value_at(
+            scene,
+            &element,
+            property,
+            (index, ms),
+            &context.settings.constants,
+        );
         let existing = element.track(property).map(<[Key]>::to_vec);
         let track = if transition {
             let mut track = existing.unwrap_or_default();
@@ -509,9 +515,9 @@ pub fn edit_properties(
                             &element,
                             property,
                             (index, f64::from(start)),
-                            context.colors,
+                            &context.settings.constants,
                         ),
-                        ease: context.defaults.transition_ease,
+                        ease: context.settings.transition_ease,
                     },
                     true,
                 );
@@ -523,7 +529,7 @@ pub fn edit_properties(
                     seg: current,
                     at: end,
                     v: value.clone(),
-                    ease: context.defaults.transition_ease,
+                    ease: context.settings.transition_ease,
                 },
                 true,
             );
@@ -537,7 +543,7 @@ pub fn edit_properties(
                     seg: current,
                     at,
                     v: value.clone(),
-                    ease: context.defaults.transition_ease,
+                    ease: context.settings.transition_ease,
                 },
                 true,
             );
@@ -556,7 +562,7 @@ pub fn edit_properties(
                     seg: current,
                     at,
                     v: value.clone(),
-                    ease: context.defaults.transition_ease,
+                    ease: context.settings.transition_ease,
                 };
                 put_key(&draft, &mut track, key, true);
                 Some(track)
@@ -586,10 +592,10 @@ pub fn edit_properties(
                 &element,
                 property,
                 value,
-                &context.defaults.line_stroke(),
+                crate::style::line_width(context.settings),
             )?,
         };
-        apply_element_op(&mut draft, op.clone())?;
+        apply_element_op(&mut draft, op.clone(), context.settings)?;
         ops.push(op);
     }
     let moved_ms = (transition && end > duration).then_some(end);

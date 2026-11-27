@@ -49,23 +49,19 @@ fn play(py: Python<'_>, path: PathBuf, twin: bool, scene: Option<i64>) -> PyResu
         })
 }
 
-/// Creates a new project in `folder` with a `theme`'s defaults: `dark` or `light`.
+/// Creates a new project in `folder` with a `theme`'s built-in styles: `dark` or `light`.
 #[pyfunction]
 fn init_project(folder: PathBuf, theme: &str) -> PyResult<()> {
-    let defaults = match theme {
-        "dark" => ff2_core::model::Defaults::dark(),
-        "light" => ff2_core::model::Defaults::light(),
+    let theme = match theme {
+        "dark" => ff2_core::Theme::Dark,
+        "light" => ff2_core::Theme::Light,
         other => {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "unknown theme {other:?}: use dark or light"
             )));
         }
     };
-    let settings = ff2_core::Settings {
-        defaults,
-        ..ff2_core::Settings::default()
-    };
-    ff2_project::load::create_project_with(&folder, &settings)
+    ff2_project::load::create_project_with(&folder, &ff2_core::Settings::themed(theme))
         .map_err(|error| PyRuntimeError::new_err(error.to_string()))
 }
 
@@ -156,9 +152,9 @@ fn members(py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
 /// column (feature 024).
 #[pyfunction]
 fn shown_name(element_json: &str) -> PyResult<&'static str> {
-    let element: ff2_core::Element = serde_json::from_str(element_json)
+    let kind: ff2_core::ElementKind = serde_json::from_str(element_json)
         .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
-    Ok(element.kind().shown_name())
+    Ok(kind.shown_name())
 }
 
 /// A built-in expression function on plain values, as expressions compute it (feature 024):

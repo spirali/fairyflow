@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "code",
   "segments": [
     {
@@ -20,6 +20,7 @@
       "w": 12,
       "h": 200,
       "fill": "#968ae0ff",
+      "stroke_width": 0,
       "corner_radius": 0,
       "tracks": {
         "y": [
@@ -46,12 +47,12 @@
       "y": 160,
       "source": "# Příliš žluťoučký kůň\ndef area(w, h):\n    return w * h  # ⟿\n",
       "language": "python",
-      "theme": "base16-ocean.dark",
       "font": "monospace",
       "size": 48,
       "weight": 400,
       "italic": false,
-      "color": "#c0c5ceff",
+      "color": "#ffffffff",
+      "theme": "base16-ocean.dark",
       "tracks": {
         "opacity": [
           {

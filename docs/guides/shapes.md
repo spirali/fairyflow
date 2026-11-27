@@ -19,10 +19,10 @@ Ellipse(x=660, y=600, w=260, h=260, fill="#56b6c2", stroke="white", stroke_width
 ```
 
 `x` and `y` are the top left corner. A rectangle or an ellipse with `fill = None` has no fill, only
-its outline. Unset fills, strokes and corner radii come from the project
-defaults in `project.toml`.
+its outline. Fills, outlines and corner radii you do not give come from the shape's
+[style](styles.md): the built-in `shape` style unless you name another with `style=`.
 
-Any color can also be a [project color](project-files.md#colors) by name, such as
+Any color can also be a [color constant](project-files.md#constants) by name, such as
 `fill="accent"`. The shape then follows that color when its value changes in `project.toml`.
 
 ## Lines
@@ -72,8 +72,8 @@ box.line_cap = "round"        # round the ends of every dash
   so dashes look longer and gaps shorter. A length of `0` shows as a dot with round ends, a square
   with square ends and nothing with flat ones.
 - Dashes belong to the outline. Setting `stroke` to another color or width keeps them;
-  `stroke = None` removes them, and a new stroke starts from the
-  [project defaults](project-files.md#projecttoml). Setting them needs a stroke.
+  `stroke = None` removes the ones set on the element, and a new stroke takes the dashes of the
+  element's [style](styles.md). Setting them needs a stroke.
 
 In the Properties panel, the **dash** row has a preset menu (solid, dashed, dotted, dash-dot) next
 to a field for the lengths, such as `12 6 2 6`. A preset's lengths follow the stroke width at the
@@ -90,7 +90,8 @@ box.stroke = ("white", 6)
 box.rotation = 8
 ```
 
-`stroke` is a `(color, width)` pair, or `None` for no outline. `fill`, `stroke_color`,
+`stroke` is a `(color, width)` pair, or `None` for no outline; `stroke_color` and `stroke_width`
+set one of the two and leave the other to the [style](styles.md). `fill`, `stroke_color`,
 `stroke_width`, `rotation`, `opacity` and `scale` can be animated, and so can the size `w` and
 `h` of a rectangle, ellipse, image, group or component; see [Animation](animation.md).
 

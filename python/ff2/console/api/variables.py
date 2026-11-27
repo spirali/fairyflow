@@ -8,7 +8,7 @@ import typing
 from .. import checks
 from ..expr import Bound, ColorValue, Const, Expr, Keys
 
-from ._common import _labelled
+from ._common import _labelled, _number
 from .geometry import Point
 
 if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only annotations use
@@ -263,16 +263,28 @@ def _scoped(ctx, scene, owner, value: Expr) -> str:
     return value._named() if value._scene_of is not None else value._text
 
 
+def _constant(value):
+    """A constant as the console reads it, from its typed JSON."""
+    if not isinstance(value, dict):
+        return value
+    if "color" in value:
+        return ColorValue(value["color"])
+    if "point" in value:
+        return Point(*value["point"])
+    return [_number(v) for v in value["dash"]]
+
+
 class Constants:
     """The project's constants from project.toml; read-only."""
 
     __slots__ = ("_ctx",)
 
     def __init__(self, ctx):
-        self._ctx = ctx
+        object.__setattr__(self, "_ctx", ctx)
 
     def _all(self) -> dict:
-        return {n: _from_variable_json(v) for n, v in self._ctx.doc.constants()}
+        constants = json.loads(self._ctx.doc.project_json())["constants"]
+        return {name: _constant(value) for name, value in constants}
 
     def __getattr__(self, name):
         if name.startswith("_"):

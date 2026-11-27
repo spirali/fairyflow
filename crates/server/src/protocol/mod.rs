@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum Tool {
@@ -65,6 +65,9 @@ pub enum ClientMessage {
         /// Ctrl is held: show anchor dots and attach to the one released on.
         #[serde(default)]
         snap: bool,
+        /// Alt is held: with the select tool, drag the selection from anywhere on the slide.
+        #[serde(default)]
+        alt: bool,
         /// The image to place, with the image tool.
         #[serde(default)]
         image: Option<String>,
@@ -268,6 +271,16 @@ pub enum ClientMessage {
     },
     EditorCommit,
     EditorCancel,
+    /// The style a creation tool gives new elements, or the built-in style of what it makes
+    /// (`None`). Editor state: nothing in the document changes.
+    ToolStyle {
+        tool: Tool,
+        style: Option<String>,
+    },
+    /// The style the Styles view shows. Editor state: nothing in the document changes.
+    SelectStyle {
+        name: Option<String>,
+    },
     /// Opens an image element's file in its program, from Properties.
     OpenInProgram {
         id: String,
@@ -338,11 +351,15 @@ pub enum ClientMessage {
     PanelEdit {
         request: u32,
         targets: Vec<String>,
+        #[serde(default)]
+        target: PanelTarget,
         change: Change,
     },
     /// Starts a live preview of a property (a label drag, held arrow keys, a color picker).
     PanelGestureBegin {
         targets: Vec<String>,
+        #[serde(default)]
+        target: PanelTarget,
         member: String,
     },
     PanelGestureUpdate {
@@ -538,6 +555,17 @@ pub enum Change {
     },
     /// Moves a child of the selected group to a place in its list.
     MoveChild { child: String, index: u32 },
+    /// Takes an appearance property, or all of them, from the style again: `el.inherit(…)`, or
+    /// `del project.styles.name.member` on a style (feature 028).
+    Inherit { member: Option<String> },
+    /// "New style from selection": `project.styles.from_element(el, name)`.
+    NewStyle { name: String },
+    /// "Update style from selection": `project.styles.name.update_from(el)`.
+    UpdateStyle,
+    /// `project.styles.old.rename(name)`; the target is the style.
+    RenameStyle { name: String },
+    /// `del project.styles.name`; the target is the style.
+    DeleteStyle,
     /// A button of the multi-selection strip.
     Strip {
         action: String,
@@ -965,6 +993,18 @@ pub enum ServerMessage {
         /// Where the element is on the slide, when the action came from the
         /// canvas. Otherwise the message goes next to the element's row.
         bounds: Option<ElementBounds>,
+    },
+    /// Every style of the project, built-in ones first.
+    Styles {
+        styles: Vec<StyleSummary>,
+    },
+    /// The style the Styles view shows, or nothing.
+    StyleRows {
+        view: Option<Box<StyleView>>,
+    },
+    /// The tools that give new elements a style other than the built-in one.
+    ToolStyles {
+        styles: BTreeMap<Tool, String>,
     },
     /// A tool's element was committed: the tool goes back to select unless locked.
     ToolFinished {

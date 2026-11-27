@@ -9,7 +9,7 @@ mod support;
 use support::px;
 
 const CONTRACT_EXAMPLE: &str = r##"{
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "k3v9q2xa",
   "elements": [
     {
@@ -21,6 +21,7 @@ const CONTRACT_EXAMPLE: &str = r##"{
       "w": 400,
       "h": 200,
       "fill": "#968ae0ff",
+      "stroke_width": 0,
       "corner_radius": 8
     },
     {
@@ -32,10 +33,8 @@ const CONTRACT_EXAMPLE: &str = r##"{
       "w": 400,
       "h": 200,
       "fill": "#968ae0ff",
-      "stroke": {
-        "color": "#e7e5feff",
-        "width": 2
-      },
+      "stroke_color": "#e7e5feff",
+      "stroke_width": 2,
       "corner_radius": 0
     }
   ]
@@ -173,15 +172,14 @@ fn every_kind() -> Vec<Element> {
             at(100, 80),
             ElementKind::Text(Text::new(
                 "Hello <text color='red'>«who:world»</text>",
-                ff2_core::TextStyle::builtin_text(),
+                ff2_core::TextStyle::default(),
             )),
         ),
         Element::new(
             ElementId::new("text", 2),
             at(100, 140),
             ElementKind::Text(
-                Text::new("plain <text> words", ff2_core::TextStyle::builtin_text())
-                    .with_rich(false),
+                Text::new("plain <text> words", ff2_core::TextStyle::default()).with_rich(false),
             ),
         ),
         Element::new(
@@ -192,7 +190,7 @@ fn every_kind() -> Vec<Element> {
                     "fn <text weight='800'>main</text>() {}",
                     "rust",
                     ff2_core::model::BUILTIN_THEME,
-                    ff2_core::TextStyle::builtin_code(),
+                    ff2_core::style::code_text_style(),
                 )
                 .with_rich(true),
             ),
@@ -206,7 +204,7 @@ fn every_kind() -> Vec<Element> {
                 ff2_core::model::BUILTIN_THEME,
                 ff2_core::TextStyle {
                     size: px(24),
-                    ..ff2_core::TextStyle::builtin_code()
+                    ..ff2_core::style::code_text_style()
                 },
             )),
         ),
@@ -265,7 +263,7 @@ fn every_kind_snapshot_and_round_trip() {
 }
 
 fn scene_text(elements: &str) -> String {
-    format!(r#"{{"schema_version": 8, "id": "abc", "elements": [{elements}]}}"#)
+    format!(r#"{{"schema_version": 9, "id": "abc", "elements": [{elements}]}}"#)
 }
 
 const RECT_FIELDS: &str = r##""w": 1, "h": 1, "fill": "#ffffffff", "corner_radius": 0"##;
@@ -321,7 +319,7 @@ fn a_property_with_keys_and_an_expression_is_invalid() {
 
 #[test]
 fn a_schema_6_file_is_refused() {
-    let text = CONTRACT_EXAMPLE.replace("\"schema_version\": 8", "\"schema_version\": 6");
+    let text = CONTRACT_EXAMPLE.replace("\"schema_version\": 9", "\"schema_version\": 6");
     // The scene reader takes the current version only; the project loader checks the number.
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["schema_version"], 6);
@@ -508,7 +506,7 @@ fn layout_v2() -> Vec<Element> {
             Element::new(
                 ElementId::new("text", 1),
                 auto(Some((1.0, 0.0))),
-                ElementKind::Text(Text::new("corner", ff2_core::TextStyle::builtin_text())),
+                ElementKind::Text(Text::new("corner", ff2_core::TextStyle::default())),
             ),
         ]),
         Element::new(
@@ -558,7 +556,7 @@ fn a_segments_own_length_is_written_only_when_set() {
 /// Schema 6 (feature 015): text and code carry their whole style, and colors are literals or
 /// project color names, written as one string.
 const SCHEMA_6_SCENE: &str = r##"{
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "s6demo",
   "background": "muted",
   "elements": [
@@ -583,12 +581,12 @@ const SCHEMA_6_SCENE: &str = r##"{
       "y": 300,
       "source": "fn main() {}",
       "language": "rust",
-      "theme": "InspiredGitHub",
       "font": "monospace",
       "size": 32,
       "weight": 700,
       "italic": false,
-      "color": "#323232ff"
+      "color": "#323232ff",
+      "theme": "InspiredGitHub"
     },
     {
       "id": "rect1",
@@ -599,10 +597,8 @@ const SCHEMA_6_SCENE: &str = r##"{
       "w": 200,
       "h": 100,
       "fill": "accent",
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
       "corner_radius": 0,
       "tracks": {
         "fill": [
@@ -634,11 +630,91 @@ fn schema_6_styles_and_color_names_snapshot_and_round_trip() {
     assert_eq!(write_scene(&parse_scene("s6", &text).unwrap()), text);
 }
 
+/// Schema 9 (feature 028): an element writes the style it names and only what is set on it.
+const STYLE_LINKS: &str = r##"{
+  "schema_version": 9,
+  "id": "links",
+  "elements": [
+    {
+      "id": "rect1",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 50
+    },
+    {
+      "id": "path1",
+      "kind": "path",
+      "x": 0,
+      "y": 100,
+      "shape": {
+        "closed": false,
+        "nodes": [
+          {
+            "x": 0,
+            "y": 0
+          },
+          {
+            "x": 1000,
+            "y": 0
+          }
+        ]
+      },
+      "end": [
+        300,
+        100
+      ],
+      "arrow": true
+    },
+    {
+      "id": "text1",
+      "kind": "text",
+      "x": 0,
+      "y": 200,
+      "markup": "Hi",
+      "style": "title",
+      "size": 64
+    },
+    {
+      "id": "ellipse1",
+      "kind": "ellipse",
+      "x": 0,
+      "y": 300,
+      "w": 40,
+      "h": 40,
+      "fill": "none"
+    }
+  ]
+}
+"##;
+
 #[test]
-fn a_text_without_its_style_is_invalid_in_schema_6() {
-    let missing = r#"{"schema_version": 8, "id": "a", "elements": [
-        {"id": "text1", "kind": "text", "x": 0, "y": 0, "markup": "x"}]}"#;
-    assert!(parse_scene("a", missing).is_err());
+fn style_links_round_trip_byte_for_byte() {
+    let scene = parse_scene("links", STYLE_LINKS).unwrap();
+    assert_eq!(write_scene(&scene), STYLE_LINKS);
+    // Appearance worked out in a document is not written.
+    let styled = scene.with_appearance(&ff2_core::Settings::default());
+    assert_eq!(write_scene(&styled), STYLE_LINKS);
+}
+
+#[test]
+fn only_elements_with_a_style_take_style_keys() {
+    for keys in [r#""style": "title""#, r#""fill": "red""#] {
+        let text = format!(
+            r#"{{"schema_version": 9, "id": "a", "elements": [
+                {{"id": "img1", "kind": "image", "x": 0, "y": 0, "path": "a.png", {keys}}}]}}"#
+        );
+        assert!(parse_scene("a", &text).is_err(), "{keys}");
+    }
+    // A property of another kind, and a constant's name where an element takes a number.
+    for keys in [r#""font": "serif""#, r#""stroke_width": "thick""#] {
+        let text = format!(
+            r#"{{"schema_version": 9, "id": "a", "elements": [
+                {{"id": "rect1", "kind": "rect", "x": 0, "y": 0, "w": 1, "h": 1, {keys}}}]}}"#
+        );
+        assert!(parse_scene("a", &text).is_err(), "{keys}");
+    }
 }
 
 /// Schema 7 (feature 017): bindings, origin and pivot, variables of every type, slide variables
@@ -795,7 +871,7 @@ fn saving_an_unchanged_document_is_byte_identical() {
 #[test]
 fn a_variable_has_exactly_one_source() {
     let scene = |var: &str| {
-        format!(r#"{{"schema_version": 8, "id": "abc", "vars": {{"v": {var}}}, "elements": []}}"#)
+        format!(r#"{{"schema_version": 9, "id": "abc", "vars": {{"v": {var}}}, "elements": []}}"#)
     };
     assert!(parse_scene("s", &scene(r#"{"type": "number", "value": 3}"#)).is_ok());
     assert!(parse_scene("s", &scene(r#"{"type": "number"}"#)).is_err());
@@ -972,7 +1048,8 @@ fn component_snapshot_and_round_trip() {
     assert!(!text.contains("\"bake\""));
     let parsed = parse_scene("demo", &text).unwrap();
     assert_eq!(write_scene(&parsed), text);
-    assert_eq!(parsed, component_scene());
+    let settings = ff2_core::Settings::default();
+    assert_eq!(parsed.with_appearance(&settings), component_scene());
 }
 
 /// Feature 024 (FR-010a): width and height tracks on a rectangle, an ellipse and an image are
@@ -1061,5 +1138,8 @@ fn animated_component_snapshot_and_round_trip() {
     insta::assert_snapshot!(text);
     let parsed = parse_scene("demo", &text).unwrap();
     assert_eq!(write_scene(&parsed), text);
-    assert_eq!(parsed, scene);
+    assert_eq!(
+        parsed.with_appearance(&ff2_core::Settings::default()),
+        scene
+    );
 }

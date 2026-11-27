@@ -13,9 +13,14 @@ pub struct Reload {
     pub transaction: Transaction,
     /// Files whose content could not be used, with the reason.
     pub invalid: Vec<(PathBuf, String)>,
-    /// Project colors removed while in use: the name, how many uses now hold its last value, and
-    /// that value (feature 015, R-10).
-    pub replaced_colors: Vec<(String, usize, ff2_core::Color)>,
+    /// Constants removed or retyped while in use: the name, how many uses now hold its last
+    /// value, and that value (feature 015, R-10; feature 028, R-12).
+    pub replaced_constants: Vec<(String, usize, ff2_core::ConstValue)>,
+    /// Styles removed while elements used them, with how many elements kept their look.
+    pub removed_styles: Vec<(String, usize)>,
+    /// What the editor changed of its own so that nothing looks different, which the files do
+    /// not hold yet (feature 028, R-12). Empty when the files hold everything.
+    pub write_back: Transaction,
     /// Manifest values that could not be used and fell back on their own.
     pub problems: Vec<String>,
 }
@@ -109,17 +114,6 @@ fn diff(document: &Document, target: &[Scene], settings: &ManifestData) -> Vec<O
     ops
 }
 
-/// The project colors that `settings` no longer defines, with their last values.
-fn removed_colors(document: &Document, settings: &ManifestData) -> Vec<(String, ff2_core::Color)> {
-    document
-        .settings()
-        .colors
-        .iter()
-        .filter(|(name, _)| !settings.settings.colors.iter().any(|(n, _)| n == name))
-        .cloned()
-        .collect()
-}
-
 impl ProjectFiles {
     /// Reads `paths` and works out what changed outside the editor. Files that
     /// match what the editor last wrote are not external changes.
@@ -155,12 +149,11 @@ impl ProjectFiles {
             }
             None => self.manifest.text(),
         };
-        let previous = &document.settings().colors;
-        let parsed = match parse_manifest_file(&manifest_path, &manifest_text, previous) {
+        let parsed = match parse_manifest_file(&manifest_path, &manifest_text) {
             Ok(parsed) => parsed,
             Err(error) => {
                 self.block(&manifest_path, error.to_string(), &mut reload);
-                match parse_manifest_file(&manifest_path, &self.manifest.text(), previous) {
+                match parse_manifest_file(&manifest_path, &self.manifest.text()) {
                     Ok(previous) => previous,
                     Err(_) => return reload,
                 }
@@ -172,7 +165,7 @@ impl ProjectFiles {
             reload.problems = std::mem::take(&mut data.problems);
         }
         // Scene files are checked against the manifest being loaded.
-        let colors = data.settings.colors.clone();
+        let constants = data.settings.constants.clone();
 
         let by_name: HashMap<&str, &Scene> =
             document.scenes().iter().map(|s| (s.name(), s)).collect();
@@ -193,11 +186,11 @@ impl ProjectFiles {
                 Some(bytes) => {
                     let text = String::from_utf8_lossy(&bytes).into_owned();
                     match parse_scene_file(&path, name, &text).and_then(|scene| {
-                        match scene.unknown_color(&colors) {
+                        match scene.unknown_color(&constants) {
                             Some(color) => Err(crate::load::ProjectError::Invalid {
                                 file: path.clone(),
                                 reason: format!(
-                                    "the color \"{color}\" is not a project color; define it under [colors] or replace it"
+                                    "the color \"{color}\" is not a project color; define it under [constants] or replace it"
                                 ),
                             }),
                             None => Ok(scene),
@@ -206,7 +199,8 @@ impl ProjectFiles {
                         Ok(scene) => {
                             self.blocked.remove(&path);
                             accepted.push((path, bytes));
-                            Some(scene)
+                            // As the document holds it, so only changes of the file differ.
+                            Some(scene.with_appearance(document.settings()))
                         }
                         Err(error) => {
                             self.block(&path, error.to_string(), &mut reload);
@@ -248,7 +242,9 @@ impl ProjectFiles {
                         .find(|(path, _)| *path == scene_path(&root, scene.name()))
                         .and_then(|(path, bytes)| {
                             let text = String::from_utf8_lossy(bytes);
-                            parse_scene_file(path, scene.name(), &text).ok()
+                            parse_scene_file(path, scene.name(), &text)
+                                .ok()
+                                .map(|new| new.with_appearance(document.settings()))
                         })
                         .filter(|new| new.id() == scene.id())
                         .unwrap_or_else(|| scene.clone())
@@ -256,23 +252,32 @@ impl ProjectFiles {
                 .collect();
         }
 
-        let mut ops = diff(document, &target, &data);
-        // Uses of removed colors get their last values before the new palette applies.
-        let removed = removed_colors(document, &data);
-        if !removed.is_empty() {
-            let (replacing, counts) = ff2_core::palette::replace_removed_colors(&target, &removed);
-            let at = ops
-                .iter()
-                .position(|op| matches!(op, Op::SetProjectSettings { .. }))
-                .unwrap_or(ops.len());
-            ops.splice(at..at, replacing);
-            reload.replaced_colors = removed
-                .into_iter()
-                .zip(counts)
-                .filter(|(_, count)| *count > 0)
-                .map(|((name, color), count)| (name, count, color))
-                .collect();
+        // The manifest as read: what the editor writes back is the difference from it.
+        let read = data.clone();
+        // Nothing changes how it looks when a style or a constant it used is removed.
+        let kept = ff2_core::palette::keep_looks(&target, document.settings(), &mut data.settings);
+        if changed.contains_key(&manifest_path) {
+            // Problems of styles and constants are those left after that.
+            let before = ff2_core::style::problems(&read.settings);
+            reload.problems.retain(|problem| !before.contains(problem));
+            reload
+                .problems
+                .extend(ff2_core::style::problems(&data.settings));
         }
+        let rewritten = !kept.ops.is_empty() || data.settings != read.settings;
+        let mut ops = diff(document, &target, &data);
+        let at = ops
+            .iter()
+            .position(|op| matches!(op, Op::SetProjectSettings { .. }))
+            .unwrap_or(ops.len());
+        if rewritten {
+            let mut own = kept.ops.clone();
+            own.extend(ops.get(at).cloned());
+            reload.write_back = Transaction::new(own);
+        }
+        ops.splice(at..at, kept.ops);
+        reload.replaced_constants = kept.constants;
+        reload.removed_styles = kept.styles;
         reload.transaction = Transaction::new(ops);
         for (path, bytes) in accepted {
             self.last_written.insert(path, bytes);
@@ -284,7 +289,7 @@ impl ProjectFiles {
         if manifest_usable {
             self.blocked.remove(&manifest_path);
             let ids: Vec<SceneId> = target.iter().map(|s| s.id().clone()).collect();
-            self.manifest = Manifest::bind(toml, &data, &ids);
+            self.manifest = Manifest::bind(toml, &read, &ids);
             self.last_written
                 .insert(manifest_path, manifest_text.into_bytes());
         }

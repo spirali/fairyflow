@@ -1,4 +1,4 @@
-//! The package format (`.ff2pkg`, format 1): a deterministic zip holding a talk's scenes, the
+//! The package format (`.ff2pkg`, format 2): a deterministic zip holding a talk's scenes, the
 //! settings evaluation reads, baked function results, images and fonts
 //! (specs/014-export-player/contracts/package-format.md).
 //!
@@ -7,7 +7,7 @@
 
 use ff2_core::bake::{BakedScene, has_calls};
 use ff2_core::format::{SCHEMA_VERSION, scene_from_value};
-use ff2_core::{Color, ColorRef, ConstValue, Coord, Defaults, Ratio, Scene, SceneId, Settings};
+use ff2_core::{Color, ColorRef, ConstValue, Coord, Ratio, Scene, SceneId, Settings};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -17,7 +17,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 /// The package format this crate writes, and the only one it reads.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 const MANIFEST: &str = "package.json";
 const DEFLATE_LEVEL: i64 = 6;
@@ -42,20 +42,19 @@ pub struct PackageManifest {
     pub fallbacks: Vec<FallbackEntry>,
 }
 
-/// What evaluation and rendering read from the project settings, and nothing more.
+/// What evaluation and rendering read from the project settings, and nothing more. Scenes are
+/// written with every element's appearance set on itself, so no styles are needed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PackageSettings {
-    /// May name a project color.
+    /// May name a color constant.
     pub background: ColorRef,
-    pub colors: Vec<(String, Color)>,
     pub constants: Vec<(String, Constant)>,
 }
 
 impl PackageSettings {
     pub fn from_settings(settings: &Settings) -> PackageSettings {
         PackageSettings {
-            background: settings.defaults.background.clone(),
-            colors: settings.colors.clone(),
+            background: settings.background.clone(),
             constants: settings
                 .constants
                 .iter()
@@ -68,23 +67,20 @@ impl PackageSettings {
     pub fn to_settings(&self, resolution: (u32, u32)) -> Settings {
         Settings {
             resolution,
-            defaults: Defaults {
-                background: self.background.clone(),
-                ..Defaults::default()
-            },
-            colors: self.colors.clone(),
+            background: self.background.clone(),
             constants: self
                 .constants
                 .iter()
                 .map(|(name, value)| (name.clone(), value.0.clone()))
                 .collect(),
+            styles: Vec::new(),
             ..Settings::default()
         }
     }
 }
 
-/// A project constant, written as in a scene file: a number, a `#` color, a bool, a string or a
-/// pair of numbers. As in `project.toml`, text starting with `#` is a color.
+/// A project constant: a number, a bool or a string as it is, and any other type named, as in
+/// `project.toml`: `{"color": "#rrggbbaa"}`, `{"point": [x, y]}` or `{"dash": [..]}`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Constant(pub ConstValue);
 
@@ -94,7 +90,15 @@ enum ConstantFile {
     Bool(bool),
     Number(Ratio),
     Text(String),
+    Typed(TypedConstant),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum TypedConstant {
+    Color(Color),
     Point(Coord, Coord),
+    Dash(Vec<Coord>),
 }
 
 impl Serialize for Constant {
@@ -102,9 +106,10 @@ impl Serialize for Constant {
         match &self.0 {
             ConstValue::Bool(b) => ConstantFile::Bool(*b),
             ConstValue::Number(n) => ConstantFile::Number(*n),
-            ConstValue::Color(c) => ConstantFile::Text(c.to_string()),
             ConstValue::Str(s) => ConstantFile::Text(s.clone()),
-            ConstValue::Point(x, y) => ConstantFile::Point(*x, *y),
+            ConstValue::Color(c) => ConstantFile::Typed(TypedConstant::Color(*c)),
+            ConstValue::Point(x, y) => ConstantFile::Typed(TypedConstant::Point(*x, *y)),
+            ConstValue::Dash(d) => ConstantFile::Typed(TypedConstant::Dash(d.clone())),
         }
         .serialize(serializer)
     }
@@ -115,11 +120,10 @@ impl<'de> Deserialize<'de> for Constant {
         Ok(Constant(match ConstantFile::deserialize(deserializer)? {
             ConstantFile::Bool(b) => ConstValue::Bool(b),
             ConstantFile::Number(n) => ConstValue::Number(n),
-            ConstantFile::Text(text) if text.starts_with('#') => {
-                ConstValue::Color(Color::parse(&text).map_err(serde::de::Error::custom)?)
-            }
             ConstantFile::Text(text) => ConstValue::Str(text),
-            ConstantFile::Point(x, y) => ConstValue::Point(x, y),
+            ConstantFile::Typed(TypedConstant::Color(c)) => ConstValue::Color(c),
+            ConstantFile::Typed(TypedConstant::Point(x, y)) => ConstValue::Point(x, y),
+            ConstantFile::Typed(TypedConstant::Dash(d)) => ConstValue::Dash(d),
         }))
     }
 }
@@ -339,6 +343,8 @@ pub fn read(bytes: &[u8]) -> Result<Package, PackageError> {
     let manifest: PackageManifest = serde_json::from_value(value)
         .map_err(|e| PackageError::Damaged(format!("{MANIFEST}: {e}")))?;
 
+    // Scenes set all their appearance themselves, so it follows from them alone (R-14).
+    let settings = manifest.settings.to_settings(manifest.resolution);
     let mut scenes = Vec::with_capacity(manifest.scenes.len());
     let mut baked = Vec::with_capacity(manifest.scenes.len());
     for listed in &manifest.scenes {
@@ -350,7 +356,8 @@ pub fn read(bytes: &[u8]) -> Result<Package, PackageError> {
             return Err(PackageError::Schema(found));
         }
         let scene = scene_from_value(&listed.name, value)
-            .map_err(|e| PackageError::Damaged(format!("{}: {e}", listed.file)))?;
+            .map_err(|e| PackageError::Damaged(format!("{}: {e}", listed.file)))?
+            .with_appearance(&settings);
         if scene.id() != &listed.id {
             return Err(PackageError::Damaged(format!(
                 "{} holds scene {}, not {}",

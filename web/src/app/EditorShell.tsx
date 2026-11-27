@@ -6,6 +6,7 @@ import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panel
 import { useEditor } from "../connection/store";
 import { ElementTree } from "../elements/ElementTree";
 import { PropertiesPanel } from "../properties/PropertiesPanel";
+import { StylesWindow } from "../properties/StylesWindow";
 import { SceneList } from "../scenes/SceneList";
 import { SegmentStrip } from "../timeline/SegmentStrip";
 import { TimelinePanel } from "../timeline/TimelinePanel";
@@ -59,6 +60,7 @@ export function EditorShell() {
       <NewDrawingDialog />
       <CommandPalette />
       <ImageDialog />
+      <StylesWindow />
       <ProjectFileEditor />
       <Popovers />
       {connection === "lost" && <ConnectionLost />}

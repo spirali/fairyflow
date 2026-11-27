@@ -356,6 +356,15 @@ function handleMessage(message: ServerMessage): void {
     case "properties":
       useEditor.setState({ panel: message.view });
       break;
+    case "styles":
+      useEditor.setState({ styles: message.styles });
+      break;
+    case "style_rows":
+      useEditor.setState({ styleView: message.view });
+      break;
+    case "tool_styles":
+      useEditor.setState({ toolStyles: message.styles });
+      break;
     case "property_error":
       useEditor.setState({
         panelOutcomes: {

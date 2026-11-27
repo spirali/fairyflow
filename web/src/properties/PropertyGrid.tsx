@@ -8,10 +8,32 @@ import { DashField } from "./fields/DashField";
 import { ChoiceField, focusField, NumberField, Switch, TextField } from "./fields/Field";
 import { formatNumber } from "./fields/format";
 import { LengthField } from "./fields/LengthField";
+import { RefField } from "./fields/RefField";
 import { RowMenu } from "./RowMenu";
 import { type Navigation, rowActions } from "./rowActions";
 import { SourceGlyph } from "./SourceGlyph";
+import { Sourced, sourceTitle } from "./Sourced";
+import { isStyleTarget } from "./targets";
 import { panelEdit } from "./usePanelEdit";
+
+/** One part of a combined row, such as the stroke's color, with its own source. */
+function Part({
+  row,
+  member,
+  children,
+}: {
+  row: PropertyRow;
+  member: string;
+  children: (source: string) => ReactNode;
+}) {
+  const part = row.parts.find((p) => p.member === member);
+  const source = part?.source ?? row.source;
+  return (
+    <Sourced member={member} source={source} from={part?.inherited_from ?? row.inherited_from}>
+      {children(source)}
+    </Sourced>
+  );
+}
 
 /** The value cell of one row. */
 function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow; readOnly: boolean }) {
@@ -69,38 +91,74 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
     case "stroke":
       return (
         <div className="grid min-w-0 grid-cols-[1fr_56px] gap-1">
-          <ColorField
-            targets={targets}
-            member="stroke_color"
-            value={v.color}
-            state={row.source}
-            editable={editable}
-          />
-          <NumberField
-            targets={targets}
-            member="stroke_width"
-            step={1}
-            value={v.width}
-            state={row.source}
-            editable={editable}
-          />
+          <Part row={row} member="stroke_color">
+            {(source) => (
+              <ColorField
+                targets={targets}
+                member="stroke_color"
+                value={v.color}
+                state={source}
+                editable={editable}
+              />
+            )}
+          </Part>
+          <Part row={row} member="stroke_width">
+            {(source) => (
+              <NumberField
+                targets={targets}
+                member="stroke_width"
+                step={1}
+                value={v.width}
+                state={source}
+                editable={editable}
+              />
+            )}
+          </Part>
         </div>
       );
     case "head":
       return (
         <div className="grid min-w-0 grid-cols-[1fr_56px] gap-1">
-          <ChoiceField
-            targets={targets}
-            member={row.member}
-            value={v.style}
-            options={v.options}
-            editable={editable}
-          />
-          <NumberField targets={targets} member={`${row.member}_size`} step={1} value={v.size} editable={editable} />
+          <Part row={row} member={row.member}>
+            {() => (
+              <ChoiceField
+                targets={targets}
+                member={row.member}
+                value={v.style}
+                options={v.options}
+                editable={editable}
+              />
+            )}
+          </Part>
+          <Part row={row} member={`${row.member}_size`}>
+            {() => (
+              <NumberField targets={targets} member={`${row.member}_size`} step={1} value={v.size} editable={editable} />
+            )}
+          </Part>
         </div>
       );
     case "text":
-      return <TextField targets={targets} member={row.member} value={v.value} problem={row.problem} />;
+      return (
+        <TextField
+          targets={targets}
+          member={row.member}
+          value={v.value}
+          problem={row.problem}
+          editable={editable}
+        />
+      );
+    case "ref":
+      return (
+        <RefField
+          targets={targets}
+          member={row.member}
+          value={v.text}
+          constants={v.constants}
+          state={row.source}
+          editable={editable}
+          problem={row.problem}
+        />
+      );
     case "choice":
       return (
         <ChoiceField targets={targets} member={row.member} value={v.value} options={v.options} editable={editable} />
@@ -135,6 +193,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
       );
     case "off":
       if (row.member === "pivot") return <span className="text-[12px] text-neutral-500">center</span>;
+      if (row.member === "base") return <span className="text-[12px] text-neutral-500">{row.hint}</span>;
       return <span className="text-[12px] text-neutral-500">none</span>;
   }
 }
@@ -167,7 +226,9 @@ export function PropertyGrid({
   readOnly: boolean;
   extra?: ReactNode;
 }) {
-  const id = targets.length === 1 ? targets[0] : null;
+  const styles = isStyleTarget(targets);
+  // The one element shown; a style is none.
+  const id = targets.length === 1 && !styles ? targets[0] : null;
   // The member whose menu is open, if any.
   const [open, setOpen] = useState<string | null>(null);
   // Picking an element ends with the grid, so the canvas goes back to selecting.
@@ -219,6 +280,7 @@ export function PropertyGrid({
           editable,
           multi: targets.length > 1,
           boundPairY: row.member === "y" && row.binding?.key === "pos",
+          style: styles,
         });
         return (
           <Fragment key={row.member}>
@@ -239,7 +301,13 @@ export function PropertyGrid({
               </span>
               {/* Alt+Enter or the menu key opens the row's menu from the field (FR-017). */}
               <div
-                className="min-w-0"
+                // A combined row marks each of its parts instead.
+                className={`min-w-0 ${
+                  row.source === "inherited" && row.parts.length === 0
+                    ? "[&_input]:text-neutral-500 [&_select]:text-neutral-500"
+                    : ""
+                }`}
+                title={row.parts.length === 0 ? sourceTitle(row.source, row.inherited_from) : undefined}
                 onKeyDownCapture={(event) => {
                   if (items.length === 0) return;
                   if ((event.key === "Enter" && event.altKey) || event.key === "ContextMenu") {
@@ -249,7 +317,7 @@ export function PropertyGrid({
                   }
                 }}
               >
-                {row.optional && id ? (
+                {row.optional && targets.length === 1 ? (
                   // The switch leads the value cell, so the 52 px label keeps its whole word.
                   <div className="flex min-w-0 items-start gap-[6px]">
                     <span className="flex h-[24px] items-center">

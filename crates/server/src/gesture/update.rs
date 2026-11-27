@@ -24,13 +24,14 @@ impl Session {
         let ops = match &gesture.kind {
             Kind::DrawArrow { start: from, .. } => {
                 let end = self.end_choice((x, y));
-                let stroke = self.document.settings().defaults.line_stroke();
                 let id = self.peek_element_id("path");
                 let scene = self
                     .document
                     .scene(&scene_id)
                     .expect("the current scene exists");
-                let ops = path_ends::new_arrow(id, from, &end, stroke)
+                let settings = self.document.settings();
+                let style = self.tool_style(Tool::Arrow);
+                let ops = path_ends::new_arrow(settings, style, id, from, &end)
                     .map(|element| Op::InsertElement {
                         scene: scene_id.clone(),
                         parent: None,

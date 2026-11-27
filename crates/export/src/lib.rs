@@ -396,7 +396,8 @@ fn package_bytes(document: &Document, prepared: &Prepared) -> Vec<u8> {
     let mut scene_entries = Vec::new();
     for (index, scene) in document.scenes().iter().enumerate() {
         let file = format!("scenes/{index:03}.json");
-        scene_files.push((file.clone(), write_scene(scene)));
+        let flat = ff2_core::style::flattened(document.settings(), scene.clone());
+        scene_files.push((file.clone(), write_scene(&flat)));
         scene_entries.push(SceneEntry {
             file,
             id: scene.id().clone(),

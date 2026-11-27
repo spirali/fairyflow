@@ -8,8 +8,8 @@ import typing
 from .. import checks, components
 from ..expr import Expr, fill
 
-from ._common import HEAD_STYLES, _DEFAULT_HEAD_SIZE, _content_sized, _curved_body, _head_json, _is_point, _labelled
-from ._fields import GROUPS, RUNS, _align_value, _dash_lengths, _dressed, _is_auto, _length, _line_cap, _offset_value, _optional_length, _position, _shown_kind
+from ._common import HEAD_STYLES, _content_sized, _curved_body, _is_point, _labelled
+from ._fields import GROUPS, RUNS, _align_value, _dash_lengths, _is_auto, _length, _line_cap, _offset_value, _optional_length, _position, _shown_kind
 from .params import _param_json
 from .paths import _nodes_json
 
@@ -199,16 +199,6 @@ class SceneRef:
             setattr(made, key, value)
         return made
 
-    def _defaults(self) -> dict:
-        return json.loads(self._ctx.doc.defaults_json())
-
-    def _stroke(self, stroke, stroke_width, defaults) -> dict | None:
-        if stroke is None and stroke_width is None:
-            return defaults["outline"]
-        color = stroke if stroke is not None else defaults["stroke"]
-        width = stroke_width if stroke_width is not None else defaults["stroke_width"]
-        return {"color": color, "width": width} if color is not None and width > 0 else None
-
     def _check_dashes(self, member: str, dash, dash_offset, line_cap) -> None:
         if dash is not None:
             _dash_lengths(member, "dash", dash)
@@ -217,19 +207,18 @@ class SceneRef:
         if line_cap is not None:
             _line_cap(member, "line_cap", line_cap)
 
-    def _dashed(self, member: str, stroke, dash, dash_offset, line_cap, defaults) -> dict | None:
-        """A new element's stroke with the dashes and line ends given to its constructor; what is
-        not given comes from the project defaults."""
-        if stroke is None:
-            if (dash, dash_offset, line_cap) != (None, None, None):
-                raise ValueError(f"{member}: dash needs a stroke; give stroke= too")
-            return None
-        return _dressed(
-            stroke,
-            defaults.get("dash", []) if dash is None else list(dash),
-            dash_offset or 0,
-            defaults.get("line_cap", "flat") if line_cap is None else line_cap,
-        )
+    def _shape(self, member: str, kind: str, x, y, name, style, **fields) -> Element:
+        """Creates a shape or path. What is given is set on the element itself; the rest follows
+        its style. Dashes and line ends need an outline.
+        """
+        checks.optional_text(member, "style", style)
+        if fields.get("dash") is not None:
+            fields["dash"] = list(fields["dash"])
+        element = self._create(kind, x, y, name, style=style, **fields)
+        dashes = ("dash", "dash_offset", "line_cap")
+        if any(fields.get(d) is not None for d in dashes) and element._data().get("stroke") is None:
+            raise ValueError(f"{member}: dash needs a stroke; give stroke= too")
+        return element
 
     @_labelled('Rect()')
     def Rect(
@@ -246,15 +235,18 @@ class SceneRef:
         dash=None,
         dash_offset=None,
         line_cap=None,
+        style=None,
     ) -> Element:
         """Creates a rectangle `w` by `h` slide pixels with its top left at `(x, y)`, or, with no
         position, placed by its parent (centered on the slide at the top level). `w` and `h` may be
         relative to the parent: `rel(0.5)`, or `"fill"` for all of it.
 
-        `fill` and `stroke` are CSS colors, `stroke_width` and `corner_radius` slide pixels. `dash`
-        is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid), `dash_offset` shifts
-        it, and `line_cap` is `"flat"`, `"round"` or `"square"`. Unset values come from the project
-        defaults. `name` gives the element a name.
+        `fill` and `stroke` are CSS colors or color constants, `stroke_width` and `corner_radius`
+        slide pixels. `dash` is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid),
+        `dash_offset` shifts it, and `line_cap` is `"flat"`, `"round"` or `"square"`. `style` names
+        a style (`project.styles`); without it the built-in `shape` style applies. Values given
+        here are set on the element itself, and the rest follow its style. `name` gives the element
+        a name.
         """
         _position("Rect()", x, y)
         w = _length("Rect()", "w", w)
@@ -267,32 +259,23 @@ class SceneRef:
             checks.non_negative("Rect()", "corner_radius", corner_radius)
         checks.name("Rect()", "name", name)
         self._check_dashes("Rect()", dash, dash_offset, line_cap)
-        defaults = self._defaults()
-        return self._create(
-            "rect",
-            x,
-            y,
-            name,
-            w=w,
-            h=h,
-            fill=fill if fill is not None else defaults["fill"],
-            stroke=self._dashed(
-                "Rect()", self._stroke(stroke, stroke_width, defaults),
-                dash, dash_offset, line_cap, defaults,
-            ),
-            corner_radius=corner_radius if corner_radius is not None else defaults["corner_radius"],
+        return self._shape(
+            "Rect()", "rect", x, y, name, style, w=w, h=h, fill=fill, stroke_color=stroke,
+            stroke_width=stroke_width, corner_radius=corner_radius, dash=dash,
+            dash_offset=dash_offset, line_cap=line_cap,
         )
 
     @_labelled('Ellipse()')
     def Ellipse(
         self, x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=None, name=None,
-        dash=None, dash_offset=None, line_cap=None,
+        dash=None, dash_offset=None, line_cap=None, style=None,
     ) -> Element:
         """Creates an ellipse in a box `w` by `h` slide pixels with top left `(x, y)`, or placed by
         its parent when no position is given.
 
         `fill` and `stroke` are CSS colors and `stroke_width` is in slide pixels. `dash`,
-        `dash_offset` and `line_cap` set the outline's dashes and line ends, as on `Rect()`.
+        `dash_offset` and `line_cap` set the outline's dashes and line ends, and `style` names a
+        style, as on `Rect()`.
         """
         _position("Ellipse()", x, y)
         w = _length("Ellipse()", "w", w)
@@ -303,30 +286,21 @@ class SceneRef:
             checks.non_negative("Ellipse()", "stroke_width", stroke_width)
         checks.name("Ellipse()", "name", name)
         self._check_dashes("Ellipse()", dash, dash_offset, line_cap)
-        defaults = self._defaults()
-        return self._create(
-            "ellipse",
-            x,
-            y,
-            name,
-            w=w,
-            h=h,
-            fill=fill if fill is not None else defaults["fill"],
-            stroke=self._dashed(
-                "Ellipse()", self._stroke(stroke, stroke_width, defaults),
-                dash, dash_offset, line_cap, defaults,
-            ),
+        return self._shape(
+            "Ellipse()", "ellipse", x, y, name, style, w=w, h=h, fill=fill, stroke_color=stroke,
+            stroke_width=stroke_width, dash=dash, dash_offset=dash_offset, line_cap=line_cap,
         )
 
     @_labelled('Line()')
     @_content_sized
     def Line(
         self, x=None, y=None, x2=200, y2=0, stroke=None, stroke_width=None, name=None,
-        dash=None, dash_offset=None, line_cap=None,
+        dash=None, dash_offset=None, line_cap=None, style=None,
     ) -> Element:
         """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`: a path
         with two corner nodes and no heads. Set `end_head` to turn it into an arrow. `dash`,
-        `dash_offset` and `line_cap` set its dashes and line ends, as on `Rect()`.
+        `dash_offset` and `line_cap` set its dashes and line ends, and `style` names a style, as on
+        `Rect()`; without it the built-in `line` style applies.
 
         With no `(x, y)`, the line runs from its own origin to `(x2, y2)` and is placed by its parent.
         """
@@ -337,28 +311,26 @@ class SceneRef:
         checks.optional_positive("Line()", "stroke_width", stroke_width)
         checks.name("Line()", "name", name)
         self._check_dashes("Line()", dash, dash_offset, line_cap)
-        defaults = self._defaults()
-        color = stroke or defaults["line"]["color"]
-        width = stroke_width if stroke_width is not None else defaults["line"]["width"]
         ox, oy = (0, 0) if x is None else (x, y)
         shape = {"closed": False, "nodes": [{"x": 0, "y": 0}, {"x": x2 - ox, "y": y2 - oy}]}
-        line = {"color": color, "width": width}
-        line = self._dashed("Line()", line, dash, dash_offset, line_cap, defaults)
-        return self._create("path", x, y, name, shape=shape, stroke=line)
+        return self._shape(
+            "Line()", "path", x, y, name, style, shape=shape, stroke_color=stroke,
+            stroke_width=stroke_width, dash=dash, dash_offset=dash_offset, line_cap=line_cap,
+        )
 
     @_labelled("Path()")
     @_content_sized
     def Path(
         self, nodes, closed=False, x=None, y=None, fill=None, stroke=None, stroke_width=None, name=None,
-        dash=None, dash_offset=None, line_cap=None,
+        dash=None, dash_offset=None, line_cap=None, style=None,
     ) -> Element:
         """Creates a Bézier path through `nodes`, each a point `(x, y)` for a corner or a `Node`.
 
         Positions are relative to `(x, y)`, the path's origin on the slide; with no `(x, y)` the path
         is placed by its parent. A `closed` path joins its
         last node to its first, and only a closed path shows its `fill`. `dash`, `dash_offset` and
-        `line_cap` set the outline's dashes and line ends, as on `Rect()`. Unset style values come
-        from the project defaults.
+        `line_cap` set the outline's dashes and line ends, and `style` names a style, as on
+        `Rect()`. Without it, an open path uses the built-in `line` style and a closed one `shape`.
         """
         member = "Path()"
         shape = {"closed": checks.boolean(member, "closed", closed), "nodes": _nodes_json(member, nodes)}
@@ -368,19 +340,9 @@ class SceneRef:
         checks.optional_positive(member, "stroke_width", stroke_width)
         checks.name(member, "name", name)
         self._check_dashes(member, dash, dash_offset, line_cap)
-        defaults = self._defaults()
-        stroke_value = self._stroke(stroke, stroke_width, defaults)
-        if stroke_value is None and fill is None and not closed:
-            # An open path with no outline would be invisible.
-            stroke_value = {"color": defaults["fill"], "width": defaults["line"]["width"]}
-        return self._create(
-            "path",
-            x,
-            y,
-            name,
-            shape=shape,
-            fill=fill if fill is not None else (defaults["fill"] if closed else None),
-            stroke=self._dashed(member, stroke_value, dash, dash_offset, line_cap, defaults),
+        return self._shape(
+            member, "path", x, y, name, style, shape=shape, fill=fill, stroke_color=stroke,
+            stroke_width=stroke_width, dash=dash, dash_offset=dash_offset, line_cap=line_cap,
         )
 
     @_labelled("Arrow()")
@@ -389,9 +351,9 @@ class SceneRef:
         self,
         start,
         end,
-        start_head="none",
-        end_head="triangle",
-        head_size=_DEFAULT_HEAD_SIZE,
+        start_head=None,
+        end_head=None,
+        head_size=None,
         stroke=None,
         stroke_width=None,
         curve=None,
@@ -399,6 +361,7 @@ class SceneRef:
         dash=None,
         dash_offset=None,
         line_cap=None,
+        style=None,
     ) -> Element:
         """Creates an arrow from `start` to `end`: a path with heads whose body stretches between its
         two ends.
@@ -406,63 +369,61 @@ class SceneRef:
         Each end is a point `(x, y)`. Heads are `none`, `triangle`, `chevron`
         or `dot`, `head_size` slide pixels long. `curve` bends the arrow to the left of its direction
         by that fraction of its length (negative bends right). `dash`, `dash_offset` and `line_cap`
-        set the body's dashes and line ends, as on `Rect()`; heads are always solid.
+        set the body's dashes and line ends, as on `Rect()`; heads are always solid. An arrow takes
+        what is not given from its `style`, if one is named, and from the built-in `arrow` style,
+        which has an end head.
         """
         member = "Arrow()"
         start = checks.point(member, "start", start)
         end = checks.point(member, "end", end)
-        checks.choice(member, "start_head", start_head, HEAD_STYLES)
-        checks.choice(member, "end_head", end_head, HEAD_STYLES)
-        checks.positive(member, "head_size", head_size)
+        if start_head is not None:
+            checks.choice(member, "start_head", start_head, HEAD_STYLES)
+        if end_head is not None:
+            checks.choice(member, "end_head", end_head, HEAD_STYLES)
+        checks.optional_positive(member, "head_size", head_size)
         checks.optional_color(member, "stroke", stroke)
         checks.optional_positive(member, "stroke_width", stroke_width)
         checks.optional_number(member, "curve", curve)
         checks.name(member, "name", name)
         self._check_dashes(member, dash, dash_offset, line_cap)
-        defaults = self._defaults()
-        color = stroke or defaults["line"]["color"]
-        width = stroke_width if stroke_width is not None else defaults["line"]["width"]
         start_point = start if _is_point(start) else (0, 0)
         end_point = end if _is_point(end) else start_point
-        element = self._create(
-            "path",
-            start_point[0],
-            start_point[1],
-            name,
-            end=[end_point[0], end_point[1]],
-            shape=_curved_body(curve),
-            stroke=self._dashed(
-                member, {"color": color, "width": width}, dash, dash_offset, line_cap, defaults
-            ),
-            start_head=_head_json((start_head, head_size)),
-            end_head=_head_json((end_head, head_size)),
+        return self._shape(
+            member, "path", start_point[0], start_point[1], name, style,
+            arrow=True, end=[end_point[0], end_point[1]], shape=_curved_body(curve),
+            stroke_color=stroke, stroke_width=stroke_width, start_head=start_head,
+            start_head_size=head_size, end_head=end_head, end_head_size=head_size, dash=dash,
+            dash_offset=dash_offset, line_cap=line_cap,
         )
-        return element
 
     @_labelled('Text()')
     @_content_sized
-    def Text(self, markup, x=None, y=None, name=None) -> Element:
+    def Text(self, markup, x=None, y=None, name=None, style=None) -> Element:
         """Creates a text element from `markup` with its top left at `(x, y)`, or, with no position,
         placed by its parent (centered on the slide at the top level).
 
         Markup is plain words plus `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>`
-        spans and `«name:…»` tags. Break lines with newlines.
+        spans and `«name:…»` tags. Break lines with newlines. `style` names a style; without it the
+        built-in `text` style applies.
         """
         checks.text("Text()", "markup", markup)
         _position("Text()", x, y)
         checks.name("Text()", "name", name)
-        return self._create("text", x, y, name, markup=markup)
+        checks.optional_text("Text()", "style", style)
+        return self._create("text", x, y, name, style=style, markup=markup)
 
     @_labelled('Code()')
     @_content_sized
     def Code(
-        self, source, language="text", x=None, y=None, theme=None, font=None, size=None, name=None
+        self, source, language="text", x=None, y=None, theme=None, font=None, size=None, name=None,
+        style=None,
     ) -> Element:
         """Creates a highlighted code element at `(x, y)`, or placed by its parent when no position
         is given.
 
-        `language` picks the highlighting (`text` for none). `theme`, `font` and `size` override the
-        project defaults. Mark parts with `«name:…»` tags to point at them later.
+        `language` picks the highlighting (`text` for none). `style` names a style; without it the
+        built-in `code` style applies. `theme`, `font` and `size` are set on the element itself.
+        Mark parts with `«name:…»` tags to point at them later.
         """
         checks.text("Code()", "source", source)
         checks.text("Code()", "language", language)
@@ -471,8 +432,10 @@ class SceneRef:
         checks.optional_text("Code()", "font", font)
         checks.optional_positive("Code()", "size", size)
         checks.name("Code()", "name", name)
+        checks.optional_text("Code()", "style", style)
         return self._create(
-            "code", x, y, name, source=source, language=language, theme=theme, font=font, size=size
+            "code", x, y, name, style=style, source=source, language=language, theme=theme,
+            font=font, size=size,
         )
 
     @_labelled('Image()')

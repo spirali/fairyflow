@@ -355,19 +355,4 @@ impl ConsoleDocument {
             track: keys,
         })
     }
-
-    /// The project's constants as `(name, JSON value)`.
-    pub(super) fn constants(&self) -> PyResult<Vec<(String, String)>> {
-        self.working
-            .document()
-            .settings()
-            .constants
-            .iter()
-            .map(|(name, value)| {
-                serde_json::to_string(&value.to_value())
-                    .map(|json| (name.clone(), json))
-                    .map_err(value_error)
-            })
-            .collect()
-    }
 }

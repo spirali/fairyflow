@@ -100,10 +100,10 @@ impl ConsoleDocument {
     pub(super) fn set_project_background(&mut self, color: &str) -> PyResult<()> {
         let background = ff2_core::ColorRef::parse(color).map_err(value_error)?;
         let mut settings = self.working.document().settings().clone();
-        if settings.defaults.background == background {
+        if settings.background == background {
             return Ok(());
         }
-        settings.defaults.background = background;
+        settings.background = background;
         self.apply(Op::SetProjectSettings { settings })
     }
 

@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "abc",
   "elements": [
     {
@@ -42,10 +42,15 @@ expression: text
         ]
       },
       "fill": "#968ae0ff",
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "dash": [],
+      "dash_offset": 0,
+      "line_cap": "flat",
+      "start_head": "none",
+      "start_head_size": 20,
+      "end_head": "none",
+      "end_head_size": 20,
       "tracks": {
         "shape": [
           {
@@ -139,18 +144,21 @@ expression: text
           }
         ]
       },
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
-      "end_head": {
-        "style": "triangle",
-        "size": 20
-      },
       "end": [
         900,
         100
-      ]
+      ],
+      "arrow": true,
+      "fill": "none",
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "dash": [],
+      "dash_offset": 0,
+      "line_cap": "flat",
+      "start_head": "none",
+      "start_head_size": 20,
+      "end_head": "triangle",
+      "end_head_size": 20
     },
     {
       "id": "path12",
@@ -170,22 +178,21 @@ expression: text
           }
         ]
       },
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
-      "start_head": {
-        "style": "dot",
-        "size": 12
-      },
-      "end_head": {
-        "style": "chevron",
-        "size": 30
-      },
       "end": [
         900,
         320
       ],
+      "arrow": true,
+      "fill": "none",
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "dash": [],
+      "dash_offset": 0,
+      "line_cap": "flat",
+      "start_head": "dot",
+      "start_head_size": 12,
+      "end_head": "chevron",
+      "end_head_size": 30,
       "exprs": {
         "end": {
           "=": "path11.end + (0, 20)",

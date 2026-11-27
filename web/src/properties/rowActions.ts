@@ -33,6 +33,8 @@ export type RowContext = {
   multi: boolean;
   /** The row is the `y` of a position bound as a pair: its expression is edited on `x`. */
   boundPairY: boolean;
+  /** The row edits a style in the Styles view, not elements. */
+  style?: boolean;
 };
 
 /** What a menu is built from: one source of one value (a row, or one part of a row). */
@@ -65,6 +67,7 @@ function itemsFor(source: RowSource, subject: Subject, ctx: RowContext): MenuAct
     act("clear-track", "Clear track", { change: { type: "clear_track", member } }),
   ];
   switch (source) {
+    case "inherited":
     case "static": {
       const items: MenuAction[] = [];
       if (subject.keyable) items.push(act("add-key", "Add keyframe here", { change: { type: "add_key", member } }));
@@ -99,6 +102,18 @@ function itemsFor(source: RowSource, subject: Subject, ctx: RowContext): MenuAct
   }
 }
 
+/** The items of a row: its own, or for a combined row a submenu for each part that has any. */
+function partsOr(
+  row: PropertyRow,
+  itemsOf: (value: { member: string; styled: boolean; source: RowSource }) => MenuAction[],
+): MenuItem[] {
+  if (row.parts.length === 0) return itemsOf(row);
+  return row.parts.flatMap((part): MenuItem[] => {
+    const items = itemsOf(part);
+    return items.length > 0 ? [{ id: "part", label: part.label, member: part.member, items }] : [];
+  });
+}
+
 /** The items valid for every one of `sources`, taken by ID, with the labels of the first. */
 function common(sources: RowSource[], subject: Subject, ctx: RowContext): MenuAction[] {
   const lists = sources.map((source) => itemsFor(source, subject, ctx));
@@ -108,12 +123,28 @@ function common(sources: RowSource[], subject: Subject, ctx: RowContext): MenuAc
 }
 
 /**
+ * Taking a value from the style again (feature 028): for one set on the element, "Reset to
+ * style"; for one set in a style, "Clear".
+ */
+function resetItems(
+  value: { member: string; styled: boolean; source: RowSource },
+  ctx: RowContext,
+): MenuAction[] {
+  if (!ctx.editable || !value.styled || value.source !== "static") return [];
+  const { member } = value;
+  return [
+    { id: "reset", label: ctx.style ? "Clear" : "Reset to style", member, change: { type: "inherit", member } },
+  ];
+}
+
+/**
  * The menu of a row's label (feature 019, contracts/ui-behavior.md "Menu model"): the actions
  * that change where the value comes from, for the source it has now. An empty list means the
  * label is plain text.
  */
 export function rowActions(row: PropertyRow, ctx: RowContext): MenuItem[] {
-  if (row.value.type === "off") return [];
+  // A value that is off offers nothing but returning to the style.
+  if (row.value.type === "off") return partsOr(row, (value) => resetItems(value, ctx));
   const canBindTo = (row.member === "x" || row.member === "y") && ctx.editable && !ctx.boundPairY;
   const subject: Subject = {
     member: row.member,
@@ -124,19 +155,20 @@ export function rowActions(row: PropertyRow, ctx: RowContext): MenuItem[] {
   };
   let items: MenuItem[];
   if (row.parts.length > 0) {
-    items = [];
-    for (const part of row.parts) {
+    items = partsOr(row, (value) => {
+      const part = row.parts.find((p) => p.member === value.member);
+      if (!part) return [];
       const inner = itemsFor(
         part.source,
         { member: part.member, keyable: part.keyable, bindable: part.bindable, canBindTo: false, binding: row.binding },
         ctx,
       );
-      if (inner.length > 0) items.push({ id: "part", label: part.label, member: part.member, items: inner });
-    }
+      return [...inner, ...resetItems(part, ctx)];
+    });
   } else if (row.source === "mixed") {
     items = common(row.sources, subject, ctx);
   } else {
-    items = itemsFor(row.source, subject, ctx);
+    items = [...itemsFor(row.source, subject, ctx), ...resetItems(row, ctx)];
   }
   if (ctx.editable) {
     if (row.automatic && row.state !== "automatic") {

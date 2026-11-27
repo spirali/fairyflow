@@ -2,7 +2,7 @@
 //! gestures preview with the editing rules on a copy and commit once (R-02).
 
 use crate::panel::{self, CommandContext};
-use crate::protocol::{Change, EditValue, ServerMessage};
+use crate::protocol::{Change, EditValue, PanelTarget, ServerMessage};
 use crate::session::Session;
 use ff2_core::edit::{MemberValue, SetContext, set_member};
 use ff2_core::{ElementId, ResolvedScene, Scene};
@@ -10,6 +10,8 @@ use ff2_core::{ElementId, ResolvedScene, Scene};
 /// A live preview of one property from the panel.
 pub struct PanelGesture {
     pub targets: Vec<ElementId>,
+    /// A style instead of elements: such a gesture previews nothing and commits at its end.
+    pub target: PanelTarget,
     pub member: String,
     pub value: Option<EditValue>,
     /// The scene as it would be, shown instead of the document's.
@@ -68,7 +70,7 @@ impl Session {
         CommandContext {
             scene,
             resolved,
-            defaults: &self.document.settings().defaults,
+            settings: self.document.settings(),
             resolution: (f64::from(width), f64::from(height)),
             playhead: (self.timeline.index(), self.timeline.ms()),
         }
@@ -81,7 +83,34 @@ impl Session {
         });
     }
 
-    pub(crate) fn panel_edit(&mut self, request: u32, targets: &[String], change: &Change) {
+    /// Runs a change of a style from the Styles view as its console command.
+    fn style_edit(&mut self, request: u32, name: &str, change: &Change) {
+        match panel::style_command(self.document.settings(), name, change) {
+            Ok(command) => {
+                // The view follows its style to the new name.
+                if let Change::RenameStyle { name: new } = change {
+                    self.style_rename = Some((name.to_string(), new.trim().to_string()));
+                }
+                let busy = self.console_stuck();
+                self.console_run_panel(command, request);
+                if !busy {
+                    self.publish_console_state_for_panel();
+                }
+            }
+            Err(text) => self.property_error(request, text),
+        }
+    }
+
+    pub(crate) fn panel_edit(
+        &mut self,
+        request: u32,
+        targets: &[String],
+        target: &PanelTarget,
+        change: &Change,
+    ) {
+        if let PanelTarget::Style { name } = target {
+            return self.style_edit(request, name, change);
+        }
         // The slide's own variables: the target is `slide`.
         if let (
             [target],
@@ -157,8 +186,7 @@ impl Session {
         let context = SetContext {
             playhead: (self.timeline.index(), self.timeline.ms()),
             record: self.timeline.record,
-            defaults: &self.document.settings().defaults,
-            colors: &self.document.settings().colors,
+            settings: self.document.settings(),
             resolved: Some(resolved),
             preview: true,
         };
@@ -170,7 +198,7 @@ impl Session {
         let previewed = self.document.preview_scene(scene.id(), &shown).ok()?;
         // A color name the project doesn't have is refused, as the commit refuses it.
         if previewed
-            .unknown_color(&self.document.settings().colors)
+            .unknown_color(&self.document.settings().constants)
             .is_some()
         {
             return None;
@@ -178,7 +206,12 @@ impl Session {
         Some((previewed, outcome.hint, outcome.edit.ops))
     }
 
-    pub(crate) fn panel_gesture_begin(&mut self, targets: &[String], member: String) {
+    pub(crate) fn panel_gesture_begin(
+        &mut self,
+        targets: &[String],
+        target: PanelTarget,
+        member: String,
+    ) {
         let Ok(targets) = ids(targets) else {
             return;
         };
@@ -188,6 +221,7 @@ impl Session {
         self.begin_live_drag();
         self.panel_gesture = Some(PanelGesture {
             targets,
+            target,
             member,
             value: None,
             preview: None,
@@ -200,6 +234,12 @@ impl Session {
             return;
         };
         let (targets, member) = (gesture.targets.clone(), gesture.member.clone());
+        if gesture.target != PanelTarget::Selection {
+            if let Some(gesture) = &mut self.panel_gesture {
+                gesture.value = Some(value);
+            }
+            return;
+        }
         let resolved = self.resolved_document();
         let preview = self.panel_preview(&targets, &member, &value, &resolved);
         let hint = preview.as_ref().and_then(|(_, hint, _)| hint.clone());
@@ -231,7 +271,7 @@ impl Session {
             value,
         };
         let targets: Vec<String> = gesture.targets.iter().map(ToString::to_string).collect();
-        self.panel_edit(request, &targets, &change);
+        self.panel_edit(request, &targets, &gesture.target, &change);
     }
 
     pub(crate) fn panel_gesture_cancel(&mut self) {

@@ -2,6 +2,10 @@
 //! the document and the evaluated scene, so the browser keeps no scene model.
 
 mod dash_rows;
+mod sources;
+mod style_view;
+
+pub use style_view::{style_summaries, style_view};
 
 use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
@@ -14,7 +18,7 @@ use ff2_core::eval::{Diagnostic, ResolvedKind};
 use ff2_core::model::{ElementKind, Placement};
 use ff2_core::timeline::value_at;
 use ff2_core::track::{Property, Value};
-use ff2_core::{Coord, Direction, Element, ElementId, PropKey, ResolvedScene, Scene};
+use ff2_core::{Coord, Direction, Element, ElementId, PropKey, ResolvedScene, Scene, Settings};
 
 /// Everything the projection reads.
 pub struct PanelInput<'a> {
@@ -26,8 +30,9 @@ pub struct PanelInput<'a> {
     pub resolution: (f64, f64),
     pub playing: bool,
     pub busy: bool,
-    /// The project colors, for showing named colors and sampling transitions between them.
-    pub colors: &'a [(String, ff2_core::Color)],
+    /// The project's settings: its styles, and the constants, whose colors are shown by name and
+    /// sampled between in transitions.
+    pub settings: &'a Settings,
     /// The registered functions, to say where a bound function was defined.
     pub calls: &'a dyn ff2_core::Calls,
     /// The registered generators of programmable components (feature 023).
@@ -68,7 +73,7 @@ impl Ctx<'_> {
             element,
             property,
             self.at(),
-            self.input.colors,
+            &self.input.settings.constants,
         )
         .as_number()
         .unwrap_or_default()
@@ -80,7 +85,7 @@ impl Ctx<'_> {
             element,
             property,
             self.at(),
-            self.input.colors,
+            &self.input.settings.constants,
         ) {
             Value::Color(color) => Some(color_ref_text(&color)),
             _ => None,
@@ -138,6 +143,8 @@ fn row(member: &str, label: &str, section: &str, value: RowValue) -> PropertyRow
         automatic: false,
         step: 1.0,
         size_mode: None,
+        styled: false,
+        inherited_from: None,
     }
 }
 
@@ -789,9 +796,9 @@ fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
         ("language" | "rich", _) => PanelTab::Text,
         ("path" | "stretch", ElementKind::Image(_)) => PanelTab::Image,
         (
-            "fill" | "stroke" | "dash" | "dash_offset" | "line_cap" | "corner_radius" | "closed"
-            | "start_head" | "end_head" | "start_gap" | "end_gap" | "font" | "color" | "theme"
-            | "weight" | "italic",
+            "style" | "fill" | "stroke" | "dash" | "dash_offset" | "line_cap" | "corner_radius"
+            | "closed" | "start_head" | "end_head" | "start_gap" | "end_gap" | "font" | "color"
+            | "theme" | "weight" | "italic",
             _,
         ) => PanelTab::Style,
         ("size", ElementKind::Text(_) | ElementKind::Code(_)) => PanelTab::Style,
@@ -988,6 +995,8 @@ fn parts_of(ctx: &Ctx<'_>, element: &Element, member: &str) -> Vec<RowPart> {
                 source,
                 keyable: crate::panel::keyable_member(part),
                 bindable: false,
+                styled: false,
+                inherited_from: None,
             }
         })
         .collect()
@@ -1057,7 +1066,7 @@ pub(crate) fn display_value(value: &RowValue) -> Option<String> {
 fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
     let scene = ctx.scene();
     let (rows, position) = element_rows(ctx, element);
-    let rows = bind_rows(ctx, element, with_tabs(rows, element.kind()));
+    let rows = sourced_rows(ctx, element, rows);
     let source = match element.kind() {
         ElementKind::Text(text) => Some(text.markup().to_string()),
         ElementKind::Code(code) => Some(code.source().to_string()),
@@ -1094,6 +1103,17 @@ fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
         variables: variable_views(ctx, Some(element.id()), element.vars()),
         component: component_view(ctx, element),
     }
+}
+
+/// An element's rows as the panel shows them: in their tabs, each with where its value comes
+/// from, and the Style picker first.
+fn sourced_rows(ctx: &Ctx<'_>, element: &Element, rows: Vec<PropertyRow>) -> Vec<PropertyRow> {
+    let mut rows = bind_rows(ctx, element, with_tabs(rows, element.kind()));
+    sources::mark_sources(ctx, element, &mut rows);
+    if let Some(picker) = sources::picker_row(ctx, element) {
+        rows.insert(0, picker);
+    }
+    rows
 }
 
 /// The generator of a component, whether it is there, and its stale mark.
@@ -1288,7 +1308,7 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
     }
     let all_rows: Vec<Vec<PropertyRow>> = elements
         .iter()
-        .map(|e| bind_rows(ctx, e, with_tabs(element_rows(ctx, e).0, e.kind())))
+        .map(|e| sourced_rows(ctx, e, element_rows(ctx, e).0))
         .collect();
     let mut rows = Vec::new();
     if let Some((first, rest)) = all_rows.split_first() {
@@ -1315,6 +1335,14 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
                 // One pattern, even where it is another preset at another width.
                 shared.value = value;
                 if others.iter().any(|other| other.state != candidate.state) {
+                    shared.state = RowState::Mixed;
+                }
+            } else if candidate.member == "style" {
+                // The picker stays a picker, showing no style when they differ.
+                if let RowValue::Choice { value, .. } = &mut shared.value
+                    && others.iter().any(|other| other.value != candidate.value)
+                {
+                    value.clear();
                     shared.state = RowState::Mixed;
                 }
             } else if others.iter().any(|other| other.value != candidate.value) {
@@ -1358,18 +1386,14 @@ fn merge_sources(shared: &mut PropertyRow, first: &PropertyRow, others: &[&Prope
     let all: Vec<&PropertyRow> = std::iter::once(first)
         .chain(others.iter().copied())
         .collect();
-    let common = |a: RowSource, b: RowSource| if a == b { a } else { RowSource::Mixed };
-    shared.source = all
-        .iter()
-        .skip(1)
-        .fold(first.source, |s, r| common(s, r.source));
+    (shared.source, shared.inherited_from) =
+        sources::combined(all.iter().map(|r| (r.source, r.inherited_from.clone())));
+    shared.styled = all.iter().any(|r| r.styled);
     shared.parts = first.parts.clone();
     for (i, part) in shared.parts.iter_mut().enumerate() {
-        for other in &all[1..] {
-            if let Some(theirs) = other.parts.get(i) {
-                part.source = common(part.source, theirs.source);
-            }
-        }
+        let theirs = all.iter().filter_map(|r| r.parts.get(i));
+        (part.source, part.inherited_from) =
+            sources::combined(theirs.map(|p| (p.source, p.inherited_from.clone())));
     }
     let mut sources: Vec<RowSource> = all.iter().map(|r| r.source).collect();
     sources.sort();
@@ -1434,6 +1458,7 @@ pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
         busy: input.busy,
         slide_variables: variable_views(&ctx, None, input.scene.vars()),
         layout_actions: crate::layout_actions::states(input.scene, input.selection),
+        style: sources::selection_style(&elements),
     }
 }
 

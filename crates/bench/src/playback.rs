@@ -64,7 +64,7 @@ pub(crate) fn scene(fixtures: &Path) -> Scene {
                 ff2_core::TextStyle {
                     font: "DejaVu Sans Mono".to_string(),
                     size: px(26),
-                    ..ff2_core::TextStyle::builtin_code()
+                    ..ff2_core::style::code_text_style()
                 },
             )),
         ),
@@ -126,8 +126,11 @@ fn regions(now: &ResolvedScene, before: &ResolvedScene, scale: f64) -> Vec<Regio
 pub fn run(fixtures: PathBuf) -> serde_json::Value {
     let context = RenderContext::new(&[fixtures.join("fonts")], false);
     let mut settings = Settings::default();
-    settings.defaults.text.font = Some("DejaVu Sans".to_string());
-    settings.defaults.code.font = Some("DejaVu Sans Mono".to_string());
+    for (style, font) in [("text", "DejaVu Sans"), ("code", "DejaVu Sans Mono")] {
+        if let Some((_, found)) = settings.styles.iter_mut().find(|(n, _)| n == style) {
+            found.props.font = Some(font.to_string());
+        }
+    }
     let scene = scene(&fixtures);
     let scale = f64::from(WIDTH) / 1920.0;
     let mut previous = evaluate(&scene, &settings, 0, 0.0, &context);
@@ -175,6 +178,6 @@ pub fn run(fixtures: PathBuf) -> serde_json::Value {
 fn text_style() -> ff2_core::TextStyle {
     ff2_core::TextStyle {
         font: "DejaVu Sans".to_string(),
-        ..ff2_core::TextStyle::builtin_text()
+        ..ff2_core::TextStyle::default()
     }
 }

@@ -217,7 +217,7 @@ impl Session {
     pub(super) fn add_cue(&mut self) {
         self.commit_editor();
         let scene = self.current().clone();
-        let colors = self.document.settings().colors.clone();
+        let colors = self.document.settings().constants.clone();
         match add_cue(
             &scene,
             &colors,
@@ -319,7 +319,7 @@ impl Session {
             &self.selection,
             self.timeline.index(),
             fade_ms,
-            &self.document.settings().defaults,
+            self.document.settings(),
         )
         .and_then(|ops| self.commit(ops));
         match result {

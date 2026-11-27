@@ -26,14 +26,16 @@ def test_creating_and_restyling_a_line(console):
     assert console.value("l.stroke") == "('#ff0000ff', 5)"
 
 
-def test_a_line_with_heads_needs_a_stroke(console):
-    # Feature 012: a line is a path, so it may lose its stroke unless it has heads.
+def test_a_head_needs_a_stroke(console):
+    # Feature 012: a line is a path; heads are drawn on its stroke (feature 028: without one
+    # they are not drawn, and cannot be set).
     console.ok("l = Line(x=0, y=0, x2=100, y2=0)")
     console.ok('l.end_head = "triangle"')
-    lines = console.run("l.stroke = None")
-    assert [line for line in lines if line["kind"] == "error"]
-    console.ok('l.end_head = "none"')
     console.ok("l.stroke = None")
+    assert console.value("l.end_head[0]") == "'none'"
+    assert console.errors('l.start_head = "dot"')
+    console.ok("l.stroke = ('#ffffff', 2)")
+    assert console.value("l.end_head[0]") == "'triangle'"
 
 
 def test_an_ellipse_is_clicked_only_inside_it(console):

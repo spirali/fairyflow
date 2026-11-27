@@ -124,14 +124,15 @@ fn shift_makes_a_square_rectangle() {
 }
 
 #[test]
-fn shapes_use_the_project_defaults() {
+fn drawn_shapes_follow_the_shape_style() {
     let (_dir, mut s) = project();
     drag_with(&mut s, Tool::Ellipse, (100.0, 100.0), (200.0, 200.0), false);
-    let defaults = s.document().settings().defaults.clone();
+    let shape = s.document().settings().style("shape").unwrap().clone();
+    assert!(first(&s).own().is_empty() && first(&s).style().is_none());
     let ElementKind::Ellipse(e) = first(&s).kind().clone() else {
         panic!("an ellipse");
     };
-    assert_eq!(e.fill(), Some(&defaults.fill));
+    assert_eq!(e.fill(), shape.props.fill.as_ref().and_then(|f| f.color()));
 }
 
 #[test]
@@ -229,13 +230,16 @@ fn every_draw_tool_commits_one_undo_step_and_sends_one_echo() {
 }
 
 #[test]
-fn drawn_shapes_take_the_default_dashes_and_line_ends() {
+fn drawn_shapes_take_their_styles_dashes_and_line_ends() {
     let (_dir, mut s) = project();
     let mut settings = s.document().settings().clone();
-    settings.defaults.stroke = Some(ff2_core::Color::from_rgba8(255, 255, 255, 255).into());
-    settings.defaults.stroke_width = ff2_core::Coord::from_pixels(2);
-    settings.defaults.dash = pixels(&[8, 4]);
-    settings.defaults.line_cap = ff2_core::LineCap::Round;
+    for (_, style) in &mut settings.styles {
+        style.props.stroke_width = Some(ff2_core::NumberRef::Literal(
+            ff2_core::Coord::from_pixels(2),
+        ));
+        style.props.dash = Some(ff2_core::DashRef::Literal(pixels(&[8, 4])));
+        style.props.line_cap = Some(ff2_core::LineCap::Round);
+    }
     s.commit_for_tests(vec![ff2_core::Op::SetProjectSettings { settings }])
         .unwrap();
     for (tool, y) in [

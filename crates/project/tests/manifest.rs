@@ -1,19 +1,21 @@
 //! The `[editors]` table in project.toml (FR-024, FR-027).
 
-use ff2_core::Op;
+use ff2_core::{
+    Color, ColorRef, ConstValue, Coord, DashRef, NumberRef, Op, Ratio, Settings, Style, Theme,
+};
 use ff2_project::manifest::parse;
 use ff2_project::open_or_create;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 
 const PLAIN: &str = r#"# Talk for the conference
-schema_version = 8
+schema_version = 9
 resolution = [1920, 1080] # full HD
 scenes = ["intro"]
 "#;
 
 fn scene() -> String {
-    "{\n  \"schema_version\": 8,\n  \"id\": \"intro\",\n  \"elements\": []\n}\n".to_string()
+    "{\n  \"schema_version\": 9,\n  \"id\": \"intro\",\n  \"elements\": []\n}\n".to_string()
 }
 
 fn project_with(manifest: &str) -> (tempfile::TempDir, ff2_project::LoadedProject) {
@@ -108,191 +110,265 @@ fn a_project_without_editors_saves_byte_identically() {
     assert_eq!(text, PLAIN, "FR-027");
 }
 
-// Feature 015: `[defaults.text]`, `[defaults.code]`, `[defaults.fonts]` and `[colors]`.
+// Feature 028: `[styles.<name>]`, typed `[constants]` and `[fonts]`.
 
 const STYLED: &str = r##"# Talk for the conference
-schema_version = 8
+schema_version = 9
 resolution = [1920, 1080]
 scenes = ["intro"]
+background = "bg"
+transition_ms = 250
 
-[defaults]
-fill = "accent" # the house color
-
-[defaults.text]
-font = "Inter"
-size = 40
-weight = "bold"
-italic = true
-color = "muted"
-
-[defaults.code]
-font = "JetBrains Mono" # for slides
-theme = "InspiredGitHub"
-
-[defaults.fonts]
+[fonts]
 paths = ["../fonts"]
 monospace = "DejaVu Sans Mono"
 
-[colors]
-accent = "orange" # brand
-muted = "#a8a4c8"
+[constants]
+bg = { color = "#101010" }
+accent = { color = "orange" } # brand
+thick = 6
+dashed = { dash = [12, 6] }
+spot = { point = [100, 200] }
+title = "#f5a623"
+show = false
+
+[styles.shape]
+fill = "accent" # the house color
+stroke_width = 0
+
+[styles.line]
+stroke_color = "white"
+stroke_width = 2
+
+[styles.arrow]
+end_head = "triangle"
+
+[styles.text]
+font = "Inter"
+weight = "bold"
+
+[styles.code]
+theme = "InspiredGitHub"
+
+[styles.connector]
+stroke_color = "accent" # the connector color
+stroke_width = "thick"
+
+[styles.connector_optional]
+base = "connector"
+dash = "dashed"
 "##;
 
+fn rewrite(dir: &tempfile::TempDir, project: &mut ff2_project::LoadedProject) -> String {
+    project
+        .files
+        .sync(&project.document, &HashSet::new())
+        .unwrap();
+    fs::read_to_string(dir.path().join("project.toml")).unwrap()
+}
+
+fn apply(project: &mut ff2_project::LoadedProject, change: impl FnOnce(&mut Settings)) {
+    let mut settings = project.document.settings().clone();
+    change(&mut settings);
+    project
+        .document
+        .apply(Op::SetProjectSettings { settings })
+        .unwrap();
+}
+
+fn style_mut<'a>(settings: &'a mut Settings, name: &str) -> &'a mut Style {
+    let found = settings.styles.iter_mut().find(|(n, _)| n == name);
+    &mut found.expect("the style").1
+}
+
 #[test]
-fn style_tables_fonts_and_colors_load() {
+fn styles_constants_and_fonts_load() {
     let (_, data) = parse(STYLED).unwrap();
     assert!(data.problems.is_empty(), "{:?}", data.problems);
     let settings = &data.settings;
-    let names: Vec<&str> = settings.colors.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["accent", "muted"], "file order");
-    assert_eq!(
-        settings.defaults.fill,
-        ff2_core::ColorRef::Named("accent".into())
-    );
-    let text = &settings.defaults.text;
-    assert_eq!(text.font.as_deref(), Some("Inter"));
-    assert_eq!(text.size.map(|s| s.to_f64()), Some(40.0));
-    assert_eq!(text.weight, Some(700));
-    assert_eq!(text.italic, Some(true));
-    assert_eq!(text.color, Some(ff2_core::ColorRef::Named("muted".into())));
-    assert_eq!(
-        settings.defaults.code.theme.as_deref(),
-        Some("InspiredGitHub")
-    );
+    assert_eq!(settings.background, ColorRef::Named("bg".into()));
+    assert_eq!(settings.transition_ms, 250);
     assert_eq!(settings.fonts.paths, ["../fonts"]);
     assert_eq!(
         settings.fonts.aliases.get("monospace").map(String::as_str),
         Some("DejaVu Sans Mono")
     );
+    let constant = |name: &str| settings.constant(name).cloned().unwrap();
+    assert!(matches!(constant("accent"), ConstValue::Color(_)));
+    assert!(matches!(constant("thick"), ConstValue::Number(_)));
+    assert!(matches!(constant("dashed"), ConstValue::Dash(d) if d.len() == 2));
+    assert!(matches!(constant("spot"), ConstValue::Point(..)));
+    // A string is text, whatever it holds.
+    assert_eq!(constant("title"), ConstValue::Str("#f5a623".into()));
+    assert_eq!(constant("show"), ConstValue::Bool(false));
+    let text = &settings.style("text").unwrap().props;
+    assert_eq!(text.weight, Some(700));
+    let optional = settings.style("connector_optional").unwrap();
+    assert_eq!(optional.base.as_deref(), Some("connector"));
+    assert_eq!(optional.props.dash, Some(DashRef::Named("dashed".into())));
 }
 
+/// A problem names the table and key, and everything else still applies (FR-024).
 #[test]
-fn a_bad_default_value_falls_back_for_that_key_only() {
-    for (line, key) in [
-        ("weight = \"heavy\"", "weight"),
-        ("size = 0", "size"),
-        ("color = \"notacolor\"", "color"),
-        ("color = \"nosuch\"", "color"),
-        ("italic = 3", "italic"),
+fn every_bad_constant_and_style_value_is_a_problem_naming_the_entry() {
+    for (lines, message) in [
+        (
+            "[constants]\no = [1, 2]",
+            "constants.o: write { point = [...] } or { dash = [...] }",
+        ),
+        (
+            "[constants]\na = { colour = \"red\" }",
+            "constants.a: unknown key \"colour\"",
+        ),
+        (
+            "[constants]\na = { color = \"red\", alfa = 1 }",
+            "constants.a: unknown key \"alfa\"",
+        ),
+        (
+            "[constants]\na = { color = \"nope\" }",
+            "constants.a: \"nope\" is not a color",
+        ),
+        (
+            "[constants]\na = { dash = [1, -1] }",
+            "constants.a: a dash pattern",
+        ),
+        ("[constants]\nred = 1", "constants: \"red\" is a color name"),
+        (
+            "[constants]\nnone = 1",
+            "constants: \"none\" is a color name",
+        ),
+        (
+            "[constants]\nclass = 1",
+            "constants: \"class\" is not a valid name",
+        ),
+        (
+            "[defaults]\nfill = \"red\"",
+            "defaults: not a setting (styles replace it, see [styles])",
+        ),
+        (
+            "[colors]\na = \"red\"",
+            "colors: not a setting (styles replace it",
+        ),
+        (
+            "[fonts]\nfoo = \"Bar\"",
+            "fonts: \"foo\" is not a generic font family",
+        ),
+        (
+            "[constants]\nmode = \"navy\"\n[styles.a]\nstroke_color = \"mode\"",
+            "styles.a.stroke_color: \"mode\" is text; write a color as { color = \"…\" }",
+        ),
+        (
+            "[styles.a]\nstroke_width = \"thik\"",
+            "styles.a.stroke_width: no constant \"thik\"",
+        ),
+        (
+            "[styles.a]\nstroke_width = -1",
+            "styles.a.stroke_width: must be 0 or more",
+        ),
+        (
+            "[styles.a]\ncolour = \"red\"",
+            "styles.a.colour: not a style property",
+        ),
+        ("[styles.a]\nweight = \"heavy\"", "styles.a.weight:"),
+        ("[styles.a]\nbase = \"b\"", "styles.a.base: no style \"b\""),
+        (
+            "[styles.a]\nbase = \"b\"\n[styles.b]\nbase = \"a\"",
+            "styles.a.base: a → b → a is a cycle",
+        ),
     ] {
-        let text = format!("{PLAIN}\n[defaults.text]\nfont = \"Inter\"\n{line}\n");
+        let text = format!("{PLAIN}\n{lines}\n");
         let (_, data) = parse(&text).unwrap();
-        assert_eq!(data.problems.len(), 1, "{line}: {:?}", data.problems);
-        assert!(
-            data.problems[0].contains(key),
-            "{line}: {}",
-            data.problems[0]
-        );
-        assert_eq!(
-            data.settings.defaults.text.font.as_deref(),
-            Some("Inter"),
-            "{line}: the other keys still load"
-        );
+        // A manifest without styles also misses the five built-in ones.
+        let found: Vec<&String> = data
+            .problems
+            .iter()
+            .filter(|p| !p.contains("is missing"))
+            .collect();
+        assert_eq!(found.len(), 1, "{lines}: {found:?}");
+        assert!(found[0].starts_with(message), "{lines}: {}", found[0]);
     }
 }
 
 #[test]
-fn bad_colors_and_aliases_are_problems_naming_the_entry() {
-    for (table, entry) in [
-        ("[colors]\nred = \"#123456\"", "red"),
-        ("[colors]\na = \"b\"", "a"),
-        ("[colors]\nBad = \"#fff\"", "Bad"),
-        ("[defaults.fonts]\nfoo = \"Bar\"", "foo"),
-    ] {
-        let (_, data) = parse(&format!("{PLAIN}\n{table}\n")).unwrap();
-        assert_eq!(data.problems.len(), 1, "{table}: {:?}", data.problems);
-        assert!(data.problems[0].contains(entry), "{}", data.problems[0]);
-        assert!(
-            data.settings.colors.is_empty(),
-            "{table}: the entry is skipped"
-        );
-    }
-    let (_, data) = parse(&format!("{PLAIN}\n[defaults.fonts]\nfoo = \"Bar\"\n")).unwrap();
-    assert!(
-        data.problems[0].contains("monospace"),
-        "the allowed names are listed"
-    );
-}
-
-#[test]
-fn a_changed_color_with_a_bad_value_keeps_its_previous_value() {
-    let previous = vec![(
-        "accent".to_string(),
-        ff2_core::Color::parse("orange").unwrap(),
-    )];
-    let text = format!("{PLAIN}\n[colors]\naccent = \"notacolor\"\n");
-    let (_, data) = ff2_project::manifest::parse_with_previous(&text, &previous).unwrap();
-    assert_eq!(data.settings.colors, previous);
-    assert!(
-        data.problems[0].contains("previous value"),
-        "{}",
-        data.problems[0]
+fn a_missing_built_in_style_and_a_base_on_one_are_reported() {
+    let text = STYLED
+        .replace("[styles.arrow]\nend_head = \"triangle\"\n", "")
+        .replace("[styles.line]\n", "[styles.line]\nbase = \"connector\"\n");
+    let (_, data) = parse(&text).unwrap();
+    assert_eq!(
+        data.problems,
+        [
+            "styles: \"arrow\" is missing; built-in values are used",
+            "styles.line.base: built-in styles have no base",
+        ]
     );
 }
 
 #[test]
 fn a_styled_manifest_saves_byte_identically_and_rewrites_only_what_changed() {
     let (dir, mut project) = project_with(STYLED);
-    project
-        .files
-        .sync(&project.document, &HashSet::new())
-        .unwrap();
-    assert_eq!(
-        fs::read_to_string(dir.path().join("project.toml")).unwrap(),
-        STYLED
-    );
-    let mut settings = project.document.settings().clone();
-    settings.defaults.text.weight = Some(300);
-    settings.colors[1].1 = ff2_core::Color::parse("#000000").unwrap();
-    project
-        .document
-        .apply(Op::SetProjectSettings { settings })
-        .unwrap();
-    project
-        .files
-        .sync(&project.document, &HashSet::new())
-        .unwrap();
-    let written = fs::read_to_string(dir.path().join("project.toml")).unwrap();
-    assert!(written.contains("weight = 300\n"), "{written}");
-    assert!(written.contains("muted = \"#000000ff\"\n"), "{written}");
+    assert_eq!(rewrite(&dir, &mut project), STYLED);
+    apply(&mut project, |settings| {
+        let connector = style_mut(settings, "connector");
+        connector.props.stroke_width = Some(NumberRef::Literal(Coord::from_pixels(3)));
+        style_mut(settings, "connector_optional").props.dash = None;
+        settings.styles.push((
+            "hot".to_string(),
+            Style {
+                base: Some("connector".into()),
+                ..Style::default()
+            },
+        ));
+        settings.constants.push((
+            "ink".to_string(),
+            ConstValue::Color(Color::from_rgba8(1, 2, 3, 255)),
+        ));
+    });
+    let written = rewrite(&dir, &mut project);
+    for kept in [
+        "stroke_color = \"accent\" # the connector color\n",
+        "accent = { color = \"orange\" } # brand\n",
+        "fill = \"accent\" # the house color\n",
+    ] {
+        assert!(written.contains(kept), "{written}");
+    }
+    assert!(written.contains("stroke_width = 3\n"), "{written}");
     assert!(
-        written.contains("accent = \"orange\" # brand\n"),
-        "unchanged values stay as written"
+        written.contains("ink = { color = \"#010203ff\" }\n"),
+        "{written}"
     );
-    assert!(written.contains("font = \"JetBrains Mono\" # for slides\n"));
+    assert!(
+        written.contains("[styles.hot]\nbase = \"connector\"\n"),
+        "{written}"
+    );
+    assert!(!written.contains("dash = \"dashed\""), "{written}");
+    let (_, reread) = parse(&written).unwrap();
+    assert_eq!(&reread.settings, project.document.settings());
+
+    // A rename keeps the table, with its comments; removing one removes its table.
+    apply(&mut project, |settings| {
+        for (name, style) in &mut settings.styles {
+            if name == "connector" {
+                *name = "link".to_string();
+            }
+            if style.base.as_deref() == Some("connector") {
+                style.base = Some("link".to_string());
+            }
+        }
+        settings.styles.retain(|(name, _)| name != "hot");
+    });
+    let written = rewrite(&dir, &mut project);
+    assert!(
+        written.contains("[styles.link]\nstroke_color = \"accent\" # the connector color\n"),
+        "{written}"
+    );
+    assert!(!written.contains("styles.connector]") && !written.contains("styles.hot"));
     let (_, reread) = parse(&written).unwrap();
     assert_eq!(&reread.settings, project.document.settings());
 }
 
-#[test]
-fn constants_are_read_typed_and_written_back_without_disturbing_the_file() {
-    use ff2_core::ConstValue;
-    let text = "schema_version = 8\nresolution = [1920, 1080]\nscenes = [\"a\"]\n\n[colors]\naccent = \"#ff8800\"\n\n[constants]\n# spacing\nmargin = 40\nbrand = \"#3b82f6\"\nshow_notes = false\ntitle = \"Q3 review\"\nspot = [960, 540]\naccent = 1\nclass = 2\n";
-    let (_, data) = ff2_project::manifest::parse(text).unwrap_or_else(|e| panic!("{e}"));
-    let constants = &data.settings.constants;
-    let get = |name: &str| {
-        constants
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, c)| c.clone())
-    };
-    assert!(matches!(get("margin"), Some(ConstValue::Number(_))));
-    assert!(matches!(get("brand"), Some(ConstValue::Color(_))));
-    assert_eq!(get("show_notes"), Some(ConstValue::Bool(false)));
-    assert_eq!(get("title"), Some(ConstValue::Str("Q3 review".to_string())));
-    assert!(matches!(get("spot"), Some(ConstValue::Point(..))));
-    // A name equal to a color is refused, with a problem.
-    assert!(get("accent").is_none());
-    assert!(
-        data.problems.iter().any(|p| p.contains("accent")),
-        "{:?}",
-        data.problems
-    );
-}
-
 // ---- The commented options reference of a new project.toml (feature 018) -----------------------
 
-use ff2_core::Settings;
 use ff2_project::manifest::{MANIFEST_OPTIONS, new_manifest_text};
 
 const REFERENCE_START: &str = "# ── Options you can set";
@@ -348,35 +424,24 @@ fn with_uncommented(text: &str, table: &str, line: usize) -> String {
     }
 }
 
+/// A new project names every setting: written, or as a commented example.
 #[test]
 fn new_manifest_lists_every_option() {
     let text = new_text();
     let (document, _) = parse(&text).unwrap();
-    let examples = commented_examples(&text);
     for option in MANIFEST_OPTIONS {
         let (table, key) = option.rsplit_once('.').unwrap_or(("", option));
-        let active = {
-            let mut item = document.as_item();
-            let mut ok = true;
-            for part in table.split('.').filter(|p| !p.is_empty()) {
-                match item.get(part) {
-                    Some(next) => item = next,
-                    None => ok = false,
-                }
-                if !ok {
-                    break;
-                }
-            }
-            ok && item.get(key).is_some()
+        let active = if table.is_empty() {
+            document.get(key).is_some()
+        } else {
+            document.get(table).and_then(|t| t.get(key)).is_some()
         };
-        let commented = examples.iter().any(|(t, k, _)| t == table && k == key);
+        // Top-level settings are commented before the first table.
+        let head = &text[..text.find("\n[fonts]").unwrap()];
+        let commented = head.contains(&format!("\n# {key} = "));
         assert!(
-            active || commented,
-            "{option} is neither active nor commented"
-        );
-        assert!(
-            !(active && commented),
-            "{option} is active and also commented"
+            active != commented,
+            "{option} must be either active or commented"
         );
     }
 }
@@ -385,9 +450,14 @@ fn new_manifest_lists_every_option() {
 fn every_commented_example_loads() {
     let text = new_text();
     let examples = commented_examples(&text);
-    assert!(examples.len() > 10, "{examples:?}");
+    assert!(examples.len() >= 8, "{examples:?}");
     for (table, key, line) in examples {
-        let edited = with_uncommented(&text, &table, line);
+        let mut edited = with_uncommented(&text, &table, line);
+        // A style that names the example constant needs it.
+        edited.push_str("\n[constants]\naccent = { color = \"red\" }\n");
+        if table == "constants" {
+            edited = with_uncommented(&text, &table, line);
+        }
         let (_, data) = parse(&edited).unwrap_or_else(|e| panic!("{table}.{key}: {e}\n{edited}"));
         assert!(
             data.problems.is_empty(),
@@ -425,40 +495,28 @@ fn descriptions_are_at_most_two_lines() {
     }
 }
 
+/// SC-005: both templates hold the five built-in styles and no tables styles replaced.
 #[test]
-fn active_keys_are_not_repeated_as_comments() {
-    let mut settings = Settings::default();
-    settings.defaults.stroke = Some(ff2_core::ColorRef::parse("#ff0000").unwrap());
-    let text = new_manifest_text("main", &settings);
-    let (document, _) = parse(&text).unwrap();
-    assert!(document["defaults"].get("stroke").is_some());
-    assert!(
-        !commented_examples(&text)
-            .iter()
-            .any(|(t, k, _)| t == "defaults" && k == "stroke"),
-        "{text}"
-    );
+fn a_new_project_of_either_theme_has_the_built_in_styles() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let settings = Settings::themed(theme);
+        let text = new_manifest_text("main", &settings);
+        for name in ff2_core::style::BUILTIN_STYLES {
+            assert!(text.contains(&format!("[styles.{name}]\n")), "{text}");
+        }
+        assert!(!text.contains("[defaults") && !text.contains("[colors]"));
+        let (_, data) = parse(&text).unwrap();
+        assert!(data.problems.is_empty(), "{:?}", data.problems);
+        assert_eq!(data.settings, settings);
+    }
 }
 
 #[test]
 fn unknown_key_is_reported_and_the_project_still_loads() {
-    let text = format!("{PLAIN}\n[defaults]\nfil = \"red\"\nbackground = \"#000000\"\n");
-    let (_, data) = parse(&text).unwrap();
-    assert_eq!(data.problems, vec!["unknown setting \"defaults.fil\""]);
-    assert_eq!(
-        data.settings.defaults.background.to_string(),
-        "#000000ff",
-        "the rest still applies"
-    );
-    // Free-form tables and font aliases are not reported.
-    let free = format!(
-        "{PLAIN}\n[colors]\nbrand = \"#f0a030\"\n[constants]\nmargin = 24\n[editors]\nsvg = \"inkscape\"\n[defaults.fonts]\nmonospace = \"DejaVu Sans Mono\"\n"
-    );
-    let (_, data) = parse(&free).unwrap();
-    assert!(data.problems.is_empty(), "{:?}", data.problems);
-    let top = format!("{PLAIN}\nstray = 1\n");
+    let top = new_text().replace("\n[fonts]", "stray = 1\n\n[fonts]");
     let (_, data) = parse(&top).unwrap();
     assert_eq!(data.problems, vec!["unknown setting \"stray\""]);
+    assert_eq!(data.settings, Settings::default(), "the rest still applies");
 }
 
 #[test]
@@ -479,37 +537,27 @@ fn reference_survives_rewrites() {
     };
     assert_eq!(sync(&mut project), before, "saving unchanged is identical");
 
-    let mut settings = project.document.settings().clone();
-    settings.defaults.background = ff2_core::ColorRef::parse("#102030").unwrap();
-    settings
-        .colors
-        .push(("brand".into(), ff2_core::Color::parse("#f0a030").unwrap()));
-    settings.editors = editors(&[("svg", &["inkscape"])]);
-    settings.constants.push((
-        "margin".into(),
-        ff2_core::ConstValue::Number(ff2_core::Ratio::from_f64(24.0).unwrap()),
-    ));
-    project
-        .document
-        .apply(Op::SetProjectSettings { settings })
-        .unwrap();
+    apply(&mut project, |settings| {
+        settings.background = ColorRef::parse("#102030").unwrap();
+        settings.editors = editors(&[("svg", &["inkscape"])]);
+        settings.constants.push((
+            "margin".into(),
+            ConstValue::Number(Ratio::from_f64(24.0).unwrap()),
+        ));
+    });
     let after = sync(&mut project);
     assert!(
-        after.contains("[colors]") && after.contains("[editors]"),
+        after.contains("[constants]") && after.contains("[editors]"),
         "{after}"
     );
     assert_eq!(tail(&after), reference);
     // The added tables come before the reference.
     assert!(after.find("[editors]").unwrap() < after.find(REFERENCE_START).unwrap());
 
-    let mut settings = project.document.settings().clone();
-    settings.colors.clear();
-    settings.editors.clear();
-    settings.constants.clear();
-    project
-        .document
-        .apply(Op::SetProjectSettings { settings })
-        .unwrap();
+    apply(&mut project, |settings| {
+        settings.editors.clear();
+        settings.constants.clear();
+    });
     let removed = sync(&mut project);
     assert_eq!(tail(&removed), reference);
 }
@@ -517,73 +565,14 @@ fn reference_survives_rewrites() {
 #[test]
 fn existing_manifest_gets_no_reference() {
     let (dir, mut project) = project_with(PLAIN);
-    let mut settings = project.document.settings().clone();
-    settings.defaults.background = ff2_core::ColorRef::parse("#102030").unwrap();
-    project
-        .document
-        .apply(Op::SetProjectSettings { settings })
-        .unwrap();
-    project
-        .files
-        .sync(&project.document, &HashSet::new())
-        .unwrap();
-    let written = fs::read_to_string(dir.path().join("project.toml")).unwrap();
+    apply(&mut project, |settings| {
+        settings.background = ColorRef::parse("#102030").unwrap();
+    });
+    let written = rewrite(&dir, &mut project);
     assert!(!written.contains("Options you can set"), "{written}");
 }
 
 #[test]
 fn new_manifest_text_snapshot() {
     insta::assert_snapshot!("new_manifest_text_snapshot", new_text());
-}
-
-#[test]
-fn default_dashes_and_line_ends_load_and_bad_ones_are_refused() {
-    let text =
-        format!("{PLAIN}\n[defaults]\ndash = [8, 4.5]  # draft look\nline_cap = \"round\"\n");
-    let (_, data) = parse(&text).unwrap();
-    let stroke = data.settings.defaults.line_stroke();
-    let dash: Vec<f64> = stroke.dash.iter().map(|c| c.to_f64()).collect();
-    assert_eq!(dash, [8.0, 4.5]);
-    assert_eq!(stroke.line_cap, ff2_core::LineCap::Round);
-    for (line, key) in [
-        ("dash = [4, -1]", "defaults.dash"),
-        ("dash = [4, \"x\"]", "defaults.dash"),
-        ("dash = 4", "defaults.dash"),
-        ("line_cap = \"butt\"", "defaults.line_cap"),
-    ] {
-        let error = parse(&format!("{PLAIN}\n[defaults]\n{line}\n")).err();
-        let error = error.map(|e| e.to_string()).unwrap_or_default();
-        assert!(error.contains(key), "{line}: {error}");
-    }
-}
-
-#[test]
-fn rewriting_a_manifest_leaves_written_dash_settings_as_they_are() {
-    // Spelled the usual way or not, and even when they say nothing new.
-    for lines in [
-        "",
-        "dash = [8,4]   # mine\nline_cap = \"flat\"\n",
-        "dash = []\n",
-    ] {
-        let text = format!("{PLAIN}\n[defaults]\ncorner_radius = 0\n{lines}");
-        let (dir, mut project) = project_with(&text);
-        let mut settings = project.document.settings().clone();
-        settings.defaults.corner_radius = ff2_core::Coord::from_pixels(4);
-        project
-            .document
-            .apply(Op::SetProjectSettings { settings })
-            .unwrap();
-        project
-            .files
-            .sync(&project.document, &HashSet::new())
-            .unwrap();
-        let written = fs::read_to_string(dir.path().join("project.toml")).unwrap();
-        assert!(written.contains("corner_radius = 4"), "{written}");
-        assert!(written.contains(lines), "{written}");
-        assert_eq!(
-            written.matches("dash").count(),
-            lines.matches("dash").count(),
-            "{written}"
-        );
-    }
 }

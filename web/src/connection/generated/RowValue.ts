@@ -5,4 +5,4 @@ export type RowValue = { "type": "number", value: number, } | { "type": "text", 
 /**
  * The head styles to choose from, as the core defines them.
  */
-options: Array<string>, } | { "type": "dash", text: string, preset: string, presets: Array<DashPreset>, } | { "type": "off" } | { "type": "mixed" };
+options: Array<string>, } | { "type": "dash", text: string, preset: string, presets: Array<DashPreset>, } | { "type": "ref", text: string, constants: Array<string>, } | { "type": "off" } | { "type": "mixed" };

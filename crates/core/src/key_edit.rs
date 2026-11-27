@@ -4,8 +4,8 @@
 //! Every edit becomes `Op::SetTrack` ops, one per track it changes, so undo,
 //! echo and validation work as for any other track change.
 
-use crate::color::Color;
 use crate::ids::{ElementId, SegmentId};
+use crate::model::ConstValue;
 use crate::model::Scene;
 use crate::op::{Op, OpError};
 use crate::timeline::{put_key, round_to_frame, value_at};
@@ -259,7 +259,7 @@ fn keys_of(scene: &Scene, (id, property, variable): &TrackId) -> Option<Track> {
 /// `colors` are the project colors, for keys added in the middle of a color transition.
 pub fn apply(
     scene: &Scene,
-    colors: &[(String, Color)],
+    colors: &[(String, ConstValue)],
     picks: &[KeyPick],
     edit: &KeyEdit,
 ) -> Result<KeyEditResult, OpError> {
@@ -424,7 +424,7 @@ fn retime(
 #[allow(clippy::too_many_arguments)]
 fn add_here_variable(
     scene: &Scene,
-    colors: &[(String, Color)],
+    colors: &[(String, ConstValue)],
     id: &ElementId,
     name: &str,
     segment: &SegmentId,
@@ -519,7 +519,7 @@ fn add_here_variable(
 
 fn add_here(
     scene: &Scene,
-    colors: &[(String, Color)],
+    colors: &[(String, ConstValue)],
     id: &ElementId,
     property: Property,
     segment: &SegmentId,

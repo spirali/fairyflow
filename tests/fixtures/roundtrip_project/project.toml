@@ -1,10 +1,10 @@
 # Round-trip fixture (feature 024): scenes copied from the core format snapshots, so every
 # element kind, keyed tracks, bindings, variables, a component and pinned arrows with heads are
 # saved and compared byte for byte.
-schema_version = 8
+schema_version = 9
 resolution = [1920, 1080]
 scenes = ["everykind", "arrows", "bindings", "component", "layout", "styles"]
 
-[colors]
-accent = "#ee9933ff"
-muted = "#22232fff"
+[constants]
+accent = { color = "#ee9933ff" }
+muted = { color = "#22232fff" }

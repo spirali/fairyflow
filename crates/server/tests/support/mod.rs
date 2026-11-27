@@ -26,6 +26,7 @@ pub fn down(session: &mut Session, x: f64, y: f64, tool: Tool, extend: bool) {
         tool,
         extend,
         snap: false,
+        alt: false,
         image: None,
         tool_session: 0,
     });
@@ -117,10 +118,40 @@ pub fn stroked(
         ff2_core::Coord::from_pixels(width),
     );
     change(&mut stroke);
-    let kind = element.unwrap().kind().with_stroke(Some(stroke)).unwrap();
+    let element = element.unwrap();
+    let mut own = element.own().clone();
+    own.stroke_color = Some(stroke.color);
+    own.stroke_width = Some(ff2_core::NumberRef::Literal(stroke.width));
+    own.dash = Some(ff2_core::DashRef::Literal(stroke.dash));
+    own.dash_offset = Some(ff2_core::NumberRef::Literal(stroke.dash_offset));
+    own.line_cap = Some(stroke.line_cap);
+    let style = element.style().map(str::to_string);
     session
-        .commit_for_tests(vec![ff2_core::Op::SetElementKind { scene, id, kind }])
+        .commit_for_tests(vec![ff2_core::Op::SetElementStyle {
+            scene,
+            id,
+            style,
+            own,
+        }])
         .unwrap();
+}
+
+/// Sets the font of an element on itself.
+#[allow(dead_code)]
+pub fn font_op(session: &Session, id: &str, font: &str) -> ff2_core::Op {
+    let scene = session.current_scene().clone();
+    let id = ff2_core::ElementId::parse(id).unwrap();
+    let element = session.document().scene(&scene).unwrap().element(&id);
+    let element = element.unwrap();
+    let mut own = element.own().clone();
+    own.font = Some(font.to_string());
+    let style = element.style().map(str::to_string);
+    ff2_core::Op::SetElementStyle {
+        scene,
+        id,
+        style,
+        own,
+    }
 }
 
 #[allow(dead_code)]

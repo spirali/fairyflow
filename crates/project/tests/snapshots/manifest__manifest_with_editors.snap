@@ -3,7 +3,7 @@ source: crates/project/tests/manifest.rs
 expression: written
 ---
 # Talk for the conference
-schema_version = 8
+schema_version = 9
 resolution = [1920, 1080] # full HD
 scenes = ["intro"]
 

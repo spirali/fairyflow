@@ -64,7 +64,8 @@ export function FrameView() {
     gestures.onPointerMove(event);
     const { tool, resolution } = useEditor.getState();
     const handles = useEditor.getState().geometry?.overlay?.resize?.handles;
-    if (tool !== "select" || !handles || event.buttons !== 0) {
+    // With Alt, a press moves the selection even on a handle.
+    if (tool !== "select" || !handles || event.buttons !== 0 || event.altKey) {
       setResizing(undefined);
       return;
     }

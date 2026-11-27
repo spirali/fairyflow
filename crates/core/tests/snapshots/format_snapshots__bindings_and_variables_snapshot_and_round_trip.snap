@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "abc",
   "vars": {
     "margin": {
@@ -21,6 +21,7 @@ expression: text
       "w": 300,
       "h": 160,
       "fill": "#968ae0ff",
+      "stroke_width": 0,
       "corner_radius": 0,
       "origin": [
         0.5,
@@ -61,6 +62,7 @@ expression: text
       "w": 10,
       "h": 10,
       "fill": "#010203ff",
+      "stroke_width": 0,
       "corner_radius": 0
     },
     {
@@ -142,18 +144,21 @@ expression: text
           }
         ]
       },
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
-      "end_head": {
-        "style": "triangle",
-        "size": 20
-      },
       "end": [
         640,
         220
       ],
+      "arrow": true,
+      "fill": "none",
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "dash": [],
+      "dash_offset": 0,
+      "line_cap": "flat",
+      "start_head": "none",
+      "start_head_size": 20,
+      "end_head": "triangle",
+      "end_head_size": 20,
       "exprs": {
         "end": {
           "=": "box.edge_toward(title.center, 8)",

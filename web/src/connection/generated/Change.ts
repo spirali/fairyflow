@@ -8,4 +8,4 @@ export type Change = { "type": "param", action: string, name: string, value: str
 /**
  * What to align inside, as a console expression; `None` for the parent.
  */
-to: string | null, } | { "type": "move_child", child: string, index: number, } | { "type": "strip", action: string, gap: number | null, keep: boolean | null, } | { "type": "fade", side: string, seconds: number | null, };
+to: string | null, } | { "type": "move_child", child: string, index: number, } | { "type": "inherit", member: string | null, } | { "type": "new_style", name: string, } | { "type": "update_style" } | { "type": "rename_style", name: string, } | { "type": "delete_style" } | { "type": "strip", action: string, gap: number | null, keep: boolean | null, } | { "type": "fade", side: string, seconds: number | null, };

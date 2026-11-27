@@ -30,7 +30,7 @@ def audit_gen(c, n: float = 1):
 FINGERPRINT = (
     "print(repr([(s, d.element_json(s, e)) for d in [scene._ctx.doc] for s in d.scene_ids() "
     "for e in d.all_element_ids(s)] + [d.segments(s) for d in [scene._ctx.doc] "
-    "for s in d.scene_ids()]))"
+    "for s in d.scene_ids()] + [scene._ctx.doc.project_json()]))"
 )
 
 NUMBER = ['"abc"', "None", "True", "[1]"]
@@ -104,7 +104,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("Arrow((0, 0), {bad})", "end", POINT_ONLY),
         ("Arrow((0, 0), (1, 1), start_head={bad})", "start_head", ['"arrowish"', "42"]),
         ("Arrow((0, 0), (1, 1), end_head={bad})", "end_head", ['"arrowish"', "42"]),
-        ("Arrow((0, 0), (1, 1), head_size={bad})", "head_size", POSITIVE),
+        ("Arrow((0, 0), (1, 1), head_size={bad})", "head_size", [v for v in POSITIVE if v != "None"]),
         ("Arrow((0, 0), (1, 1), stroke={bad})", "stroke", COLOR),
         ("Arrow((0, 0), (1, 1), stroke_width={bad})", "stroke_width", ['"abc"', "True", "-5", "0"]),
         ("Arrow((0, 0), (1, 1), curve={bad})", "curve", ['"abc"', "True", "[1]"]),
@@ -292,6 +292,45 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     # A rectangle takes `None` for no fill (feature 012, FR-022); words is text, which has no fill.
     "Element.fill=": [("box.fill = {bad}", None, COLOR), ("words.fill = {bad}", None, ["None"])],
     "Element.stroke=": [("box.stroke = {bad}", None, STROKE)],
+    "Element.stroke_color=": [("box.stroke_color = {bad}", None, COLOR)],
+    "Element.stroke_width=": [("box.stroke_width = {bad}", None, ['"abc"', "True", "[1]", "-1"])],
+    # Feature 028: styles.
+    "Element.style=": [("box.style = {bad}", None, ["42", '"nosuch"', "True"])],
+    "Element.inherit()": [("box.inherit({bad})", "members", ["42", '"nosuch"'])],
+    "Collection.inherit()": [("scene.pick('box').inherit({bad})", "members", ["42"])],
+    "Styles.__getitem__()": [("project.styles[{bad}]", None, ["42", '"nosuch"'])],
+    "Styles.new()": [("project.styles.new({bad})", "name", ["42", '"shape"', '"1x"'])],
+    "Styles.from_element()": [
+        ("project.styles.from_element({bad}, 'fresh')", "element", ["42", '"box"']),
+        ("project.styles.from_element(box, {bad})", "name", ["42"]),
+    ],
+    "Style.base=": [("project.styles.shape.base = {bad}", None, ["42", '"nosuch"'])],
+    "Style.rename()": [("project.styles.shape.rename({bad})", "name", ["42"])],
+    "Style.update_from()": [
+        ("project.styles.shape.update_from({bad})", "element", ["42", '"box"'])
+    ],
+    **{
+        f"Style.{name}=": [(f"project.styles.shape.{name} = {{bad}}", None, bad)]
+        for name, bad in {
+            "fill": ["42", '"nosuch"'],
+            "stroke_color": ["42", '"nosuch"', "None"],
+            "stroke_width": ["-1", "True", "None", '"nosuch"'],
+            "dash": ["[-1]", "True", '"nosuch"'],
+            "dash_offset": ["True", '"nosuch"'],
+            "line_cap": ['"x"', "1"],
+            "corner_radius": ["-1", "True"],
+            "start_head": ['"x"', "1"],
+            "start_head_size": ["0", "True"],
+            "end_head": ['"x"', "1"],
+            "end_head_size": ["0", "True"],
+            "font": ["42", '""', "None"],
+            "size": ["0", '"nosuch"'],
+            "weight": ["0", "1.5", '"x"'],
+            "italic": ["1", '"x"'],
+            "color": ["42", '"nosuch"'],
+            "theme": ['"x"', "1"],
+        }.items()
+    },
     # Feature 027: `bare` has no stroke to dash; `None` is a solid pattern, so it is accepted.
     "Element.dash=": [
         ("line1.dash = {bad}", None, ['"abc"', "42", "True", "[4, -1]", '["a"]']),
@@ -515,7 +554,9 @@ NO_ARGUMENTS = {
     "Element.scene", "Element.select()", "Element.ungroup()",
     "Collection.__iter__()", "Collection.__len__()", "Collection.always()",
     "Collection.delete()", "Collection.select()",
-    "Element.ref", "Element.full_name", "Slide.ref", "Element.vars", "Slide.vars", "Project.constants", "Part.baseline", "Part.h", "Part.w", "Part.x", "Part.y",
+    "Element.ref", "Element.full_name", "Slide.ref", "Element.vars", "Slide.vars", "Project.constants",
+    "Element.overrides", "Project.styles", "Styles.__iter__()", "Styles.__len__()", "Style.name",
+    "Style.chain", "Style.delete()", "Part.baseline", "Part.h", "Part.w", "Part.x", "Part.y",
     *(
         f"{cls}.{name}"
         for cls in ("Part", "Slide")

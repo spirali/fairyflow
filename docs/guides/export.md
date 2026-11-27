@@ -31,7 +31,8 @@ the path it wrote, and adds `.ff2pkg` to a path without it.
 
 Everything the talk needs to look the same elsewhere:
 
-- every scene, with the slide size, the background, the project colors and constants;
+- every scene, with the slide size, the background and the constants. Every element is stored with
+  the appearance its [style](styles.md) gives it, so the player needs no styles;
 - every image, including the files an SVG image links to. A Krita drawing is stored as its merged
   image, and an SVG is stored unchanged, so it stays sharp at any size;
 - every font face the talk uses, including the faces that fill in characters the chosen font

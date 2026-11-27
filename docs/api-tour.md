@@ -10,7 +10,7 @@ name and argument, see the [API reference](reference/index.md).
 ## Creating elements
 
 Constructors create an element in the current scene and return it. Positions and sizes are slide
-pixels; unset colors come from the project defaults.
+pixels; what you leave out comes from the element's [style](guides/styles.md).
 
 ```ff2
 Rect(x=160, y=160, w=360, h=220, corner_radius=20)

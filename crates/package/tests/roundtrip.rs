@@ -1,4 +1,4 @@
-//! Package format 1: round trip, determinism, layout, the manifest and the reader's refusals
+//! Package format 2: round trip, determinism, layout, the manifest and the reader's refusals
 //! (contracts/package-format.md; FR-009, FR-010, FR-021, FR-034).
 
 use ff2_core::bake::{BakedScene, bake_scene};
@@ -6,8 +6,8 @@ use ff2_core::eval::NullMeasurer;
 use ff2_core::expr::{EvalValue, Problem};
 use ff2_core::format::{SCHEMA_VERSION, write_scene};
 use ff2_core::{
-    CallSite, Calls, Color, ColorRef, ConstValue, Coord, Defaults, Element, ElementId, ElementKind,
-    Expr, Moment, Place, Placement, PropKey, Ratio, Reader, Rect, Scene, SceneId, Settings, Value,
+    CallSite, Calls, Color, ColorRef, ConstValue, Coord, Element, ElementId, ElementKind, Expr,
+    Moment, Place, Placement, PropKey, Ratio, Reader, Rect, Scene, SceneId, Settings, Value,
 };
 use ff2_package::{
     Constant, FallbackEntry, FontEntry, ImageEntry, ImageFormat, PackageError, PackageManifest,
@@ -78,12 +78,14 @@ fn calling() -> Scene {
 fn settings() -> Settings {
     let background = ColorRef::Named("accent".to_string());
     Settings {
-        defaults: Defaults {
-            background,
-            ..Defaults::default()
-        },
-        colors: vec![("accent".to_string(), Color::from_rgba8(233, 196, 106, 255))],
+        background,
+        // A package carries none.
+        styles: Vec::new(),
         constants: vec![
+            (
+                "accent".to_string(),
+                ConstValue::Color(Color::from_rgba8(233, 196, 106, 255)),
+            ),
             (
                 "spacing".to_string(),
                 ConstValue::Number(Ratio::from_f64(24.0).unwrap()),
@@ -144,7 +146,7 @@ fn input() -> Input {
     let jpeg_name = content_name("images", &jpeg, "jpeg");
     let font_name = content_name("fonts", &font, "ttf");
     let manifest = PackageManifest {
-        format_version: 1,
+        format_version: ff2_package::FORMAT_VERSION,
         schema_version: SCHEMA_VERSION,
         generator: "ff2 0.1.0".to_string(),
         resolution: (1920, 1080),
@@ -224,7 +226,7 @@ fn a_package_reads_back_as_written() {
 #[test]
 fn only_what_evaluation_reads_is_carried() {
     let mut changed = settings();
-    changed.defaults.corner_radius = Coord::from_pixels(9);
+    changed.styles = Settings::default().styles;
     changed.fonts.paths = vec!["fonts".to_string()];
     changed
         .editors
@@ -348,11 +350,11 @@ fn refusal(bytes: &[u8]) -> String {
 
 #[test]
 fn another_format_version_is_refused() {
-    for version in [2, 0] {
+    for version in [1, 0] {
         assert_eq!(
             refusal(&manifest_with("format_version", version.into())),
             format!(
-                "this package is format {version}; this player plays format 1 only; \
+                "this package is format {version}; this player plays format 2 only; \
                  export it again from its project"
             )
         );

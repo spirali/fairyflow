@@ -19,6 +19,7 @@ fn press(session: &mut ff2_server::session::Session, at: (f64, f64), tool: Tool,
         tool,
         extend: false,
         snap,
+        alt: false,
         image: None,
         tool_session: 0,
     });

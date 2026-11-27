@@ -1,17 +1,23 @@
 //! Shapes of the console document.
 
+use super::styles::{self, split_changes};
 use super::*;
 
 #[pymethods]
 impl ConsoleDocument {
-    /// Merges `changes` into an element's fields. A null removes a field.
+    /// Merges `changes` into an element's fields. A null removes a field. Appearance
+    /// properties are set on the element itself, where a null `fill` is no fill.
     pub(super) fn set_fields(&mut self, scene: &str, id: &str, changes: &str) -> PyResult<()> {
+        let (changes, appearance) = split_changes(parse_object(changes)?);
+        if changes.is_empty() {
+            return self.set_own(scene, id, appearance);
+        }
         let element = self.find(scene, id)?;
         let mut fields = match serde_json::to_value(element.kind()).map_err(value_error)? {
             Value::Object(object) => object,
             _ => unreachable!("a kind is always an object"),
         };
-        for (key, value) in parse_object(changes)? {
+        for (key, value) in changes {
             if value.is_null() {
                 fields.remove(&key);
             } else {
@@ -24,7 +30,12 @@ impl ConsoleDocument {
             scene: scene_id(scene)?,
             id: element_id(id)?,
             kind,
-        })
+        })?;
+        if appearance.is_empty() {
+            Ok(())
+        } else {
+            self.set_own(scene, id, appearance)
+        }
     }
 
     /// Merges `changes` into an element's scale, rotation, opacity and pivot.
@@ -73,9 +84,9 @@ impl ConsoleDocument {
         check_new_name(name.as_deref())?;
         let scene = scene_id(scene)?;
         let mut object = parse_object(fields)?;
-        // A new text or code element copies every style member it is not given from the
-        // project defaults, once (feature 015, R-03).
-        fill_style(&mut object, &self.working.document().settings().defaults);
+        if let Some(style) = object.get("style").and_then(Value::as_str) {
+            self.check_style(style)?;
+        }
         let kind: ElementKind =
             serde_json::from_value(Value::Object(object.clone())).map_err(value_error)?;
         let id = self
@@ -85,6 +96,7 @@ impl ConsoleDocument {
         object.insert("id".to_string(), Value::String(id.to_string()));
         let element: Element =
             serde_json::from_value(Value::Object(object)).map_err(value_error)?;
+        let element = element.with_plain_link();
         let parent = parent.as_deref().map(element_id).transpose()?;
         self.insert_at(&scene, parent, index, element)?;
         if let Some(name) = name {
@@ -144,8 +156,7 @@ impl ConsoleDocument {
         let context = SetContext {
             playhead: self.playhead,
             record: self.record,
-            defaults: &self.working.document().settings().defaults,
-            colors: &self.working.document().settings().colors,
+            settings: self.working.document().settings(),
             resolved: Some(&resolved),
             preview: false,
         };
@@ -161,7 +172,8 @@ impl ConsoleDocument {
                 let element = after
                     .element(id)
                     .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
-                serde_json::to_string(&element.without_children()).map_err(value_error)
+                let view = styles::element_view(element)?;
+                serde_json::to_string(&view).map_err(value_error)
             })
             .collect()
     }

@@ -142,9 +142,9 @@ impl Animated {
         settings: &Settings,
     ) -> Animated {
         let value = |property: Property| {
-            element
-                .track(property)
-                .and_then(|track| sample(track, order, moment.segment, moment.t, &settings.colors))
+            element.track(property).and_then(|track| {
+                sample(track, order, moment.segment, moment.t, &settings.constants)
+            })
         };
         let number = |property, fallback: f64| {
             value(property)
@@ -316,9 +316,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             .map(|n| Animated::at(n.element, &order, moment, settings))
             .collect();
         let sampled = |element: &Element, property| {
-            element
-                .track(property)
-                .and_then(|track| sample(track, &order, moment.segment, moment.t, &settings.colors))
+            element.track(property).and_then(|track| {
+                sample(track, &order, moment.segment, moment.t, &settings.constants)
+            })
         };
         let shapes = nodes
             .iter()
@@ -1242,6 +1242,17 @@ pub fn evaluate_with<M: Measurer>(
     for root in roots {
         let outermost = *resolver.nodes[root].element.id();
         resolver.emit(root, None, &outermost, 1.0, &mut out);
+    }
+    for node in &resolver.nodes {
+        if let Some(name) = node.element.style()
+            && settings.style(name).is_none()
+            && !crate::style::is_builtin(name)
+        {
+            resolver.diagnostics.push(Diagnostic::UnknownStyle {
+                element: *node.element.id(),
+                name: name.to_string(),
+            });
+        }
     }
     let owners: Vec<Option<usize>> = std::iter::once(None)
         .chain(

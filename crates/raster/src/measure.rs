@@ -54,10 +54,10 @@ impl OwnedSource {
     }
 }
 
-/// A text or code element with its own style, and the project colors its names resolve to.
+/// A text or code element with its own style, and the constants its color names resolve to.
 struct PreparedEntry {
     source: OwnedSource,
-    colors: Vec<(String, ff2_core::Color)>,
+    colors: Vec<(String, ff2_core::ConstValue)>,
     prepared: Arc<PreparedText>,
 }
 
@@ -73,7 +73,7 @@ pub(crate) struct PreparedCache {
     old: Buckets,
 }
 
-fn key_hash(source: Source<'_>, colors: &[(String, ff2_core::Color)]) -> u64 {
+fn key_hash(source: Source<'_>, colors: &[(String, ff2_core::ConstValue)]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut hasher);
@@ -85,7 +85,7 @@ fn take_entry(
     buckets: &mut Buckets,
     hash: u64,
     source: Source<'_>,
-    colors: &[(String, ff2_core::Color)],
+    colors: &[(String, ff2_core::ConstValue)],
 ) -> Option<PreparedEntry> {
     let bucket = buckets.get_mut(&hash)?;
     let index = bucket
@@ -99,7 +99,7 @@ impl PreparedCache {
         &mut self,
         hash: u64,
         source: Source<'_>,
-        colors: &[(String, ff2_core::Color)],
+        colors: &[(String, ff2_core::ConstValue)],
     ) -> Option<Arc<PreparedText>> {
         if let Some(bucket) = self.current.get(&hash)
             && let Some(entry) = bucket
@@ -274,12 +274,12 @@ impl RenderContext {
         settings: &Settings,
         build: impl FnOnce() -> PreparedText,
     ) -> Arc<PreparedText> {
-        let hash = key_hash(source, &settings.colors);
+        let hash = key_hash(source, &settings.constants);
         if let Some(found) = self
             .prepared
             .lock()
             .unwrap()
-            .get(hash, source, &settings.colors)
+            .get(hash, source, &settings.constants)
         {
             return found;
         }
@@ -293,7 +293,7 @@ impl RenderContext {
             hash,
             PreparedEntry {
                 source: owned,
-                colors: settings.colors.clone(),
+                colors: settings.constants.clone(),
                 prepared: built.clone(),
             },
         );

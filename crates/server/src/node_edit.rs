@@ -4,10 +4,11 @@
 use crate::path_ends::point_expression;
 use crate::protocol::{ElementBounds, OverlayNode};
 use crate::session::Session;
+use ff2_core::Settings;
 use ff2_core::timeline::{EditContext, edit_properties, value_at};
 use ff2_core::{
     Coord, Element, ElementId, ElementKind, Node, Op, OpError, Path, Placement, Property,
-    ResolvedKind, ResolvedScene, Scene, Shape, Stroke, Value,
+    ResolvedKind, ResolvedScene, Scene, Shape, Value,
 };
 use kurbo::{Affine, Point, Vec2};
 use std::sync::Arc;
@@ -243,29 +244,30 @@ pub fn pen_shape(nodes: &[PenNode], closed: bool) -> Option<Shape> {
     Some(Shape::new(shape_nodes, closed))
 }
 
-/// A path element drawn by the pen: its origin is the first node.
+/// A path element drawn by the pen, with the style `style` (`None` for the built-in style of
+/// the path): its origin is the first node.
 pub fn pen_element(
+    settings: &Settings,
+    style: Option<&str>,
     id: ElementId,
     nodes: &[PenNode],
     closed: bool,
-    fill: Option<ff2_core::ColorRef>,
-    stroke: Stroke,
 ) -> Option<Element> {
     let first = nodes.first()?.point;
     let slide = pen_shape(nodes, closed)?;
     let local = slide.mapped(Affine::translate((-first.0, -first.1)))?;
-    Some(Element::new(
-        id,
-        Placement::at(
-            Coord::from_f64(first.0).ok()?,
-            Coord::from_f64(first.1).ok()?,
-        ),
-        ElementKind::Path(Path::new(local, fill.filter(|_| closed), Some(stroke))),
+    let placement = Placement::at(
+        Coord::from_f64(first.0).ok()?,
+        Coord::from_f64(first.1).ok()?,
+    );
+    let kind = ElementKind::Path(Path::new(local, None::<ff2_core::ColorRef>, None));
+    Some(ff2_core::edit::new_element(
+        settings, id, placement, kind, style,
     ))
 }
 
 /// The console command creating a pen path.
-pub fn pen_echo(nodes: &[PenNode], closed: bool) -> String {
+pub fn pen_echo(nodes: &[PenNode], closed: bool, style: Option<&str>) -> String {
     let Some(first) = nodes.first().map(|n| n.point) else {
         return String::new();
     };
@@ -283,8 +285,11 @@ pub fn pen_echo(nodes: &[PenNode], closed: bool) -> String {
         })
         .collect();
     let closed = if closed { ", closed=True" } else { "" };
+    let style = style.map_or_else(String::new, |name| {
+        format!(", style={}", crate::python::literal(name))
+    });
     format!(
-        "Path([{}]{closed}, x={}, y={})",
+        "Path([{}]{closed}, x={}, y={}{style})",
         items.join(", "),
         c(first.0),
         c(first.1)
@@ -318,8 +323,7 @@ impl Session {
             let context = EditContext {
                 playhead: (self.timeline.index(), self.timeline.ms()),
                 record: self.timeline.record,
-                defaults: &self.document.settings().defaults,
-                colors: &self.document.settings().colors,
+                settings: self.document.settings(),
                 preview: true,
                 resolved: None,
             };
@@ -521,18 +525,18 @@ impl Session {
         }
         let preview = if nodes.len() >= 2 {
             let id = self.peek_element_id("path");
-            self.pen_stroke()
-                .and_then(|stroke| pen_element(id, &nodes, false, None, stroke))
-                .and_then(|element| {
-                    let scene = self.document.scene(&self.current_scene)?;
-                    let op = Op::InsertElement {
-                        scene: self.current_scene.clone(),
-                        parent: None,
-                        index: scene.elements().len(),
-                        element,
-                    };
-                    self.document.preview_scene(&self.current_scene, &[op]).ok()
-                })
+            let settings = self.document.settings();
+            let style = self.tool_style(crate::protocol::Tool::Pen);
+            pen_element(settings, style, id, &nodes, false).and_then(|element| {
+                let scene = self.document.scene(&self.current_scene)?;
+                let op = Op::InsertElement {
+                    scene: self.current_scene.clone(),
+                    parent: None,
+                    index: scene.elements().len(),
+                    element,
+                };
+                self.document.preview_scene(&self.current_scene, &[op]).ok()
+            })
         } else {
             None
         };
@@ -541,10 +545,6 @@ impl Session {
             pen.preview = preview;
         }
         self.request_frame();
-    }
-
-    pub(crate) fn pen_stroke(&self) -> Option<Stroke> {
-        Some(self.document.settings().defaults.line_stroke())
     }
 
     /// Ends the pen's path: creates it with two or more nodes, else drops it.
@@ -557,12 +557,11 @@ impl Session {
             return;
         }
         let id = self.peek_element_id("path");
-        let defaults = &self.document.settings().defaults;
-        let fill = Some(defaults.fill.clone());
-        let Some(element) = self
-            .pen_stroke()
-            .and_then(|stroke| pen_element(id, &pen.nodes, close, fill, stroke))
-        else {
+        let settings = self.document.settings();
+        let style = self
+            .tool_style(crate::protocol::Tool::Pen)
+            .map(str::to_string);
+        let Some(element) = pen_element(settings, style.as_deref(), id, &pen.nodes, close) else {
             return;
         };
         let scene = self
@@ -577,7 +576,7 @@ impl Session {
         };
         match self.commit(vec![op]) {
             Ok(()) => {
-                self.echo(pen_echo(&pen.nodes, close));
+                self.echo(pen_echo(&pen.nodes, close, style.as_deref()));
                 self.remember_element_id(&id);
                 self.tool_finished(&id, crate::protocol::Tool::Pen);
                 self.selection = vec![id];

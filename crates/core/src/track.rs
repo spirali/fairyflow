@@ -1,9 +1,9 @@
 //! Keyframes: how a property changes over a scene's segments.
 
-use crate::color::{Color, ColorRef};
+use crate::color::ColorRef;
 use crate::coord::{Coord, Ratio};
 use crate::ids::SegmentId;
-use crate::model::ElementKind;
+use crate::model::{ConstValue, ElementKind};
 use crate::op::OpError;
 use crate::shape::Shape;
 use serde::{Deserialize, Serialize};
@@ -392,7 +392,7 @@ fn mix_coord(a: &Coord, b: &Coord, u: f64) -> Coord {
     Coord::from_f64(value).unwrap_or(*a)
 }
 
-fn blend(a: &Value, b: &Value, u: f64, colors: &[(String, Color)]) -> Value {
+fn blend(a: &Value, b: &Value, u: f64, colors: &[(String, ConstValue)]) -> Value {
     match (a, b) {
         (Value::Shape(a), Value::Shape(b)) => Value::Shape(Arc::new(a.blend(b, u))),
         (Value::Number(a), Value::Number(b)) => {
@@ -429,7 +429,7 @@ pub(crate) fn sample(
     order: &SegmentOrder<'_>,
     segment: usize,
     t: f64,
-    colors: &[(String, Color)],
+    colors: &[(String, ConstValue)],
 ) -> Option<Value> {
     let index_of = |key: &Key| order.get(&key.seg).copied().unwrap_or(0);
     let before = |key: &Key| {

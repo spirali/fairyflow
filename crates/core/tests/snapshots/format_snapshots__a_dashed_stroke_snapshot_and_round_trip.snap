@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "abc",
   "elements": [
     {
@@ -13,18 +13,17 @@ expression: text
       "y": 0,
       "w": 100,
       "h": 50,
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2,
-        "dash": [
-          12,
-          6,
-          2,
-          6
-        ],
-        "dash_offset": 3,
-        "line_cap": "round"
-      },
+      "fill": "none",
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "dash": [
+        12,
+        6,
+        2,
+        6
+      ],
+      "dash_offset": 3,
+      "line_cap": "round",
       "corner_radius": 0,
       "tracks": {
         "dash": [
@@ -57,10 +56,12 @@ expression: text
       "y": 0,
       "w": 100,
       "h": 50,
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
+      "fill": "none",
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "dash": [],
+      "dash_offset": 0,
+      "line_cap": "flat",
       "corner_radius": 0
     }
   ]

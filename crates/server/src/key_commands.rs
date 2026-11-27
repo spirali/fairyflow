@@ -67,7 +67,7 @@ impl Session {
     ) -> Option<Vec<KeyPick>> {
         self.commit_editor();
         let scene = self.current().clone();
-        let result = match apply(&scene, &self.document.settings().colors, picks, edit) {
+        let result = match apply(&scene, &self.document.settings().constants, picks, edit) {
             Ok(result) => result,
             Err(error) => {
                 self.refuse(request, error);
@@ -121,7 +121,7 @@ impl Session {
             name: name.to_string(),
             segment,
             at: ff2_core::timeline::round_to_frame(ms),
-            ease: self.document.settings().defaults.transition_ease,
+            ease: self.document.settings().transition_ease,
             hold,
         };
         self.run_key_edit(request, &[], &edit, None);
@@ -144,7 +144,7 @@ impl Session {
             property,
             segment,
             at,
-            ease: self.document.settings().defaults.transition_ease,
+            ease: self.document.settings().transition_ease,
         };
         if let Some(picks) = self.run_key_edit("key_add_here", &[], &edit, None)
             && let Some(pick) = picks.first()
@@ -175,7 +175,7 @@ impl Session {
             property,
             segment,
             at: ff2_core::timeline::round_to_frame(ms),
-            ease: self.document.settings().defaults.transition_ease,
+            ease: self.document.settings().transition_ease,
         };
         self.run_key_edit("key_hold_here", &[], &edit, None);
     }
@@ -191,7 +191,13 @@ impl Session {
         let index = self.timeline.index();
         let at = self.timeline.ms();
         let result = if insert {
-            ff2_core::timeline::insert_time(&scene, &self.document.settings().colors, index, at, ms)
+            ff2_core::timeline::insert_time(
+                &scene,
+                &self.document.settings().constants,
+                index,
+                at,
+                ms,
+            )
         } else {
             ff2_core::timeline::remove_time(&scene, index, at, ms)
         };

@@ -47,7 +47,8 @@ impl Session {
         end: Option<(f64, f64)>,
         constrain: bool,
     ) -> Option<ff2_core::edit::Edit> {
-        let defaults = &self.document.settings().defaults;
+        let settings = self.document.settings();
+        let style = self.tool_style(shape.tool());
         let positive = |value: f64| value.max(0.01);
         // The box of a drag, with Shift a square toward the drag (side = the longer one).
         let drag_box = |(ex, ey): (f64, f64)| {
@@ -83,9 +84,9 @@ impl Session {
                 };
                 let (at, size) = ((c(left)?, c(top)?), (c(w)?, c(h)?));
                 if *shape == DrawShape::Rect {
-                    defaults.new_rect(id_for, at, size)
+                    ff2_core::edit::new_rect(settings, style, id_for, at, size)
                 } else {
-                    defaults.new_ellipse(id_for, at, size)
+                    ff2_core::edit::new_ellipse(settings, style, id_for, at, size)
                 }
             }
             DrawShape::Line => {
@@ -100,7 +101,8 @@ impl Session {
                     let angle = (dy.atan2(dx) / step).round() * step;
                     (dx, dy) = (length * angle.cos(), length * angle.sin());
                 }
-                defaults.new_line(id_for, (c(start.0)?, c(start.1)?), (c(dx)?, c(dy)?))
+                let (from, by) = ((c(start.0)?, c(start.1)?), (c(dx)?, c(dy)?));
+                ff2_core::edit::new_line(settings, style, id_for, from, by)
             }
             DrawShape::Image { path, size } => {
                 let (left, top, w, h) = match end {
@@ -121,7 +123,12 @@ impl Session {
                         None => Some(None),
                     }
                 };
-                defaults.new_image(id_for, path, (c(left)?, c(top)?), (length(w)?, length(h)?))
+                ff2_core::edit::new_image(
+                    id_for,
+                    path,
+                    (c(left)?, c(top)?),
+                    (length(w)?, length(h)?),
+                )
             }
         };
         // Inside the selected row or column the run places it; a line keeps its own place.

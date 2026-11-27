@@ -42,7 +42,7 @@ fn text(n: u64, placement: Placement) -> Element {
     Element::new(
         ElementId::new("text", n),
         placement,
-        ElementKind::Text(Text::new("hello", TextStyle::builtin_text())),
+        ElementKind::Text(Text::new("hello", TextStyle::default())),
     )
 }
 

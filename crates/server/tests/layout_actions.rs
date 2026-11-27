@@ -152,7 +152,7 @@ fn add_item_for_text_opens_a_pending_editor_in_the_column_and_commits_with_the_t
                 ff2_core::Placement::Auto { align: None },
                 ff2_core::ElementKind::Text(ff2_core::Text::new(
                     "First",
-                    ff2_core::model::Defaults::dark().text_style(),
+                    ff2_core::TextStyle::default(),
                 )),
             ),
         },

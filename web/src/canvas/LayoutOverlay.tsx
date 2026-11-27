@@ -27,7 +27,7 @@ export function LayoutShapes({ layout, px }: { layout: OverlayLayout; px: number
       gap: layout.gap,
       pointer: event.pointerId,
     };
-    send({ type: "panel_gesture_begin", targets: [layout.id], member: "gap" });
+    send({ type: "panel_gesture_begin", targets: [layout.id], target: { type: "selection" }, member: "gap" });
   };
   const onMove = (event: PointerEvent<SVGRectElement>) => {
     const current = drag.current;

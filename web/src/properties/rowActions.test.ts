@@ -89,8 +89,8 @@ describe("rowActions", () => {
       source: "mixed",
       sources: ["mixed"],
       parts: [
-        { member: "stroke_color", label: "Colour", source: "static", keyable: true, bindable: false },
-        { member: "stroke_width", label: "Width", source: "on_key", keyable: true, bindable: false },
+        { member: "stroke_color", label: "Colour", source: "static", keyable: true, bindable: false, styled: false, inherited_from: null },
+        { member: "stroke_width", label: "Width", source: "on_key", keyable: true, bindable: false, styled: false, inherited_from: null },
       ],
     });
     const items = rowActions(stroke, ctx) as MenuPart[];
@@ -126,5 +126,44 @@ describe("make automatic", () => {
     expect(ids(rowActions(size({ automatic: true }), ctx))).toContain("make-automatic");
     expect(ids(rowActions(size({ automatic: true, state: "automatic" }), ctx))).not.toContain("make-automatic");
     expect(ids(rowActions(size(), ctx))).not.toContain("make-automatic");
+  });
+});
+
+describe("returning to the style (feature 028)", () => {
+  const fill = (over: Partial<PropertyRow> = {}) =>
+    row({
+      member: "fill",
+      value: { type: "color", value: "red" },
+      keyable: false,
+      bindable: false,
+      styled: true,
+      ...over,
+    });
+
+  it("resets a value set on the element, and offers nothing for an inherited one", () => {
+    const [reset] = rowActions(fill(), ctx) as MenuAction[];
+    expect([reset.label, reset.change]).toEqual(["Reset to style", { type: "inherit", member: "fill" }]);
+    expect(rowActions(fill({ source: "inherited", sources: ["inherited"] }), ctx)).toEqual([]);
+    expect(rowActions(fill(), { ...ctx, editable: false })).toEqual([]);
+  });
+
+  it("clears a value set in a style", () => {
+    expect((rowActions(fill(), { ...ctx, style: true })[0] as MenuAction).label).toBe("Clear");
+  });
+
+  it("returns from an off value, and from each part of a combined row on its own", () => {
+    expect(ids(rowActions(fill({ value: { type: "off" } }), ctx))).toEqual(["reset"]);
+    const part = (member: string, source: RowSource) => ({
+      member,
+      label: member,
+      source,
+      keyable: false,
+      bindable: false,
+      styled: true,
+      inherited_from: null,
+    });
+    const parts = [part("stroke_color", "inherited"), part("stroke_width", "static")];
+    const items = rowActions(fill({ member: "stroke", parts }), ctx) as MenuPart[];
+    expect(items.map((item) => [item.member, ids(item.items)])).toEqual([["stroke_width", ["reset"]]]);
   });
 });

@@ -380,11 +380,11 @@ test("prologue.py asks first, then helpers work", async ({ page }) => {
   mkdirSync(join(project, "scenes"), { recursive: true });
   writeFileSync(
     join(project, "project.toml"),
-    'schema_version = 8\nresolution = [1920, 1080]\nscenes = ["a"]\n',
+    'schema_version = 9\nresolution = [1920, 1080]\nscenes = ["a"]\n',
   );
   writeFileSync(
     join(project, "scenes/a.json"),
-    '{\n  "schema_version": 8,\n  "id": "aaaa",\n  "elements": []\n}\n',
+    '{\n  "schema_version": 9,\n  "id": "aaaa",\n  "elements": []\n}\n',
   );
   writeFileSync(join(project, "prologue.py"), "def helper():\n    return 42\n");
   const editor = await launch(project, { XDG_DATA_HOME: join(project, "..", "data") });
@@ -404,11 +404,11 @@ async function historyProject(entries: string[]) {
   mkdirSync(join(project, ".history"), { recursive: true });
   writeFileSync(
     join(project, "project.toml"),
-    'schema_version = 8\nresolution = [1920, 1080]\nscenes = ["a"]\n',
+    'schema_version = 9\nresolution = [1920, 1080]\nscenes = ["a"]\n',
   );
   writeFileSync(
     join(project, "scenes/a.json"),
-    '{\n  "schema_version": 8,\n  "id": "aaaa",\n  "elements": []\n}\n',
+    '{\n  "schema_version": 9,\n  "id": "aaaa",\n  "elements": []\n}\n',
   );
   writeFileSync(
     join(project, ".history/aaaa.jsonl"),

@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "bindings",
   "vars": {
     "margin": {
@@ -138,18 +138,14 @@
           }
         ]
       },
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
-      "end_head": {
-        "style": "triangle",
-        "size": 20
-      },
       "end": [
         640,
         220
       ],
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "end_head": "triangle",
+      "end_head_size": 20,
       "exprs": {
         "end": {
           "=": "box.edge_toward(title.center, 8)",

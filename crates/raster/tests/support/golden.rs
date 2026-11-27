@@ -37,7 +37,7 @@ pub fn assert_golden(name: &str, actual: &Pixmap) {
 pub fn text_style() -> ff2_core::TextStyle {
     ff2_core::TextStyle {
         font: "DejaVu Sans".to_string(),
-        ..ff2_core::TextStyle::builtin_text()
+        ..ff2_core::TextStyle::default()
     }
 }
 
@@ -46,6 +46,6 @@ pub fn text_style() -> ff2_core::TextStyle {
 pub fn code_style() -> ff2_core::TextStyle {
     ff2_core::TextStyle {
         font: "DejaVu Sans Mono".to_string(),
-        ..ff2_core::TextStyle::builtin_code()
+        ..ff2_core::style::code_text_style()
     }
 }

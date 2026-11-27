@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "bars",
   "segments": [
     {
@@ -75,6 +75,7 @@
                       "w": 100,
                       "h": 100,
                       "fill": "#968ae0ff",
+                      "stroke_width": 0,
                       "corner_radius": 0
                     },
                     {
@@ -86,6 +87,7 @@
                       "w": 100,
                       "h": 100,
                       "fill": "#968ae0ff",
+                      "stroke_width": 0,
                       "corner_radius": 0
                     },
                     {
@@ -97,17 +99,18 @@
                       "w": 100,
                       "h": 100,
                       "fill": "#968ae0ff",
+                      "stroke_width": 0,
                       "corner_radius": 0
                     }
                   ]
                 },
                 "slots": [
                   1,
-                  9,
+                  14,
                   16,
-                  24,
+                  29,
                   31,
-                  39
+                  44
                 ],
                 "frames": [
                   [
@@ -368,6 +371,7 @@
                       "w": 100,
                       "h": 200,
                       "fill": "#968ae0ff",
+                      "stroke_width": 0,
                       "corner_radius": 0
                     },
                     {
@@ -379,6 +383,7 @@
                       "w": 100,
                       "h": 200,
                       "fill": "#968ae0ff",
+                      "stroke_width": 0,
                       "corner_radius": 0
                     },
                     {
@@ -390,6 +395,7 @@
                       "w": 100,
                       "h": 200,
                       "fill": "#968ae0ff",
+                      "stroke_width": 0,
                       "corner_radius": 0
                     },
                     {
@@ -401,6 +407,7 @@
                       "w": 100,
                       "h": 200,
                       "fill": "#968ae0ff",
+                      "stroke_width": 0,
                       "corner_radius": 0
                     },
                     {
@@ -412,21 +419,22 @@
                       "w": 100,
                       "h": 200,
                       "fill": "#968ae0ff",
+                      "stroke_width": 0,
                       "corner_radius": 0
                     }
                   ]
                 },
                 "slots": [
                   1,
-                  9,
+                  14,
                   16,
-                  24,
+                  29,
                   31,
-                  39,
+                  44,
                   46,
-                  54,
+                  59,
                   61,
-                  69
+                  74
                 ],
                 "frames": [
                   [
@@ -817,6 +825,7 @@
           "w": 100,
           "h": 100,
           "fill": "#968ae0ff",
+          "stroke_width": 0,
           "corner_radius": 0
         },
         {
@@ -828,6 +837,7 @@
           "w": 100,
           "h": 100,
           "fill": "#968ae0ff",
+          "stroke_width": 0,
           "corner_radius": 0
         },
         {
@@ -839,6 +849,7 @@
           "w": 100,
           "h": 100,
           "fill": "#968ae0ff",
+          "stroke_width": 0,
           "corner_radius": 0
         }
       ]

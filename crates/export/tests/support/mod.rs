@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use ff2_core::expr::{EvalValue, Problem};
-use ff2_core::{CallSite, Calls, Document, Moment, NoCalls, Reader};
+use ff2_core::{CallSite, Calls, Document, Moment, NoCalls, Reader, Scene};
 use ff2_export::{ExportError, ExportReport, Request, StaleComponent, export_package};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -145,6 +145,15 @@ impl Calls for Wave {
     fn generation(&self) -> u64 {
         self.generation.get()
     }
+}
+
+/// The scenes as a package of `document` holds them: no element names a style.
+pub fn flattened(document: &Document) -> Vec<Scene> {
+    document
+        .scenes()
+        .iter()
+        .map(|scene| ff2_core::style::flattened(document.settings(), scene.clone()))
+        .collect()
 }
 
 /// The exported package, read back.

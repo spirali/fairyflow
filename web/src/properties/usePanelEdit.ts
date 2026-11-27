@@ -3,6 +3,7 @@ import { send } from "../connection/client";
 import type { Change } from "../connection/generated/Change";
 import type { EditValue } from "../connection/generated/EditValue";
 import { type PanelOutcome, useEditor } from "../connection/store";
+import { addressed } from "./targets";
 
 let nextRequest = 1;
 
@@ -15,7 +16,7 @@ export function newRequest(): number {
 export function panelEdit(targets: string[], change: Change): number {
   const request = nextRequest++;
   // Sent first: the store update re-renders, and the change should not wait for it.
-  send({ type: "panel_edit", request, targets, change });
+  send({ type: "panel_edit", request, ...addressed(targets), change });
   useEditor.setState((s) => ({
     panelOutcomes: { ...s.panelOutcomes, [request]: { status: "pending" } },
   }));
@@ -86,7 +87,7 @@ export function useGesture(targets: string[], member: string, onRequest?: (reque
     }
     if (!active.current) {
       active.current = true;
-      send({ type: "panel_gesture_begin", targets, member });
+      send({ type: "panel_gesture_begin", ...addressed(targets), member });
     }
   };
   const update = (value: EditValue) => {

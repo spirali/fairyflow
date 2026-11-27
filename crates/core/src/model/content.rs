@@ -3,7 +3,8 @@
 use super::*;
 
 /// The style of a whole text or code element, beneath any markup spans. Every field is concrete:
-/// a new element copies it from the project defaults once, when it is created (feature 015).
+/// the document derives it from the element's style link (feature 028). The default is the
+/// built-in style of text.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TextStyle {
     pub font: String,
@@ -15,16 +16,6 @@ pub struct TextStyle {
 }
 
 impl TextStyle {
-    /// The built-in style of new text, without any project defaults.
-    pub fn builtin_text() -> TextStyle {
-        Defaults::default().text_style()
-    }
-
-    /// The built-in style of new code, without any project defaults.
-    pub fn builtin_code() -> TextStyle {
-        Defaults::default().code_style().0
-    }
-
     pub(super) fn validate(&self) -> Result<(), OpError> {
         if self.font.trim().is_empty() {
             return Err(OpError::missing_value("font"));
@@ -39,11 +30,31 @@ impl TextStyle {
     }
 }
 
+impl Default for TextStyle {
+    fn default() -> TextStyle {
+        TextStyle {
+            font: BUILTIN_TEXT_FONT.to_string(),
+            size: coord(BUILTIN_TEXT_SIZE),
+            weight: BUILTIN_WEIGHT,
+            italic: false,
+            color: BUILTIN_TEXT_COLOR.into(),
+        }
+    }
+}
+
+fn coord(value: f64) -> Coord {
+    Coord::from_f64(value).expect("built-in sizes are valid coordinates")
+}
+
+fn builtin_theme() -> String {
+    BUILTIN_THEME.to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Text {
     pub(crate) markup: String,
-    /// Flattened, so the file keeps `font`, `size`, `weight`, `italic` and `color` here.
-    #[serde(flatten)]
+    /// Derived from the element's style link, so not part of the file.
+    #[serde(skip)]
     pub(crate) style: TextStyle,
     /// Whether `<text …>` runs are read (the default). Off, the markup is plain text with
     /// `«name:…»` tags only. Stored only when `false` (feature 022).
@@ -132,9 +143,10 @@ impl Text {
 pub struct Code {
     pub(crate) source: String,
     pub(crate) language: String,
+    /// Derived from the element's style link, as `style` is.
+    #[serde(skip, default = "builtin_theme")]
     pub(crate) theme: String,
-    /// Flattened, so the file keeps `font`, `size`, `weight`, `italic` and `color` here.
-    #[serde(flatten)]
+    #[serde(skip)]
     pub(crate) style: TextStyle,
     /// Whether `<text …>` runs in the source are read, over the highlighting. Stored only
     /// when `true` (feature 022).

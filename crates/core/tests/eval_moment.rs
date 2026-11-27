@@ -129,7 +129,7 @@ fn opacity_is_animated_on_any_kind() {
     let text = Element::new(
         ElementId::new("text", 1),
         at(0, 0),
-        ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
+        ElementKind::Text(Text::new("x", ff2_core::TextStyle::default())),
     )
     .with_track(Property::Opacity, ramp(0.0, 1.0));
     let out = resolve(vec![text], 0, 250.0);

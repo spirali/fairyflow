@@ -51,7 +51,7 @@ fn write_project(root: &Path, animated: bool) {
     fs::write(
         root.join("scenes/many.json"),
         serde_json::to_string_pretty(
-            &json!({ "schema_version": 8, "id": "many", "name": "many", "elements": elements }),
+            &json!({ "schema_version": 9, "id": "many", "name": "many", "elements": elements }),
         )
         .unwrap()
             + "\n",
@@ -59,7 +59,7 @@ fn write_project(root: &Path, animated: bool) {
     .unwrap();
     fs::write(
         root.join("project.toml"),
-        "schema_version = 8\nresolution = [1920, 1080]\nscenes = [\"many\"]\n",
+        "schema_version = 9\nresolution = [1920, 1080]\nscenes = [\"many\"]\n",
     )
     .unwrap();
 }
@@ -91,6 +91,7 @@ fn down(x: f64, y: f64, tool: Tool) -> ClientMessage {
         tool,
         extend: false,
         snap: false,
+        alt: false,
         image: None,
         tool_session: 0,
     }
@@ -184,6 +185,7 @@ fn each_step_of_a_panel_drag_evaluates_at_most_once() {
         ids: vec!["rect1".to_string()],
     });
     session.handle(ClientMessage::PanelGestureBegin {
+        target: Default::default(),
         targets: vec!["rect1".to_string()],
         member: "x".to_string(),
     });

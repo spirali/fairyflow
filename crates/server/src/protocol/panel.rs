@@ -19,6 +19,64 @@ pub struct PanelView {
     pub slide_variables: Vec<VariableView>,
     /// Whether each layout action would be accepted for the selection (feature 024, FR-012).
     pub layout_actions: Vec<LayoutActionState>,
+    /// The style of the selected elements, when every one of them has one (feature 028).
+    pub style: Option<SelectionStyle>,
+}
+
+/// What the style actions need to know about the selection.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SelectionStyle {
+    /// The style the elements use, the built-in one of their kind included; `None` when they use
+    /// different ones.
+    pub name: Option<String>,
+    /// An appearance property is set on at least one of them.
+    pub overrides: bool,
+}
+
+/// What a panel change edits (feature 028).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum PanelTarget {
+    /// The elements the change names.
+    #[default]
+    Selection,
+    /// A style of the project, from the Styles view.
+    Style { name: String },
+}
+
+/// A style as the Styles view lists it.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct StyleSummary {
+    pub name: String,
+    pub builtin: bool,
+    pub base: Option<String>,
+    /// The style, its base, its base's base and so on.
+    pub chain: Vec<String>,
+    /// The style's look on an element of the kind it is for.
+    pub swatch: Swatch,
+    /// How many elements use it, and in how many scenes.
+    pub users: u32,
+    pub scenes: u32,
+}
+
+/// The style selected in the Styles view.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct StyleView {
+    pub name: String,
+    pub builtin: bool,
+    pub chain: Vec<String>,
+    /// The `base` picker; a built-in style has none.
+    pub base: PropertyRow,
+    /// Every style property, in groups (`section`).
+    pub rows: Vec<PropertyRow>,
+    pub users: u32,
+    pub scenes: u32,
+    /// While playing or while a console command runs, nothing can change.
+    pub read_only: bool,
 }
 
 /// One layout action and whether the console would accept it for the selection now.
@@ -176,6 +234,10 @@ pub struct PropertyRow {
     pub step: f64,
     /// For the size rows: how the element's size is decided.
     pub size_mode: Option<SizeModeView>,
+    /// The value comes from the element's style unless it is set on the element (feature 028).
+    pub styled: bool,
+    /// For an inherited value: the style that gives it, or `None` for the built-in value.
+    pub inherited_from: Option<String>,
 }
 
 /// How the size of an element is decided.
@@ -210,6 +272,8 @@ pub enum RowSource {
     Bound,
     BoundError,
     Mixed,
+    /// Taken from a style (feature 028): `static` then means set on the element or style.
+    Inherited,
 }
 
 /// One value inside a combined row, such as a stroke's colour or width.
@@ -221,6 +285,9 @@ pub struct RowPart {
     pub source: RowSource,
     pub keyable: bool,
     pub bindable: bool,
+    /// As on the row (feature 028).
+    pub styled: bool,
+    pub inherited_from: Option<String>,
 }
 
 /// A property bound to an expression: the text as stored, and why it fails now, if it does.
@@ -303,6 +370,12 @@ pub enum RowValue {
         text: String,
         preset: String,
         presets: Vec<DashPreset>,
+    },
+    /// A style's number or dash pattern: a literal as typed, or a constant's name, with the
+    /// constants it can name (feature 028).
+    Ref {
+        text: String,
+        constants: Vec<String>,
     },
     /// An optional property that is not set.
     Off,

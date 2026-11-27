@@ -1,4 +1,5 @@
 import { WarningIcon } from "@phosphor-icons/react";
+import type { Swatch } from "../connection/generated/Swatch";
 import { useEditor } from "../connection/store";
 import { fileName } from "./fileStatus";
 import { DANGER } from "./FileStatus";
@@ -35,6 +36,30 @@ function FileThumbnail({ file }: { file: string }) {
   );
 }
 
+/** The colors of an element or a style as a small square. */
+export function SwatchSquare({ swatch }: { swatch: Swatch }) {
+  const shape = swatch.type === "shape";
+  const fill = shape ? swatch.fill : swatch.color;
+  const stroke = shape ? (swatch.stroke?.color ?? null) : null;
+  const dashed = shape && (swatch.stroke?.dash.length ?? 0) > 0;
+  return (
+    <span
+      data-testid="swatch"
+      data-swatch-fill={fill ?? ""}
+      data-swatch-stroke={stroke ?? ""}
+      data-swatch-dashed={dashed || undefined}
+      title={swatchText(swatch)}
+      className="h-3 w-3 rounded-[2px]"
+      style={{
+        background: fill ?? "transparent",
+        // The border shows the stroke's color, and only whether it is dashed: its width and
+        // pattern would not fit the square.
+        border: stroke ? `1.5px ${dashed ? "dashed" : "solid"} ${stroke}` : OUTLINE,
+      }}
+    />
+  );
+}
+
 /**
  * The fixed slot between a tree row's icon and name (feature 026): the element's colors at the
  * playhead, as the server resolved them, or an image's thumbnail. Empty for containers, so names
@@ -42,29 +67,7 @@ function FileThumbnail({ file }: { file: string }) {
  */
 export function SwatchSlot({ id, file }: { id: string; file: string | null }) {
   const swatch = useEditor((s) => s.swatches[id]);
-  let square = null;
-  if (swatch) {
-    const shape = swatch.type === "shape";
-    const fill = shape ? swatch.fill : swatch.color;
-    const stroke = shape ? (swatch.stroke?.color ?? null) : null;
-    const dashed = shape && (swatch.stroke?.dash.length ?? 0) > 0;
-    square = (
-      <span
-        data-testid="swatch"
-        data-swatch-fill={fill ?? ""}
-        data-swatch-stroke={stroke ?? ""}
-        data-swatch-dashed={dashed || undefined}
-        title={swatchText(swatch)}
-        className="h-3 w-3 rounded-[2px]"
-        style={{
-          background: fill ?? "transparent",
-          // The border shows the stroke's color, and only whether it is dashed: its width and
-          // pattern would not fit the square.
-          border: stroke ? `1.5px ${dashed ? "dashed" : "solid"} ${stroke}` : OUTLINE,
-        }}
-      />
-    );
-  }
+  const square = swatch ? <SwatchSquare swatch={swatch} /> : null;
   return (
     <span className="grid h-[16px] w-[16px] shrink-0 place-items-center">
       {file === null ? square : <FileThumbnail file={file} />}

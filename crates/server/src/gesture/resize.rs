@@ -281,8 +281,7 @@ impl Session {
             let context = EditContext {
                 playhead: (self.timeline.index(), self.timeline.ms()),
                 record: self.timeline.record,
-                defaults: &self.document.settings().defaults,
-                colors: &self.document.settings().colors,
+                settings: self.document.settings(),
                 preview,
                 resolved: Some(&resolved),
             };

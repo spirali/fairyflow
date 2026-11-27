@@ -219,6 +219,31 @@ def _paint_field(doc: str | None = None):
     return property(getter, setter, doc=doc)
 
 
+def _stroke_part(name: str, doc: str, check, read):
+    """The outline's color or width on its own, so the other one stays inherited."""
+    kinds = ("rect", "ellipse", "path")
+
+    def getter(self):
+        stroke = self._data_of(kinds, name).get("stroke")
+        if stroke is None and not self._ctx.doc.is_animated(self._scene, self._id, [name]):
+            return None
+        return read(self._value_of(name))
+
+    @_labelled(_element_label(name, False))
+    def setter(self, value):
+        self._data_of(kinds, name)
+        if isinstance(value, Expr):
+            self._bind(name, value)
+            return
+        check(f"{self._id}.{name}", None, value)
+        if self._ctx.doc.is_animated(self._scene, self._id, [name]):
+            self._edit(**{name: value})
+        else:
+            self._write(**{name: value})
+
+    return property(getter, setter, doc=doc)
+
+
 _LINE_CAPS = ("flat", "round", "square")
 
 
@@ -244,20 +269,8 @@ def _line_cap(member: str, argument: str | None, value) -> str:
     return value
 
 
-def _dressed(stroke: dict, dash: list, offset, cap: str) -> dict:
-    """A stroke with its dashes and line ends, leaving out the values that are not stored."""
-    stroke = {k: v for k, v in stroke.items() if k not in ("dash", "dash_offset", "line_cap")}
-    if dash:
-        stroke["dash"] = dash
-    if offset:
-        stroke["dash_offset"] = offset
-    if cap != "flat":
-        stroke["line_cap"] = cap
-    return stroke
-
-
 def _stroke_of(element, member: str) -> dict:
-    """An element's saved stroke, which `dash`, `dash_offset` and `line_cap` are written to."""
+    """An element's stroke, which `dash`, `dash_offset` and `line_cap` are members of."""
     stroke = element._data_of(("rect", "ellipse", "path"), member).get("stroke")
     if stroke is None:
         raise ValueError(
@@ -283,19 +296,13 @@ def _stroke_member(name: str, doc: str, read, check):
             # Only reached by members without an expression key.
             advice = "; key it instead" if name == "dash" else ""
             raise ValueError(f"{self._id}.{name} takes no expression{advice}")
-        stroke = _stroke_of(self, name)
+        _stroke_of(self, name)
         value = check(f"{self._id}.{name}", None, value)
         animatable = name != "line_cap"
         if animatable and self._ctx.doc.is_animated(self._scene, self._id, [name]):
             self._edit(**{name: value})
-            return
-        stored = {
-            "dash": stroke.get("dash", []),
-            "dash_offset": stroke.get("dash_offset", 0),
-            "line_cap": stroke.get("line_cap", "flat"),
-            name: value,
-        }
-        self._write(stroke=_dressed(stroke, stored["dash"], stored["dash_offset"], stored["line_cap"]))
+        else:
+            self._write(**{name: value})
 
     return property(getter, setter, doc=doc)
 
@@ -349,9 +356,23 @@ def _stroke_field(kinds: tuple[str, ...], doc: str | None = None):
 
     @_labelled(_element_label("stroke", False))
     def setter(self, value):
-        current = self._data_of(kinds, "stroke").get("stroke")
+        self._data_of(kinds, "stroke")
         if value is None:
-            self._write(stroke=None)
+            if self._ctx.doc.is_animated(self._scene, self._id, names):
+                raise ValueError(f"{self._id}.stroke: the stroke is animated; clear its keys first")
+            self._write(stroke_width=0)
+            # The dashes and line ends set on the element go with the stroke.
+            own = self.overrides
+            keyed = {
+                name for name in ("dash", "dash_offset")
+                if self._ctx.doc.is_animated(self._scene, self._id, [name])
+            }
+            dropped = [
+                name for name in ("dash", "dash_offset", "line_cap")
+                if name in own and name not in keyed
+            ]
+            if dropped:
+                self.inherit(*dropped)
             return
         member = f"{self._id}.stroke"
         if not isinstance(value, (tuple, list)) or len(value) != 2:
@@ -362,11 +383,7 @@ def _stroke_field(kinds: tuple[str, ...], doc: str | None = None):
         if self._ctx.doc.is_animated(self._scene, self._id, names):
             self._edit(stroke_color=color, stroke_width=width)
             return
-        if current is None:
-            # A new stroke starts from the project's pattern and line ends (feature 027).
-            defaults = json.loads(self._ctx.doc.defaults_json())
-            current = _dressed({}, defaults.get("dash", []), 0, defaults.get("line_cap", "flat"))
-        self._write(stroke={**current, "color": color, "width": width})
+        self._write(stroke_color=color, stroke_width=width)
 
     return property(getter, setter, doc=doc)
 

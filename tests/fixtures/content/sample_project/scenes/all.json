@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "allkinds",
   "elements": [
     {
@@ -11,10 +11,8 @@
       "w": 300,
       "h": 160,
       "fill": "#968ae0dc",
-      "stroke": {
-        "color": "#e7e5feff",
-        "width": 6
-      },
+      "stroke_color": "#e7e5feff",
+      "stroke_width": 6,
       "corner_radius": 24
     },
     {
@@ -46,10 +44,8 @@
           }
         ]
       },
-      "stroke": {
-        "color": "#ee9933ff",
-        "width": 6
-      }
+      "stroke_color": "#ee9933ff",
+      "stroke_width": 6
     },
     {
       "id": "text1",
@@ -72,12 +68,12 @@
       "y": 430,
       "source": "fn «entry:main»() {\n    let v: Vec<u8> = vec![1];\n}",
       "language": "rust",
-      "theme": "base16-ocean.dark",
       "font": "DejaVu Sans Mono",
       "size": 32,
       "weight": 400,
       "italic": false,
-      "color": "#c0c5ceff"
+      "color": "#c0c5ceff",
+      "theme": "base16-ocean.dark"
     },
     {
       "id": "img1",
@@ -94,6 +90,8 @@
       "kind": "rect",
       "x": 0,
       "y": 0,
+      "fill": "#ee9933ff",
+      "corner_radius": 0,
       "exprs": {
         "pos": {
           "=": "text1.tag(\"word\").right_center + (20, 0)",
@@ -104,9 +102,7 @@
         }
       },
       "w": 60,
-      "h": 40,
-      "fill": "#ee9933ff",
-      "corner_radius": 0
+      "h": 40
     },
     {
       "id": "group1",

@@ -70,10 +70,9 @@ impl Session {
             palette: self
                 .document
                 .settings()
-                .colors
-                .iter()
+                .color_constants()
                 .map(|(name, color)| crate::protocol::PaletteEntry {
-                    name: name.clone(),
+                    name: name.to_string(),
                     color: color.to_string(),
                 })
                 .collect(),
@@ -81,6 +80,8 @@ impl Session {
         };
         self.send(message);
         self.send(ServerMessage::Tracks { rows });
+        self.publish_tool_styles();
+        self.publish_styles();
         self.watched.sync(&self.document, &self.context);
         self.publish_files();
         self.publish_properties();
@@ -123,11 +124,87 @@ impl Session {
         None
     }
 
+    /// Sends the styles the Styles view lists and the selected one's rows, where they changed.
+    pub(crate) fn publish_styles(&mut self) {
+        let settings = self.document.settings();
+        if let Some((old, new)) = &self.style_rename
+            && self.selected_style.as_ref() == Some(old)
+            && settings.style(old).is_none()
+            && settings.style(new).is_some()
+        {
+            self.selected_style = Some(new.clone());
+            self.style_rename = None;
+        }
+        let styles = crate::properties::style_summaries(settings, self.document.scenes());
+        if self.sent_styles.as_ref() != Some(&styles) {
+            self.sent_styles = Some(styles.clone());
+            self.send(ServerMessage::Styles { styles });
+        }
+        self.publish_style_rows();
+    }
+
+    /// Sends what the Styles view shows of its selected style, if it changed.
+    pub(crate) fn publish_style_rows(&mut self) {
+        let read_only = self.timeline.is_playing() || self.console_busy();
+        let view = self.selected_style.as_deref().and_then(|name| {
+            crate::properties::style_view(
+                self.document.settings(),
+                self.document.scenes(),
+                name,
+                read_only,
+            )
+            .map(Box::new)
+        });
+        if self.sent_style_rows.as_ref() != Some(&view) {
+            self.sent_style_rows = Some(view.clone());
+            self.send(ServerMessage::StyleRows { view });
+        }
+    }
+
+    /// Chooses the style the Styles view shows.
+    pub(super) fn select_style(&mut self, name: Option<String>) {
+        self.selected_style = name;
+        self.style_rename = None;
+        self.publish_style_rows();
+    }
+
+    /// Forgets the choice of a style that no longer exists, and sends the tools' styles if they
+    /// changed.
+    pub(crate) fn publish_tool_styles(&mut self) {
+        let settings = self.document.settings();
+        self.tool_styles
+            .retain(|_, name| settings.style(name).is_some());
+        if self.sent_tool_styles.as_ref() != Some(&self.tool_styles) {
+            self.sent_tool_styles = Some(self.tool_styles.clone());
+            self.send(ServerMessage::ToolStyles {
+                styles: self.tool_styles.clone(),
+            });
+        }
+    }
+
+    /// Sets or clears the style a creation tool gives new elements.
+    pub(super) fn set_tool_style(&mut self, tool: crate::protocol::Tool, style: Option<String>) {
+        match style {
+            Some(name) => self.tool_styles.insert(tool, name),
+            None => self.tool_styles.remove(&tool),
+        };
+        self.publish_tool_styles();
+    }
+
+    /// The style `tool` gives new elements; `None` for the built-in style of what it makes.
+    pub(crate) fn tool_style(&self, tool: crate::protocol::Tool) -> Option<&str> {
+        self.tool_styles
+            .get(&tool)
+            .map(String::as_str)
+            .filter(|name| self.document.settings().style(name).is_some())
+    }
+
     /// Sends what the properties panel shows, if it changed.
     pub(crate) fn publish_properties(&mut self) {
         let resolved = self.resolved();
         self.publish_properties_with(&resolved);
         self.publish_swatches_with(&resolved);
+        self.publish_style_rows();
     }
 
     /// Sends the tree's swatches, if they changed. Not while playing: they settle when the
@@ -176,7 +253,7 @@ impl Session {
             resolution: (f64::from(width), f64::from(height)),
             playing: self.timeline.is_playing(),
             busy: self.console_busy(),
-            colors: &self.document.settings().colors,
+            settings: self.document.settings(),
             calls: &*self.calls,
             generators: &*self.generators,
             stale: self.stale_marks(),
@@ -278,6 +355,13 @@ impl Session {
             if !items.contains(&item) {
                 items.push(item);
             }
+        }
+        for problem in ff2_core::style::problems(self.document.settings()) {
+            items.push(Problem {
+                text: format!("project.toml: {problem}"),
+                element: None,
+                scene: None,
+            });
         }
         for failure in &self.baking.failures {
             if !items.contains(failure) {

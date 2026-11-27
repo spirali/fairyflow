@@ -1,6 +1,5 @@
 //! Every row of "Editing at the playhead" in the data model.
 
-use ff2_core::model::Defaults;
 use ff2_core::timeline::{EditContext, edit_properties};
 use ff2_core::{
     Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Placement, Property, Ratio,
@@ -51,12 +50,11 @@ fn edit(
     record: bool,
 ) -> (Document, Option<String>) {
     let mut doc = document(element);
-    let defaults = Defaults::default();
+    let settings = Settings::default();
     let context = EditContext {
         playhead,
         record,
-        defaults: &defaults,
-        colors: &[],
+        settings: &settings,
         preview: false,
         resolved: None,
     };
@@ -120,12 +118,11 @@ fn record_on_a_key_updates_it_and_keeps_its_easing() {
 #[test]
 fn record_at_the_end_of_an_empty_segment_grows_it_to_a_transition() {
     let mut doc = document(rect());
-    let defaults = Defaults::default();
+    let settings = Settings::default();
     let context = EditContext {
         playhead: (0, 0.0),
         record: true,
-        defaults: &defaults,
-        colors: &[],
+        settings: &settings,
         preview: false,
         resolved: None,
     };
@@ -149,12 +146,11 @@ fn record_at_the_end_of_an_empty_segment_grows_it_to_a_transition() {
 fn record_at_the_end_of_a_long_segment_finishes_there_and_keeps_its_length() {
     let element = keyed(vec![key(1, 0, 0.0), key(1, 2000, 100.0)]);
     let mut doc = document(element);
-    let defaults = Defaults::default();
+    let settings = Settings::default();
     let context = EditContext {
         playhead: (0, 2000.0),
         record: true,
-        defaults: &defaults,
-        colors: &[],
+        settings: &settings,
         preview: false,
         resolved: None,
     };
@@ -292,12 +288,11 @@ fn shifts_of_several_properties_are_one_hint_with_plurals() {
         )
         .with_track(Property::Y, vec![key(1, 0, 10.0)]);
     let mut doc = document(element);
-    let defaults = Defaults::default();
+    let settings = Settings::default();
     let context = EditContext {
         playhead: (0, 250.0),
         record: false,
-        defaults: &defaults,
-        colors: &[],
+        settings: &settings,
         preview: false,
         resolved: None,
     };
@@ -413,12 +408,11 @@ fn a_color_changes_the_nearest_key_instead_of_shifting() {
 #[test]
 fn a_preview_shows_a_transition_at_the_playhead() {
     let doc = document(rect());
-    let defaults = Defaults::default();
+    let settings = Settings::default();
     let context = EditContext {
         playhead: (0, 0.0),
         record: true,
-        defaults: &defaults,
-        colors: &[],
+        settings: &settings,
         preview: true,
         resolved: None,
     };
@@ -445,7 +439,7 @@ fn moving_an_automatic_element_fixes_it_where_it_is_plus_the_move() {
         element.kind().clone(),
     );
     let mut doc = document(element);
-    let defaults = Defaults::default();
+    let settings = Settings::default();
     let scene = doc.scenes()[0].clone();
     let resolved = ff2_core::evaluate(
         &scene,
@@ -458,8 +452,7 @@ fn moving_an_automatic_element_fixes_it_where_it_is_plus_the_move() {
     let context = EditContext {
         playhead: (0, 0.0),
         record: false,
-        defaults: &defaults,
-        colors: &[],
+        settings: &settings,
         preview: false,
         resolved: Some(&resolved),
     };
@@ -476,7 +469,7 @@ fn moving_an_automatic_element_fixes_it_where_it_is_plus_the_move() {
 fn recording_a_move_of_an_automatic_element_animates_from_where_it_was() {
     let element = Element::new(id(), Placement::Auto { align: None }, rect().kind().clone());
     let mut doc = document(element);
-    let defaults = Defaults::default();
+    let settings = Settings::default();
     let scene = doc.scenes()[0].clone();
     let resolved = ff2_core::evaluate(
         &scene,
@@ -488,8 +481,7 @@ fn recording_a_move_of_an_automatic_element_animates_from_where_it_was() {
     let context = EditContext {
         playhead: (1, 0.0),
         record: true,
-        defaults: &defaults,
-        colors: &[],
+        settings: &settings,
         preview: false,
         resolved: Some(&resolved),
     };
@@ -533,12 +525,11 @@ fn path_fill_keeps_heads() {
         ElementKind::Path(arrow.clone()),
     );
     let mut doc = document(element);
-    let defaults = Defaults::default();
+    let settings = Settings::default();
     let context = EditContext {
         playhead: (0, 0.0),
         record: false,
-        defaults: &defaults,
-        colors: &[],
+        settings: &settings,
         preview: false,
         resolved: None,
     };

@@ -14,6 +14,7 @@ import {
   LineSegmentIcon,
   MagnifyingGlassIcon,
   PaintBrushIcon,
+  PaletteIcon,
   PenNibIcon,
   PlayIcon,
   PuzzlePieceIcon,
@@ -28,6 +29,8 @@ import { actions } from "./actions";
 import { openNewDrawing } from "./NewDrawingDialog";
 import { openProjectFile } from "./ProjectFileEditor";
 import { ProblemsButton } from "./ProblemsButton";
+import { ToolStyleChip } from "./ToolStyleChip";
+import { toggleStyles } from "../properties/StylesWindow";
 
 
 export const TOOLS: { label: string; icon: Icon; tool: Tool; key: string; consoleName: string }[] = [
@@ -140,6 +143,7 @@ export function ToolBar() {
   const active = useEditor((s) => s.tool);
   const locked = useEditor((s) => s.toolLocked);
   const setTool = useEditor((s) => s.setTool);
+  const stylesOpen = useEditor((s) => s.stylesOpen);
   const projectName = useEditor((s) => s.projectName);
   const sceneName = useEditor((s) => s.scenes.find((x) => x.id === s.currentScene)?.name ?? "");
 
@@ -199,6 +203,10 @@ export function ToolBar() {
         <ComponentMenu />
         <span className="mx-1 my-[6px] w-px bg-neutral-800" aria-hidden="true" />
         <LayoutButtons />
+        {/* A fixed slot, so the tools do not move when the chip comes and goes. */}
+        <div className="ml-1 flex w-[140px] shrink-0">
+          <ToolStyleChip />
+        </div>
       </div>
       <div className="flex min-w-[256px] items-center justify-end gap-2">
         <ProblemsButton />
@@ -222,6 +230,17 @@ export function ToolBar() {
           className="grid h-[28px] w-8 place-items-center rounded-sm text-neutral-300 hover:bg-neutral-800"
         >
           <FileCodeIcon size={14} />
+        </button>
+        <button
+          type="button"
+          data-testid="edit-styles"
+          title="Styles (project.styles)"
+          aria-label="Styles"
+          aria-pressed={stylesOpen}
+          onClick={toggleStyles}
+          className="grid h-[28px] w-8 place-items-center rounded-sm text-neutral-300 hover:bg-neutral-800 aria-pressed:bg-accent-900 aria-pressed:text-accent-200"
+        >
+          <PaletteIcon size={14} />
         </button>
         <button
           type="button"

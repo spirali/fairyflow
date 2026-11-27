@@ -24,7 +24,8 @@ clock.vars.hours = 3
 - `list(clock.vars)`, `"hours" in clock.vars`, `del clock.vars.hours`.
 - `clock.vars.hours.rename("hrs")` renames it and rewrites its readers.
 - `slide.vars.title = "Intro"` holds a value for the whole slide; `project.constants` are the
-  read-only `[constants]` of `project.toml`.
+  read-only [constants](project-files.md#constants) of `project.toml`: numbers, bools, text,
+  colors, points and dash patterns, shared by every scene.
 
 In the editor, the **Variables** tab of a group, row or column adds, edits (type `=` for an
 expression), renames (double-click the name) and removes variables. With nothing selected, the panel

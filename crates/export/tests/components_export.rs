@@ -7,7 +7,7 @@ use ff2_core::format::write_scene;
 use ff2_core::{ElementId, ElementKind, NoCalls, SceneId, evaluate_with};
 use ff2_export::StaleComponent;
 use ff2_raster::RenderContext;
-use support::{Project, Wave, read};
+use support::{Project, Wave, flattened, read};
 
 #[test]
 fn a_constant_component_round_trips_byte_for_byte_and_needs_no_generator() {
@@ -16,7 +16,7 @@ fn a_constant_component_round_trips_byte_for_byte_and_needs_no_generator() {
     let package = read(&project.export_with(&Wave::default(), &[]).unwrap());
     let original = document.scene(&SceneId::parse("waves").unwrap()).unwrap();
     let packed = &package.scenes[0];
-    assert_eq!(write_scene(packed), write_scene(original));
+    assert_eq!(write_scene(packed), write_scene(&flattened(&document)[0]));
     let component = ElementId::new("component", 1);
     let found = packed.element(&component).unwrap();
     let ElementKind::Component(kind) = found.kind() else {
@@ -74,6 +74,6 @@ fn an_animated_component_round_trips_with_its_stored_bake() {
     let package = read(&project.export().unwrap());
     assert_eq!(
         write_scene(&package.scenes[0]),
-        write_scene(&document.scenes()[0])
+        write_scene(&flattened(&document)[0])
     );
 }

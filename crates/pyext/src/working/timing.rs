@@ -40,7 +40,7 @@ impl ConsoleDocument {
         let (index, ms) = self.playhead;
         let edit = add_cue(
             scene,
-            &self.working.document().settings().colors,
+            &self.working.document().settings().constants,
             index,
             ms,
             name,
@@ -77,7 +77,7 @@ impl ConsoleDocument {
         let ops = if insert {
             ff2_core::timeline::insert_time(
                 target,
-                &self.working.document().settings().colors,
+                &self.working.document().settings().constants,
                 index,
                 at,
                 amount_ms,
@@ -99,7 +99,7 @@ impl ConsoleDocument {
         let at = f64::from(target.durations()[last]);
         let edit = add_cue(
             target,
-            &self.working.document().settings().colors,
+            &self.working.document().settings().constants,
             last,
             at,
             None,
@@ -202,7 +202,7 @@ impl ConsoleDocument {
             &[element_id(id)?],
             index,
             fade_ms,
-            &self.working.document().settings().defaults,
+            self.working.document().settings(),
         )
         .map_err(py_error)?;
         self.apply_all(ops)

@@ -24,6 +24,8 @@ import type { KeyPickRow } from "./generated/KeyPickRow";
 import type { TreeRow } from "./generated/TreeRow";
 import type { PanelTab } from "./generated/PanelTab";
 import type { ProjectFile } from "./generated/ProjectFile";
+import type { StyleSummary } from "./generated/StyleSummary";
+import type { StyleView } from "./generated/StyleView";
 
 export interface LogLine {
   id: number;
@@ -249,6 +251,15 @@ export interface EditorState {
   panel: PanelView | null;
   /** The Properties panel's open tab (feature 012); kept across selections when it applies. */
   panelTab: PanelTab | null;
+  /** The Styles window is open. */
+  stylesOpen: boolean;
+  /** The project's styles, built-in ones first, and the one the Styles window shows (feature 028). */
+  styles: StyleSummary[];
+  styleView: StyleView | null;
+  /** The style each creation tool gives new elements, where it is not the built-in one. */
+  toolStyles: Partial<Record<Tool, string>>;
+  /** The name prompt of "New style from selection" is open. */
+  newStylePrompt: boolean;
   /** Palette requests to the Variables section: add a variable, or rename or remove one (counter so repeats count). */
   variablesRequest: { action: "add" | "rename" | "remove"; name: string | null; n: number } | null;
   /**
@@ -383,6 +394,11 @@ export const useEditor = create<EditorState>((set, get) => ({
   newDrawing: null,
   panel: null,
   panelTab: null,
+  stylesOpen: false,
+  styles: [],
+  styleView: null,
+  toolStyles: {},
+  newStylePrompt: false,
   variablesRequest: null,
   relationOpen: null,
   projectFile: null,

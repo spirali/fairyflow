@@ -42,7 +42,7 @@ impl Session {
         };
         self.commit_editor();
         // Checks every pick names an existing key before anything moves.
-        let colors = &self.document.settings().colors;
+        let colors = &self.document.settings().constants;
         if let Err(error) = apply(self.current(), colors, &picks, &KeyEdit::Shift { by_ms: 0 }) {
             return self.refuse("key_gesture", error);
         }
@@ -72,7 +72,7 @@ impl Session {
         let picks = gesture.picks.clone();
         let outcome = apply(
             self.current(),
-            &self.document.settings().colors,
+            &self.document.settings().constants,
             &picks,
             &edit,
         )

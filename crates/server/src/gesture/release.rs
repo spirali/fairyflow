@@ -33,7 +33,13 @@ impl Session {
                     return;
                 };
                 let id = *element.id();
-                let text = format!("Arrow({}, {})", start.expression(), end.expression());
+                let style = self
+                    .tool_style(Tool::Arrow)
+                    .map_or_else(String::new, |name| {
+                        format!(", style={}", crate::python::literal(name))
+                    });
+                let (from, to) = (start.expression(), end.expression());
+                let text = format!("Arrow({from}, {to}{style})");
                 match self.commit(gesture.ops) {
                     Ok(()) => {
                         self.echo(text);

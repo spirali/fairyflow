@@ -20,7 +20,7 @@ pub(super) fn dash_rows(ctx: &Ctx<'_>, element: &Element) -> Vec<PropertyRow> {
         element,
         Property::Dash,
         ctx.at(),
-        ctx.input.colors,
+        &ctx.input.settings.constants,
     );
     let dash = row(
         "dash",

@@ -738,6 +738,7 @@ fn a_slow_generator_does_not_stall_a_panel_drag() {
         let _ = sender.send(done);
     });
     s.handle(ClientMessage::PanelGestureBegin {
+        target: Default::default(),
         targets: vec!["component1".to_string()],
         member: "w".to_string(),
     });

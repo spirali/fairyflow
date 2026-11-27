@@ -25,12 +25,13 @@ from .paths import *  # noqa: F403
 from .project import *  # noqa: F403
 from .project import _cue_function  # noqa: F401
 from .scene import *  # noqa: F403
+from .styles import Style, Styles  # noqa: F401
 from .timeline import *  # noqa: F403
 from .variables import *  # noqa: F403
 
 _MODULES = (
     "_common", "_fields", "collection", "element", "export", "geometry", "members", "params",
-    "paths", "project", "scene", "timeline", "variables",
+    "paths", "project", "scene", "styles", "timeline", "variables",
 )
 
 

@@ -139,7 +139,7 @@ fn diagnostics_are_reported_once() {
         Element::new(
             ElementId::new("text", n),
             at(0, 0),
-            ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
+            ElementKind::Text(Text::new("x", ff2_core::TextStyle::default())),
         )
     };
     let out = resolve(vec![text(1), text(2)]);
@@ -409,7 +409,7 @@ fn painted_bounds_include_the_text_margin_and_rotation() {
     let text = Element::new(
         ElementId::new("text", 1),
         at(100, 100),
-        ElementKind::Text(Text::new("x", ff2_core::TextStyle::builtin_text())),
+        ElementKind::Text(Text::new("x", ff2_core::TextStyle::default())),
     );
     let out = resolve(vec![text]);
     assert_close(
@@ -929,7 +929,7 @@ fn a_group_sized_on_one_axis_grows_on_the_other() {
 // Feature 015: project colors resolve in the evaluator.
 
 const NAMED_SCENE: &str = r##"{
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "named",
   "background": "muted",
   "elements": [
@@ -938,7 +938,7 @@ const NAMED_SCENE: &str = r##"{
      "tracks": {"stroke_color": [
        {"seg": "s1", "at": 0, "v": "accent", "ease": "linear"},
        {"seg": "s1", "at": 1000, "v": "#000000ff", "ease": "linear"}]},
-     "stroke": {"color": "muted", "width": 2}},
+     "stroke_color": "muted", "stroke_width": 2},
     {"id": "rect2", "kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10, "fill": "nosuch",
      "corner_radius": 0}
   ]
@@ -946,17 +946,21 @@ const NAMED_SCENE: &str = r##"{
 
 fn named_settings() -> Settings {
     Settings {
-        colors: vec![
-            ("accent".to_string(), Color::from_rgba8(200, 100, 0, 255)),
-            ("muted".to_string(), Color::from_rgba8(10, 20, 30, 255)),
-        ],
+        constants: [("accent", (200, 100, 0)), ("muted", (10, 20, 30))]
+            .map(|(name, (r, g, b))| {
+                let color = Color::from_rgba8(r, g, b, 255);
+                (name.to_string(), ff2_core::ConstValue::Color(color))
+            })
+            .into(),
         ..Settings::default()
     }
 }
 
 #[test]
 fn named_colors_resolve_and_animate_between_current_values() {
-    let scene = ff2_core::format::parse_scene("named", NAMED_SCENE).unwrap();
+    let scene = ff2_core::format::parse_scene("named", NAMED_SCENE)
+        .unwrap()
+        .with_appearance(&named_settings());
     let resolved = evaluate(&scene, &named_settings(), 0, 500.0, &Fake);
     assert_eq!(
         resolved.background,
@@ -976,7 +980,9 @@ fn named_colors_resolve_and_animate_between_current_values() {
 
 #[test]
 fn an_undefined_color_name_is_drawn_magenta() {
-    let scene = ff2_core::format::parse_scene("named", NAMED_SCENE).unwrap();
+    let scene = ff2_core::format::parse_scene("named", NAMED_SCENE)
+        .unwrap()
+        .with_appearance(&named_settings());
     let resolved = evaluate(&scene, &named_settings(), 0, 0.0, &Fake);
     let ff2_core::ResolvedKind::Rect { fill, .. } = &resolved.elements[1].kind else {
         panic!("a rect")

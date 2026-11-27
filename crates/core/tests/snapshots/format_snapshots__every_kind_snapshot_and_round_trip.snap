@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: text
 ---
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "abc",
   "elements": [
     {
@@ -13,7 +13,8 @@ expression: text
       "y": 20,
       "w": 100,
       "h": 50,
-      "fill": "#968ae0ff"
+      "fill": "#968ae0ff",
+      "stroke_width": 0
     },
     {
       "id": "path21",
@@ -33,10 +34,16 @@ expression: text
           }
         ]
       },
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      }
+      "fill": "none",
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "dash": [],
+      "dash_offset": 0,
+      "line_cap": "flat",
+      "start_head": "none",
+      "start_head_size": 20,
+      "end_head": "none",
+      "end_head_size": 20
     },
     {
       "id": "text1",
@@ -56,12 +63,12 @@ expression: text
       "x": 100,
       "y": 140,
       "markup": "plain <text> words",
+      "rich": false,
       "font": "sans-serif",
       "size": 48,
       "weight": 400,
       "italic": false,
-      "color": "#ffffffff",
-      "rich": false
+      "color": "#ffffffff"
     },
     {
       "id": "code2",
@@ -70,13 +77,13 @@ expression: text
       "y": 300,
       "source": "fn <text weight='800'>main</text>() {}",
       "language": "rust",
-      "theme": "base16-ocean.dark",
+      "rich": true,
       "font": "monospace",
       "size": 32,
       "weight": 400,
       "italic": false,
       "color": "#c0c5ceff",
-      "rich": true
+      "theme": "base16-ocean.dark"
     },
     {
       "id": "code1",
@@ -85,12 +92,12 @@ expression: text
       "y": 200,
       "source": "fn «f:main»() {}",
       "language": "rust",
-      "theme": "base16-ocean.dark",
       "font": "monospace",
       "size": 24,
       "weight": 400,
       "italic": false,
-      "color": "#c0c5ceff"
+      "color": "#c0c5ceff",
+      "theme": "base16-ocean.dark"
     },
     {
       "id": "img1",
@@ -128,6 +135,7 @@ expression: text
           "w": 3,
           "h": 4,
           "fill": "#ff0000ff",
+          "stroke_width": 0,
           "corner_radius": 0
         }
       ]

@@ -91,23 +91,34 @@ pub fn image(path: &str, x: Coord, y: Coord, w: Option<Coord>, h: Option<Coord>)
 }
 
 /// `column1.add(Text("Hello"), 1)` for a text or code the tool made inside a row or column.
-pub fn text_in(group: &ElementId, index: usize, source: &str, language: Option<&str>) -> String {
+pub fn text_in(
+    group: &ElementId,
+    index: usize,
+    source: &str,
+    language: Option<&str>,
+    style: Option<&str>,
+) -> String {
+    let style = style.map_or_else(String::new, |name| format!(", style={}", literal(name)));
     let made = match language {
-        None => format!("Text({})", literal(source)),
-        Some("text") => format!("Code({})", literal(source)),
-        Some(language) => format!("Code({}, language={})", literal(source), literal(language)),
+        None => format!("Text({}{style})", literal(source)),
+        Some("text") => format!("Code({}{style})", literal(source)),
+        Some(language) => format!(
+            "Code({}, language={}{style})",
+            literal(source),
+            literal(language)
+        ),
     };
     format!("{group}.add({made}, {index})")
 }
 
-/// `Text("Hello", x=120, y=80)` for the text tool.
-pub fn text(markup: &str, x: Coord, y: Coord) -> String {
-    render(&ff2_core::edit::text_call(markup, x, y))
+/// `Text("Hello", x=120, y=80)` for the text tool, with `style=` for a chosen style.
+pub fn text(markup: &str, x: Coord, y: Coord, style: Option<&str>) -> String {
+    render(&ff2_core::edit::text_call(markup, x, y, style))
 }
 
 /// `Code("x = 1", x=…, y=…)`, with `language=` unless it is `text`.
-pub fn code(source: &str, language: &str, x: Coord, y: Coord) -> String {
-    render(&ff2_core::edit::code_call(source, language, x, y))
+pub fn code(source: &str, language: &str, x: Coord, y: Coord, style: Option<&str>) -> String {
+    render(&ff2_core::edit::code_call(source, language, x, y, style))
 }
 
 pub fn rename_element(id: &ElementId, name: Option<&str>) -> String {
@@ -708,6 +719,7 @@ mod render_tests {
                 Coord::ZERO,
                 Coord::from_pixels(5),
                 Coord::from_pixels(6),
+                None,
             )
             .without(&["x", "y"]),
             2,

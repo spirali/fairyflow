@@ -111,6 +111,15 @@ pub struct Session {
     sent_properties: Option<crate::protocol::PanelView>,
     /// The tree's swatches last sent, so unchanged ones are not sent again (feature 026).
     sent_swatches: Option<std::collections::BTreeMap<String, crate::protocol::Swatch>>,
+    /// The style each creation tool gives new elements, where one was chosen. Not part of the
+    /// document, and empty when the editor opens (feature 028, FR-015).
+    tool_styles: std::collections::BTreeMap<crate::protocol::Tool, String>,
+    sent_tool_styles: Option<std::collections::BTreeMap<crate::protocol::Tool, String>>,
+    /// The style the Styles view shows, and a rename of it that is on its way.
+    selected_style: Option<String>,
+    pub(crate) style_rename: Option<(String, String)>,
+    sent_styles: Option<Vec<crate::protocol::StyleSummary>>,
+    sent_style_rows: Option<Option<Box<crate::protocol::StyleView>>>,
     /// While on, canvas clicks pick a relation's reference instead of selecting.
     pub(crate) pick_mode: bool,
     /// A live preview from the properties panel (research R-02).
@@ -288,6 +297,12 @@ impl Session {
             reported: HashSet::new(),
             sent_properties: None,
             sent_swatches: None,
+            tool_styles: Default::default(),
+            sent_tool_styles: None,
+            selected_style: None,
+            style_rename: None,
+            sent_styles: None,
+            sent_style_rows: None,
             pick_mode: false,
             panel_gesture: None,
             live: std::cell::RefCell::default(),
@@ -388,6 +403,9 @@ impl Session {
         self.outbound.clear();
         self.sent_properties = None;
         self.sent_swatches = None;
+        self.sent_tool_styles = None;
+        self.sent_styles = None;
+        self.sent_style_rows = None;
         self.pick_mode = false;
         self.panel_gesture = None;
         self.key_gesture = None;
@@ -416,11 +434,12 @@ impl Session {
                 tool,
                 extend,
                 snap,
+                alt,
                 image,
                 tool_session,
             } => {
                 self.tool_session = tool_session;
-                self.pointer_down(x, y, tool, extend, snap, image)
+                self.pointer_down(x, y, tool, extend, snap, alt, image)
             }
             ClientMessage::PointerMove {
                 x,
@@ -494,8 +513,9 @@ impl Session {
             ClientMessage::PanelEdit {
                 request,
                 targets,
+                target,
                 change,
-            } => self.panel_edit(request, &targets, &change),
+            } => self.panel_edit(request, &targets, &target, &change),
             ClientMessage::Ping => self.send(ServerMessage::Pong),
             ClientMessage::CheckExpression {
                 request,
@@ -504,9 +524,11 @@ impl Session {
                 text,
                 others,
             } => self.check_expression(request, &id, &key, &text, &others),
-            ClientMessage::PanelGestureBegin { targets, member } => {
-                self.panel_gesture_begin(&targets, member)
-            }
+            ClientMessage::PanelGestureBegin {
+                targets,
+                target,
+                member,
+            } => self.panel_gesture_begin(&targets, target, member),
             ClientMessage::PanelGestureUpdate { value } => self.panel_gesture_update(value),
             ClientMessage::PanelGestureEnd { request } => self.panel_gesture_end(request),
             ClientMessage::PanelGestureCancel => self.panel_gesture_cancel(),
@@ -615,6 +637,8 @@ impl Session {
             ClientMessage::KeyGestureCancel => self.key_gesture_cancel(),
             ClientMessage::BornHere { fade } => self.born_here(fade),
             ClientMessage::NewDrawing { name, w, h } => self.new_drawing(name, w, h),
+            ClientMessage::ToolStyle { tool, style } => self.set_tool_style(tool, style),
+            ClientMessage::SelectStyle { name } => self.select_style(name),
             ClientMessage::ConfirmProgramAnswer { request, allow } => {
                 self.confirm_program_answer(request, allow)
             }
@@ -949,13 +973,19 @@ impl Session {
                 None,
             );
         }
-        for (name, count, color) in &reload.replaced_colors {
+        for (name, count, value) in &reload.replaced_constants {
             let uses = if *count == 1 {
                 "use now uses"
             } else {
                 "uses now use"
             };
-            let text = format!("Removed color {name}: {count} {uses} its last value {color}.");
+            let value = constant_text(value);
+            let text = format!("Removed constant {name}: {count} {uses} its last value {value}.");
+            self.notice(NoticeLevel::Info, &text, None);
+        }
+        for (name, count) in &reload.removed_styles {
+            let elements = if *count == 1 { "element" } else { "elements" };
+            let text = format!("{count} {elements} kept the look of style \"{name}\".");
             self.notice(NoticeLevel::Info, &text, None);
         }
         if reload.transaction.is_empty() {
@@ -971,6 +1001,11 @@ impl Session {
             reload.transaction.clone(),
         ) {
             Ok(()) => {
+                // Values frozen because their style or constant went are saved; what the files
+                // already hold is not written again.
+                if !reload.write_back.is_empty() {
+                    self.autosave.mark(&reload.write_back);
+                }
                 self.eval_cache.invalidate();
                 self.settle_current_scene();
                 self.refresh_context();
@@ -981,6 +1016,22 @@ impl Session {
                 let text = format!("Could not load the changed files: {error}");
                 self.notice(NoticeLevel::Warning, &text, None);
             }
+        }
+    }
+}
+
+/// A constant's value as a message writes it.
+fn constant_text(value: &ff2_core::ConstValue) -> String {
+    use ff2_core::ConstValue;
+    match value {
+        ConstValue::Number(n) => n.to_f64().to_string(),
+        ConstValue::Color(c) => c.to_string(),
+        ConstValue::Bool(b) => b.to_string(),
+        ConstValue::Str(s) => format!("\"{s}\""),
+        ConstValue::Point(x, y) => format!("({x}, {y})"),
+        ConstValue::Dash(lengths) => {
+            let lengths: Vec<String> = lengths.iter().map(ToString::to_string).collect();
+            format!("[{}]", lengths.join(", "))
         }
     }
 }

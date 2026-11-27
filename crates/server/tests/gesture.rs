@@ -439,3 +439,89 @@ fn a_drag_starting_on_a_sibling_moves_the_sibling_not_the_old_selection() {
     assert_eq!(s.selection()[0].to_string(), "code12");
     assert_eq!(order.len(), 2);
 }
+
+/// A drag with Alt held at the press.
+fn alt_drag(session: &mut ff2_server::session::Session, from: (f64, f64), to: (f64, f64)) {
+    session.handle(ClientMessage::PointerDown {
+        x: from.0,
+        y: from.1,
+        tool: Tool::Select,
+        extend: false,
+        snap: false,
+        alt: true,
+        image: None,
+        tool_session: 0,
+    });
+    session.handle(ClientMessage::PointerMove {
+        x: to.0,
+        y: to.1,
+        snap: false,
+        constrain: false,
+        alt: true,
+    });
+    session.handle(ClientMessage::PointerUp {
+        x: to.0,
+        y: to.1,
+        snap: false,
+        constrain: false,
+        alt: true,
+    });
+}
+
+fn selected(session: &ff2_server::session::Session) -> Vec<String> {
+    session
+        .selection()
+        .iter()
+        .map(|id| id.to_string())
+        .collect()
+}
+
+#[test]
+fn an_alt_drag_from_the_empty_slide_moves_the_selection() {
+    let (_dir, mut session) = project();
+    draw(&mut session, 100.0, 100.0);
+    alt_drag(&mut session, (1000.0, 800.0), (1050.0, 830.0));
+    assert_eq!(rect_position(&session, "rect1"), (150.0, 130.0));
+    assert_eq!(selected(&session), ["rect1"]);
+}
+
+#[test]
+fn an_alt_drag_on_another_element_moves_only_the_selection() {
+    let (_dir, mut session) = project();
+    draw(&mut session, 100.0, 100.0);
+    draw(&mut session, 400.0, 100.0);
+    // rect2 is selected; the press is on rect1.
+    alt_drag(&mut session, (150.0, 150.0), (180.0, 190.0));
+    assert_eq!(rect_position(&session, "rect1"), (100.0, 100.0));
+    assert_eq!(rect_position(&session, "rect2"), (430.0, 140.0));
+    assert_eq!(selected(&session), ["rect2"]);
+}
+
+#[test]
+fn an_alt_drag_on_a_resize_handle_moves_instead() {
+    let (_dir, mut session) = project();
+    draw(&mut session, 100.0, 100.0);
+    alt_drag(&mut session, (200.0, 200.0), (250.0, 220.0));
+    assert_eq!(rect_position(&session, "rect1"), (150.0, 120.0));
+}
+
+#[test]
+fn an_alt_click_keeps_the_selection_and_adds_no_undo_step() {
+    let (_dir, mut session) = project();
+    draw(&mut session, 100.0, 100.0);
+    alt_drag(&mut session, (1000.0, 800.0), (1000.0, 800.0));
+    assert_eq!(selected(&session), ["rect1"]);
+    session.handle(ClientMessage::Undo);
+    assert!(element_ids(&session).is_empty());
+    assert!(!session.can_undo());
+}
+
+#[test]
+fn an_alt_press_with_nothing_selected_selects_as_usual() {
+    let (_dir, mut session) = project();
+    draw(&mut session, 100.0, 100.0);
+    session.handle(ClientMessage::Select { ids: Vec::new() });
+    alt_drag(&mut session, (150.0, 150.0), (200.0, 180.0));
+    assert_eq!(selected(&session), ["rect1"]);
+    assert_eq!(rect_position(&session, "rect1"), (150.0, 130.0));
+}

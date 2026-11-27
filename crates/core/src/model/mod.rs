@@ -31,7 +31,6 @@ pub use document::*;
 use crate::color::{Color, ColorRef};
 use crate::component::ComponentBake;
 use crate::coord::{Coord, Ratio};
-use crate::edit::{self, ConsoleCall};
 use crate::eval;
 use crate::expr::Expr;
 use crate::ids::{
@@ -41,6 +40,7 @@ use crate::markup;
 use crate::op::OpError;
 use crate::path_end::{Head, PathEnd};
 use crate::shape::Shape;
+use crate::style::StyleProps;
 use crate::track::{self, Ease, Key, PropKey, Property, Track, Value, ValueType};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeMap, HashMap, HashSet};

@@ -9,7 +9,7 @@ from .. import checks, components
 from ..expr import Expr
 from ff2 import _native
 
-from ._common import _NO_HEAD, _TRANSFORM_DEFAULTS, _element_label, _head_json, _is_point, _labelled, _number
+from ._common import _NO_HEAD, _TRANSFORM_DEFAULTS, _element_label, _is_point, _labelled, _number
 from ._fields import _BINDABLE, _MEMBERS, _align_value, _check_head, _dash_lengths, _length, _shown_kind, _stored_length
 from .geometry import Point
 from .params import Param, Params, Ports, _param_json, _type_text
@@ -193,9 +193,13 @@ class _PathMembers:
 
     def _set_head(self, member: str, value) -> None:
         _check_head(f"{self._id}.{member}", value)
-        data = self._data_of(("path",), member)
-        head = _head_json(value, data.get(member, _NO_HEAD))
-        self._write(**{member: head})
+        self._data_of(("path",), member)
+        if isinstance(value, (tuple, list)):
+            style, size = value
+            self._write(**{member: style, f"{member}_size": size})
+        else:
+            # A style alone keeps the size.
+            self._write(**{member: value})
 
     @property
     def end_head(self):

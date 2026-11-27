@@ -2,10 +2,14 @@
 
 mod support;
 
-use ff2_core::{Color, ColorRef, ConstValue, Defaults, Ratio, SceneId};
+use ff2_core::{
+    Color, ColorRef, ConstValue, Coord, ElementId, NoCalls, NumberRef, Ratio, SceneId, Settings,
+    evaluate_with,
+};
 use ff2_export::{ExportError, MissingKind};
 use ff2_package::ImageFormat;
-use support::{Project, read};
+use ff2_raster::RenderContext;
+use support::{Project, flattened, read};
 
 const LOGO: &str = "../export_talk_shared/logo.svg";
 
@@ -35,7 +39,7 @@ fn the_package_holds_every_scene_with_its_stops() {
         .map(|s| (s.name.as_str(), s.stops))
         .collect();
     assert_eq!(stops, [("intro", 4), ("code", 3), ("outro", 2)]);
-    assert_eq!(package.scenes, project.document().scenes());
+    assert_eq!(package.scenes, flattened(&project.document()));
     assert!(package.baked.iter().all(Option::is_none));
 }
 
@@ -78,11 +82,8 @@ fn only_the_settings_evaluation_reads_are_carried() {
         settings.background,
         ColorRef::Literal(Color::from_rgba8(0x14, 0x15, 0x1f, 0xff))
     );
-    assert_eq!(settings.background, Defaults::default().background);
-    assert_eq!(
-        settings.colors,
-        [("accent".to_string(), Color::from_rgba8(233, 196, 106, 255))]
-    );
+    assert_eq!(settings.background, Settings::default().background);
+    let accent = ConstValue::Color(Color::from_rgba8(233, 196, 106, 255));
     let spacing = ConstValue::Number(Ratio::from_f64(24.0).unwrap());
     assert_eq!(
         settings
@@ -90,7 +91,7 @@ fn only_the_settings_evaluation_reads_are_carried() {
             .iter()
             .map(|(n, v)| (n.as_str(), &v.0))
             .collect::<Vec<_>>(),
-        [("spacing", &spacing)]
+        [("accent", &accent), ("spacing", &spacing)]
     );
 }
 
@@ -272,5 +273,53 @@ fn an_interrupted_export_writes_nothing() {
         });
         assert_eq!(result.unwrap_err(), ExportError::Interrupted, "{after}");
         assert!(!project.root.join("export").exists());
+    }
+}
+
+/// Feature 028, FR-023: a package carries no styles and still looks as the editor does.
+#[test]
+fn a_styled_element_is_exported_with_its_look_and_without_its_style() {
+    let project = Project::talk();
+    project.edit(
+        "project.toml",
+        "spacing = 24\n",
+        "spacing = 24\nbig = 120\n\n[styles.loud]\nsize = \"big\"\ncolor = \"accent\"\n",
+    );
+    project.edit(
+        "scenes/intro.json",
+        "\"size\": 96,\n      \"weight\": 700,\n      \"italic\": false,\n      \"color\": \"#ffffffff\",",
+        "\"style\": \"loud\",\n      \"weight\": 700,",
+    );
+    let document = project.document();
+    let report = project.export().unwrap();
+    let package = read(&report);
+
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&report.path).unwrap()).unwrap();
+    let mut manifest = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("package.json").unwrap(), &mut manifest)
+        .unwrap();
+    assert!(!manifest.contains("\"styles\""), "{manifest}");
+    let title = ElementId::new("text", 1);
+    let packed = package.scenes[0].element(&title).unwrap();
+    assert_eq!(packed.style(), None);
+    assert_eq!(
+        packed.own().size,
+        Some(NumberRef::Literal(Coord::from_pixels(120)))
+    );
+
+    let context = RenderContext::new(&[project.root.join("fonts")], true);
+    let settings = package
+        .manifest
+        .settings
+        .to_settings(package.manifest.resolution);
+    let original = &document.scenes()[0];
+    let place = document.place_for(original);
+    for segment in [1, 2] {
+        let resolve = |scene, settings| {
+            evaluate_with(scene, settings, segment, 0.0, &context, &NoCalls, &place)
+        };
+        let ours = resolve(&package.scenes[0], &settings);
+        let theirs = resolve(original, document.settings());
+        assert_eq!(ours.elements, theirs.elements, "segment {segment}");
     }
 }

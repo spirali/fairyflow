@@ -14,6 +14,7 @@ import { PanelHeader } from "./PanelHeader";
 import { PanelTabs, pickTab } from "./PanelTabs";
 import { PlacementInParent } from "./PlacementInParent";
 import { PropertyGrid } from "./PropertyGrid";
+import { StyleActions } from "./StyleActions";
 
 function kindsText(kinds: { kind: string; count: number }[]): string {
   return kinds.map((k) => `${k.count} ${k.kind}`).join(", ");
@@ -78,6 +79,7 @@ export function PropertiesPanel() {
   const lockedBy = panel?.locked_by ?? null;
   const tabs = single?.tabs ?? multi?.tabs ?? [];
   const tab = useOpenTab(pending ? [] : tabs);
+  const style = panel?.style ?? null;
   return (
     <section
       data-testid="properties-panel"
@@ -108,6 +110,7 @@ export function PropertiesPanel() {
           {tab && (
             <PropertyGrid targets={multi.ids} rows={rowsIn(multi.rows, tab)} readOnly={readOnly} />
           )}
+          {tab === "style" && style && <StyleActions targets={multi.ids} style={style} readOnly={readOnly} />}
         </>
       ) : single ? (
         <>
@@ -131,6 +134,7 @@ export function PropertiesPanel() {
               readOnly={readOnly}
             />
           )}
+          {tab === "style" && style && <StyleActions targets={[single.id]} style={style} readOnly={readOnly} />}
           {tab === "position" && single.child && (
             <PlacementInParent id={single.id} view={single.child} readOnly={readOnly} />
           )}

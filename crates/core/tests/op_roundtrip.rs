@@ -3,7 +3,6 @@
 
 use ff2_core::expr::Expr;
 use ff2_core::format::write_scene;
-use ff2_core::model::Defaults;
 use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
 use ff2_core::{
     Code, Color, Component, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group,
@@ -11,8 +10,10 @@ use ff2_core::{
     Rect, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text, Transaction, Transform,
     Value, ValueType, VarType, VarValue, Variable,
 };
+use ff2_core::{ConstValue, NumberRef, Style, StyleProps, Theme};
 use ff2_core::{Node, Path, Shape};
 use proptest::prelude::*;
+use serde_json::json;
 use std::sync::Arc;
 
 fn rect_kind(w: i32) -> ElementKind {
@@ -248,11 +249,68 @@ fn any_placement() -> impl Strategy<Value = Placement> {
 }
 
 /// The project colors of the base document; `nosuch` is never defined, so ops using it are refused.
-fn palette() -> Vec<(String, Color)> {
+fn palette() -> Vec<(String, ConstValue)> {
+    let color = |r, g, b| ConstValue::Color(Color::from_rgba8(r, g, b, 255));
     vec![
-        ("accent".to_string(), Color::from_rgba8(255, 165, 0, 255)),
-        ("muted".to_string(), Color::from_rgba8(168, 164, 200, 255)),
+        ("accent".to_string(), color(255, 165, 0)),
+        ("muted".to_string(), color(168, 164, 200)),
     ]
+}
+
+/// A few properties set to literal values that are valid, whatever kind they are set on.
+fn any_own() -> impl Strategy<Value = StyleProps> {
+    let property = prop_oneof![
+        Just(("fill", json!("none"))),
+        any::<u8>().prop_map(|v| ("fill", json!(format!("#{v:02x}0000ff")))),
+        Just(("fill", json!("accent"))),
+        Just(("stroke_color", json!("muted"))),
+        Just(("stroke_color", json!("nosuch"))),
+        (0u32..9).prop_map(|w| ("stroke_width", json!(w))),
+        prop::collection::vec(0u32..20, 0..3).prop_map(|d| ("dash", json!(d))),
+        (0u32..9).prop_map(|v| ("dash_offset", json!(v))),
+        Just(("line_cap", json!("round"))),
+        (0u32..9).prop_map(|v| ("corner_radius", json!(v))),
+        Just(("end_head", json!("dot"))),
+        (1u32..30).prop_map(|v| ("start_head_size", json!(v))),
+        Just(("font", json!("DejaVu Sans"))),
+        (1u32..90).prop_map(|v| ("size", json!(v))),
+        Just(("weight", json!("bold"))),
+        any::<bool>().prop_map(|v| ("italic", json!(v))),
+        Just(("color", json!("accent"))),
+        Just(("theme", json!("InspiredGitHub"))),
+    ];
+    prop::collection::vec(property, 0..3).prop_map(|properties| {
+        let mut own = StyleProps::default();
+        for (member, value) in properties {
+            own.set(member, value).unwrap();
+        }
+        own
+    })
+}
+
+fn any_style_name() -> impl Strategy<Value = Option<String>> {
+    proptest::option::of(
+        proptest::sample::select(vec!["shape", "line", "arrow", "hot", "cool", "nosuch"])
+            .prop_map(str::to_string),
+    )
+}
+
+/// The built-in styles, some of them changed, and up to two more with bases that may form a
+/// cycle or name nothing.
+fn any_styles() -> impl Strategy<Value = Vec<(String, Style)>> {
+    let extra =
+        (any_style_name(), any_own(), any::<bool>()).prop_map(|(base, mut props, named)| {
+            if named {
+                props.stroke_width = Some(NumberRef::Named("thick".to_string()));
+            }
+            Style { base, props }
+        });
+    (any_own(), prop::collection::vec(extra, 0..3)).prop_map(|(shape, extra)| {
+        let mut styles = ff2_core::style::theme_styles(Theme::Dark);
+        styles[0].1.props = shape.merge_over(&styles[0].1.props);
+        styles.extend(["hot", "cool"].map(str::to_string).into_iter().zip(extra));
+        styles
+    })
 }
 
 fn any_color_ref() -> impl Strategy<Value = ff2_core::ColorRef> + Clone {
@@ -529,7 +587,7 @@ fn base_document() -> Document {
         })
         .collect();
     let settings = Settings {
-        colors: palette(),
+        constants: palette(),
         ..Settings::default()
     };
     Document::new(settings, scenes).unwrap()
@@ -848,24 +906,45 @@ fn any_op() -> impl Strategy<Value = Op> {
                 vec![rect_element(9, x, 9)],
             ),
         }),
-        (1u32..5000, 0u8..3, 0usize..3).prop_map(|(w, e, kept)| Op::SetProjectSettings {
-            settings: Settings {
-                resolution: (w, 1080),
-                defaults: Defaults::default(),
-                fonts: ff2_core::FontSettings {
-                    paths: vec![format!("/fonts/{w}")],
-                    aliases: [("monospace".to_string(), format!("Mono {w}"))].into(),
+        (scene.clone(), any_element_id(), any_style_name(), any_own()).prop_map(
+            |(scene, id, style, own)| Op::SetElementStyle {
+                scene,
+                id,
+                style,
+                own,
+            }
+        ),
+        (
+            1u32..5000,
+            0u8..3,
+            0usize..3,
+            any_styles(),
+            proptest::option::of(1u32..9)
+        )
+            .prop_map(|(w, e, kept, styles, thick)| Op::SetProjectSettings {
+                settings: Settings {
+                    resolution: (w, 1080),
+                    fonts: ff2_core::FontSettings {
+                        paths: vec![format!("/fonts/{w}")],
+                        aliases: [("monospace".to_string(), format!("Mono {w}"))].into(),
+                    },
+                    // Dropping a color still in use is refused, which the inverse must survive.
+                    constants: palette()
+                        .into_iter()
+                        .take(kept)
+                        .chain((0..e).map(|i| (format!("const{i}"), ConstValue::Bool(i == 0))))
+                        .chain(thick.map(|t| {
+                            let t = Ratio::from_f64(f64::from(t)).unwrap();
+                            ("thick".to_string(), ConstValue::Number(t))
+                        }))
+                        .collect(),
+                    editors: (0..e)
+                        .map(|i| (format!("ext{i}"), vec![format!("program{w}")]))
+                        .collect(),
+                    styles,
+                    ..Settings::default()
                 },
-                // Dropping a color still in use is refused, which the inverse must survive.
-                colors: palette().into_iter().take(kept).collect(),
-                constants: (0..e)
-                    .map(|i| (format!("const{i}"), ff2_core::ConstValue::Bool(i == 0)))
-                    .collect(),
-                editors: (0..e)
-                    .map(|i| (format!("ext{i}"), vec![format!("program{w}")]))
-                    .collect(),
-            },
-        }),
+            }),
     ]
 }
 
@@ -888,7 +967,7 @@ proptest! {
             }
         }
         for inverse in inverses.into_iter().rev() {
-            document.apply(inverse).unwrap();
+            document.revert(inverse).unwrap();
         }
         prop_assert_eq!(&document, &original);
         prop_assert_eq!(serialized(&document), original_text);

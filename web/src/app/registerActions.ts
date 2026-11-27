@@ -18,6 +18,7 @@ import { panelEdit } from "../properties/usePanelEdit";
 import { TOOLS } from "./ToolBar";
 import { registerKeyActions } from "../timeline/keyActions";
 import { registerCopyActions } from "./copyActions";
+import { registerStyleActions } from "../properties/styleActions";
 
 /** The actions feature 010 adds to the palette. Stories add more here. */
 export function registerActions(): void {
@@ -161,4 +162,5 @@ export function registerActions(): void {
   registerLayoutActions(useEditor.getState);
   registerKeyActions();
   registerCopyActions(useEditor.getState);
+  registerStyleActions();
 }

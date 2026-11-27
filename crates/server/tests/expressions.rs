@@ -17,7 +17,7 @@ fn project() -> (tempfile::TempDir, Session) {
     let root = dir.path().join("talk");
     let id = session_at(&root).current_scene().to_string();
     let scene = format!(
-        r#"{{ "schema_version": 8, "id": "{id}", "elements": [
+        r#"{{ "schema_version": 9, "id": "{id}", "elements": [
             {{ "id": "rect1", "name": "title", "x": 100, "y": 100, {RECT} }},
             {{ "id": "rect2", "name": "label", "x": 100, "y": 0, {RECT},
                "exprs": {{ "y": {{ "=": "title.y + 50", "fallback": 150 }} }} }},
@@ -168,7 +168,7 @@ fn widths() -> (tempfile::TempDir, Session) {
         rect(6, "f", 100, Some(("nosuch.w", 100))),
     ]
     .join(",");
-    let scene = format!(r#"{{ "schema_version": 8, "id": "{id}", "elements": [ {elements} ] }}"#);
+    let scene = format!(r#"{{ "schema_version": 9, "id": "{id}", "elements": [ {elements} ] }}"#);
     fs::write(root.join("scenes/scene-1.json"), scene).unwrap();
     let session = session_at(&root);
     (dir, session)

@@ -3,6 +3,7 @@
 use super::*;
 
 impl Session {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn pointer_down(
         &mut self,
         x: f64,
@@ -10,13 +11,20 @@ impl Session {
         tool: Tool,
         extend: bool,
         snap: bool,
+        alt: bool,
         image: Option<String>,
     ) {
         self.cancel_gesture();
         self.commit_editor();
+        // Alt drags what is selected, whatever is under the pointer, so that an element that is
+        // see-through or covered can still be moved.
+        let moves_selection = alt
+            && tool == Tool::Select
+            && !self.selection.is_empty()
+            && self.shape_editing.node_edit.is_none();
         if self.console_busy() {
             // While a command runs, a press can only select.
-            if tool == Tool::Select {
+            if tool == Tool::Select && !moves_selection {
                 self.select_at(x, y, extend);
                 self.gesture = None;
             }
@@ -53,6 +61,10 @@ impl Session {
                 self.gesture = Some(Gesture::new(Kind::PenNode, (x, y), false));
             }
             Tool::Node => self.press_node_tool(x, y, extend, snap),
+            Tool::Select if moves_selection => {
+                let resolved = self.resolved();
+                self.start_move(&resolved, x, y, None);
+            }
             Tool::Select if self.shape_editing.node_edit.is_some() => {
                 if self.press_node_edit(x, y, extend, snap) {
                     return;
@@ -362,13 +374,25 @@ impl Session {
                 self.request_frame();
             }
         }
+        self.start_move(&resolved, x, y, deselect);
+    }
+
+    /// Starts dragging the selection from `(x, y)`: a move, or for one child of a row or column
+    /// its reordering. `deselect` is removed from the selection if the pointer does not move.
+    fn start_move(
+        &mut self,
+        resolved: &ResolvedScene,
+        x: f64,
+        y: f64,
+        deselect: Option<ElementId>,
+    ) {
         let scene = self
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
         let at = (self.timeline.index(), self.timeline.ms());
         let (items, stacked) =
-            move_items(scene, &resolved, &self.selection, at, self.timeline.record);
+            move_items(scene, resolved, &self.selection, at, self.timeline.record);
         if stacked && items.is_empty() {
             // One child of a row or column: reordered or taken out (research R-11).
             if let [id] = self.selection.as_slice()

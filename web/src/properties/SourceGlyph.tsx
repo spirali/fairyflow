@@ -8,6 +8,7 @@ const LABELS: Record<RowSource, string> = {
   bound: "set by expression",
   bound_error: "expression fails",
   mixed: "mixed",
+  inherited: "from the style",
 };
 
 /**
@@ -15,7 +16,8 @@ const LABELS: Record<RowSource, string> = {
  * button that jumps to the next key; the other glyphs only tell.
  */
 export function SourceGlyph({ source, id, member }: { source: RowSource; id: string | null; member: string }) {
-  if (source === "static") return <span />;
+  // An inherited value is told apart at its field, not by a glyph.
+  if (source === "static" || source === "inherited") return <span />;
   const label = LABELS[source];
   if (source === "on_key" || source === "interpolated") {
     const diamond = (

@@ -36,47 +36,17 @@ pub(crate) fn default_segments() -> Vec<Segment> {
     vec![Segment::new(SegmentId::new(1), None)]
 }
 
-impl Settings {
-    /// The first color name in the defaults that is not a project color.
-    pub fn unknown_color(&self) -> Option<String> {
-        let d = &self.defaults;
-        [
-            Some(&d.background),
-            Some(&d.fill),
-            d.stroke.as_ref(),
-            d.text.color.as_ref(),
-            d.code.color.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|c| !self.defines(c))
-        .and_then(|c| c.name().map(str::to_string))
-    }
-}
-
-/// The color names an element refers to: its fill, stroke, text or code color, keyframe values
-/// and markup span colors.
+/// The color names an element refers to: the colors set on it, keyframe values and markup span
+/// colors. Colors from its style are the style's.
 pub fn color_names(element: &Element, mut visit: impl FnMut(&str)) {
+    element.own().color_names(&mut visit);
     let mut color = |c: Option<&ColorRef>| {
         if let Some(name) = c.and_then(ColorRef::name) {
             visit(name);
         }
     };
     match element.kind() {
-        ElementKind::Rect(r) => {
-            color(r.fill());
-            color(r.stroke().map(|s| &s.color));
-        }
-        ElementKind::Ellipse(e) => {
-            color(e.fill());
-            color(e.stroke().map(|s| &s.color));
-        }
-        ElementKind::Path(p) => {
-            color(p.fill());
-            color(p.stroke().map(|s| &s.color));
-        }
         ElementKind::Text(t) => {
-            color(Some(t.color()));
             if t.markup().contains("color")
                 && let Ok(parsed) = t.parsed()
             {
@@ -86,7 +56,6 @@ pub fn color_names(element: &Element, mut visit: impl FnMut(&str)) {
             }
         }
         ElementKind::Code(c) => {
-            color(Some(c.color()));
             if c.rich()
                 && c.source().contains("color")
                 && let Ok(parsed) = c.parsed()
@@ -225,9 +194,13 @@ impl Scene {
         &self.elements
     }
 
-    /// The first color name in this scene that is not among `colors`.
-    pub fn unknown_color(&self, colors: &[(String, Color)]) -> Option<String> {
-        let defined = |name: &str| colors.iter().any(|(n, _)| n == name);
+    /// The first color name in this scene that is no color constant.
+    pub fn unknown_color(&self, constants: &[(String, ConstValue)]) -> Option<String> {
+        let defined = |name: &str| {
+            constants
+                .iter()
+                .any(|(n, value)| n == name && value.color().is_some())
+        };
         let mut found = self
             .background
             .as_ref()
@@ -244,6 +217,20 @@ impl Scene {
             }
         });
         found
+    }
+
+    /// This scene with every element's appearance worked out from its style link and
+    /// `settings`, as it is in a document with them: a scene just read from a file has none.
+    pub fn with_appearance(mut self, settings: &Settings) -> Scene {
+        self.materialize(settings);
+        self
+    }
+
+    /// Brings every element's appearance up to date with its style link and `settings`.
+    pub(crate) fn materialize(&mut self, settings: &Settings) {
+        for element in &mut self.elements {
+            crate::style::materialize_tree(settings, element);
+        }
     }
 
     /// Every element in the scene, parents before children.

@@ -45,6 +45,7 @@ fn constant_type(value: &ConstValue) -> Ty {
         ConstValue::Bool(_) => Ty::Bool,
         ConstValue::Str(_) => Ty::Str,
         ConstValue::Point(..) => Ty::Point,
+        ConstValue::Dash(_) => Ty::Any,
     }
 }
 
@@ -134,9 +135,6 @@ impl TypeEnv for SceneTypes<'_> {
         }
         if let Some((_, constant)) = self.settings.constants.iter().find(|(n, _)| n == name) {
             return Some(constant_type(constant));
-        }
-        if self.settings.colors.iter().any(|(n, _)| n == name) {
-            return Some(Ty::Color);
         }
         None
     }

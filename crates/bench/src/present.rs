@@ -22,8 +22,11 @@ use crate::percentile;
 pub fn run(fixtures: PathBuf) -> serde_json::Value {
     let context = Arc::new(RenderContext::new(&[fixtures.join("fonts")], false));
     let mut settings = Settings::default();
-    settings.defaults.text.font = Some("DejaVu Sans".to_string());
-    settings.defaults.code.font = Some("DejaVu Sans Mono".to_string());
+    for (style, font) in [("text", "DejaVu Sans"), ("code", "DejaVu Sans Mono")] {
+        if let Some((_, found)) = settings.styles.iter_mut().find(|(n, _)| n == style) {
+            found.props.font = Some(font.to_string());
+        }
+    }
     let scene = crate::playback::scene(&fixtures);
     let id = scene.id().clone();
     let document = Document::new(settings, vec![scene]).expect("the slide is valid");

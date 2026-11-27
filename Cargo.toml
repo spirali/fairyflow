@@ -68,6 +68,11 @@ insta = "1"
 # Bézier geometry for paths and arrows, already used by usvg and parley.
 kurbo = "0.13"
 
+# File and line numbers in backtraces, without the full debug info that makes each test binary
+# several hundred megabytes and the build slow to write to disk.
+[profile.dev]
+debug = "line-tables-only"
+
 # Rendering is too slow to judge unoptimized, and the browser tests measure it.
 [profile.dev.package."*"]
 opt-level = 2

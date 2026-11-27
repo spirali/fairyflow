@@ -1,19 +1,38 @@
 # A project with every element kind.
-schema_version = 8
+schema_version = 9
 resolution = [1920, 1080]
 scenes = ["all"]
-
-[defaults]
 background = "#14151fff"
+
+[fonts]
+paths = []
+
+[styles.shape]
 fill = "#968ae0ff"
+stroke_color = "#968ae0ff"
 stroke_width = 0
 corner_radius = 0
 
-[defaults.text]
+[styles.line]
+stroke_color = "#968ae0ff"
+stroke_width = 2
+
+[styles.arrow]
+stroke_color = "#968ae0ff"
+stroke_width = 2
+end_head = "triangle"
+end_head_size = 20
+
+[styles.text]
 font = "DejaVu Sans"
+size = 48
+weight = 400
+italic = false
+color = "#ffffffff"
 
-[defaults.code]
+[styles.code]
 font = "DejaVu Sans Mono"
-
-[defaults.fonts]
-paths = []
+size = 32
+weight = 400
+italic = false
+theme = "base16-ocean.dark"

@@ -36,13 +36,29 @@ impl Document {
     /// Applies every op in order and returns the inverse transaction. If an op
     /// fails, those already applied are reversed and the document is unchanged.
     pub fn apply_transaction(&mut self, transaction: Transaction) -> Result<Transaction, OpError> {
+        self.run(transaction, Document::apply)
+    }
+
+    /// [`Document::apply_transaction`] for a transaction that undoes or redoes an applied one.
+    pub(crate) fn revert_transaction(
+        &mut self,
+        transaction: Transaction,
+    ) -> Result<Transaction, OpError> {
+        self.run(transaction, Document::revert)
+    }
+
+    fn run(
+        &mut self,
+        transaction: Transaction,
+        apply: fn(&mut Document, Op) -> Result<Op, OpError>,
+    ) -> Result<Transaction, OpError> {
         let mut inverses = Vec::with_capacity(transaction.ops.len());
         for op in transaction.ops {
-            match self.apply(op) {
+            match apply(self, op) {
                 Ok(inverse) => inverses.push(inverse),
                 Err(error) => {
                     for inverse in inverses.into_iter().rev() {
-                        self.apply(inverse)
+                        self.revert(inverse)
                             .expect("an inverse of an applied op always applies");
                     }
                     return Err(error);

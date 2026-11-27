@@ -17,9 +17,10 @@ Code("""fn main() {
 ```
 
 `language` picks the highlighting, such as `python`, `rust` or `javascript`, or `text` for none.
-Like text, code has `font`, `size`, `weight`, `italic` and `color`, plus `theme`, all copied from
-`[defaults.code]` when it is created. Highlighting colors win over `color`, which colors code
-without highlighting (`language="text"`). The theme's own bold and italic apply on top of
+Like text, code has `font`, `size`, `weight`, `italic` and `color`, plus `theme`. Each comes from
+the code's [style](styles.md), the built-in `code` style unless you name another, until you set it
+on the element. Highlighting colors win over `color`, which colors code without highlighting
+(`language="text"`); without a color in any style, such code takes the theme's text color. The theme's own bold and italic apply on top of
 `weight` and `italic`.
 
 ## Tags in code

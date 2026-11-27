@@ -10,14 +10,18 @@ use crate::python::literal;
 use ff2_core::model::ElementKind;
 use ff2_core::track::Property;
 use ff2_core::{
-    Defaults, Direction, ElementId, HeadStyle, LineCap, OpError, PropKey, ResolvedScene, Scene,
+    Direction, ElementId, HeadStyle, LineCap, OpError, PropKey, ResolvedScene, Scene, Settings,
+    StyleProps,
 };
+
+mod style_commands;
+pub use style_commands::style_command;
 
 /// What a command is built from: the scene as it is and how it is shown.
 pub struct CommandContext<'a> {
     pub scene: &'a Scene,
     pub resolved: &'a ResolvedScene,
-    pub defaults: &'a Defaults,
+    pub settings: &'a Settings,
     /// The slide's size, the box of top-level elements.
     pub resolution: (f64, f64),
     /// The playhead: the segment's position in the scene and the milliseconds into it.
@@ -231,11 +235,31 @@ fn find<'a>(
         .ok_or_else(|| format!("no element with ID {id}"))
 }
 
-/// The color and width a stroke switched on from the panel gets; the console adds the default
-/// dashes and line ends.
-fn default_stroke(context: &CommandContext<'_>) -> (String, f64) {
-    let stroke = context.defaults.line_stroke();
-    (color_ref_text(&stroke.color), stroke.width.to_f64())
+/// What an element's style gives it, leaving out what is set on the element itself.
+fn style_look(context: &CommandContext<'_>, element: &ff2_core::Element) -> StyleProps {
+    ff2_core::style::resolved_props(
+        context.settings,
+        element.style(),
+        &StyleProps::default(),
+        element.kind(),
+    )
+}
+
+/// The color and width a stroke switched on from the panel gets: its style's, with the line
+/// width where the style draws none.
+fn default_stroke(context: &CommandContext<'_>, element: &ff2_core::Element) -> (String, f64) {
+    let look = style_look(context, element);
+    let color = look
+        .stroke_color
+        .as_ref()
+        .map(color_ref_text)
+        .unwrap_or_default();
+    let width = look
+        .stroke_width
+        .and_then(|width| width.literal())
+        .filter(|width| *width > ff2_core::Coord::ZERO)
+        .unwrap_or_else(|| ff2_core::style::line_width(context.settings));
+    (color, width.to_f64())
 }
 
 /// A pattern as a Python list.
@@ -300,25 +324,13 @@ fn dash_command(
     })
 }
 
-/// `el.stroke = (color, width)` with one part changed.
-fn stroke_command(
-    context: &CommandContext<'_>,
-    ids: &[ElementId],
-    color: Option<String>,
-    width: Option<f64>,
-) -> Result<String, String> {
+/// `el.stroke = (color, width)`, switching the stroke on.
+fn stroke_command(context: &CommandContext<'_>, ids: &[ElementId]) -> Result<String, String> {
     let [id] = ids else {
         return Err("stroke: one element at a time".to_string());
     };
     let element = find(context, id)?;
-    let (default_color, default_width) = default_stroke(context);
-    let current = element.kind().stroke();
-    let color = color.unwrap_or_else(|| {
-        current
-            .map(|s| color_ref_text(&s.color))
-            .unwrap_or(default_color)
-    });
-    let width = width.unwrap_or_else(|| current.map(|s| s.width.to_f64()).unwrap_or(default_width));
+    let (color, width) = default_stroke(context, element);
     Ok(format!(
         "{id}.stroke = ({}, {})",
         literal(&color),
@@ -421,15 +433,17 @@ fn set_command(
             EditValue::Null(_) => "None".to_string(),
             _ => return Err(wrong(member, "a color")),
         },
-        "stroke_color" => {
-            let EditValue::Text(text) = value else {
-                return Err(wrong(member, "a color"));
-            };
-            return stroke_command(context, ids, Some(text.trim().to_string()), None);
-        }
-        "stroke_width" => {
-            return stroke_command(context, ids, None, Some(value_number(member, value)?));
-        }
+        // The style picker; choosing nothing returns to the built-in style.
+        "style" => match value {
+            EditValue::Text(text) if !text.trim().is_empty() => literal(text.trim()),
+            EditValue::Null(_) => "None".to_string(),
+            _ => return Err(wrong(member, "a style")),
+        },
+        "stroke_color" => match value {
+            EditValue::Text(text) if !text.trim().is_empty() => literal(text.trim()),
+            _ => return Err(wrong(member, "a color")),
+        },
+        "stroke_width" => number(value_number(member, value)?),
         "dash" => return dash_command(context, ids, value),
         "line_cap" => match value {
             EditValue::Text(text) if LineCap::parse(text).is_some() => literal(text),
@@ -521,15 +535,28 @@ fn switch_command(
         };
     }
     match member {
-        "stroke" => stroke_command(context, ids, None, None),
-        "fill" => Ok(format!(
-            "{who}.fill = {}",
-            literal(&color_ref_text(&context.defaults.fill))
-        )),
-        "color" => Ok(format!(
-            "{who}.color = {}",
-            literal(&color_ref_text(&context.defaults.text_style().color))
-        )),
+        "stroke" => stroke_command(context, ids),
+        "fill" | "color" => {
+            let first = ids.first().ok_or("nothing is selected")?;
+            let element = find(context, first)?;
+            let look = style_look(context, element);
+            let color = if member == "fill" {
+                // A style that fills nothing leaves the color of shapes.
+                look.fill
+                    .as_ref()
+                    .and_then(ff2_core::Fill::color)
+                    .cloned()
+                    .or_else(|| {
+                        let shape = context.settings.style("shape")?;
+                        shape.props.fill.as_ref()?.color().cloned()
+                    })
+                    .or_else(|| look.stroke_color.clone())
+            } else {
+                look.color.clone()
+            };
+            let color = color.map(|c| color_ref_text(&c)).unwrap_or_default();
+            Ok(format!("{who}.{member} = {}", literal(&color)))
+        }
         "w" | "h" => {
             let [id] = ids else {
                 return Err(format!("{member}: one element at a time"));
@@ -805,6 +832,12 @@ pub fn command(
     match change {
         Change::Set { member, value } => set_command(context, targets, member, value),
         Change::Switch { member, on } => switch_command(context, targets, member, *on),
+        Change::Inherit { member } => style_commands::inherit(targets, member.as_deref()),
+        Change::NewStyle { name } => style_commands::new_from_element(context, targets, name),
+        Change::UpdateStyle => style_commands::update_from_element(context, targets),
+        Change::RenameStyle { .. } | Change::DeleteStyle => {
+            Err("choose a style in the Styles view".to_string())
+        }
         Change::Unit { member, unit } => unit_command(context, targets, member, unit),
         Change::ClearTrack { member } => {
             if !keyable_member(member) {

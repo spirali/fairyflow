@@ -14,7 +14,7 @@ fn the_talk_has_the_scenes_stops_and_places_of_the_original() {
     let (project, bytes) = talk_package();
     let document = project.document();
     let talk = LoadedTalk::from_bytes(&bytes).unwrap();
-    assert_eq!(talk.scenes(), document.scenes());
+    assert_eq!(talk.scenes(), support::fixtures::flattened(&document));
     assert_eq!(talk.stops(), ff2_core::stops(&document));
     assert_eq!(talk.stops().len(), 9);
     for (index, scene) in document.scenes().iter().enumerate() {
@@ -115,8 +115,8 @@ fn refusal(bytes: &[u8]) -> String {
 fn a_package_that_cannot_be_played_is_refused_with_the_reason() {
     let (_project, bytes) = talk_package();
     assert!(
-        refusal(&manifest(&bytes, |m| m["format_version"] = 2.into()))
-            .starts_with("this package is format 2; this player plays format 1 only")
+        refusal(&manifest(&bytes, |m| m["format_version"] = 1.into()))
+            .starts_with("this package is format 1; this player plays format 2 only")
     );
     assert!(
         refusal(&manifest(&bytes, |m| m["schema_version"] = 3.into()))

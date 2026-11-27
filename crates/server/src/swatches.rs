@@ -3,7 +3,7 @@
 
 use crate::protocol::{Swatch, SwatchStroke};
 use ff2_core::eval::{ResolvedKind, ResolvedStroke};
-use ff2_core::{Color, ResolvedScene, Settings};
+use ff2_core::{Color, ElementKind, ResolvedScene, Settings};
 use std::collections::BTreeMap;
 
 /// The swatch of every element that has one, by ID. Images and containers have none.
@@ -26,6 +26,29 @@ pub(crate) fn swatches(resolved: &ResolvedScene, settings: &Settings) -> BTreeMa
             Some((element.id.to_string(), swatch))
         })
         .collect()
+}
+
+/// The swatch of an appearance that is not on a slide, such as a style's on a sample element.
+pub(crate) fn of_kind(kind: &ElementKind, settings: &Settings) -> Swatch {
+    if let Some(words) = kind.text_style() {
+        return ink(settings.resolve(&words.color));
+    }
+    let fill = match kind {
+        ElementKind::Rect(rect) => rect.fill(),
+        ElementKind::Ellipse(ellipse) => ellipse.fill(),
+        ElementKind::Path(path) if path.shape().is_closed() => path.fill(),
+        _ => None,
+    };
+    Swatch::Shape {
+        fill: fill.and_then(|color| hex(settings.resolve(color))),
+        stroke: kind.stroke().and_then(|stroke| {
+            Some(SwatchStroke {
+                color: hex(settings.resolve(&stroke.color))?,
+                width: stroke.width.to_f64(),
+                dash: stroke.dash.iter().map(|length| length.to_f64()).collect(),
+            })
+        }),
+    }
 }
 
 /// `#rrggbb`, or `#rrggbbaa` when not opaque; `None` for a color that shows nothing.

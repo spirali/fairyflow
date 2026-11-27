@@ -99,8 +99,13 @@ fn region_equals_the_same_area_of_a_full_render() {
 
 fn text_settings() -> Settings {
     let mut settings = Settings::default();
-    settings.defaults.text.font = Some("DejaVu Sans".to_string());
-    settings.defaults.code.font = Some("DejaVu Sans Mono".to_string());
+    for (name, style) in &mut settings.styles {
+        match name.as_str() {
+            "text" => style.props.font = Some("DejaVu Sans".to_string()),
+            "code" => style.props.font = Some("DejaVu Sans Mono".to_string()),
+            _ => {}
+        }
+    }
     settings
 }
 

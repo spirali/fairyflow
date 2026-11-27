@@ -84,6 +84,8 @@ def test_every_settable_member_of_every_kind_is_in_the_panel(console):
         element = console.value("_e.id").strip("'")
         view = console.view(element)["single"]
         rows = {r["member"] for r in view["rows"]}
+        # A combined row, such as the stroke's, shows each of its parts.
+        rows |= {part["member"] for r in view["rows"] for part in r["parts"]}
         if view["group"]:
             rows |= {"w", "h"}
         # One cell per kind lists the members that apply (reading them does not raise).

@@ -93,3 +93,54 @@ describe("the copy and reorder actions (feature 016)", async () => {
     ]);
   });
 });
+
+describe("the style actions (feature 028)", async () => {
+  const sent: unknown[] = [];
+  vi.resetModules();
+  vi.doMock("../connection/client", () => ({ send: (message: unknown) => sent.push(message) }));
+  const { registerStyleActions } = await import("../properties/styleActions");
+  const { useEditor } = await import("../connection/store");
+  const registry = await import("./actions");
+  registerStyleActions();
+
+  const select = (set: string[], overrides = set.length > 0) => {
+    const rows = ["fill", "stroke_width"].map((member) => ({
+      member,
+      parts: [],
+      styled: true,
+      source: set.includes(member) ? "static" : "inherited",
+    }));
+    const panel = { single: { id: "rect1", rows }, multi: null, read_only: false, style: { name: "shape", overrides } };
+    useEditor.setState({ panel: panel as never });
+  };
+
+  it("are named as the console calls", () => {
+    expect(registry.actions().map((a) => a.consoleName)).toEqual([
+      "project.styles.from_element()",
+      "update_from()",
+      "inherit()",
+      "inherit(member)",
+    ]);
+  });
+
+  it("need a selection with a style, and say why not", () => {
+    useEditor.setState({ panel: null });
+    expect(registry.runAction("style.new")).toBe("Select shapes, paths, text or code.");
+    select([]);
+    expect(registry.runAction("style.update")).toContain("Nothing is set");
+    expect(registry.runAction("style.reset")).toContain("Nothing is set");
+    select(["fill", "stroke_width"]);
+    expect(registry.runAction("style.reset")).toContain("Several properties");
+  });
+
+  it("send the panel's changes", () => {
+    sent.length = 0;
+    select(["stroke_width"]);
+    registry.runAction("style.reset");
+    registry.runAction("style.reset_all");
+    expect(sent.map((m) => (m as { change: unknown }).change)).toEqual([
+      { type: "inherit", member: "stroke_width" },
+      { type: "inherit", member: null },
+    ]);
+  });
+});

@@ -18,9 +18,10 @@ use crate::bake::TimePoint;
 use crate::color::{Color, ColorRef};
 use crate::coord::{Coord, Ratio};
 use crate::model::{
-    Code, Element, ElementKind, Ellipse, Group, Image, Path, Placement, PortAt, Rect, Stroke, Text,
-    TextStyle, Transform,
+    Code, Element, ElementKind, Ellipse, Group, Image, Path, Placement, PortAt, Rect, Text,
+    Transform,
 };
+use crate::style::{DashRef, Fill, NumberRef, StyleProps};
 use crate::timeline::FRAMES_PER_SECOND;
 use serde::{Deserialize, Serialize};
 
@@ -88,6 +89,59 @@ fn ratios(value: &mut (Ratio, Ratio), f: &mut Visit<'_>) {
     ratio(&mut value.1, f);
 }
 
+/// The values set on an element that can change over time, in the order of the properties. The
+/// element's appearance follows them.
+fn own_slots(own: &mut StyleProps, f: &mut Visit<'_>) {
+    let StyleProps {
+        fill,
+        stroke_color,
+        stroke_width,
+        dash,
+        dash_offset,
+        line_cap: _,
+        corner_radius,
+        start_head: _,
+        start_head_size,
+        end_head: _,
+        end_head_size,
+        font: _,
+        size,
+        weight: _,
+        italic: _,
+        color: text_color,
+        theme: _,
+    } = own;
+    let number = |value: &mut Option<NumberRef>, f: &mut Visit<'_>| {
+        if let Some(NumberRef::Literal(value)) = value {
+            coord(value, f);
+        }
+    };
+    if let Some(Fill::Color(c)) = fill {
+        color(c, f);
+    }
+    if let Some(c) = stroke_color {
+        color(c, f);
+    }
+    // A width of 0 draws no stroke, which is structure, so it is not a slot.
+    if matches!(stroke_width, Some(NumberRef::Literal(w)) if *w > Coord::ZERO) {
+        number(stroke_width, f);
+    }
+    if let Some(DashRef::Literal(lengths)) = dash {
+        // The count of lengths is structure, so equal structures have equal slots.
+        for length in lengths {
+            coord(length, f);
+        }
+    }
+    number(dash_offset, f);
+    number(corner_radius, f);
+    number(start_head_size, f);
+    number(end_head_size, f);
+    number(size, f);
+    if let Some(c) = text_color {
+        color(c, f);
+    }
+}
+
 /// A literal color is four slots; a palette name is structure.
 fn color(value: &mut ColorRef, f: &mut Visit<'_>) {
     match value {
@@ -100,46 +154,6 @@ fn color(value: &mut ColorRef, f: &mut Visit<'_>) {
         }
         ColorRef::Named(_) => {}
     }
-}
-
-fn stroke(value: &mut Option<Stroke>, f: &mut Visit<'_>) {
-    if let Some(Stroke {
-        color: c,
-        width,
-        dash,
-        dash_offset,
-        line_cap: _,
-    }) = value
-    {
-        color(c, f);
-        coord(width, f);
-        // Only a dashed stroke has dash slots, so stored slot numbers of solid output stay
-        // valid. The count of lengths is structure, so equal structures have equal slots.
-        if !dash.is_empty() {
-            for length in dash {
-                coord(length, f);
-            }
-            coord(dash_offset, f);
-        }
-    }
-}
-
-fn fill(value: &mut Option<ColorRef>, f: &mut Visit<'_>) {
-    if let Some(c) = value {
-        color(c, f);
-    }
-}
-
-fn text_style(value: &mut TextStyle, f: &mut Visit<'_>) {
-    let TextStyle {
-        font: _,
-        size,
-        weight: _,
-        italic: _,
-        color: c,
-    } = value;
-    coord(size, f);
-    color(c, f);
 }
 
 fn transform(value: &mut Transform, f: &mut Visit<'_>) {
@@ -164,42 +178,38 @@ fn transform(value: &mut Transform, f: &mut Visit<'_>) {
 
 fn kind(value: &mut ElementKind, f: &mut Visit<'_>) {
     match value {
+        // Appearance follows from `own`, whose values are the slots.
         ElementKind::Rect(Rect {
             w,
             h,
-            fill: paint,
-            stroke: line,
-            corner_radius,
+            fill: _,
+            stroke: _,
+            corner_radius: _,
         }) => {
             coord(w, f);
             coord(h, f);
-            fill(paint, f);
-            stroke(line, f);
-            coord(corner_radius, f);
         }
         ElementKind::Ellipse(Ellipse {
             w,
             h,
-            fill: paint,
-            stroke: line,
+            fill: _,
+            stroke: _,
         }) => {
             coord(w, f);
             coord(h, f);
-            fill(paint, f);
-            stroke(line, f);
         }
         ElementKind::Text(Text {
             markup: _,
-            style,
+            style: _,
             rich: _,
-        }) => text_style(style, f),
-        ElementKind::Code(Code {
+        })
+        | ElementKind::Code(Code {
             source: _,
             language: _,
             theme: _,
-            style,
+            style: _,
             rich: _,
-        }) => text_style(style, f),
+        }) => {}
         ElementKind::Image(Image {
             path: _,
             w,
@@ -234,11 +244,12 @@ fn kind(value: &mut ElementKind, f: &mut Visit<'_>) {
         }
         ElementKind::Path(Path {
             shape,
-            fill: paint,
-            stroke: line,
-            start_head,
-            end_head,
+            fill: _,
+            stroke: _,
+            start_head: _,
+            end_head: _,
             end,
+            arrow: _,
         }) => {
             let crate::shape::Shape { closed: _, nodes } = shape;
             for node in nodes {
@@ -258,12 +269,6 @@ fn kind(value: &mut ElementKind, f: &mut Visit<'_>) {
                     pair(handle, f);
                 }
             }
-            fill(paint, f);
-            stroke(line, f);
-            let crate::path_end::Head { style: _, size } = start_head;
-            coord(size, f);
-            let crate::path_end::Head { style: _, size } = end_head;
-            coord(size, f);
             if let Some(crate::path_end::PathEnd { x, y }) = end {
                 coord(x, f);
                 coord(y, f);
@@ -280,6 +285,8 @@ fn element(value: &mut Element, f: &mut Visit<'_>) {
         name: _,
         placement,
         kind: k,
+        style: _,
+        own,
         transform: t,
         lifetime: _,
         tracks: _,
@@ -299,7 +306,9 @@ fn element(value: &mut Element, f: &mut Visit<'_>) {
         }
     }
     transform(t, f);
+    own_slots(own, f);
     kind(k, f);
+    crate::style::overlay(k, own);
     for child in children {
         element(child, f);
     }
@@ -522,6 +531,56 @@ impl ComponentBake {
     /// The output at a moment: segment position and milliseconds into it.
     pub fn output_at(&self, segment: usize, t: f64) -> Option<std::borrow::Cow<'_, Output>> {
         self.segments.get(segment)?.output_at(t)
+    }
+
+    /// Changes every element of the stored output, over all frames, in a way that depends only
+    /// on its structure. The slots follow what `change` sets.
+    pub(crate) fn map_elements(&mut self, change: &dyn Fn(&mut Element)) {
+        let mapped = |output: &Output| {
+            let mut output = output.clone();
+            output.children.iter_mut().for_each(change);
+            output
+        };
+        for run in self
+            .segments
+            .iter_mut()
+            .flat_map(|segment| &mut segment.runs)
+        {
+            match &mut run.body {
+                RunBody::Held { output } => *output = mapped(output),
+                RunBody::Blended(blend) => {
+                    let template = mapped(&blend.template);
+                    let base = slots(&template);
+                    let frames: Vec<Vec<i64>> = blend
+                        .frames
+                        .iter()
+                        .map(|values| {
+                            slots(&mapped(&with_slots(&blend.template, &blend.slots, values)))
+                        })
+                        .collect();
+                    let varying: Vec<usize> = (0..base.len())
+                        .filter(|at| frames.iter().any(|frame| frame[*at] != base[*at]))
+                        .collect();
+                    blend.frames = frames
+                        .iter()
+                        .map(|frame| varying.iter().map(|at| frame[*at]).collect())
+                        .collect();
+                    blend.slots = varying.iter().map(|at| *at as u32).collect();
+                    blend.template = template;
+                }
+            }
+        }
+    }
+
+    /// The stored outputs and templates, to bring their appearance up to date.
+    pub(crate) fn outputs_mut(&mut self) -> impl Iterator<Item = &mut Output> {
+        self.segments
+            .iter_mut()
+            .flat_map(|segment| &mut segment.runs)
+            .map(|run| match &mut run.body {
+                RunBody::Held { output } => output,
+                RunBody::Blended(blend) => &mut blend.template,
+            })
     }
 
     /// Every output stored, for ID assignment and reference checks.

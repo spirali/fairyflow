@@ -455,7 +455,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 &self.order,
                 self.moment.segment,
                 self.moment.t,
-                &self.settings.colors,
+                &self.settings.constants,
             )
             .map_or_else(|| self.to_eval(&var_ty.zero()), |v| self.to_eval(&v)),
             crate::model::VarValue::Expr(expr) => {
@@ -1235,9 +1235,6 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
         }
         if let Some((_, constant)) = r.settings.constants.iter().find(|(n, _)| n == name) {
             return Ok(r.to_eval(&constant.to_value()));
-        }
-        if let Some((_, color)) = r.settings.colors.iter().find(|(n, _)| n == name) {
-            return Ok(EvalValue::Color(*color));
         }
         Err(Problem::Unresolved(name.to_string()))
     }

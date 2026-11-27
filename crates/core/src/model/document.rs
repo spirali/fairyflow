@@ -28,6 +28,10 @@ impl Document {
                 return Err(OpError::NameCollision(scene.name.clone()));
             }
         }
+        let mut scenes = scenes;
+        for scene in &mut scenes {
+            scene.materialize(&settings);
+        }
         Ok(Document {
             settings: std::sync::Arc::new(settings),
             scenes,

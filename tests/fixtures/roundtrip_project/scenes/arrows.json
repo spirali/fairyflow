@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "arrows",
   "elements": [
     {
@@ -39,10 +39,8 @@
         ]
       },
       "fill": "#968ae0ff",
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
       "tracks": {
         "shape": [
           {
@@ -137,18 +135,14 @@
           }
         ]
       },
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
-      "end_head": {
-        "style": "triangle",
-        "size": 20
-      },
       "end": [
         900,
         100
-      ]
+      ],
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "end_head": "triangle",
+      "end_head_size": 20
     },
     {
       "id": "path12",
@@ -169,22 +163,16 @@
           }
         ]
       },
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
-      "start_head": {
-        "style": "dot",
-        "size": 12
-      },
-      "end_head": {
-        "style": "chevron",
-        "size": 30
-      },
       "end": [
         900,
         320
       ],
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
+      "start_head": "dot",
+      "start_head_size": 12,
+      "end_head": "chevron",
+      "end_head_size": 30,
       "exprs": {
         "end": {
           "=": "path11.end + (0, 20)",

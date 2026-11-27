@@ -139,10 +139,7 @@ fn the_last_segment_has_no_cue() {
 #[test]
 fn a_text_substitution_cannot_call_a_function() {
     let text = |markup: &str| {
-        ElementKind::Text(ff2_core::Text::new(
-            markup,
-            ff2_core::TextStyle::builtin_text(),
-        ))
+        ElementKind::Text(ff2_core::Text::new(markup, ff2_core::TextStyle::default()))
     };
     let set = |kind| Op::SetElementKind {
         scene: scene_id(),
@@ -157,6 +154,14 @@ fn a_text_substitution_cannot_call_a_function() {
     );
     // Built-in functions and plain braces are still fine.
     let mut doc = document();
+    // A text cannot have the properties set on the rectangle it replaces.
+    doc.apply(Op::SetElementStyle {
+        scene: scene_id(),
+        id: ElementId::new("rect", 2),
+        style: None,
+        own: Default::default(),
+    })
+    .unwrap();
     doc.apply(set(text("a {sin(1)} {not an expression} b")))
         .unwrap();
 }

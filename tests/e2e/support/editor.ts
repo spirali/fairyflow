@@ -26,7 +26,7 @@ export function project200(): string {
   cpSync(join(repoRoot, "tests/fixtures/scene_200.json"), join(root, "scenes/many.json"));
   writeFileSync(
     join(root, "project.toml"),
-    'schema_version = 8\nresolution = [1920, 1080]\nscenes = ["many"]\n',
+    'schema_version = 9\nresolution = [1920, 1080]\nscenes = ["many"]\n',
   );
   return root;
 }

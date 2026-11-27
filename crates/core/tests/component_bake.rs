@@ -97,7 +97,7 @@ fn structure_is_names_kinds_order_text_and_palette_colors() {
             Element::new(
                 ElementId::new("text", 1),
                 Placement::at(px(0), px(0)),
-                ElementKind::Text(Text::new(s, TextStyle::builtin_text())),
+                ElementKind::Text(Text::new(s, TextStyle::default())),
             )
             .with_name("label"),
         ],

@@ -10,7 +10,7 @@ use super::*;
 /// value, so the motion pauses; at the segment's end the segment simply grows (research R-27).
 pub fn insert_time(
     scene: &Scene,
-    colors: &[(String, Color)],
+    colors: &[(String, ConstValue)],
     index: usize,
     at_ms: f64,
     amount_ms: f64,

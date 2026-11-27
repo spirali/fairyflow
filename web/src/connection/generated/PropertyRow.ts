@@ -87,4 +87,12 @@ step: number,
 /**
  * For the size rows: how the element's size is decided.
  */
-size_mode: SizeModeView | null, };
+size_mode: SizeModeView | null, 
+/**
+ * The value comes from the element's style unless it is set on the element (feature 028).
+ */
+styled: boolean, 
+/**
+ * For an inherited value: the style that gives it, or `None` for the built-in value.
+ */
+inherited_from: string | null, };

@@ -66,9 +66,11 @@ for i, style in enumerate(styles):
 ```
 
 Each end has a head: `none`, `triangle`, `chevron` or `dot`, with a size in slide pixels that does
-not follow the stroke width. `Arrow()` puts a triangle at the end; lines and pen paths start with
-none. Set heads on any path with `a.end_head = "chevron"` or `a.start_head = ("dot", 30)`. Heads use
-the stroke's color, so a path with heads needs a stroke. Only open paths draw them; a closed path
+not follow the stroke width. Arrows take their look from the built-in `arrow`
+[style](styles.md), which puts a triangle at the end; lines and pen paths use `line`, with none.
+An arrow stays an arrow whatever style you give it: a style without a `base` still gets what it
+does not set from `arrow`. Set heads on any path with `a.end_head = "chevron"` or `a.start_head = ("dot", 30)`. Heads use
+the stroke's color, so a path without a stroke shows none, and setting one needs a stroke. Only open paths draw them; a closed path
 keeps its heads for when it is opened again. On a short arrow, the heads shrink together to fit.
 
 ```ff2

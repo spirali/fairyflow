@@ -19,7 +19,7 @@ expression: "text_of(&input().write(), \"package.json\")"
       "index": 0
     }
   ],
-  "format_version": 1,
+  "format_version": 2,
   "generator": "ff2 0.1.0",
   "generic_families": {
     "sans-serif": "Some Sans"
@@ -56,23 +56,25 @@ expression: "text_of(&input().write(), \"package.json\")"
       "stops": 2
     }
   ],
-  "schema_version": 8,
+  "schema_version": 9,
   "settings": {
     "background": "accent",
-    "colors": [
+    "constants": [
       [
         "accent",
-        "#e9c46aff"
-      ]
-    ],
-    "constants": [
+        {
+          "color": "#e9c46aff"
+        }
+      ],
       [
         "spacing",
         24
       ],
       [
         "brand",
-        "#968ae0ff"
+        {
+          "color": "#968ae0ff"
+        }
       ],
       [
         "on",
@@ -84,10 +86,12 @@ expression: "text_of(&input().write(), \"package.json\")"
       ],
       [
         "mid",
-        [
-          960,
-          540
-        ]
+        {
+          "point": [
+            960,
+            540
+          ]
+        }
       ]
     ]
   }

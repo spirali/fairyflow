@@ -26,6 +26,7 @@ pub mod palette;
 pub mod path_end;
 pub mod playback;
 pub mod shape;
+pub mod style;
 pub mod talk;
 pub mod timeline;
 pub mod track;
@@ -44,15 +45,16 @@ pub use history::History;
 pub use ids::{ElementId, IdAllocator, SceneId, SegmentId};
 pub use key_edit::{KeyEdit, KeyEditResult, KeyPick};
 pub use model::{
-    Anchor, Code, Component, ConstValue, Defaults, Direction, Document, Element, ElementKind,
-    Ellipse, FontSettings, Group, Image, Lifetime, LineCap, Origin, Param, ParamType, ParamValue,
-    Part, Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, SizeMode, Stroke,
-    StyleDefaults, Text, TextStyle, Transform, VarType, VarValue, Variable, check_weight,
+    Anchor, Code, Component, ConstValue, Direction, Document, Element, ElementKind, Ellipse,
+    FontSettings, Group, Image, Lifetime, LineCap, Origin, Param, ParamType, ParamValue, Part,
+    Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, SizeMode, Stroke, Text,
+    TextStyle, Transform, VarType, VarValue, Variable, check_weight,
 };
 pub use op::{Op, OpError, SideEffect};
 pub use path_end::{Head, HeadStyle, PathEnd};
 pub use playback::{BACK_AGAIN_MS, Tick, Timeline};
 pub use shape::{Node, Shape};
+pub use style::{DashRef, Fill, NumberRef, Style, StyleProps, Theme};
 pub use talk::{Moved, Stop, TalkPosition, stops};
 pub use track::{Ease, Key, PropKey, Property, Track, Value, ValueType};
 pub use transaction::Transaction;

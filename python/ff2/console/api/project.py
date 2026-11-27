@@ -18,6 +18,7 @@ if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only 
     from .collection import Collection, _paste_function
     from .element import Element
     from .scene import SceneRef, Scenes
+    from .styles import Styles
     from .timeline import Playhead
     from .variables import Constants, Vars
 
@@ -31,8 +32,15 @@ class Project:
 
     @property
     def constants(self) -> Constants:
-        """The project's `[constants]` from project.toml, read-only."""
+        """The project's `[constants]` from project.toml, read-only. A color constant reads as an
+        `ff2.color(...)`, a point as `(x, y)` and a dash pattern as a list of lengths.
+        """
         return Constants(self._ctx)
+
+    @property
+    def styles(self) -> Styles:
+        """The project's styles from project.toml, such as `project.styles.connector`."""
+        return Styles(self._ctx)
 
     @property
     def scenes(self) -> Scenes:
@@ -49,7 +57,7 @@ class Project:
         """The default background color of every scene, such as `"#14151fff"`, kept in project.toml.
         Set a CSS color such as `"white"`. A scene can override it with `scene.background`.
         """
-        return json.loads(self._ctx.doc.defaults_json())["background"]
+        return json.loads(self._ctx.doc.project_json())["background"]
 
     @background.setter
     @_labelled('project.background')
@@ -204,6 +212,7 @@ _LATE = {
     "collection": ('Collection', '_paste_function',),
     "element": ('Element',),
     "scene": ('SceneRef', 'Scenes',),
+    "styles": ('Styles',),
     "timeline": ('Playhead',),
     "variables": ('Constants', 'Vars',),
 }

@@ -134,7 +134,7 @@ pub fn set_fade(
     element: &Element,
     side: FadeSide,
     ms: Option<u32>,
-    defaults: &Defaults,
+    settings: &Settings,
 ) -> Result<Vec<Op>, OpError> {
     if fade_state(scene, element, side) == FadeState::Custom {
         return Err(OpError::InvalidBinding(
@@ -166,8 +166,8 @@ pub fn set_fade(
         };
         match side {
             FadeSide::In => {
-                track.push(key(0, Value::Number(Ratio::ZERO), defaults.transition_ease));
-                track.push(key(ms, opacity, defaults.transition_ease));
+                track.push(key(0, Value::Number(Ratio::ZERO), settings.transition_ease));
+                track.push(key(ms, opacity, settings.transition_ease));
             }
             FadeSide::Out => {
                 let mut end = 0u32;
@@ -182,11 +182,11 @@ pub fn set_fade(
                     }
                 });
                 let end = end.max(ms);
-                track.push(key(end - ms, opacity, defaults.transition_ease));
+                track.push(key(end - ms, opacity, settings.transition_ease));
                 track.push(key(
                     end,
                     Value::Number(Ratio::ZERO),
-                    defaults.transition_ease,
+                    settings.transition_ease,
                 ));
             }
         }
@@ -208,7 +208,7 @@ pub fn born_here(
     ids: &[ElementId],
     index: usize,
     fade_ms: Option<u32>,
-    defaults: &Defaults,
+    settings: &Settings,
 ) -> Result<Vec<Op>, OpError> {
     let segment = *scene
         .segments()
@@ -233,7 +233,7 @@ pub fn born_here(
                 scene: scene.id().clone(),
                 id: *id,
                 property: Property::Opacity,
-                track: fade_in_track(&segment, fade_ms, defaults.transition_ease),
+                track: fade_in_track(&segment, fade_ms, settings.transition_ease),
             });
         }
     }

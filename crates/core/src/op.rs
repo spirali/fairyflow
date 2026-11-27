@@ -9,6 +9,9 @@ use crate::model::{
     Document, Element, ElementKind, Lifetime, Placement, Port, Scene, Segment, Settings, Transform,
     VarValue, Variable,
 };
+use crate::style::{
+    StyleProps, builtin_style_for, is_builtin, materialize_element, materialize_tree,
+};
 use crate::track::{PropKey, Property, Track};
 use thiserror::Error;
 
@@ -75,10 +78,19 @@ pub enum Op {
         ports: Vec<Port>,
         bake: Option<ComponentBake>,
     },
+    /// Replaces an element's kind. Its appearance fields are ignored: they follow from the
+    /// element's style link.
     SetElementKind {
         scene: SceneId,
         id: ElementId,
         kind: ElementKind,
+    },
+    /// Replaces an element's style link: the style it names and the properties set on it.
+    SetElementStyle {
+        scene: SceneId,
+        id: ElementId,
+        style: Option<String>,
+        own: StyleProps,
     },
     SetTransform {
         scene: SceneId,
@@ -148,6 +160,11 @@ pub enum Op {
 pub enum OpError {
     #[error("unknown color \"{0}\" (no such project color)")]
     UnknownColor(String),
+    #[error("no style \"{0}\"")]
+    UnknownStyle(String),
+    /// A style cannot take a name another style has.
+    #[error("a style already has the name \"{0}\"")]
+    StyleInUse(String),
     #[error("no scene with ID {0}")]
     UnknownScene(String),
     #[error("no element with ID {0}")]
@@ -270,6 +287,7 @@ impl Op {
             | Op::SetVariableTrack { scene, .. }
             | Op::SetComponentOutput { scene, .. }
             | Op::SetElementKind { scene, .. }
+            | Op::SetElementStyle { scene, .. }
             | Op::SetTransform { scene, .. }
             | Op::SetLifetime { scene, .. }
             | Op::SetTrack { scene, .. }
@@ -302,6 +320,7 @@ impl Op {
                 | Op::SetVariableTrack { .. }
                 | Op::SetComponentOutput { .. }
                 | Op::SetElementKind { .. }
+                | Op::SetElementStyle { .. }
                 | Op::SetTransform { .. }
                 | Op::SetLifetime { .. }
                 | Op::SetTrack { .. }
@@ -364,7 +383,9 @@ fn color_check(op: &Op) -> ColorCheck {
     match op {
         Op::InsertElement { element, .. } => ColorCheck::Element(*element.id(), true),
         Op::SetComponentOutput { id, .. } => ColorCheck::Element(*id, true),
-        Op::SetElementKind { id, .. } | Op::SetTrack { id, .. } => ColorCheck::Element(*id, false),
+        Op::SetElementKind { id, .. }
+        | Op::SetElementStyle { id, .. }
+        | Op::SetTrack { id, .. } => ColorCheck::Element(*id, false),
         Op::RemoveElement { .. }
         | Op::ReparentElement { .. }
         | Op::SetPlacement { .. }
@@ -385,12 +406,12 @@ fn color_check(op: &Op) -> ColorCheck {
 fn unknown_color_in(
     element: &crate::model::Element,
     subtree: bool,
-    colors: &[(String, crate::Color)],
+    settings: &Settings,
 ) -> Option<String> {
     let mut found = None;
     let mut check = |e: &crate::model::Element| {
         crate::model::color_names(e, |name| {
-            if found.is_none() && !colors.iter().any(|(n, _)| n == name) {
+            if found.is_none() && !settings.defines(&ColorRef::Named(name.to_string())) {
                 found = Some(name.to_string());
             }
         });
@@ -437,6 +458,7 @@ fn check_lock(scene: &Scene, op: &Op) -> Result<(), OpError> {
         | Op::RenameElement { id, .. }
         | Op::SetPlacement { id, .. }
         | Op::SetElementKind { id, .. }
+        | Op::SetElementStyle { id, .. }
         | Op::SetTransform { id, .. }
         | Op::SetLifetime { id, .. }
         | Op::SetTrack { id, .. } => (Some(id), None),
@@ -461,17 +483,26 @@ fn check_lock(scene: &Scene, op: &Op) -> Result<(), OpError> {
     Ok(())
 }
 
-pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError> {
+/// Applies an op on one scene's elements. `settings` give the appearance of the elements the op
+/// puts in place or restyles.
+pub(crate) fn apply_element_op(
+    scene: &mut Scene,
+    op: Op,
+    settings: &Settings,
+) -> Result<Op, OpError> {
     check_lock(scene, &op)?;
     let scene_id = scene.id.clone();
     match op {
         Op::SetComponentOutput {
             id,
-            children,
+            mut children,
             ports,
             bake,
             ..
         } => {
+            for child in &mut children {
+                materialize_tree(settings, child);
+            }
             let mut after = scene.clone();
             let element = after.element_mut(&id)?;
             let ElementKind::Component(component) = &mut element.kind else {
@@ -496,9 +527,10 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
         Op::InsertElement {
             parent,
             index,
-            element,
+            mut element,
             ..
         } => {
+            materialize_tree(settings, &mut element);
             // Inserted in place and taken out again if the scene is then invalid, rather than
             // validating a copy (feature 024).
             let siblings = scene.children_mut(parent.as_ref())?;
@@ -698,6 +730,7 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
                 return Err(OpError::CannotHaveChildren(kind.name().to_string()));
             }
             let mut previous = std::mem::replace(&mut element.kind, kind);
+            materialize_element(settings, element);
             // A stack refuses related children, and a group's transform decides
             // whether its children depend on its size.
             let checked = scene
@@ -712,6 +745,27 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
                 scene: scene_id,
                 id,
                 kind: previous,
+            })
+        }
+        Op::SetElementStyle { id, style, own, .. } => {
+            let element = scene.element_mut(&id)?;
+            if !element.has_style() {
+                return Err(OpError::PropertyNotOnKind(
+                    "style".to_string(),
+                    element.kind.name().to_string(),
+                ));
+            }
+            own.validate_own(&element.kind)?;
+            // Naming the built-in style of the kind is the same as naming none.
+            let style = style.filter(|s| Some(s.as_str()) != builtin_style_for(&element.kind));
+            let previous_style = std::mem::replace(&mut element.style, style);
+            let previous_own = std::mem::replace(&mut element.own, own);
+            materialize_element(settings, element);
+            Ok(Op::SetElementStyle {
+                scene: scene_id,
+                id,
+                style: previous_style,
+                own: previous_own,
             })
         }
         Op::SetTransform { id, transform, .. } => {
@@ -854,14 +908,34 @@ pub(crate) fn apply_element_op(scene: &mut Scene, op: Op) -> Result<Op, OpError>
 impl Document {
     /// Applies `op` and returns its inverse. On error the document is unchanged.
     ///
-    /// Every color name in the changed scene (or, for new settings, anywhere) must be a project
-    /// color afterwards (feature 015, R-08).
+    /// Every color name in the changed scene (or, for new settings, anywhere) must be a color
+    /// constant afterwards (feature 015, R-08), and a newly chosen style must exist. Colors
+    /// named by styles are not checked: an unknown one is drawn in the unknown color.
     pub fn apply(&mut self, op: Op) -> Result<Op, OpError> {
+        if let Op::SetElementStyle {
+            scene,
+            id,
+            style: Some(name),
+            ..
+        } = &op
+            && self.settings.style(name).is_none()
+            // A built-in style removed from the project still stands for the built-in values.
+            && !is_builtin(name)
+            && let Some(element) = self.scene(scene).and_then(|s| s.element(id))
+            && element.style() != Some(name)
+        {
+            return Err(OpError::UnknownStyle(name.clone()));
+        }
         let touched = match &op {
             Op::SetProjectSettings { .. } => None,
             other => Some(other.scene().cloned()),
         };
         let op_target = color_check(&op);
+        // A background that already named no color, as a file may, does not block other changes.
+        let changed_background = matches!(
+            &op,
+            Op::SetProjectSettings { settings } if settings.background != self.settings.background
+        );
         let inverse = self.apply_unchecked(op)?;
         let unknown = match touched {
             // Only what the op can have changed is checked, not the whole scene (FR-009b).
@@ -870,17 +944,20 @@ impl Document {
                 ColorCheck::Element(element, subtree) => self
                     .scene(&id)
                     .and_then(|scene| scene.element(element))
-                    .and_then(|e| unknown_color_in(e, *subtree, &self.settings.colors)),
+                    .and_then(|e| unknown_color_in(e, *subtree, &self.settings)),
                 ColorCheck::Scene => self
                     .scene(&id)
-                    .and_then(|scene| scene.unknown_color(&self.settings.colors)),
+                    .and_then(|scene| scene.unknown_color(&self.settings.constants)),
             },
             Some(None) => None,
-            None => self.settings.unknown_color().or_else(|| {
-                self.scenes
-                    .iter()
-                    .find_map(|scene| scene.unknown_color(&self.settings.colors))
-            }),
+            None => changed_background
+                .then(|| self.settings.unknown_color())
+                .flatten()
+                .or_else(|| {
+                    self.scenes
+                        .iter()
+                        .find_map(|scene| scene.unknown_color(&self.settings.constants))
+                }),
         };
         if let Some(name) = unknown {
             self.apply_unchecked(inverse)
@@ -888,6 +965,13 @@ impl Document {
             return Err(OpError::UnknownColor(name));
         }
         Ok(inverse)
+    }
+
+    /// Applies the inverse of an op that was applied, without the checks of references: it
+    /// restores a state the document was in, which may name a style or a color that is not
+    /// defined.
+    pub fn revert(&mut self, op: Op) -> Result<Op, OpError> {
+        self.apply_unchecked(op)
     }
 
     fn apply_unchecked(&mut self, op: Op) -> Result<Op, OpError> {
@@ -902,6 +986,7 @@ impl Document {
             | Op::SetVariableTrack { .. }
             | Op::SetComponentOutput { .. }
             | Op::SetElementKind { .. }
+            | Op::SetElementStyle { .. }
             | Op::SetTransform { .. }
             | Op::SetLifetime { .. }
             | Op::SetTrack { .. }
@@ -910,9 +995,9 @@ impl Document {
             | Op::RenameCue { .. }
             | Op::SetSegmentLength { .. } => {
                 let index = self.scene_index(op.scene().expect("element ops name a scene"))?;
-                apply_element_op(&mut self.scenes[index], op)
+                apply_element_op(&mut self.scenes[index], op, &self.settings)
             }
-            Op::InsertScene { index, scene } => {
+            Op::InsertScene { index, mut scene } => {
                 if index > self.scenes.len() {
                     return Err(OpError::IndexOutOfRange);
                 }
@@ -924,6 +1009,7 @@ impl Document {
                     return Err(OpError::NameCollision(scene.name.clone()));
                 }
                 let id = scene.id.clone();
+                scene.materialize(&self.settings);
                 self.scenes.insert(index, scene);
                 Ok(Op::RemoveScene { id })
             }
@@ -963,7 +1049,7 @@ impl Document {
                     background: previous,
                 })
             }
-            Op::ReplaceScene { scene } => {
+            Op::ReplaceScene { mut scene } => {
                 let index = self.scene_index(scene.id())?;
                 scene.validate()?;
                 if self
@@ -973,10 +1059,14 @@ impl Document {
                 {
                     return Err(OpError::NameCollision(scene.name.clone()));
                 }
+                scene.materialize(&self.settings);
                 let previous = std::mem::replace(&mut self.scenes[index], scene);
                 Ok(Op::ReplaceScene { scene: previous })
             }
             Op::SetProjectSettings { settings } => {
+                for scene in &mut self.scenes {
+                    scene.materialize(&settings);
+                }
                 let previous = std::mem::replace(&mut self.settings, std::sync::Arc::new(settings));
                 Ok(Op::SetProjectSettings {
                     settings: std::sync::Arc::unwrap_or_clone(previous),
@@ -994,7 +1084,7 @@ impl Document {
             if op.scene() != Some(scene) {
                 return Err(OpError::NotPreviewable);
             }
-            apply_element_op(&mut preview, op.clone())?;
+            apply_element_op(&mut preview, op.clone(), &self.settings)?;
         }
         Ok(preview)
     }

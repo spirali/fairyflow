@@ -1,7 +1,6 @@
 //! Adding and deleting cues keeps the animation around them.
 
 use ff2_core::NullMeasurer as NoText;
-use ff2_core::model::Defaults;
 use ff2_core::timeline::{add_cue, delete_cue};
 use ff2_core::{
     Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Lifetime, Op, OpError,
@@ -291,7 +290,7 @@ fn padding_has_no_track_property() {
     assert!(
         !Property::W.applies_to(&ElementKind::Text(ff2_core::Text::new(
             "x",
-            ff2_core::TextStyle::builtin_text()
+            ff2_core::TextStyle::default()
         )))
     );
 }
@@ -314,9 +313,14 @@ fn set_fade(document: &mut Document, side: ff2_core::timeline::FadeSide, ms: Opt
         .element(&ElementId::new("rect", 1))
         .unwrap()
         .clone();
-    let ops =
-        ff2_core::timeline::set_fade(scene(document), &element, side, ms, &Defaults::default())
-            .unwrap();
+    let ops = ff2_core::timeline::set_fade(
+        scene(document),
+        &element,
+        side,
+        ms,
+        &ff2_core::Settings::default(),
+    )
+    .unwrap();
     apply(document, ops);
 }
 

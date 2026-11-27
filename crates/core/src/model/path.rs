@@ -9,16 +9,22 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Path {
     pub(crate) shape: Shape,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Like the stroke and the heads, derived from the element's style link, so not part of
+    /// the file.
+    #[serde(skip)]
     pub(crate) fill: Option<ColorRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip)]
     pub(crate) stroke: Option<Stroke>,
-    #[serde(default, skip_serializing_if = "Head::is_default")]
+    #[serde(skip)]
     pub(crate) start_head: Head,
-    #[serde(default, skip_serializing_if = "Head::is_default")]
+    #[serde(skip)]
     pub(crate) end_head: Head,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) end: Option<PathEnd>,
+    /// Whether the path was made as an arrow, which gives it the `arrow` built-in style. Set
+    /// when the path is created and never changed (research R-06).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) arrow: bool,
 }
 
 impl Path {
@@ -30,7 +36,19 @@ impl Path {
             start_head: Head::none(),
             end_head: Head::none(),
             end: None,
+            arrow: false,
         }
+    }
+
+    /// Whether the path was made as an arrow.
+    pub fn is_arrow(&self) -> bool {
+        self.arrow
+    }
+
+    /// The same path as an arrow, as the arrow tool and `Arrow()` make.
+    pub fn as_arrow(mut self) -> Path {
+        self.arrow = true;
+        self
     }
 
     /// A two-node path from the origin to `(dx, dy)`, as the line tool and `Line()` make.
@@ -58,6 +76,7 @@ impl Path {
             start_head,
             end_head,
             end: Some(end),
+            arrow: true,
             ..Path::new(body, None::<ColorRef>, Some(stroke))
         }
     }

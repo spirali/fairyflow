@@ -8,20 +8,23 @@ impl Session {
         let (Ok(x), Ok(y)) = (Coord::from_f64(left), Coord::from_f64(top)) else {
             return;
         };
-        let defaults = &self.document.settings().defaults;
-        // The pending element shows the style the created element will get from the defaults.
-        let (kind, height) = if tool == Tool::Code {
-            let (style, theme) = defaults.code_style();
-            let height = style.size.to_f64();
-            (
-                ElementKind::Code(ff2_core::Code::new("", "text", theme, style)),
-                height,
-            )
+        // The pending element shows the look the created element will get from its style.
+        let settings = self.document.settings();
+        let blank = if tool == Tool::Code {
+            let (theme, style) = ("", ff2_core::style::code_text_style());
+            ElementKind::Code(ff2_core::Code::new("", "text", theme, style))
         } else {
-            let style = defaults.text_style();
-            let height = style.size.to_f64();
-            (ElementKind::Text(ff2_core::Text::new("", style)), height)
+            ElementKind::Text(ff2_core::Text::new("", Default::default()))
         };
+        let shown = ff2_core::edit::new_element(
+            settings,
+            self.peek_element_id(blank.id_prefix()),
+            Placement::at(x, y),
+            blank,
+            self.tool_style(tool),
+        );
+        let kind = shown.kind().clone();
+        let height = kind.text_style().map_or(0.0, |style| style.size.to_f64());
         // Inside the selected row or column the run places it.
         let target = self.creation_target((left, top));
         let index = target.as_ref().map_or_else(

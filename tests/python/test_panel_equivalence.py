@@ -163,11 +163,11 @@ PREVIEWED = [
     ("r", "rotation", "30", "r.rotation = 30"),
     ("r", "scale", "[1.5, 2]", "r.scale = (1.5, 2)"),
     ("r", "fill", '"#00ff00"', 'r.fill = "#00ff00"'),
-    # The panel changes one part of the stroke; an element without one starts from the default.
-    ("s1", "stroke_color", '"#ff0000"', 's1.stroke = ("#ff0000", 3)'),
-    ("s1", "stroke_width", "5", 's1.stroke = ("#00ff00", 5)'),
-    ("s0", "stroke_color", '"#ff0000"', 's0.stroke = ("#ff0000", 2)'),
-    ("s0", "stroke_width", "5", 's0.stroke = ("#968ae0", 5)'),
+    # The panel changes one part of the stroke; the other stays as its style gives it.
+    ("s1", "stroke_color", '"#ff0000"', 's1.stroke_color = "#ff0000"'),
+    ("s1", "stroke_width", "5", "s1.stroke_width = 5"),
+    ("s0", "stroke_color", '"#ff0000"', 's0.stroke_color = "#ff0000"'),
+    ("s0", "stroke_width", "5", "s0.stroke_width = 5"),
     ("r", "corner_radius", "12", "r.corner_radius = 12"),
     ("e", "w", "320", "e.w = 320"),
     ("e", "fill", '"#112233"', 'e.fill = "#112233"'),

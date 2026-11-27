@@ -10,8 +10,16 @@ cues split into segments.
 ## Project
 
 A folder with a manifest (`project.toml`) and one file per scene. The manifest holds the scene
-order, the slide resolution (1920×1080 by default, the same for every scene), project defaults
-such as fonts and colors, and font search paths. See [Project files and git](guides/project-files.md).
+order, the slide resolution (1920×1080 by default, the same for every scene), named
+[constants](guides/project-files.md#constants) such as the palette, the [styles](guides/styles.md)
+that give elements their look, and font search paths. See
+[Project files and git](guides/project-files.md).
+
+## Styles
+
+Every shape, path, text and code element takes its appearance from a [style](guides/styles.md),
+except what is set on the element itself. Elements that name none use the built-in style of their
+kind (`shape`, `line`, `arrow`, `text` or `code`), so changing that style changes them all.
 
 ## Scenes
 

@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "intro",
   "segments": [
     {
@@ -59,6 +59,7 @@
       "w": 600,
       "h": 48,
       "fill": "accent",
+      "stroke_width": 0,
       "corner_radius": 0,
       "exprs": {
         "x": {

@@ -47,6 +47,7 @@ fn click(s: &mut Session, tool: Tool, x: f64, y: f64) {
         tool,
         extend: false,
         snap: false,
+        alt: false,
         image: None,
         tool_session: 1,
     });

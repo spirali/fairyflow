@@ -18,6 +18,8 @@ CLASSES = {
     "Segments": api.Segments,
     "Playhead": api.Playhead,
     "Project": api.Project,
+    "Styles": api.Styles,
+    "Style": api.Style,
     "Scenes": api.Scenes,
     "Slide": api.Slide,
     "NodeRef": api.NodeRef,

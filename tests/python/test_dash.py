@@ -135,13 +135,16 @@ def test_dash_keys_stay_without_a_stroke_but_draw_nothing(console):
     assert console.value("r.dash") == "[12, 6]"
 
 
-def set_defaults(console, editor, lines: str) -> None:
-    """Writes `lines` under `[defaults]` and waits for the editor to load them."""
+def set_dashes(console, editor, lines: str) -> None:
+    """Writes `lines` in `[styles.shape]`, `line` and `arrow`, and waits for the editor to load
+    them."""
     manifest = editor.project / "project.toml"
     text = manifest.read_text()
-    start = text.index("[defaults]\n") + len("[defaults]\n")
-    kept = [l for l in text[start:].splitlines(True) if not l.startswith(("dash", "line_cap"))]
-    manifest.write_text(text[:start] + lines + "".join(kept))
+    kept = [l for l in text.splitlines(True) if not l.startswith(("dash", "line_cap"))]
+    text = "".join(kept)
+    for name in ("shape", "line", "arrow"):
+        text = text.replace(f"[styles.{name}]\n", f"[styles.{name}]\n{lines}")
+    manifest.write_text(text)
     deadline = time.monotonic() + 10
     wanted = "round" if "line_cap" in lines else "flat"
     while True:
@@ -152,8 +155,8 @@ def set_defaults(console, editor, lines: str) -> None:
         assert time.monotonic() < deadline, "project.toml was not reloaded"
 
 
-def test_new_elements_take_the_default_dashes(console, editor):
-    set_defaults(console, editor, 'dash = [8, 4]\nline_cap = "round"\n')
+def test_elements_follow_the_dashes_of_their_styles(console, editor):
+    set_dashes(console, editor, 'dash = [8, 4]\nline_cap = "round"\n')
     console.ok(
         "e = Ellipse(stroke='#222222', stroke_width=2)\n"
         "solid = Ellipse(stroke='#222222', stroke_width=2, dash=[])\n"
@@ -165,8 +168,7 @@ def test_new_elements_take_the_default_dashes(console, editor):
     assert console.value(shown) == (
         f"[{dressed}, ([], 'round'), {dressed}, {dressed}, {dressed}]"
     )
-    # A later change of the default leaves them as they were made.
-    set_defaults(console, editor, "")
-    assert console.value(shown).startswith(f"[{dressed}")
-    console.ok("n = Line()")
-    assert console.value("(n.dash, n.line_cap)") == "([], 'flat')"
+    # A later change of the styles reaches every element that does not set its own.
+    set_dashes(console, editor, "")
+    plain = "([], 'flat')"
+    assert console.value(shown) == f"[{plain}, {plain}, {plain}, {plain}, {plain}]"

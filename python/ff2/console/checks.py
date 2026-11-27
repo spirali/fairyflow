@@ -137,9 +137,9 @@ def choice(member: str, argument: str | None, value, options) -> str:
     return value
 
 
-_COLOR = 'a CSS color such as "red" or "#968ae0", or a project color name'
+_COLOR = 'a CSS color such as "red" or "#968ae0", or a color constant\'s name'
 
-#: The names under `[colors]` in project.toml, set when a command begins (feature 015).
+#: The color constants of project.toml, set when a command begins (feature 015).
 project_colors: set[str] = set()
 
 

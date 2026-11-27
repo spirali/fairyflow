@@ -3,7 +3,7 @@ source: crates/core/tests/format_snapshots.rs
 expression: write_scene(&scene)
 ---
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "abc",
   "elements": [
     {
@@ -14,10 +14,11 @@ expression: write_scene(&scene)
       "w": 10,
       "h": 20,
       "fill": "#abcdefff",
-      "stroke": {
-        "color": "#ff0000ff",
-        "width": 1.5
-      },
+      "stroke_color": "#ff0000ff",
+      "stroke_width": 1.5,
+      "dash": [],
+      "dash_offset": 0,
+      "line_cap": "flat",
       "corner_radius": 0
     }
   ]

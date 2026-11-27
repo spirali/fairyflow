@@ -17,6 +17,7 @@ EXPECTED = [
     "guides/editor.md",
     "guides/console.md",
     "guides/shapes.md",
+    "guides/styles.md",
     "guides/text.md",
     "guides/code.md",
     "guides/images.md",

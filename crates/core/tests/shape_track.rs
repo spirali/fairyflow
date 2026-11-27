@@ -1,7 +1,6 @@
 //! Shapes as keyframed values: sampling, validation and the editing rules.
 
 use ff2_core::eval::NullMeasurer;
-use ff2_core::model::Defaults;
 use ff2_core::timeline::{EditContext, edit_properties};
 use ff2_core::{
     Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Node, OpError, Path,
@@ -123,12 +122,11 @@ fn a_shape_key_on_another_kind_is_refused() {
 
 fn edit(element: Element, value: Shape, at: f64, record: bool) -> (Document, Option<String>) {
     let mut doc = document(element).unwrap();
-    let defaults = Defaults::default();
+    let settings = ff2_core::Settings::default();
     let context = EditContext {
         playhead: (0, at),
         record,
-        defaults: &defaults,
-        colors: &[],
+        settings: &settings,
         preview: false,
         resolved: None,
     };

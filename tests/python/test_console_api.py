@@ -78,11 +78,12 @@ def test_reading_a_value_adds_no_undo_step(console):
     assert console.state["tree"] == []
 
 
-def test_rect_uses_project_defaults(editor, console):
+def test_a_new_rect_takes_its_look_from_the_shape_style(editor, console):
     console.ok("Rect()")
+    assert console.value("rect1.fill") == "'#968ae0ff'"
     wait_saved()
     element = read_scene(editor.project, "scene-1")["elements"][0]
-    assert element["fill"] == "#968ae0ff"
+    assert "fill" not in element and "style" not in element
     assert (element["w"], element["h"]) == (200, 100)
 
 
@@ -386,7 +387,7 @@ PUBLIC_NAMES = [
     "Bound", "CONTAINERS", "Collection", "ColorValue", "Const", "Constants", "Context", "Element",
     "Expr", "GROUPS", "HEAD_STYLES", "Keys", "Node", "NodeList", "NodeRef", "Param", "Params", "Part",
     "Playhead", "Point", "PortPoint", "Ports", "Project", "RUNS", "SLIDE", "SceneRef", "Scenes",
-    "Segment", "Segments", "Slide", "Var", "Vars", "bindings", "element_names", "expr", "ff2", "fill",
+    "Segment", "Segments", "Slide", "Style", "Styles", "Var", "Vars", "bindings", "element_names", "expr", "ff2", "fill",
     "rel",
 ]
 

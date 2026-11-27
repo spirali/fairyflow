@@ -98,13 +98,10 @@ def _fraction(fx, fy) -> dict:
 HEAD_STYLES = tuple(_native.HEAD_STYLES)
 
 
-_DEFAULT_HEAD_SIZE = _native.DEFAULT_HEAD_SIZE
+_NO_HEAD = {"style": "none", "size": _native.DEFAULT_HEAD_SIZE}
 
 
 _DEFAULT_GAP = 8
-
-
-_NO_HEAD = {"style": "none", "size": _DEFAULT_HEAD_SIZE}
 
 
 def _union(boxes) -> tuple[float, float, float, float]:
@@ -125,16 +122,6 @@ def _is_point(value) -> bool:
         and len(value) == 2
         and all(checks.is_number(v) for v in value)
     )
-
-
-def _head_json(value, current: dict | None = None) -> dict:
-    """A head from a style name or `(style, size)`, keeping the current size for a name alone."""
-    size = (current or {}).get("size", _DEFAULT_HEAD_SIZE)
-    if isinstance(value, (tuple, list)) and len(value) == 2:
-        style, size = value
-    else:
-        style = value
-    return {"style": style, "size": size}
 
 
 def _curved_body(curve) -> dict:
@@ -180,8 +167,11 @@ class Context:
 
     def begin(self, doc) -> None:
         self.doc = doc
-        # Color arguments are checked against the project colors, so errors name the argument.
-        checks.project_colors = set(json.loads(doc.defaults_json()).get("colors", {}))
+        # Color arguments are checked against the color constants, so errors name the argument.
+        constants = json.loads(doc.project_json())["constants"]
+        checks.project_colors = {
+            name for name, value in constants if isinstance(value, dict) and "color" in value
+        }
         self.counts = Counter()
         self.touched = []
         self.side_effects = []

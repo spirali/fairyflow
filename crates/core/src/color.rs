@@ -1,5 +1,6 @@
 //! Colors, always written as lowercase `#rrggbbaa`.
 
+use crate::model::ConstValue;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use thiserror::Error;
@@ -80,17 +81,21 @@ impl ColorRef {
         if let Ok(color) = Color::parse(text) {
             return Ok(ColorRef::Literal(color));
         }
-        if is_color_name(text) {
+        if is_color_name(text) || crate::ids::is_valid_element_name(text) {
             return Ok(ColorRef::Named(text.to_string()));
         }
         Err(ColorError(text.to_string()))
     }
 
-    /// The concrete color, looking names up in `colors`. `None` for an undefined name.
-    pub fn resolve(&self, colors: &[(String, Color)]) -> Option<Color> {
+    /// The concrete color, looking names up among the color constants. `None` for a name that
+    /// is no color constant.
+    pub fn resolve(&self, constants: &[(String, ConstValue)]) -> Option<Color> {
         match self {
             ColorRef::Literal(color) => Some(*color),
-            ColorRef::Named(name) => colors.iter().find(|(n, _)| n == name).map(|(_, c)| *c),
+            ColorRef::Named(name) => constants
+                .iter()
+                .find(|(n, _)| n == name)
+                .and_then(|(_, value)| value.color()),
         }
     }
 
@@ -171,7 +176,7 @@ mod tests {
             assert!(matches!(parsed, ColorRef::Literal(_)), "{text}");
             assert_eq!(parsed.to_string(), written);
         }
-        for name in ["accent", "brand_2", "a-b", "_x"] {
+        for name in ["accent", "brand_2", "a-b", "_x", "Accent"] {
             let parsed = ColorRef::parse(name).unwrap();
             assert_eq!(parsed, ColorRef::Named(name.to_string()));
             assert_eq!(
@@ -179,7 +184,7 @@ mod tests {
                 format!("\"{name}\"")
             );
         }
-        for bad in ["Accent", "2nd", "", "a b"] {
+        for bad in ["2nd", "", "a b"] {
             assert!(ColorRef::parse(bad).is_err(), "{bad}");
         }
     }
@@ -187,7 +192,7 @@ mod tests {
     #[test]
     fn color_refs_resolve_through_the_palette() {
         let orange = Color::from_rgba8(255, 165, 0, 255);
-        let palette = vec![("accent".to_string(), orange)];
+        let palette = vec![("accent".to_string(), ConstValue::Color(orange))];
         assert_eq!(
             ColorRef::parse("accent").unwrap().resolve(&palette),
             Some(orange)

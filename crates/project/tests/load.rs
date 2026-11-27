@@ -4,12 +4,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const SCENE: &str = r##"{
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "aaaa",
   "elements": []
 }
 "##;
-const MANIFEST: &str = "schema_version = 8\nresolution = [1920, 1080]\nscenes = [\"one\"]\n";
+const MANIFEST: &str = "schema_version = 9\nresolution = [1920, 1080]\nscenes = [\"one\"]\n";
 
 fn project(manifest: &str, scenes: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -101,18 +101,18 @@ fn invalid_manifest_is_named() {
 
 #[test]
 fn missing_fields_are_invalid() {
-    assert_invalid(&project("schema_version = 8\n", &[]), "project.toml");
+    assert_invalid(&project("schema_version = 9\n", &[]), "project.toml");
 }
 
 #[test]
 fn empty_scene_list_is_invalid() {
-    let manifest = "schema_version = 8\nresolution = [1, 1]\nscenes = []\n";
+    let manifest = "schema_version = 9\nresolution = [1, 1]\nscenes = []\n";
     assert_invalid(&project(manifest, &[]), "project.toml");
 }
 
 #[test]
 fn listing_a_name_twice_is_invalid() {
-    let manifest = "schema_version = 8\nresolution = [1, 1]\nscenes = [\"one\", \"one\"]\n";
+    let manifest = "schema_version = 9\nresolution = [1, 1]\nscenes = [\"one\", \"one\"]\n";
     assert_invalid(&project(manifest, &[("one", SCENE)]), "project.toml");
 }
 
@@ -128,7 +128,7 @@ fn unreadable_scene_is_named() {
 
 #[test]
 fn shared_scene_id_is_invalid() {
-    let manifest = "schema_version = 8\nresolution = [1, 1]\nscenes = [\"one\", \"two\"]\n";
+    let manifest = "schema_version = 9\nresolution = [1, 1]\nscenes = [\"one\", \"two\"]\n";
     assert_invalid(
         &project(manifest, &[("one", SCENE), ("two", SCENE)]),
         "scenes/two.json",
@@ -165,7 +165,7 @@ fn other_manifest_versions_are_refused_without_changes() {
 fn other_scene_versions_are_refused_without_changes() {
     for version in [5, 6, 7] {
         let scene = SCENE.replace(
-            "\"schema_version\": 8",
+            "\"schema_version\": 9",
             &format!("\"schema_version\": {version}"),
         );
         let dir = project(MANIFEST, &[("one", &scene)]);
@@ -179,42 +179,26 @@ fn other_scene_versions_are_refused_without_changes() {
 }
 
 #[test]
-fn transition_defaults_are_read_from_the_manifest() {
-    let manifest = "schema_version = 8\nresolution = [1, 1]\nscenes = [\"one\"]\n\n[defaults]\ntransition_ms = 250\ntransition_ease = \"step\"\n";
+fn transition_settings_are_read_from_the_manifest() {
+    let manifest = "schema_version = 9\nresolution = [1, 1]\nscenes = [\"one\"]\ntransition_ms = 250\ntransition_ease = \"step\"\n";
     let dir = project(manifest, &[("one", SCENE)]);
     let project = open_or_create(dir.path()).ok().unwrap();
-    let defaults = &project.document.settings().defaults;
-    assert_eq!(defaults.transition_ms, 250);
-    assert_eq!(defaults.transition_ease, ff2_core::Ease::Step);
+    let settings = project.document.settings();
+    assert_eq!(settings.transition_ms, 250);
+    assert_eq!(settings.transition_ease, ff2_core::Ease::Step);
 }
 
 #[test]
-fn a_themed_project_keeps_its_defaults() {
-    use ff2_core::model::Defaults;
-    for defaults in [Defaults::dark(), Defaults::light()] {
+fn a_themed_project_keeps_its_styles() {
+    for theme in [ff2_core::Theme::Dark, ff2_core::Theme::Light] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("talk");
-        let settings = ff2_core::Settings {
-            defaults: defaults.clone(),
-            ..ff2_core::Settings::default()
-        };
+        let settings = ff2_core::Settings::themed(theme);
         ff2_project::load::create_project_with(&root, &settings).unwrap();
         let loaded = ff2_project::open_or_create(&root).unwrap();
-        assert_eq!(loaded.document.settings().defaults, defaults);
+        assert_eq!(loaded.document.settings().styles, settings.styles);
+        assert_eq!(loaded.document.settings().background, settings.background);
+        assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
         assert!(ff2_project::load::create_project_with(&root, &settings).is_err());
     }
-}
-
-#[test]
-fn a_light_project_manifest_is_readable() {
-    let settings = ff2_core::Settings {
-        defaults: ff2_core::model::Defaults::light(),
-        ..ff2_core::Settings::default()
-    };
-    let text = ff2_project::manifest::new_manifest_text("scene-1", &settings);
-    assert!(
-        text.contains("background = \"#ffffffff\"\nfill = \"#000000ff\"\nstroke = \"#000000ff\"\n")
-    );
-    assert!(text.contains("[defaults.text]\ncolor = \"#000000ff\"\n"));
-    assert!(text.contains("[defaults.code]\ntheme = \"InspiredGitHub\"\n"));
 }

@@ -17,6 +17,7 @@ icon: lucide/keyboard
 | Shift while resizing an image from a corner | Change its proportions (they are kept otherwise) |
 | Shift while dragging over a row or column | Drop on top instead of into it |
 | Drag from an empty part of the slide | Select everything the box touches |
+| Alt+drag | Move the selection from anywhere on the slide |
 | Alt while dragging a box | Select only what lies fully inside the box |
 | Shift while dragging a box | Add to the selection |
 | Ctrl+G | Group menu: Group, Wrap in column, Wrap in row, Arrange in grid |

@@ -510,7 +510,7 @@ pub fn display_scene(
         color(
             resolved
                 .background
-                .unwrap_or_else(|| settings.resolve(&settings.defaults.background)),
+                .unwrap_or_else(|| settings.resolve(&settings.background)),
         ),
         nodes,
     )

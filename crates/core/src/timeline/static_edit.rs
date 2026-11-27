@@ -1,6 +1,7 @@
 //! Static edit.
 
 use super::*;
+use crate::style::{DashRef, Fill, NumberRef, StyleProps};
 
 pub(super) fn number(value: f64) -> Value {
     Value::Number(Ratio::from_f64(value).unwrap_or(Ratio::ZERO))
@@ -86,7 +87,7 @@ pub fn value_at(
     element: &Element,
     property: Property,
     at: (usize, f64),
-    colors: &[(String, Color)],
+    colors: &[(String, ConstValue)],
 ) -> Value {
     element
         .track(property)
@@ -106,18 +107,24 @@ pub fn static_op(
     property: Property,
     value: Value,
 ) -> Result<Op, OpError> {
-    let plain = Stroke::solid(Color::from_rgba8(255, 255, 255, 255), Coord::from_pixels(2));
-    static_op_with(scene, element, property, value, &plain)
+    static_op_with(
+        scene,
+        element,
+        property,
+        value,
+        crate::style::BUILTIN_LINE_WIDTH,
+    )
 }
 
-/// `static_op`, where an element without a stroke that gets a stroke color or width starts from
-/// `default_stroke` (the project's, so the preview and the commit agree).
+/// `static_op`, where an element without a stroke that gets a stroke color or dashes also gets
+/// a width of `line_width` (the project's, so the preview and the commit agree). Appearance is
+/// set on the element itself.
 pub fn static_op_with(
     scene: &Scene,
     element: &Element,
     property: Property,
     value: Value,
-    default_stroke: &Stroke,
+    line_width: Coord,
 ) -> Result<Op, OpError> {
     let (scene_id, id) = (scene.id().clone(), *element.id());
     let color = || value.as_color().cloned().ok_or(OpError::InvalidGeometry);
@@ -243,28 +250,36 @@ pub fn static_op_with(
             let n = ratio()?;
             set_transform(&|t| t.opacity = n)
         }
-        Property::Fill => match element.kind().with_fill(Some(color()?)) {
-            Some(kind) => set_kind(kind),
-            None => not_on_kind(element.kind()),
-        },
-        Property::StrokeColor | Property::StrokeWidth | Property::Dash | Property::DashOffset => {
-            let mut stroke = element
-                .kind()
-                .stroke()
-                .cloned()
-                .unwrap_or_else(|| default_stroke.clone());
+        Property::Fill
+        | Property::StrokeColor
+        | Property::StrokeWidth
+        | Property::Dash
+        | Property::DashOffset => {
+            if !StyleProps::applies_to(property.name(), element.kind(), false) {
+                return not_on_kind(element.kind());
+            }
+            let mut own = element.own().clone();
+            let number = || coord_of(&value).map(NumberRef::Literal);
             match property {
-                Property::StrokeColor => stroke.color = color()?,
-                Property::StrokeWidth => stroke.width = coord_of(&value)?,
-                Property::DashOffset => stroke.dash_offset = coord_of(&value)?,
+                Property::Fill => own.fill = Some(Fill::Color(color()?)),
+                Property::StrokeColor => own.stroke_color = Some(color()?),
+                Property::StrokeWidth => own.stroke_width = Some(number()?),
+                Property::DashOffset => own.dash_offset = Some(number()?),
                 _ => {
-                    stroke.dash = value.as_dash().ok_or(OpError::InvalidGeometry)?.to_vec();
+                    let lengths = value.as_dash().ok_or(OpError::InvalidGeometry)?;
+                    own.dash = Some(DashRef::Literal(lengths.to_vec()));
                 }
             }
-            match element.kind().with_stroke(Some(stroke)) {
-                Some(kind) => set_kind(kind),
-                None => not_on_kind(element.kind()),
+            let strokeless = element.kind().stroke().is_none();
+            if strokeless && !matches!(property, Property::Fill | Property::StrokeWidth) {
+                own.stroke_width = Some(NumberRef::Literal(line_width));
             }
+            Ok(Op::SetElementStyle {
+                scene: scene_id,
+                id,
+                style: element.style().map(str::to_string),
+                own,
+            })
         }
     }
 }

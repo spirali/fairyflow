@@ -119,7 +119,7 @@ export function ProjectFileEditor() {
           style={{ boxShadow: "var(--shadow-lg)", height: "min(80vh, 640px)" }}
         >
           <header className="flex items-center gap-2">
-            <Dialog.Title className="font-mono text-[12px] text-neutral-100">{name}</Dialog.Title>
+            <Dialog.Title className="m-0 font-mono text-[12px] text-neutral-100">{name}</Dialog.Title>
             {dirty && (
               <span
                 data-testid="project-file-dirty"

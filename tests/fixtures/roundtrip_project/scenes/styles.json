@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "id": "s6demo",
   "background": "muted",
   "elements": [
@@ -24,12 +24,12 @@
       "y": 300,
       "source": "fn main() {}",
       "language": "rust",
-      "theme": "InspiredGitHub",
       "font": "monospace",
       "size": 32,
       "weight": 700,
       "italic": false,
-      "color": "#323232ff"
+      "color": "#323232ff",
+      "theme": "InspiredGitHub"
     },
     {
       "id": "rect1",
@@ -40,10 +40,8 @@
       "w": 200,
       "h": 100,
       "fill": "accent",
-      "stroke": {
-        "color": "#ffffffff",
-        "width": 2
-      },
+      "stroke_color": "#ffffffff",
+      "stroke_width": 2,
       "corner_radius": 0,
       "tracks": {
         "fill": [

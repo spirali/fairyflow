@@ -188,6 +188,13 @@ class Collection:
             return
         self._ctx.selection = [(e._scene, e._id) for e in self._elements]
 
+    def inherit(self, *members: str) -> None:
+        """Clears properties set on every element, so each takes them from its style again, as
+        `Element.inherit()` does.
+        """
+        for element in self._elements:
+            element.inherit(*members)
+
     def move(self, dx, dy) -> None:
         """Moves every element by `dx`, `dy` slide pixels."""
         checks.number("Collection.move()", "dx", dx)

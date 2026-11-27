@@ -83,11 +83,12 @@ def test_a_curve_bends_the_arrow_to_the_left(console):
     assert 290 < box_top < 310
 
 
-def test_an_arrow_always_has_a_stroke(console):
+def test_an_arrow_without_a_stroke_draws_no_head(console):
     console.ok("a = Arrow((100, 100), (500, 100))")
     console.ok('a.stroke = ("red", 6)')
     assert console.value("a.stroke") == "('#ff0000ff', 6)"
-    assert errors(console.run("a.stroke = None"))
+    console.ok("a.stroke = None")
+    assert console.value("(a.stroke, a.end_head[0])") == "(None, 'none')"
 
 
 # ---- User Story 3: paths ----------------------------------------------------
@@ -264,8 +265,6 @@ def test_heads_need_a_stroke(console):
     console.ok("p.closed = False")
     lines = errors(console.run('p.end_head = "triangle"'))
     assert lines and "needs a stroke" in lines[0]
-    console.ok("a = Arrow((0, 300), (300, 300))")
-    assert errors(console.run("a.stroke = None"))
 
 
 def test_moving_a_pinned_end_node_moves_that_end_alone(console):

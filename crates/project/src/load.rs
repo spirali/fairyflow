@@ -5,7 +5,7 @@ use crate::manifest::{self, Manifest, ManifestData};
 use crate::random::new_scene_id;
 use crate::scene_files::ProjectFiles;
 use ff2_core::format::{SCHEMA_VERSION, scene_from_value, write_scene};
-use ff2_core::{Color, Document, Scene, SceneId, Settings};
+use ff2_core::{Document, Scene, SceneId, Settings};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -72,15 +72,12 @@ pub fn parse_scene_file(path: &Path, name: &str, text: &str) -> Result<Scene, Pr
     scene_from_value(name, value).map_err(|e| invalid(path, e))
 }
 
-/// Parses manifest text, checking its version. `previous` are the project colors before this
-/// version of the file (empty when opening).
+/// Parses manifest text, checking its version.
 pub fn parse_manifest_file(
     path: &Path,
     text: &str,
-    previous: &[(String, Color)],
 ) -> Result<(DocumentMut, ManifestData), ProjectError> {
-    let (document, data) =
-        manifest::parse_with_previous(text, previous).map_err(|e| invalid(path, e))?;
+    let (document, data) = manifest::parse(text).map_err(|e| invalid(path, e))?;
     if data.schema_version != SCHEMA_VERSION {
         return Err(ProjectError::UnsupportedVersion {
             file: path.to_path_buf(),
@@ -137,7 +134,7 @@ pub fn open_or_create(root: &Path) -> Result<LoadedProject, ProjectError> {
         create_project(root)?;
     }
     let text = fs::read_to_string(&manifest_path).map_err(|e| io_error(&manifest_path, e))?;
-    let (toml, data) = parse_manifest_file(&manifest_path, &text, &[])?;
+    let (toml, data) = parse_manifest_file(&manifest_path, &text)?;
 
     let mut last_written: HashMap<PathBuf, Vec<u8>> = HashMap::new();
     last_written.insert(manifest_path.clone(), text.into_bytes());

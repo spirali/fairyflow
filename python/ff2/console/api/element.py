@@ -9,7 +9,7 @@ from .. import checks, expr as expressions
 from ..expr import Bound, Const, Expr, Keys, fill
 
 from ._common import _element_label, _labelled, _number
-from ._fields import CONTAINERS, GROUPS, RUNS, _BINDABLE, _HALF, _align_value, _dash_field, _dash_offset_field, _field, _font_name, _line_cap_field, _paint_field, _shown_kind, _stroke_field, _style_field, _with_component_box
+from ._fields import CONTAINERS, GROUPS, RUNS, _BINDABLE, _HALF, _align_value, _dash_field, _dash_offset_field, _field, _font_name, _line_cap_field, _paint_field, _shown_kind, _stroke_field, _stroke_part, _style_field, _with_component_box
 from .geometry import Part, _BOX_EDGES, _Boxed
 from .members import _ComponentMembers, _KeyMembers, _LifetimeMembers, _PathMembers, _TransformMembers
 
@@ -18,7 +18,23 @@ if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only 
     from .collection import Collection, _copy_to, _copy_to_clipboard, _cut, _duplicate, _reorder, _siblings, _ungroup
     from .project import Slide
     from .scene import SceneRef
+    from .styles import Style
     from .variables import Vars
+
+
+# The appearance properties a style gives, as `inherit()` names them.
+_APPEARANCE = (
+    "fill", "stroke_color", "stroke_width", "dash", "dash_offset", "line_cap", "corner_radius",
+    "start_head", "start_head_size", "end_head", "end_head_size", "font", "size", "weight",
+    "italic", "color", "theme",
+)
+
+
+def _shown_value(value):
+    """A property set on an element, as the console shows it."""
+    if checks.is_number(value):
+        return _number(value)
+    return [_number(v) for v in value] if isinstance(value, list) else value
 
 
 class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembers, _KeyMembers, _Boxed):
@@ -139,11 +155,65 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
         if doc.definition(self._scene, self._id, key)[0] == "expr":
             doc.unbind(self._scene, self._id, key)
 
+    @property
+    def style(self) -> str | None:
+        """The style the element takes its appearance from, such as `"connector"`, or `None` for
+        the built-in style of its kind. Set a style's name, or `None`; what is set on the element
+        itself stays.
+        """
+        return self._styled("style").get("style")
+
+    @style.setter
+    @_labelled(_element_label("style", False))
+    def style(self, value) -> None:
+        self._styled("style")
+        name = value.name if isinstance(value, Style) else value
+        if name is not None:
+            checks.text(f"{self._id}.style", None, name)
+        self._restyle(lambda: self._ctx.doc.set_element_style(self._scene, [self._id], name))
+
+    @property
+    def overrides(self) -> dict:
+        """The appearance properties set on the element itself, such as `{"stroke_width": 6}`.
+        Everything else comes from its style. Read-only: set a member, or clear one with
+        `inherit()`.
+        """
+        own = self._styled("overrides").get("own", {})
+        return {name: _shown_value(value) for name, value in own.items()}
+
+    @_labelled(_element_label("inherit", True))
+    def inherit(self, *members: str) -> None:
+        """Clears properties set on the element, so it takes them from its style again:
+        `rect1.inherit("stroke_width")`, or `rect1.inherit()` for all of them. A keyed or bound
+        property is refused.
+        """
+        self._styled("inherit")
+        for member in members:
+            checks.choice(f"{self._id}.inherit()", "members", member, _APPEARANCE)
+        self._restyle(lambda: self._ctx.doc.inherit(self._scene, [self._id], list(members)))
+
+    def _styled(self, member: str) -> dict:
+        """The element's data, refusing images and containers, which have no style."""
+        data = self._data()
+        if data["kind"] not in ("rect", "ellipse", "path", "text", "code"):
+            raise AttributeError(f"{self._id}.{member}: {_shown_kind(data)}s have no style")
+        return data
+
+    def _restyle(self, change) -> None:
+        before = self._ctx.doc.op_count()
+        change()
+        if self._ctx.doc.op_count() != before:
+            self._ctx.touch(self._scene, self._id, "changed")
+
     corner_radius = _field("corner_radius", ("rect",), doc="A rectangle's corner radius in slide pixels.", check=checks.non_negative)
 
     fill = _paint_field(doc='The fill color of a rectangle, ellipse or path, as a CSS color such as `"red"` or `"#968ae0"`.\n`None` means no fill. Animatable with `key()`.')
 
-    stroke = _stroke_field(("rect", "ellipse", "path"), doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and paths (lines and\narrows are paths); a path with heads needs one.\nThe color and width animate separately as `stroke_color` and `stroke_width`. Its dashes and line ends\nare `dash`, `dash_offset` and `line_cap`; replacing the color and width keeps them, and `None` removes\nthem with the stroke.')
+    stroke = _stroke_field(("rect", "ellipse", "path"), doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and paths (lines and\narrows are paths); without one no heads are drawn.\nThe color and width animate separately as `stroke_color` and `stroke_width`. Its dashes and line ends\nare `dash`, `dash_offset` and `line_cap`; replacing the color and width keeps them, and `None` removes\nthem with the stroke.')
+
+    stroke_color = _stroke_part("stroke_color", "The outline's color, on its own: setting it leaves the width as it is, and gives an element\nwithout an outline one. `None` is read when there is no outline. Animatable with `key()`.", checks.color, lambda value: value)
+
+    stroke_width = _stroke_part("stroke_width", "The outline's width in slide pixels, on its own: setting it leaves the color as it is, and 0\nis no outline. `None` is read when there is no outline. Animatable with `key()`.", checks.non_negative, _number)
 
     dash = _dash_field()
 
@@ -159,7 +229,7 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
 
     theme = _style_field("theme", ("code",), doc="A code element's highlighting theme, such as `base16-ocean.dark` or `InspiredGitHub`.", check=_font_name)
 
-    font = _style_field("font", ("text", "code"), doc="The font family of a text or code element, such as `\"DejaVu Sans\"`, or a generic family\n(`sans-serif`, `monospace`, …) that `[defaults.fonts]` can map to a font. Spans in a text's\nmarkup override it.", check=_font_name)
+    font = _style_field("font", ("text", "code"), doc="The font family of a text or code element, such as `\"DejaVu Sans\"`, or a generic family\n(`sans-serif`, `monospace`, …) that `[fonts]` can map to a font. Spans in a text's\nmarkup override it.", check=_font_name)
 
     size = _with_component_box(_style_field("size", ("text", "code"), doc="The font size of a text or code element in slide pixels. Spans in a text's markup override it.", check=checks.positive))
 
@@ -870,5 +940,6 @@ _LATE = {
     "collection": ('Collection', '_copy_to', '_copy_to_clipboard', '_cut', '_duplicate', '_reorder', '_siblings', '_ungroup',),
     "project": ('Slide',),
     "scene": ('SceneRef',),
+    "styles": ('Style',),
     "variables": ('Vars',),
 }

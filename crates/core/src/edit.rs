@@ -72,33 +72,33 @@ fn named(name: &'static str, value: Coord) -> CallArg {
     CallArg::Named(name, CallValue::Number(value))
 }
 
+/// Adds `style="…"` for an element created with a style other than its built-in one.
+fn with_style(mut args: Vec<CallArg>, style: Option<&str>) -> Vec<CallArg> {
+    args.extend(style.map(|name| CallArg::Named("style", CallValue::Text(name.to_string()))));
+    args
+}
+
 /// `Rect(x=…, y=…, w=…, h=…)`.
-pub fn rect_call(x: Coord, y: Coord, w: Coord, h: Coord) -> ConsoleCall {
-    ConsoleCall::function(
-        "Rect",
-        vec![named("x", x), named("y", y), named("w", w), named("h", h)],
-    )
+pub fn rect_call(x: Coord, y: Coord, w: Coord, h: Coord, style: Option<&str>) -> ConsoleCall {
+    let args = vec![named("x", x), named("y", y), named("w", w), named("h", h)];
+    ConsoleCall::function("Rect", with_style(args, style))
 }
 
 /// `Ellipse(x=…, y=…, w=…, h=…)`.
-pub fn ellipse_call(x: Coord, y: Coord, w: Coord, h: Coord) -> ConsoleCall {
-    ConsoleCall::function(
-        "Ellipse",
-        vec![named("x", x), named("y", y), named("w", w), named("h", h)],
-    )
+pub fn ellipse_call(x: Coord, y: Coord, w: Coord, h: Coord, style: Option<&str>) -> ConsoleCall {
+    let args = vec![named("x", x), named("y", y), named("w", w), named("h", h)];
+    ConsoleCall::function("Ellipse", with_style(args, style))
 }
 
 /// `Line(x=…, y=…, x2=…, y2=…)`, with the end on the slide as the console takes it.
-pub fn line_call(x: Coord, y: Coord, dx: Coord, dy: Coord) -> ConsoleCall {
-    ConsoleCall::function(
-        "Line",
-        vec![
-            named("x", x),
-            named("y", y),
-            named("x2", x + dx),
-            named("y2", y + dy),
-        ],
-    )
+pub fn line_call(x: Coord, y: Coord, dx: Coord, dy: Coord, style: Option<&str>) -> ConsoleCall {
+    let args = vec![
+        named("x", x),
+        named("y", y),
+        named("x2", x + dx),
+        named("y2", y + dy),
+    ];
+    ConsoleCall::function("Line", with_style(args, style))
 }
 
 /// `Image("path", x=…, y=…, w=…, h=…)`, with the sides that were given.
@@ -134,19 +134,23 @@ pub fn add_call(group: &str, inner: ConsoleCall, index: usize) -> ConsoleCall {
 }
 
 /// `Text("…", x=…, y=…)`.
-pub fn text_call(markup: &str, x: Coord, y: Coord) -> ConsoleCall {
-    ConsoleCall::function(
-        "Text",
-        vec![
-            CallArg::Positional(CallValue::Text(markup.to_string())),
-            named("x", x),
-            named("y", y),
-        ],
-    )
+pub fn text_call(markup: &str, x: Coord, y: Coord, style: Option<&str>) -> ConsoleCall {
+    let args = vec![
+        CallArg::Positional(CallValue::Text(markup.to_string())),
+        named("x", x),
+        named("y", y),
+    ];
+    ConsoleCall::function("Text", with_style(args, style))
 }
 
 /// `Code("…", x=…, y=…)`, with `language=` unless it is `text`.
-pub fn code_call(source: &str, language: &str, x: Coord, y: Coord) -> ConsoleCall {
+pub fn code_call(
+    source: &str,
+    language: &str,
+    x: Coord,
+    y: Coord,
+    style: Option<&str>,
+) -> ConsoleCall {
     let mut args = vec![CallArg::Positional(CallValue::Text(source.to_string()))];
     if language != "text" {
         args.push(CallArg::Named(
@@ -156,19 +160,109 @@ pub fn code_call(source: &str, language: &str, x: Coord, y: Coord) -> ConsoleCal
     }
     args.push(named("x", x));
     args.push(named("y", y));
-    ConsoleCall::function("Code", args)
+    ConsoleCall::function("Code", with_style(args, style))
+}
+
+// ---- Creating elements ------------------------------------------------------------------------
+
+/// A new element with the style `style` (`None` for the built-in style of its kind) and nothing
+/// set on it. The appearance fields of `kind` are replaced.
+pub fn new_element(
+    settings: &Settings,
+    id: ElementId,
+    placement: Placement,
+    kind: ElementKind,
+    style: Option<&str>,
+) -> Element {
+    let style = style.map(str::to_string);
+    let element = Element::linked(id, placement, kind, style, StyleProps::default());
+    crate::style::styled(settings, element)
+}
+
+/// A new rectangle at `(x, y)` and its console call (`Rect(x=…, y=…, w=…, h=…)`).
+pub fn new_rect(
+    settings: &Settings,
+    style: Option<&str>,
+    id_for: impl FnOnce(&str) -> ElementId,
+    (x, y): (Coord, Coord),
+    (w, h): (Coord, Coord),
+) -> (Element, ConsoleCall) {
+    let kind = ElementKind::Rect(Rect::new((w, h), None::<ColorRef>, None, Coord::ZERO));
+    let id = id_for(kind.id_prefix());
+    (
+        new_element(settings, id, Placement::at(x, y), kind, style),
+        rect_call(x, y, w, h, style),
+    )
+}
+
+/// A new ellipse at `(x, y)` and its console call.
+pub fn new_ellipse(
+    settings: &Settings,
+    style: Option<&str>,
+    id_for: impl FnOnce(&str) -> ElementId,
+    (x, y): (Coord, Coord),
+    (w, h): (Coord, Coord),
+) -> (Element, ConsoleCall) {
+    let kind = ElementKind::Ellipse(Ellipse::new((w, h), None::<ColorRef>, None));
+    let id = id_for(kind.id_prefix());
+    (
+        new_element(settings, id, Placement::at(x, y), kind, style),
+        ellipse_call(x, y, w, h, style),
+    )
+}
+
+/// A new straight line from `(x, y)` by `(dx, dy)`, and its console call, which names the end
+/// on the slide as the console takes it.
+pub fn new_line(
+    settings: &Settings,
+    style: Option<&str>,
+    id_for: impl FnOnce(&str) -> ElementId,
+    (x, y): (Coord, Coord),
+    (dx, dy): (Coord, Coord),
+) -> (Element, ConsoleCall) {
+    let placeholder = Stroke::solid(UNKNOWN_COLOR, Coord::from_pixels(1));
+    let kind = ElementKind::Path(Path::line((dx, dy), placeholder));
+    let id = id_for(kind.id_prefix());
+    (
+        new_element(settings, id, Placement::at(x, y), kind, style),
+        line_call(x, y, dx, dy, style),
+    )
+}
+
+/// A new image at `(x, y)`, with the sides that were given, and its console call.
+pub fn new_image(
+    id_for: impl FnOnce(&str) -> ElementId,
+    path: &str,
+    (x, y): (Coord, Coord),
+    (w, h): (Option<Coord>, Option<Coord>),
+) -> (Element, ConsoleCall) {
+    let kind = ElementKind::Image(Image::new(path, w, h));
+    (
+        Element::new(id_for(kind.id_prefix()), Placement::at(x, y), kind),
+        image_call(path, x, y, w, h),
+    )
 }
 
 // ---- Setting one member on several elements (feature 024, FR-013, R11) -----------------------
 
-use crate::color::{Color, ColorRef};
+use crate::color::ColorRef;
 use crate::coord::Ratio;
 use crate::eval::ResolvedScene;
 use crate::ids::ElementId;
-use crate::model::{Defaults, Element, ElementKind, Group, Scene};
+use crate::ids::is_valid_element_name;
+use crate::model::ConstValue;
+use crate::model::{
+    Element, ElementKind, Ellipse, Group, Image, Path, Placement, Rect, Scene, Settings, Stroke,
+    UNKNOWN_COLOR,
+};
 use crate::op::OpError;
+use crate::style::{
+    ChainProblem, ConstantKind, Style, StyleProps, builtin_style_for, chain, constant_problem,
+    is_builtin,
+};
 use crate::timeline::{EditContext, edit_properties, value_at};
 use crate::track::{Property, Value};
+use serde_json::Value as Json;
 
 /// A value typed or dragged into a member.
 #[derive(Debug, Clone, PartialEq)]
@@ -205,8 +299,7 @@ pub struct SetContext<'a> {
     /// The segment's position and the milliseconds into it.
     pub playhead: (usize, f64),
     pub record: bool,
-    pub defaults: &'a Defaults,
-    pub colors: &'a [(String, Color)],
+    pub settings: &'a Settings,
     pub resolved: Option<&'a ResolvedScene>,
     /// For showing the change while a value is dragged.
     pub preview: bool,
@@ -237,7 +330,7 @@ fn tracked(
     scene: &Scene,
     resolved: Option<&ResolvedScene>,
     at: (usize, f64),
-    colors: &[(String, Color)],
+    colors: &[(String, ConstValue)],
     element: &Element,
     member: &'static str,
     value: &MemberValue,
@@ -349,18 +442,6 @@ fn changed_kind(
                 kind.with_size(w, Some(px))
             }
         }
-        "corner_radius" => match kind {
-            ElementKind::Rect(r) => {
-                let radius = coord(value.number(member)?)?.max(Coord::ZERO);
-                Some(ElementKind::Rect(crate::model::Rect::new(
-                    (r.w(), r.h()),
-                    r.fill().cloned(),
-                    r.stroke().cloned(),
-                    radius,
-                )))
-            }
-            _ => None,
-        },
         "padding" => match kind {
             ElementKind::Group(g) => {
                 let padding = coord(value.number(member)?)?.max(Coord::ZERO);
@@ -368,37 +449,6 @@ fn changed_kind(
             }
             _ => None,
         },
-        "font" | "color" | "size" | "weight" | "italic" => {
-            let Some(style) = kind.text_style() else {
-                return Ok(None);
-            };
-            let mut style = style.clone();
-            match (member, value) {
-                ("font", MemberValue::Text(text)) if !text.trim().is_empty() => {
-                    style.font = text.trim().to_string();
-                }
-                ("color", MemberValue::Text(text)) if !text.trim().is_empty() => {
-                    style.color = color_of(member, text)?;
-                }
-                ("size", v) => style.size = coord(v.number(member)?)?,
-                ("weight", MemberValue::Text(text)) if text.trim() == "normal" => {
-                    style.weight = 400
-                }
-                ("weight", MemberValue::Text(text)) if text.trim() == "bold" => style.weight = 700,
-                ("weight", v) => style.weight = crate::model::check_weight(v.number(member)?)?,
-                ("italic", MemberValue::Bool(on)) => style.italic = *on,
-                (_, MemberValue::Null) | (_, MemberValue::Text(_)) => {
-                    return Err(OpError::missing_value(member));
-                }
-                _ => {
-                    return Err(OpError::InvalidValue {
-                        member,
-                        reason: "not a value it can take".to_string(),
-                    });
-                }
-            }
-            kind.with_text_style(style)
-        }
         "stretch" => match (kind, value) {
             (ElementKind::Image(image), MemberValue::Bool(on)) => {
                 Some(ElementKind::Image(image.clone().with_stretch(*on)))
@@ -407,6 +457,61 @@ fn changed_kind(
         },
         _ => None,
     })
+}
+
+/// The properties set on an element with an appearance member that cannot be keyed changed, or
+/// `None` for any other member, or one the element's kind does not have.
+fn changed_own(
+    element: &Element,
+    member: &'static str,
+    value: &MemberValue,
+) -> Result<Option<StyleProps>, OpError> {
+    if crate::member::by_name(member).is_some_and(|m| m.property.is_some())
+        || !StyleProps::applies_to(member, element.kind(), false)
+    {
+        return Ok(None);
+    }
+    let number = |v: f64| {
+        Coord::from_f64(v)
+            .map(|v| Json::from(v.to_f64()))
+            .map_err(|_| OpError::InvalidValue {
+                member,
+                reason: "out of range".to_string(),
+            })
+    };
+    let text = match value {
+        MemberValue::Text(text) => Some(text.trim()),
+        _ => None,
+    };
+    let json = match member {
+        "corner_radius" => number(value.number(member)?.max(0.0))?,
+        "size" | "start_head_size" | "end_head_size" => number(value.number(member)?)?,
+        "weight" if matches!(text, Some("normal" | "bold")) => Json::from(text),
+        "weight" => Json::from(crate::model::check_weight(value.number(member)?)?),
+        "italic" => match value {
+            MemberValue::Bool(on) => Json::from(*on),
+            MemberValue::Null | MemberValue::Text(_) => {
+                return Err(OpError::missing_value(member));
+            }
+            _ => {
+                return Err(OpError::InvalidValue {
+                    member,
+                    reason: "not a value it can take".to_string(),
+                });
+            }
+        },
+        _ => match text {
+            Some(text) if !text.is_empty() => Json::from(text),
+            _ => return Err(OpError::missing_value(member)),
+        },
+    };
+    let mut own = element.own().clone();
+    own.set(member, json)?;
+    let shows_head = matches!(member, "start_head" | "end_head") && text != Some("none");
+    if shows_head && element.kind().stroke().is_none() {
+        return Err(OpError::HeadsNeedStroke);
+    }
+    Ok(Some(own))
 }
 
 /// The ops that set `member` of each of `ids` to `value`, by the editing rules (a keyed member
@@ -433,7 +538,7 @@ pub fn set_member(
                 scene,
                 ctx.resolved,
                 ctx.playhead,
-                ctx.colors,
+                &ctx.settings.constants,
                 element,
                 member,
                 value,
@@ -449,6 +554,15 @@ pub fn set_member(
                     ));
                 }
                 edits.extend(values.into_iter().map(|(p, v)| (*id, p, v)));
+                return Ok(true);
+            }
+            if let Some(own) = changed_own(element, member, value)? {
+                kinds.push(Op::SetElementStyle {
+                    scene: scene.id().clone(),
+                    id: *id,
+                    style: element.style().map(str::to_string),
+                    own,
+                });
                 return Ok(true);
             }
             match changed_kind(element, member, value)? {
@@ -485,8 +599,7 @@ pub fn set_member(
         let context = EditContext {
             playhead: ctx.playhead,
             record: ctx.record,
-            defaults: ctx.defaults,
-            colors: ctx.colors,
+            settings: ctx.settings,
             preview: ctx.preview,
             resolved: ctx.resolved,
         };
@@ -521,4 +634,364 @@ pub fn set_member(
         hint,
         refused,
     })
+}
+
+// ---- Styles (feature 028): each action is one transaction of ops ------------------------------
+
+fn find_element<'a>(scene: &'a Scene, id: &ElementId) -> Result<&'a Element, OpError> {
+    scene
+        .element(id)
+        .ok_or_else(|| OpError::UnknownElement(id.to_string()))
+}
+
+fn styled_element<'a>(scene: &'a Scene, id: &ElementId) -> Result<&'a Element, OpError> {
+    let element = find_element(scene, id)?;
+    if element.has_style() {
+        Ok(element)
+    } else {
+        Err(OpError::PropertyNotOnKind(
+            "style".to_string(),
+            element.kind().name().to_string(),
+        ))
+    }
+}
+
+fn set_link(scene: &Scene, id: &ElementId, style: Option<String>, own: StyleProps) -> Op {
+    Op::SetElementStyle {
+        scene: scene.id().clone(),
+        id: *id,
+        style,
+        own,
+    }
+}
+
+fn settings_op(settings: Settings) -> Op {
+    Op::SetProjectSettings { settings }
+}
+
+fn existing<'a>(settings: &'a Settings, name: &str) -> Result<&'a Style, OpError> {
+    settings
+        .style(name)
+        .ok_or_else(|| OpError::UnknownStyle(name.to_string()))
+}
+
+fn style_mut<'a>(settings: &'a mut Settings, name: &str) -> Result<&'a mut Style, OpError> {
+    settings
+        .styles
+        .iter_mut()
+        .find(|(n, _)| n == name)
+        .map(|(_, style)| style)
+        .ok_or_else(|| OpError::UnknownStyle(name.to_string()))
+}
+
+/// Checks a name a new style can take: valid, and not another style's or a built-in one's.
+fn free_style_name(settings: &Settings, name: &str) -> Result<(), OpError> {
+    if !is_valid_element_name(name) {
+        return Err(OpError::InvalidName(name.to_string()));
+    }
+    if is_builtin(name) || settings.style(name).is_some() {
+        return Err(OpError::StyleInUse(name.to_string()));
+    }
+    Ok(())
+}
+
+/// Gives each of `ids` the style `style`, or with `None` the built-in style of its kind. What is
+/// set on the elements stays.
+pub fn set_element_style(
+    scene: &Scene,
+    ids: &[ElementId],
+    style: Option<&str>,
+    settings: &Settings,
+) -> Result<Vec<Op>, OpError> {
+    if let Some(name) = style
+        && !is_builtin(name)
+    {
+        existing(settings, name)?;
+    }
+    let mut ops = Vec::new();
+    for id in ids {
+        let element = styled_element(scene, id)?;
+        let wanted = style.filter(|s| Some(*s) != builtin_style_for(element.kind()));
+        if element.style() != wanted {
+            let wanted = wanted.map(str::to_string);
+            ops.push(set_link(scene, id, wanted, element.own().clone()));
+        }
+    }
+    Ok(ops)
+}
+
+/// Clears what is set on each of `ids` for `members`, or all of it when `members` is empty, so
+/// the elements take it from their styles again. A keyed or bound member is refused.
+pub fn inherit(scene: &Scene, ids: &[ElementId], members: &[&str]) -> Result<Vec<Op>, OpError> {
+    let mut ops = Vec::new();
+    for id in ids {
+        let element = styled_element(scene, id)?;
+        let mut own = element.own().clone();
+        if members.is_empty() {
+            own = StyleProps::default();
+        }
+        for member in members {
+            if crate::style::property_name(member).is_none() {
+                return Err(OpError::InvalidBinding(format!(
+                    "inherit: {member} is not an appearance property"
+                )));
+            }
+            if !StyleProps::applies_to(member, element.kind(), false) {
+                return Err(OpError::PropertyNotOnKind(
+                    member.to_string(),
+                    element.kind().name().to_string(),
+                ));
+            }
+            let spec = crate::member::by_name(member);
+            let keyed = spec
+                .and_then(|m| m.property)
+                .is_some_and(|p| element.track(p).is_some());
+            let bound = spec
+                .and_then(|m| m.key)
+                .is_some_and(|k| element.expr(k).is_some());
+            if keyed || bound {
+                let how = if keyed {
+                    "keyed; remove its keys first"
+                } else {
+                    "bound to an expression; unbind it first"
+                };
+                return Err(OpError::InvalidBinding(format!(
+                    "inherit: {member} is {how}"
+                )));
+            }
+            own.clear(member);
+        }
+        if &own != element.own() {
+            let style = element.style().map(str::to_string);
+            ops.push(set_link(scene, id, style, own));
+        }
+    }
+    Ok(ops)
+}
+
+/// "New style from selection": a style holding what is set on the element, based on the
+/// element's style unless that is the built-in one of its kind. The element then uses it with
+/// nothing set on itself, and looks the same.
+pub fn new_style_from(
+    scene: &Scene,
+    id: &ElementId,
+    name: &str,
+    settings: &Settings,
+) -> Result<Vec<Op>, OpError> {
+    let element = styled_element(scene, id)?;
+    free_style_name(settings, name)?;
+    let base = element
+        .style()
+        .filter(|s| Some(*s) != builtin_style_for(element.kind()) && settings.style(s).is_some())
+        .map(str::to_string);
+    let mut changed = settings.clone();
+    changed.styles.push((
+        name.to_string(),
+        Style {
+            base,
+            props: element.own().clone(),
+        },
+    ));
+    Ok(vec![
+        settings_op(changed),
+        set_link(scene, id, Some(name.to_string()), StyleProps::default()),
+    ])
+}
+
+/// "Update style from selection": what is set on the element moves into its style.
+pub fn update_style_from(
+    scene: &Scene,
+    id: &ElementId,
+    settings: &Settings,
+) -> Result<Vec<Op>, OpError> {
+    let element = styled_element(scene, id)?;
+    let name = element
+        .style()
+        .or_else(|| builtin_style_for(element.kind()))
+        .expect("an element with a style has a built-in one");
+    if element.own().is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut changed = settings.clone();
+    let style = style_mut(&mut changed, name)?;
+    style.props = element.own().merge_over(&style.props);
+    let link = element.style().map(str::to_string);
+    Ok(vec![
+        settings_op(changed),
+        set_link(scene, id, link, StyleProps::default()),
+    ])
+}
+
+/// Checks the constants a style's property names, as an edit must.
+fn check_constants(settings: &Settings, props: &StyleProps) -> Result<(), OpError> {
+    for member in props.set_names() {
+        let Some(wanted) = crate::style::constant_kind(member) else {
+            continue;
+        };
+        let Some(Json::String(name)) = props.get(member) else {
+            continue;
+        };
+        // A color, or `none`, is no name.
+        if wanted == ConstantKind::Color
+            && (name == "none" || ColorRef::parse(&name).is_ok_and(|c| c.name().is_none()))
+        {
+            continue;
+        }
+        if let Some(reason) = constant_problem(settings, &name, wanted) {
+            let member = crate::style::property_name(member).expect("a property");
+            return Err(OpError::InvalidValue { member, reason });
+        }
+    }
+    Ok(())
+}
+
+/// A new style called `name`.
+pub fn new_style(
+    settings: &Settings,
+    name: &str,
+    base: Option<&str>,
+    props: &[(String, Json)],
+) -> Result<Vec<Op>, OpError> {
+    free_style_name(settings, name)?;
+    if let Some(base) = base {
+        existing(settings, base)?;
+    }
+    let mut style = Style {
+        base: base.map(str::to_string),
+        props: StyleProps::default(),
+    };
+    for (member, value) in props {
+        style.props.set(member, value.clone())?;
+    }
+    check_constants(settings, &style.props)?;
+    let mut changed = settings.clone();
+    changed.styles.push((name.to_string(), style));
+    Ok(vec![settings_op(changed)])
+}
+
+/// Sets a property of a style, or with `None` unsets it so it is inherited.
+pub fn set_style_prop(
+    settings: &Settings,
+    name: &str,
+    member: &str,
+    value: Option<Json>,
+) -> Result<Vec<Op>, OpError> {
+    let mut changed = settings.clone();
+    let style = style_mut(&mut changed, name)?;
+    match value {
+        Some(value) => {
+            let mut one = StyleProps::default();
+            one.set(member, value)?;
+            check_constants(settings, &one)?;
+            style.props = one.merge_over(&style.props);
+        }
+        None => {
+            if crate::style::property_name(member).is_none() {
+                return Err(OpError::InvalidBinding(format!(
+                    "{member}: not a style property"
+                )));
+            }
+            style.props.clear(member);
+        }
+    }
+    Ok(if &changed == settings {
+        Vec::new()
+    } else {
+        vec![settings_op(changed)]
+    })
+}
+
+/// Sets or removes the style another takes its unset properties from.
+pub fn set_style_base(
+    settings: &Settings,
+    name: &str,
+    base: Option<&str>,
+) -> Result<Vec<Op>, OpError> {
+    existing(settings, name)?;
+    let invalid = |reason: String| OpError::InvalidValue {
+        member: "base",
+        reason,
+    };
+    if let Some(base) = base {
+        if is_builtin(name) {
+            return Err(invalid("built-in styles have no base".to_string()));
+        }
+        existing(settings, base)?;
+    }
+    let mut changed = settings.clone();
+    style_mut(&mut changed, name)?.base = base.map(str::to_string);
+    if &changed == settings {
+        return Ok(Vec::new());
+    }
+    if let (_, Some(ChainProblem::Cycle(mut cycle))) = chain(&changed, name) {
+        // A cycle further down the chain was there before.
+        if cycle.last().is_some_and(|last| last == name) {
+            let text = std::mem::take(&mut cycle).join(" → ");
+            return Err(invalid(format!("{text} is a cycle")));
+        }
+    }
+    Ok(vec![settings_op(changed)])
+}
+
+/// Renames a style: the elements that use it and the styles based on it follow.
+pub fn rename_style(
+    scenes: &[Scene],
+    settings: &Settings,
+    old: &str,
+    new: &str,
+) -> Result<Vec<Op>, OpError> {
+    existing(settings, old)?;
+    if is_builtin(old) {
+        return Err(OpError::InvalidValue {
+            member: "rename",
+            reason: format!("\"{old}\" is a built-in style"),
+        });
+    }
+    if old == new {
+        return Ok(Vec::new());
+    }
+    free_style_name(settings, new)?;
+    let mut changed = settings.clone();
+    for (name, style) in &mut changed.styles {
+        if name == old {
+            *name = new.to_string();
+        }
+        if style.base.as_deref() == Some(old) {
+            style.base = Some(new.to_string());
+        }
+    }
+    let mut ops = vec![settings_op(changed)];
+    for scene in scenes {
+        scene.walk(&mut |element| {
+            if element.style() == Some(old) {
+                let own = element.own().clone();
+                ops.push(set_link(scene, element.id(), Some(new.to_string()), own));
+            }
+        });
+    }
+    Ok(ops)
+}
+
+/// Deletes a style. Nothing changes how it looks: its users get the built-in style of their kind
+/// with its properties set on them, and the styles based on it take its properties and base.
+/// Returns the ops and how many elements used it.
+pub fn delete_style(
+    scenes: &[Scene],
+    settings: &Settings,
+    name: &str,
+) -> Result<(Vec<Op>, usize), OpError> {
+    existing(settings, name)?;
+    if is_builtin(name) {
+        return Err(OpError::InvalidValue {
+            member: "delete",
+            reason: format!("\"{name}\" is a built-in style"),
+        });
+    }
+    let mut changed = settings.clone();
+    changed.styles.retain(|(n, _)| n != name);
+    let kept = crate::palette::keep_looks(scenes, settings, &mut changed);
+    let users = kept.styles.iter().map(|(_, count)| count).sum();
+    let mut ops = kept.ops;
+    ops.push(settings_op(changed));
+    Ok((ops, users))
 }

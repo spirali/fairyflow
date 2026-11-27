@@ -276,12 +276,15 @@ export function ChoiceField({
   value,
   options,
   editable = true,
+  state: rowState,
 }: {
   targets: string[];
   member: string;
+  /** Empty and not among the options: the selected elements differ. */
   value: string;
   options: string[];
   editable?: boolean;
+  state?: string;
 }) {
   const [state, dispatch] = useField();
   return (
@@ -291,7 +294,7 @@ export function ChoiceField({
         aria-label={member}
         disabled={!editable}
         value={value}
-        className={`${INPUT} ${inputBorder(state.error)}`}
+        className={`${INPUT} ${inputBorder(state.error, rowState)}`}
         onChange={(event) =>
           dispatch({
             type: "commit",
@@ -299,9 +302,14 @@ export function ChoiceField({
           })
         }
       >
+        {value === "" && !options.includes("") && (
+          <option value="" disabled>
+            mixed
+          </option>
+        )}
         {options.map((option) => (
           <option key={option} value={option}>
-            {option}
+            {option === "" ? "none" : option}
           </option>
         ))}
       </select>
@@ -314,13 +322,13 @@ export function ChoiceField({
  * Moves the keyboard into the field of a row, such as after choosing "Set expression…" in its
  * menu. With `initial`, the text is replaced, the way typing would.
  */
-export function focusField(member: string, initial?: string): void {
-  focusInput(`field-${member}`, initial) || focusInput(`field-${member}-0`, initial);
+export function focusField(member: string, initial?: string, within?: Element | null): void {
+  focusInput(`field-${member}`, initial, within) || focusInput(`field-${member}-0`, initial, within);
 }
 
 /** Focuses the input with this test ID, replacing its text when `initial` is given. */
-export function focusInput(testId: string, initial?: string): boolean {
-  const input = document.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`);
+export function focusInput(testId: string, initial?: string, within?: Element | null): boolean {
+  const input = (within ?? document).querySelector<HTMLInputElement>(`[data-testid="${testId}"]`);
   if (!input) return false;
   input.focus();
   if (initial === undefined) return true;

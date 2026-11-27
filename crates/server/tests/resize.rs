@@ -452,7 +452,7 @@ fn handles_are_sent_for_one_box_element_only() {
         Element::new(
             ElementId::new("text", 1),
             Placement::at(px(10), px(500)),
-            ElementKind::Text(Text::new("hi", TextStyle::builtin_text())),
+            ElementKind::Text(Text::new("hi", TextStyle::default())),
         ),
     );
     select(&mut s, &["rect1"]);

@@ -738,10 +738,7 @@ fn text_element(markup: &str) -> Element {
     Element::new(
         ElementId::new("text", 1),
         Placement::at(px(0), px(0)),
-        ElementKind::Text(ff2_core::Text::new(
-            markup,
-            ff2_core::TextStyle::builtin_text(),
-        )),
+        ElementKind::Text(ff2_core::Text::new(markup, ff2_core::TextStyle::default())),
     )
     .with_name("readout")
 }
@@ -804,7 +801,7 @@ fn braces_in_code_survive_unless_they_name_something() {
             "fn main() { let x = {n}; }",
             "rust",
             "base16-ocean.dark",
-            ff2_core::TextStyle::builtin_code(),
+            ff2_core::style::code_text_style(),
         )),
     );
     let holder = group(1, 0, 0, Group::default(), vec![code])

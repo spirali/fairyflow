@@ -1,4 +1,4 @@
-//! `[defaults.fonts]` aliases reach the editor's renderer on reload (feature 015, US4).
+//! `[fonts]` aliases reach the editor's renderer on reload (feature 015, US4).
 
 mod support;
 
@@ -30,7 +30,7 @@ fn aliases_are_applied_on_reload_and_missing_ones_are_reported() {
     let manifest = root.join("project.toml");
     let base = fs::read_to_string(&manifest).unwrap();
     let base = base
-        .split("\n[defaults.fonts]")
+        .split("\n[fonts]")
         .next()
         .unwrap()
         .trim_end()
@@ -38,7 +38,7 @@ fn aliases_are_applied_on_reload_and_missing_ones_are_reported() {
 
     fs::write(
         &manifest,
-        format!("{base}\n\n[defaults.fonts]\npaths = []\nmonospace = \"Missing Font\"\n"),
+        format!("{base}\n\n[fonts]\npaths = []\nmonospace = \"Missing Font\"\n"),
     )
     .unwrap();
     session.files_changed(std::slice::from_ref(&manifest));
@@ -61,7 +61,7 @@ fn aliases_are_applied_on_reload_and_missing_ones_are_reported() {
 
     fs::write(
         &manifest,
-        format!("{base}\n\n[defaults.fonts]\npaths = []\nfoo = \"Bar\"\n"),
+        format!("{base}\n\n[fonts]\npaths = []\nfoo = \"Bar\"\n"),
     )
     .unwrap();
     session.files_changed(std::slice::from_ref(&manifest));

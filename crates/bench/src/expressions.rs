@@ -38,7 +38,7 @@ fn text(n: u64, markup: &str) -> Element {
     Element::new(
         ElementId::new("text", n),
         Placement::Auto { align: None },
-        ElementKind::Text(Text::new(markup, TextStyle::builtin_text())),
+        ElementKind::Text(Text::new(markup, TextStyle::default())),
     )
 }
 

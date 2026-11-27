@@ -1,4 +1,4 @@
-//! Generic family aliases from `[defaults.fonts]` (feature 015, US4, R-12).
+//! Generic family aliases from `[fonts]` (feature 015, US4, R-12).
 
 use ff2_core::eval::Measurer;
 use ff2_core::{FontSettings, Settings, Text, TextStyle};
@@ -14,7 +14,7 @@ fn width(context: &RenderContext, font: &str) -> f64 {
         "Hello, aliases",
         TextStyle {
             font: font.to_string(),
-            ..TextStyle::builtin_text()
+            ..TextStyle::default()
         },
     );
     context.text(&text, &Settings::default()).w

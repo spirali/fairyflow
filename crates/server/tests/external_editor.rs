@@ -90,7 +90,7 @@ fn project(elements: &str, programs: &Programs) -> (tempfile::TempDir, PathBuf, 
     let id = session_at(&root).current_scene().to_string();
     fs::write(
         root.join("scenes/scene-1.json"),
-        format!(r#"{{ "schema_version": 8, "id": "{id}", "elements": [{elements}] }}"#),
+        format!(r#"{{ "schema_version": 9, "id": "{id}", "elements": [{elements}] }}"#),
     )
     .unwrap();
     let mut session = session_at(&root);

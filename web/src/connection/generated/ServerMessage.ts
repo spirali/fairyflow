@@ -18,6 +18,8 @@ import type { Problem } from "./Problem";
 import type { ProjectFile } from "./ProjectFile";
 import type { SceneRow } from "./SceneRow";
 import type { SegmentRow } from "./SegmentRow";
+import type { StyleSummary } from "./StyleSummary";
+import type { StyleView } from "./StyleView";
 import type { Swatch } from "./Swatch";
 import type { Tool } from "./Tool";
 import type { TrackRow } from "./TrackRow";
@@ -70,7 +72,7 @@ bounds: ElementBounds | null, } | { "type": "drawing_created", id: string, } | {
  * Where the element is on the slide, when the action came from the
  * canvas. Otherwise the message goes next to the element's row.
  */
-bounds: ElementBounds | null, } | { "type": "tool_finished", id: string, 
+bounds: ElementBounds | null, } | { "type": "styles", styles: Array<StyleSummary>, } | { "type": "style_rows", view: StyleView | null, } | { "type": "tool_styles", styles: { [key in Tool]?: string }, } | { "type": "tool_finished", id: string, 
 /**
  * The tool that made it; the browser ignores this when another tool is active by now.
  */

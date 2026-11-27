@@ -18,6 +18,7 @@ import type { Problem } from "./Problem";
 import type { ProjectFile } from "./ProjectFile";
 import type { SceneRow } from "./SceneRow";
 import type { SegmentRow } from "./SegmentRow";
+import type { Swatch } from "./Swatch";
 import type { Tool } from "./Tool";
 import type { TrackRow } from "./TrackRow";
 import type { TreeRow } from "./TreeRow";
@@ -34,7 +35,15 @@ palette: Array<PaletteEntry>,
 /**
  * The registered component generators, for the toolbar's Component menu (feature 023).
  */
-generators: Array<string>, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, 
+generators: Array<string>, } | { "type": "tracks", rows: Array<TrackRow>, } | { "type": "swatches", swatches: { [key in string]: Swatch }, } | { "type": "thumbnail", scene: string, segment: string, png: string, } | { "type": "image_thumbnail", 
+/**
+ * As written on the element.
+ */
+path: string, 
+/**
+ * Base64 PNG, 24×24 device pixels; `None` if the file is missing or cannot be read.
+ */
+png: string | null, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, 
 /**
  * Play or Present is waiting for the functions its bindings call to be baked.
  */

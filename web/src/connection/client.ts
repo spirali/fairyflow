@@ -1,5 +1,5 @@
 import { parseFrame } from "../canvas/frameDecoder";
-import { changedFields } from "./mergeState";
+import { changedFields, keepEntries } from "./mergeState";
 import type { ClientMessage } from "./generated/ClientMessage";
 import type { ServerMessage } from "./generated/ServerMessage";
 import { shortestReference } from "../elements/reference";
@@ -166,6 +166,11 @@ function handleMessage(message: ServerMessage): void {
         });
       }
       break;
+    case "image_thumbnail":
+      useEditor.setState({
+        imageThumbs: { ...editor.imageThumbs, [message.path]: message.png },
+      });
+      break;
     case "edit_hint":
       useEditor.setState({ editHint: message.text });
       break;
@@ -180,7 +185,9 @@ function handleMessage(message: ServerMessage): void {
       }
       break;
     case "state":
-      if (message.current_scene !== editor.currentScene) useEditor.setState({ thumbnails: {} });
+      if (message.current_scene !== editor.currentScene) {
+        useEditor.setState({ thumbnails: {}, swatches: {} });
+      }
       // The key selection belongs to one segment of one scene.
       if (
         message.current_scene !== editor.currentScene ||
@@ -341,6 +348,10 @@ function handleMessage(message: ServerMessage): void {
         break;
       }
       if (message.id) promptControl.insert(shortestReference(editor.tree, message.id));
+      break;
+    case "swatches":
+      // Unchanged entries keep their objects, so only the changed rows draw again.
+      useEditor.setState({ swatches: keepEntries(editor.swatches, message.swatches) });
       break;
     case "properties":
       useEditor.setState({ panel: message.view });

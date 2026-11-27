@@ -24,15 +24,7 @@ impl Session {
         let ops = match &gesture.kind {
             Kind::DrawArrow { start: from, .. } => {
                 let end = self.end_choice((x, y));
-                let defaults = &self.document.settings().defaults;
-                let stroke = Stroke {
-                    color: defaults.stroke.clone().unwrap_or(defaults.fill.clone()),
-                    width: if defaults.stroke_width > Coord::ZERO {
-                        defaults.stroke_width
-                    } else {
-                        Coord::from_pixels(2)
-                    },
-                };
+                let stroke = self.document.settings().defaults.line_stroke();
                 let id = self.peek_element_id("path");
                 let scene = self
                     .document

@@ -14,10 +14,7 @@ fn c(v: f64) -> Coord {
 }
 
 fn stroke() -> Stroke {
-    Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255).into(),
-        width: c(2.0),
-    }
+    Stroke::solid(Color::from_rgba8(255, 255, 255, 255), c(2.0))
 }
 
 fn arrow_kind(end: (f64, f64), end_head: Head) -> ElementKind {
@@ -447,4 +444,48 @@ fn unpinning_bakes_the_mapping_so_nothing_moves() {
     assert!(!path.is_pinned());
     close(end_on_slide(&after, "path11"), (500.0, 300.0));
     close(end_on_slide(&before, "path11"), (500.0, 300.0));
+}
+
+#[test]
+fn a_dashed_arrow_body_keeps_its_pattern_measured_from_the_first_point() {
+    let dashed = Stroke {
+        dash: vec![c(10.0), c(5.0)],
+        ..stroke()
+    };
+    let element = |n: u64, start_head: Head| {
+        Element::new(
+            ElementId::new("path", n),
+            Placement::at(c(0.0), c(0.0)),
+            ElementKind::Path(Path::arrow(
+                PathEnd::at(c(300.0), c(0.0)),
+                straight_body(),
+                dashed.clone(),
+                start_head,
+                Head::triangle(),
+            )),
+        )
+    };
+    let doc = document(vec![
+        element(11, Head::triangle()),
+        element(12, Head::none()),
+    ])
+    .unwrap();
+    let scene = resolve(&doc, 0);
+    let drawn = |index: usize| {
+        let ResolvedKind::Path {
+            segments,
+            stroke: Some(stroke),
+            ..
+        } = &scene.elements[index].kind
+        else {
+            panic!("a stroked path");
+        };
+        (segments[0].p0.x, stroke.dash_offset)
+    };
+    let (start, offset) = drawn(0);
+    assert!(
+        start > 0.0 && (offset - start).abs() < 0.01,
+        "{start} {offset}"
+    );
+    assert_eq!(drawn(1), (0.0, 0.0));
 }

@@ -117,11 +117,26 @@ pub fn states(scene: &Scene, selection: &[ElementId]) -> Vec<LayoutActionState> 
                     .element(id)
                     .is_some_and(|e| ff2_core::layout::can_expand(e.kind()))
             });
-            if all {
-                Ok(())
-            } else {
-                Err("Only rectangles, ellipses, images and groups can expand.".to_string())
+            if !all {
+                return Err("Only rectangles, ellipses, images and groups can expand.".to_string());
             }
+            if let Some(name) = selection
+                .iter()
+                .find_map(|id| ff2_core::op::component_above(scene, id, false))
+            {
+                return Err(ff2_core::OpError::InsideComponent(name).to_string());
+            }
+            // A row or column sets its children's positions, so they cannot be placed.
+            let in_run = selection.iter().any(|id| {
+                scene
+                    .locate(id)
+                    .and_then(|(parent, _)| parent)
+                    .is_some_and(|parent| parent.kind().lays_out())
+            });
+            if in_run {
+                return Err("In a row or column, use stretch across instead.".to_string());
+            }
+            Ok(())
         })
     };
     vec![

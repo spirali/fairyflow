@@ -511,10 +511,7 @@ fn path_fill_keeps_heads() {
     use ff2_core::model::{Path, Stroke};
     use ff2_core::{Head, HeadStyle, Node, PathEnd, Shape};
     let px = Coord::from_pixels;
-    let stroke = Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255).into(),
-        width: px(3),
-    };
+    let stroke = Stroke::solid(Color::from_rgba8(255, 255, 255, 255), px(3));
     let head = |style| Head {
         style,
         size: px(20),

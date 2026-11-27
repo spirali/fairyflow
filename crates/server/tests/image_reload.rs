@@ -8,6 +8,7 @@ use ff2_raster::image_cache::{CachedImageKind, cached, image_load_count};
 use ff2_server::image_reload::{Loaded, load_blocking};
 use ff2_server::protocol::{ClientMessage, FileStatusRow, ServerMessage, Tool};
 use ff2_server::session::Session;
+use ff2_server::thumbnails::ThumbnailWorker;
 use image::{Rgba, RgbaImage};
 use std::fs;
 use std::io::Write;
@@ -453,4 +454,62 @@ fn undoing_other_edits_leaves_image_files_alone() {
     session.handle(ClientMessage::Undo);
     assert_eq!(fs::read(&path).unwrap(), bytes, "FR-008");
     assert_eq!(first_pixel(&session, &path), [0, 0, 255, 255]);
+}
+
+/// The image thumbnails the worker would send for the pending job.
+fn image_thumbnails(
+    session: &mut Session,
+    worker: &mut ThumbnailWorker,
+) -> Vec<(String, Option<String>)> {
+    session
+        .take_thumbnail_jobs(std::time::Instant::now() + Duration::from_secs(5))
+        .iter()
+        .flat_map(|job| worker.images(job))
+        .map(|message| match message {
+            ServerMessage::ImageThumbnail { path, png } => (path, png),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn each_image_file_has_one_thumbnail_renewed_when_it_reloads() {
+    let elements = [
+        image_json("img1", "a.png", 0, None),
+        image_json("img2", "a.png", 100, None),
+        image_json("img3", "gone.png", 200, None),
+    ]
+    .join(", ");
+    let (_dir, root, _) = project(&elements);
+    let path = root.join("a.png");
+    write_png(&path, 8, 8, RED);
+    let mut session = session_at(&root);
+    let mut worker = ThumbnailWorker::default();
+
+    let first = image_thumbnails(&mut session, &mut worker);
+    let [(a, Some(red)), (gone, None)] = first.as_slice() else {
+        panic!("one picture and one missing file, not {first:?}");
+    };
+    assert_eq!((a.as_str(), gone.as_str()), ("a.png", "gone.png"));
+
+    write_png(&path, 8, 8, BLUE);
+    reload(&mut session, &path);
+    let second = image_thumbnails(&mut session, &mut worker);
+    let [(a, Some(blue))] = second.as_slice() else {
+        panic!("only the reloaded file, not {second:?}");
+    };
+    assert_eq!(a, "a.png");
+    assert_ne!(blue, red);
+
+    // A file that can no longer be read has no picture, though the canvas keeps the last one.
+    fs::remove_file(&path).unwrap();
+    reload(&mut session, &path);
+    assert_eq!(
+        image_thumbnails(&mut session, &mut worker),
+        [("a.png".to_string(), None)]
+    );
+
+    // A new window needs them all.
+    session.client_connected();
+    assert_eq!(image_thumbnails(&mut session, &mut worker).len(), 2);
 }

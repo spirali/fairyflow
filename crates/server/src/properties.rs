@@ -1,6 +1,8 @@
 //! What the properties panel shows (research R-03): a projection of the selection built from
 //! the document and the evaluated scene, so the browser keeps no scene model.
 
+mod dash_rows;
+
 use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
     ChildPlacement, ChildRow, CrossAxis, Fade, GroupDirection, GroupView, KindCount, LifetimeView,
@@ -541,6 +543,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             rows.push(length_row("h", Some(rect.h()), px.1, false, true));
             rows.push(fill_row(ctx, element, rect.fill().is_some(), true));
             rows.push(stroke_row(ctx, element, rect.stroke().is_some(), true));
+            rows.extend(dash_rows::dash_rows(ctx, element));
             rows.push(number_row(
                 "corner_radius",
                 "radius",
@@ -568,6 +571,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             rows.push(length_row("h", Some(ellipse.h()), px.1, false, true));
             rows.push(fill_row(ctx, element, ellipse.fill().is_some(), true));
             rows.push(stroke_row(ctx, element, ellipse.stroke().is_some(), true));
+            rows.extend(dash_rows::dash_rows(ctx, element));
         }
         ElementKind::Image(image) => {
             let mut path = row(
@@ -641,6 +645,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         ElementKind::Path(path) => {
             rows.push(fill_row(ctx, element, path.fill().is_some(), true));
             rows.push(stroke_row(ctx, element, path.stroke().is_some(), true));
+            rows.extend(dash_rows::dash_rows(ctx, element));
             rows.push(row(
                 "closed",
                 "closed",
@@ -784,8 +789,9 @@ fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
         ("language" | "rich", _) => PanelTab::Text,
         ("path" | "stretch", ElementKind::Image(_)) => PanelTab::Image,
         (
-            "fill" | "stroke" | "corner_radius" | "closed" | "start_head" | "end_head"
-            | "start_gap" | "end_gap" | "font" | "color" | "theme" | "weight" | "italic",
+            "fill" | "stroke" | "dash" | "dash_offset" | "line_cap" | "corner_radius" | "closed"
+            | "start_head" | "end_head" | "start_gap" | "end_gap" | "font" | "color" | "theme"
+            | "weight" | "italic",
             _,
         ) => PanelTab::Style,
         ("size", ElementKind::Text(_) | ElementKind::Code(_)) => PanelTab::Style,
@@ -1303,7 +1309,15 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
             };
             let mut shared = candidate.clone();
             shared.hint = None;
-            if others.iter().any(|other| other.value != candidate.value) {
+            if let Some(value) =
+                crate::dash::shared_value(&candidate.value, others.iter().map(|o| &o.value))
+            {
+                // One pattern, even where it is another preset at another width.
+                shared.value = value;
+                if others.iter().any(|other| other.state != candidate.state) {
+                    shared.state = RowState::Mixed;
+                }
+            } else if others.iter().any(|other| other.value != candidate.value) {
                 shared.value = RowValue::Mixed;
                 shared.state = RowState::Mixed;
             } else if others.iter().any(|other| other.state != candidate.state) {

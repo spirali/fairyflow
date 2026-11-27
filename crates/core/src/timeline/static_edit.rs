@@ -31,6 +31,18 @@ pub fn static_value(element: &Element, property: Property) -> Value {
             .stroke()
             .map_or(transparent, |s| Value::Color(s.color.clone())),
         Property::StrokeWidth => number(element.kind().stroke().map_or(0.0, |s| s.width.to_f64())),
+        Property::Dash => Value::Dash(
+            element
+                .kind()
+                .stroke()
+                .map_or_else(|| Arc::from([]), |s| s.dash.as_slice().into()),
+        ),
+        Property::DashOffset => number(
+            element
+                .kind()
+                .stroke()
+                .map_or(0.0, |s| s.dash_offset.to_f64()),
+        ),
         Property::Shape => match element.kind() {
             ElementKind::Path(path) => Value::Shape(Arc::new(path.shape().clone())),
             _ => number(0.0),
@@ -94,10 +106,7 @@ pub fn static_op(
     property: Property,
     value: Value,
 ) -> Result<Op, OpError> {
-    let plain = Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255).into(),
-        width: Coord::from_pixels(2),
-    };
+    let plain = Stroke::solid(Color::from_rgba8(255, 255, 255, 255), Coord::from_pixels(2));
     static_op_with(scene, element, property, value, &plain)
 }
 
@@ -238,23 +247,20 @@ pub fn static_op_with(
             Some(kind) => set_kind(kind),
             None => not_on_kind(element.kind()),
         },
-        Property::StrokeColor | Property::StrokeWidth => {
-            let current = element
+        Property::StrokeColor | Property::StrokeWidth | Property::Dash | Property::DashOffset => {
+            let mut stroke = element
                 .kind()
                 .stroke()
                 .cloned()
                 .unwrap_or_else(|| default_stroke.clone());
-            let stroke = if property == Property::StrokeColor {
-                Stroke {
-                    color: color()?,
-                    ..current
+            match property {
+                Property::StrokeColor => stroke.color = color()?,
+                Property::StrokeWidth => stroke.width = coord_of(&value)?,
+                Property::DashOffset => stroke.dash_offset = coord_of(&value)?,
+                _ => {
+                    stroke.dash = value.as_dash().ok_or(OpError::InvalidGeometry)?.to_vec();
                 }
-            } else {
-                Stroke {
-                    width: coord_of(&value)?,
-                    ..current
-                }
-            };
+            }
             match element.kind().with_stroke(Some(stroke)) {
                 Some(kind) => set_kind(kind),
                 None => not_on_kind(element.kind()),

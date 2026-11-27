@@ -56,8 +56,8 @@ A cue can have a name (`"more"` above), so you can refer to it instead of counti
 ## Lifetimes
 
 An element exists in a range of segments: it is **born** at the start of one segment and
-**dies** at the end of another. Outside its lifetime it is listed in the element tree but not
-drawn. Appearing does not imply a fade; a fade is a separate opacity animation.
+**dies** at the end of another. Outside its lifetime it is not drawn, and its row in the element
+tree is dimmed. Appearing does not imply a fade; a fade is a separate opacity animation.
 
 ```python
 title.born = 2          # appears in segment 2

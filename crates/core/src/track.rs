@@ -34,6 +34,9 @@ pub enum Property {
     /// A group's alignment fractions.
     AlignX,
     AlignY,
+    /// A stroke's whole dash pattern, keyed as one value (feature 027).
+    Dash,
+    DashOffset,
 }
 
 impl Property {
@@ -42,7 +45,7 @@ impl Property {
         Property::ALL.into_iter().find(|p| p.name() == name)
     }
 
-    pub const ALL: [Property; 16] = [
+    pub const ALL: [Property; 18] = [
         Property::X,
         Property::Y,
         Property::ScaleX,
@@ -59,6 +62,8 @@ impl Property {
         Property::H,
         Property::AlignX,
         Property::AlignY,
+        Property::Dash,
+        Property::DashOffset,
     ];
 
     pub fn is_color(self) -> bool {
@@ -82,6 +87,8 @@ impl Property {
         match (self, value) {
             (Property::Shape, Value::Shape(_)) => true,
             (Property::Shape, _) | (_, Value::Shape(_)) => false,
+            (Property::Dash, Value::Dash(lengths)) => lengths.iter().all(|c| *c >= Coord::ZERO),
+            (Property::Dash, _) | (_, Value::Dash(_)) => false,
             (_, Value::Point(..) | Value::Bool(_) | Value::Str(_)) => false,
             (Property::Fill | Property::StrokeColor, Value::Color(_)) => true,
             (Property::Fill | Property::StrokeColor, Value::Number(_)) => false,
@@ -104,8 +111,8 @@ pub enum ValueType {
     Point,
 }
 
-/// A property an expression can bind: every keyable property except `Shape`, plus group
-/// layout settings and the point-valued pairs (feature 017).
+/// A property an expression can bind: every keyable property except `Shape` and `Dash`, plus
+/// group layout settings and the point-valued pairs (feature 017).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PropKey {
@@ -132,6 +139,7 @@ pub enum PropKey {
     End,
     /// The rotation and scale center, in the element's own coordinates.
     Pivot,
+    DashOffset,
 }
 
 impl PropKey {
@@ -140,7 +148,7 @@ impl PropKey {
         PropKey::ALL.into_iter().find(|p| p.name() == name)
     }
 
-    pub const ALL: [PropKey; 20] = [
+    pub const ALL: [PropKey; 21] = [
         PropKey::X,
         PropKey::Y,
         PropKey::ScaleX,
@@ -161,6 +169,7 @@ impl PropKey {
         PropKey::Pos,
         PropKey::End,
         PropKey::Pivot,
+        PropKey::DashOffset,
     ];
 
     pub fn name(self) -> &'static str {
@@ -198,6 +207,7 @@ impl PropKey {
             PropKey::H => Property::H,
             PropKey::AlignX => Property::AlignX,
             PropKey::AlignY => Property::AlignY,
+            PropKey::DashOffset => Property::DashOffset,
             PropKey::Gap | PropKey::Padding | PropKey::Pos | PropKey::End | PropKey::Pivot => {
                 return None;
             }
@@ -206,7 +216,8 @@ impl PropKey {
 }
 
 impl Property {
-    /// The expression key for this property, or `None` for `Shape`, which takes no expression.
+    /// The expression key for this property, or `None` for `Shape` and `Dash`, which take no
+    /// expression.
     pub fn as_prop_key(self) -> Option<PropKey> {
         Some(match self {
             Property::X => PropKey::X,
@@ -218,13 +229,14 @@ impl Property {
             Property::Fill => PropKey::Fill,
             Property::StrokeColor => PropKey::StrokeColor,
             Property::StrokeWidth => PropKey::StrokeWidth,
-            Property::Shape => return None,
+            Property::Shape | Property::Dash => return None,
             Property::EndX => PropKey::EndX,
             Property::EndY => PropKey::EndY,
             Property::W => PropKey::W,
             Property::H => PropKey::H,
             Property::AlignX => PropKey::AlignX,
             Property::AlignY => PropKey::AlignY,
+            Property::DashOffset => PropKey::DashOffset,
         })
     }
 }
@@ -273,6 +285,9 @@ pub enum Value {
     /// Two coordinates, for pair properties and point variables.
     Point(Coord, Coord),
     Bool(bool),
+    /// A dash pattern, written `{"dash": [12, 6]}` so it never reads as a point.
+    #[serde(with = "dash_wire")]
+    Dash(Arc<[Coord]>),
     Shape(Arc<Shape>),
     /// Last, so a string that reads as a color stays a color. Only variables and
     /// expression fallbacks of string type carry it.
@@ -294,11 +309,42 @@ impl Value {
         }
     }
 
+    pub fn as_dash(&self) -> Option<&[Coord]> {
+        match self {
+            Value::Dash(lengths) => Some(lengths),
+            _ => None,
+        }
+    }
+
     pub fn as_shape(&self) -> Option<&Arc<Shape>> {
         match self {
             Value::Shape(shape) => Some(shape),
             _ => None,
         }
+    }
+}
+
+/// The file form of [`Value::Dash`].
+mod dash_wire {
+    use crate::coord::Coord;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct DashWire {
+        dash: Vec<Coord>,
+    }
+
+    pub fn serialize<S: Serializer>(lengths: &Arc<[Coord]>, s: S) -> Result<S::Ok, S::Error> {
+        DashWire {
+            dash: lengths.to_vec(),
+        }
+        .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<[Coord]>, D::Error> {
+        DashWire::deserialize(d).map(|wire| wire.dash.into())
     }
 }
 
@@ -341,6 +387,11 @@ pub(crate) fn validate_track(
     Ok(())
 }
 
+fn mix_coord(a: &Coord, b: &Coord, u: f64) -> Coord {
+    let value = a.to_f64() + (b.to_f64() - a.to_f64()) * u;
+    Coord::from_f64(value).unwrap_or(*a)
+}
+
 fn blend(a: &Value, b: &Value, u: f64, colors: &[(String, Color)]) -> Value {
     match (a, b) {
         (Value::Shape(a), Value::Shape(b)) => Value::Shape(Arc::new(a.blend(b, u))),
@@ -349,12 +400,16 @@ fn blend(a: &Value, b: &Value, u: f64, colors: &[(String, Color)]) -> Value {
             Value::Number(Ratio::from_f64(value).unwrap_or(*a))
         }
         (Value::Point(ax, ay), Value::Point(bx, by)) => {
-            let mix = |a: &Coord, b: &Coord| {
-                let value = a.to_f64() + (b.to_f64() - a.to_f64()) * u;
-                Coord::from_f64(value).unwrap_or(*a)
-            };
+            let mix = |a, b| mix_coord(a, b, u);
             Value::Point(mix(ax, bx), mix(ay, by))
         }
+        // Patterns with different numbers of lengths hold the earlier one (feature 027).
+        (Value::Dash(a), Value::Dash(b)) if a.len() == b.len() => Value::Dash(
+            a.iter()
+                .zip(b.iter())
+                .map(|(a, b)| mix_coord(a, b, u))
+                .collect(),
+        ),
         (Value::Color(a), Value::Color(b)) if a == b => Value::Color(a.clone()),
         (Value::Color(a), Value::Color(b)) => {
             // Project colors take their current values (feature 015).
@@ -397,5 +452,20 @@ pub(crate) fn sample(
             ))
         }
         _ => Some(earlier.v.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dash_value_never_reads_as_a_point() {
+        let (twelve, six) = (Coord::from_pixels(12), Coord::from_pixels(6));
+        let point: Value = serde_json::from_str("[12,6]").unwrap();
+        assert_eq!(point, Value::Point(twelve, six));
+        let dash: Value = serde_json::from_str(r#"{"dash":[12,6]}"#).unwrap();
+        assert_eq!(dash, Value::Dash(Arc::from([twelve, six])));
+        assert_eq!(serde_json::to_string(&dash).unwrap(), r#"{"dash":[12,6]}"#);
     }
 }

@@ -14,10 +14,10 @@ fn resolved(scene: &Scene) -> ResolvedScene {
 
 fn rect(number: u64, x: i32, y: i32, w: i32, h: i32, stroke: bool, radius: i32) -> Element {
     let fill = Color::from_rgba8(150, 138, 224, 220);
-    let stroke = stroke.then_some(Stroke {
-        color: Color::from_rgba8(231, 229, 254, 255).into(),
-        width: Coord::from_pixels(6),
-    });
+    let stroke = stroke.then_some(Stroke::solid(
+        Color::from_rgba8(231, 229, 254, 255),
+        Coord::from_pixels(6),
+    ));
     Element::new(
         ElementId::new("rect", number),
         Placement::at(Coord::from_pixels(x), Coord::from_pixels(y)),
@@ -240,10 +240,7 @@ fn unknown_languages_are_plain() {
 }
 
 fn stroke(width: i32, color: &str) -> Stroke {
-    Stroke {
-        color: Color::parse(color).unwrap().into(),
-        width: px(width),
-    }
+    Stroke::solid(Color::parse(color).unwrap(), px(width))
 }
 
 #[test]

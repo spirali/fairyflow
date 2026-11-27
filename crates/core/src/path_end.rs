@@ -273,6 +273,8 @@ pub struct ArrowGeometry {
     pub end: Point,
     /// The aim points the body's chord frame runs between.
     pub chord: (Point, Point),
+    /// The length of the body cut off before `segments` begin, where the start head is.
+    pub trimmed_start: f64,
 }
 
 impl ArrowGeometry {
@@ -585,6 +587,7 @@ pub fn geometry(
     let body_from = walk(&segments, from, inset(start.head, s, stroke_width), true);
     let body_to = walk(&segments, to, inset(end.head, e, stroke_width), false);
     ArrowGeometry {
+        trimmed_start: total_length(&segments, from, body_from),
         segments: trimmed(&segments, body_from, body_to),
         heads,
         start: tip_start,

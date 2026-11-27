@@ -122,6 +122,41 @@ fn colors_blend_per_channel() {
     assert_eq!(fill.unwrap().rgba8(), [100, 0, 0, 255]);
 }
 
+/// The dash pattern drawn half way between a pattern at 0 ms and one at 1000 ms.
+fn dash_between(from: &[i32], to: &[i32]) -> Vec<f64> {
+    let key = |at, lengths: &[i32]| Key {
+        seg: SegmentId::new(1),
+        at,
+        v: Value::Dash(lengths.iter().map(|l| Coord::from_pixels(*l)).collect()),
+        ease: Ease::Linear,
+    };
+    let stroke = ff2_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), Coord::from_pixels(1));
+    let rect = Rect::new(
+        (Coord::from_pixels(10), Coord::from_pixels(10)),
+        Color::from_rgba8(0, 0, 0, 255),
+        Some(stroke),
+        Coord::ZERO,
+    );
+    let element = Element::new(
+        ElementId::new("rect", 1),
+        Placement::origin(),
+        ElementKind::Rect(rect),
+    )
+    .with_track(Property::Dash, vec![key(0, from), key(1000, to)]);
+    let scene = Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), vec![element])
+        .with_segments(segments(1));
+    let resolved = evaluate(&scene, &Settings::default(), 0, 500.0, &NoText);
+    resolved.elements[0].kind.stroke().unwrap().dash.to_vec()
+}
+
+#[test]
+fn dash_patterns_blend_length_by_length_or_hold() {
+    assert_eq!(dash_between(&[12, 6], &[4, 4]), [8.0, 5.0]);
+    // Different counts: the earlier pattern holds, solid included.
+    assert_eq!(dash_between(&[], &[12, 6]), [0.0; 0]);
+    assert_eq!(dash_between(&[12, 6], &[1, 2, 3]), [12.0, 6.0]);
+}
+
 #[test]
 fn a_segment_lasts_until_its_latest_key() {
     let scene = scene_with(

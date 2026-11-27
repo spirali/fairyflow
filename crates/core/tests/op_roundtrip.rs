@@ -33,10 +33,7 @@ fn rect_element(number: u64, x: i32, y: i32) -> Element {
 }
 
 fn stroke() -> Stroke {
-    Stroke {
-        color: Color::from_rgba8(1, 1, 1, 255).into(),
-        width: Coord::from_pixels(1),
-    }
+    Stroke::solid(Color::from_rgba8(1, 1, 1, 255), Coord::from_pixels(1))
 }
 
 /// A two-node shape: a path's own, or an arrow body's when `bend` is zero.
@@ -285,11 +282,60 @@ fn any_text_style() -> impl Strategy<Value = ff2_core::TextStyle> {
         })
 }
 
+fn any_lengths() -> impl Strategy<Value = Vec<Coord>> {
+    prop::collection::vec((0i32..5000).prop_map(Coord::from_hundredths), 0..=6)
+}
+
+/// A kind from `plain_kind`, whose stroke, if it has one, is sometimes dashed, offset and
+/// capped (feature 027).
 fn any_kind() -> impl Strategy<Value = ElementKind> {
-    let stroke = Stroke {
-        color: Color::from_rgba8(1, 1, 1, 255).into(),
-        width: Coord::from_pixels(1),
+    let dressing = (
+        any_lengths(),
+        prop_oneof![Just(0i32), -5000i32..5000],
+        proptest::sample::select(ff2_core::LineCap::ALL.to_vec()),
+    );
+    (plain_kind(), proptest::option::of(dressing)).prop_map(|(kind, dressing)| {
+        let dressed =
+            dressing
+                .zip(kind.stroke().cloned())
+                .and_then(|((dash, offset, line_cap), stroke)| {
+                    kind.with_stroke(Some(Stroke {
+                        dash,
+                        dash_offset: Coord::from_hundredths(offset),
+                        line_cap,
+                        ..stroke
+                    }))
+                });
+        dressed.unwrap_or(kind)
+    })
+}
+
+/// A `dash` track (empty patterns included) or a `dash_offset` track.
+fn any_dash_track() -> impl Strategy<Value = (Property, Vec<Key>)> {
+    let lengths = any_lengths().prop_map(|lengths| Value::Dash(lengths.into()));
+    let offset = (-50_000i32..50_000).prop_map(|v| Value::Number(Ratio::from_ten_thousandths(v)));
+    let keys = |value: BoxedStrategy<Value>| {
+        prop::collection::vec((1u64..3, 0u32..2000, value), 0..4).prop_map(|mut keys| {
+            keys.sort_by_key(|(segment, at, _)| (*segment, *at));
+            keys.dedup_by_key(|(segment, at, _)| (*segment, *at));
+            keys.into_iter()
+                .map(|(segment, at, v)| Key {
+                    seg: SegmentId::new(segment),
+                    at,
+                    v,
+                    ease: Ease::Linear,
+                })
+                .collect::<Vec<_>>()
+        })
     };
+    prop_oneof![
+        keys(lengths.boxed()).prop_map(|track| (Property::Dash, track)),
+        keys(offset.boxed()).prop_map(|track| (Property::DashOffset, track)),
+    ]
+}
+
+fn plain_kind() -> impl Strategy<Value = ElementKind> {
+    let stroke = Stroke::solid(Color::from_rgba8(1, 1, 1, 255), Coord::from_pixels(1));
     prop_oneof![
         (-3i32..500).prop_map(rect_kind),
         (-3i32..500).prop_map(|w| ElementKind::Ellipse(Ellipse::new(
@@ -489,7 +535,7 @@ fn base_document() -> Document {
     Document::new(settings, scenes).unwrap()
 }
 
-const PROP_KEYS: [PropKey; 20] = [
+const PROP_KEYS: [PropKey; 21] = [
     PropKey::X,
     PropKey::Y,
     PropKey::ScaleX,
@@ -510,6 +556,7 @@ const PROP_KEYS: [PropKey; 20] = [
     PropKey::Pos,
     PropKey::End,
     PropKey::Pivot,
+    PropKey::DashOffset,
 ];
 
 /// Expressions that parse for a key of the given type. Some read each other, so a few
@@ -708,6 +755,14 @@ fn any_op() -> impl Strategy<Value = Op> {
         }),
         (scene.clone(), element.clone(), any_property(), any_track()).prop_map(
             |(scene, id, property, track)| Op::SetTrack {
+                scene,
+                id,
+                property,
+                track,
+            }
+        ),
+        (scene.clone(), element.clone(), any_dash_track()).prop_map(
+            |(scene, id, (property, track))| Op::SetTrack {
                 scene,
                 id,
                 property,

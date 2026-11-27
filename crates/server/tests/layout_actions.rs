@@ -4,7 +4,7 @@ mod support;
 
 use ff2_core::{IdAllocator, Op};
 use ff2_server::console::{CommandRequest, CommandResult, CommandStatus, ConsoleJob, ConsoleReply};
-use ff2_server::protocol::{ClientMessage, LayoutAction, ServerMessage};
+use ff2_server::protocol::{ClientMessage, LayoutAction, LayoutActionState, ServerMessage};
 use ff2_server::session::Session;
 use support::*;
 
@@ -421,6 +421,13 @@ fn enabled_for(
     session: &mut Session,
     selection: &[&str],
 ) -> std::collections::BTreeMap<String, bool> {
+    states_for(session, selection)
+        .into_iter()
+        .map(|action| (action.id, action.enabled))
+        .collect()
+}
+
+fn states_for(session: &mut Session, selection: &[&str]) -> Vec<LayoutActionState> {
     // An unchanged view is not sent again, so start from another selection.
     session.handle(ClientMessage::Select {
         ids: ids(&["rect2"]),
@@ -439,9 +446,6 @@ fn enabled_for(
         .last()
         .expect("a properties message after selecting");
     view.layout_actions
-        .into_iter()
-        .map(|action| (action.id, action.enabled))
-        .collect()
 }
 
 #[test]
@@ -465,6 +469,16 @@ fn layout_actions_are_enabled_exactly_when_the_core_would_accept_the_edit() {
     let children = enabled_for(&mut s, &["code11", "code12"]);
     assert_eq!(children["group"], false);
     assert_eq!(children["wrap_column"], true);
+    // The column sets its children's positions, so they cannot expand (feature 025).
+    let expand = states_for(&mut s, &["code11"])
+        .into_iter()
+        .find(|action| action.id == "expand")
+        .unwrap();
+    assert!(!expand.enabled);
+    assert_eq!(
+        expand.reason.as_deref(),
+        Some("In a row or column, use stretch across instead.")
+    );
     // A mixed selection (different parents) cannot be grouped either.
     let mixed = enabled_for(&mut s, &["rect1", "code11"]);
     assert_eq!(mixed["group"], false);

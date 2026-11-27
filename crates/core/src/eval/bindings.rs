@@ -275,7 +275,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             Value::Point(x, y) => EvalValue::Point(x.to_f64(), y.to_f64()),
             Value::Bool(b) => EvalValue::Bool(*b),
             Value::Str(s) => EvalValue::Str(s.clone()),
-            Value::Shape(_) => EvalValue::Number(0.0),
+            Value::Dash(_) | Value::Shape(_) => EvalValue::Number(0.0),
         }
     }
 
@@ -871,6 +871,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                         .stroke_width
                         .unwrap_or_else(|| stroke_width_of(element.kind())),
                 }));
+            }
+            ("dash_offset", true) => {
+                // Read on its own, not through `full`: see `resolve_kind`.
+                let offset = self
+                    .bound_number(node, PropKey::DashOffset)
+                    .or(self.animated[node].dash_offset)
+                    .or_else(|| element.kind().stroke().map(|s| s.dash_offset.to_f64()));
+                return Ok(EvalValue::Number(offset.unwrap_or(0.0)));
             }
             ("fill" | "stroke_color", true) => {
                 let animated = self.full(node);

@@ -200,6 +200,8 @@ export function TextField({
   value,
   placeholder,
   problem = null,
+  state: rowState,
+  editable = true,
 }: {
   targets: string[];
   member: string;
@@ -207,6 +209,8 @@ export function TextField({
   placeholder?: string;
   /** A problem with the stored value, such as a font that was not found (feature 015). */
   problem?: string | null;
+  state?: string;
+  editable?: boolean;
 }) {
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
     targets,
@@ -220,7 +224,8 @@ export function TextField({
         aria-label={member}
         value={text}
         placeholder={placeholder}
-        className={`${INPUT} ${inputBorder(state.error ?? problem)}`}
+        readOnly={!editable}
+        className={`${INPUT} ${inputBorder(state.error ?? problem, rowState)} ${editable ? "" : "text-neutral-400"}`}
         onChange={(event) => dispatch({ type: "type", text: event.target.value })}
         onBlur={commit}
         onKeyDown={onKeyDown}

@@ -544,15 +544,7 @@ impl Session {
     }
 
     pub(crate) fn pen_stroke(&self) -> Option<Stroke> {
-        let defaults = &self.document.settings().defaults;
-        Some(Stroke {
-            color: defaults.stroke.clone().unwrap_or(defaults.fill.clone()),
-            width: if defaults.stroke_width > Coord::ZERO {
-                defaults.stroke_width
-            } else {
-                Coord::from_pixels(2)
-            },
-        })
+        Some(self.document.settings().defaults.line_stroke())
     }
 
     /// Ends the pen's path: creates it with two or more nodes, else drops it.

@@ -1,7 +1,9 @@
 use crate::flatten::{FlatScene, flatten_scene};
 use crate::glyph_cache::{PathVerb, VectorPath};
 use crate::image_cache::{self, CachedImageKind, RawPixmap};
-use crate::path_utils::{build_cropped_path_verbs, build_rounded_rect_verbs, offset_verbs};
+use crate::path_utils::{
+    build_cropped_path_verbs, build_ellipse_verbs, build_rounded_rect_verbs, offset_verbs,
+};
 use crate::resources::RenderContext;
 use crate::text_decorations::{DecorationKind, DecorationRect, decoration_rects};
 use crate::text_layout::{build_span_text, collect_spans};
@@ -140,15 +142,19 @@ impl RasterRenderer<'_> {
             }
             NodeKind::Ellipse { node_box, style } => {
                 let transform = transform_nodebox(node_box, parent_transform);
-                let Some(oval) = Rect::from_xywh(
-                    0.0,
-                    0.0,
-                    node_box.size.width as f32,
-                    node_box.size.height as f32,
-                ) else {
+                let (w, h) = (node_box.size.width as f32, node_box.size.height as f32);
+                let Some(oval) = Rect::from_xywh(0.0, 0.0, w, h) else {
                     return;
                 };
-                let Some(path) = PathBuilder::from_oval(oval) else {
+                // A dashed outline is measured along the curve every output shares, so its
+                // dashes land alike. A solid one keeps tiny-skia's conics, which are drawn
+                // the same whichever region is rendered (feature 027, research R-08).
+                let path = if style.dash.is_empty() {
+                    PathBuilder::from_oval(oval)
+                } else {
+                    verbs_to_skia_path(&build_ellipse_verbs(w, h))
+                };
+                let Some(path) = path else {
                     return;
                 };
                 fill_and_stroke(&path, style, pixmap, transform, parent_alpha, mask);
@@ -718,9 +724,17 @@ fn fill_and_stroke(
         paint.anti_alias = true;
         let stroke = Stroke {
             width: style.stroke_width as f32,
-            dash: style.dash.and_then(|(on, off)| {
-                tiny_skia::StrokeDash::new(vec![on as f32, off as f32], style.dash_offset as f32)
-            }),
+            line_cap: match style.line_cap {
+                ff2_core::LineCap::Flat => tiny_skia::LineCap::Butt,
+                ff2_core::LineCap::Round => tiny_skia::LineCap::Round,
+                ff2_core::LineCap::Square => tiny_skia::LineCap::Square,
+            },
+            dash: (!style.dash.is_empty())
+                .then(|| {
+                    let lengths = style.dash.iter().map(|d| *d as f32).collect();
+                    tiny_skia::StrokeDash::new(lengths, style.dash_offset as f32)
+                })
+                .flatten(),
             ..Default::default()
         };
         pixmap.stroke_path(path, &paint, &stroke, transform, mask);
@@ -815,12 +829,12 @@ pub fn text_fit_scale(
 
 // ── Image rendering ───────────────────────────────────────────────────────────
 
-struct ImageSpec<'a> {
-    path: &'a str,
-    size: Size,
-    keep_aspect: bool,
-    layers: &'a [ImageLayer],
-    hidden_layers: &'a [Arc<String>],
+pub(crate) struct ImageSpec<'a> {
+    pub(crate) path: &'a str,
+    pub(crate) size: Size,
+    pub(crate) keep_aspect: bool,
+    pub(crate) layers: &'a [ImageLayer],
+    pub(crate) hidden_layers: &'a [Arc<String>],
 }
 
 /// How a source image is scaled and offset within its destination rect.
@@ -957,7 +971,7 @@ fn render_svg_tree(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_image(
+pub(crate) fn render_image(
     context: &RenderContext,
     spec: &ImageSpec<'_>,
     pixmap: &mut Pixmap,
@@ -1264,8 +1278,9 @@ mod tests {
             stroke_color: crate::Color::from_rgba8(0, 0, 0, 0),
             stroke_width: 0.0,
             alpha: 1.0,
-            dash: None,
+            dash: Arc::from([]),
             dash_offset: 0.0,
+            line_cap: ff2_core::LineCap::Flat,
         };
         let scene = Scene {
             width: 100.0,

@@ -80,7 +80,19 @@ test("a child of a row can stretch across it", async ({ page }) => {
   const editor = await start(page);
   await run(page, "row = Row(Rect(w=100, h=40), Rect(w=100, h=10), gap=10)");
   await selectInTree(page, "rect2");
-  await page.getByTestId("cross-axis").getByText("stretch").click();
+  // Every choice shows whole, at the panel's default width and at its narrowest (feature 025).
+  const across = page.getByTestId("cross-axis");
+  const hidden = () => across.evaluate((el) => el.scrollWidth - el.clientWidth);
+  await expect(across).toBeVisible();
+  expect(await hidden()).toBe(0);
+  const edge = (await page.getByTestId("edge-properties").boundingBox())!;
+  await page.mouse.move(edge.x, edge.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(edge.x + 200, edge.y + 100, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await page.getByTestId("properties-panel").boundingBox())!.width).toBeLessThan(230);
+  expect(await hidden()).toBe(0);
+  await across.getByText("stretch").click();
   await expectEcho(page, 'rect2.h = "fill"');
   await expect(await value(page, "rect2.h")).toHaveText("40");
   await editor.stop();

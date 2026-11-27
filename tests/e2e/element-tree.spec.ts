@@ -1,3 +1,5 @@
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { type Page, expect } from "@playwright/test";
 import { test } from "./support/test";
 import {
@@ -11,6 +13,8 @@ import {
   tryReadScene,
   screen,
 } from "./support/editor";
+import { BLUE, projectWithPng, saveLikeAnEditor, solidPng } from "./support/files";
+import { run, start } from "./support/timeline";
 
 /** Starts a timer at the next pointer press, stopped when `selector` exists. */
 function armSelectionTimer(page: Page, selector: string): Promise<void> {
@@ -168,5 +172,65 @@ test("Delete with the tree focused removes the selection", async ({ page }) => {
   await expect(overlay(page, "rect1")).toHaveCount(1);
   await page.keyboard.press("Delete");
   await expect(elementRow(page, "rect1")).toHaveCount(0);
+  await editor.stop();
+});
+
+test("each row shows its element's colors, and names stay aligned", async ({ page }) => {
+  const editor = await start(page);
+  await run(
+    page,
+    'Rect(x=100, y=100, fill="#3fa34d", stroke="#222222", stroke_width=2)\n' +
+      'Line(x=100, y=300, stroke="#ff0000", stroke_width=3)\n' +
+      't = Text("hi")\nt.color = "#33aa55"\nGroup(Ellipse(), w=300, h=200)\n' +
+      'Rect(x=500, y=100, stroke="#222222", stroke_width=2, dash=[12, 6])',
+  );
+  const swatch = (id: string) => elementRow(page, id).getByTestId("swatch");
+  await expect(swatch("rect1")).toHaveAttribute("data-swatch-fill", "#3fa34d");
+  await expect(swatch("rect1")).toHaveAttribute("data-swatch-stroke", "#222222");
+  await expect(swatch("rect1")).toHaveAttribute("title", "fill #3fa34d · stroke #222222 2px");
+  await expect(swatch("rect1")).not.toHaveAttribute("data-swatch-dashed");
+  await expect(swatch("rect2")).toHaveAttribute("data-swatch-dashed", "true");
+  await expect(swatch("rect2")).toHaveAttribute("title", /2px dashed 12 6$/);
+  await expect(swatch("path1")).toHaveAttribute("data-swatch-fill", "");
+  await expect(swatch("path1")).toHaveAttribute("data-swatch-stroke", "#ff0000");
+  await expect(swatch("text1")).toHaveAttribute("data-swatch-fill", "#33aa55");
+  await expect(elementRow(page, "group1")).toBeVisible();
+  await expect(swatch("group1")).toHaveCount(0);
+  const nameLeft = async (id: string) =>
+    (await elementRow(page, id).locator("[data-element-name]").boundingBox())!.x;
+  expect(await nameLeft("group1")).toBe(await nameLeft("rect1"));
+  await editor.stop();
+});
+
+test("an image's row shows its file as a thumbnail, renewed when the file changes", async ({
+  page,
+}) => {
+  const root = projectWithPng();
+  saveLikeAnEditor(
+    join(root, "assets/b.svg"),
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">' +
+        '<circle cx="20" cy="10" r="8" fill="green"/></svg>',
+    ),
+  );
+  const editor = await launch(root);
+  await open(page, editor);
+  await run(page, 'Image("assets/a.png", x=100, y=100)\nImage("assets/b.svg", x=500, y=100)');
+  const swatch = (id: string) => elementRow(page, id).getByTestId("swatch");
+  await expect(swatch("img1")).toHaveAttribute("data-thumbnail", "true");
+  await expect(swatch("img2")).toHaveAttribute("data-thumbnail", "true");
+  const red = (await swatch("img1").getAttribute("src"))!;
+
+  saveLikeAnEditor(join(root, "assets/a.png"), solidPng(32, 32, BLUE));
+  await expect(swatch("img1")).not.toHaveAttribute("src", red);
+
+  rmSync(join(root, "assets/a.png"));
+  // A missing file is given a few seconds to come back before it counts as unreadable.
+  await expect(elementRow(page, "img1").locator("[data-file-problem]")).toHaveAttribute(
+    "title",
+    /a\.png cannot be found/,
+    { timeout: 10_000 },
+  );
+  await expect(elementRow(page, "img1").locator("[data-thumbnail]")).toHaveCount(0);
   await editor.stop();
 });

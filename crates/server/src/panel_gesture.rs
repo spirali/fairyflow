@@ -51,7 +51,9 @@ fn member_value(value: &EditValue) -> MemberValue {
         EditValue::Bool(on) => MemberValue::Bool(*on),
         EditValue::Number(v) => MemberValue::Number(*v),
         EditValue::Pair([a, b]) => MemberValue::Pair(*a, *b),
-        EditValue::Text(text) => MemberValue::Text(text.clone()),
+        EditValue::Text(text) | EditValue::Preset { preset: text } => {
+            MemberValue::Text(text.clone())
+        }
         EditValue::Null(_) => MemberValue::Null,
     }
 }

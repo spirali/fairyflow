@@ -8,6 +8,7 @@ mod clipboard;
 mod coalesce;
 pub mod components;
 pub mod console;
+mod dash;
 pub mod drawing;
 mod echo;
 mod editor;
@@ -42,6 +43,7 @@ pub mod render_worker;
 mod scene_commands;
 pub mod session;
 pub mod stale;
+mod swatches;
 pub mod thumbnails;
 pub mod ws;
 

@@ -54,6 +54,16 @@ impl ResolvedKind {
     pub fn is_container(&self) -> bool {
         matches!(self, ResolvedKind::Group)
     }
+
+    /// The stroke a rectangle, ellipse or path is drawn with.
+    pub fn stroke(&self) -> Option<&ResolvedStroke> {
+        match self {
+            ResolvedKind::Rect { stroke, .. }
+            | ResolvedKind::Ellipse { stroke, .. }
+            | ResolvedKind::Path { stroke, .. } => stroke.as_ref(),
+            _ => None,
+        }
+    }
 }
 
 /// How an element sits inside its parent.
@@ -148,7 +158,7 @@ impl ResolvedElement {
             ..
         } = &self.kind
         {
-            let width = stroke.map_or(0.0, |s| s.width.to_f64());
+            let width = stroke.as_ref().map_or(0.0, |s| s.width.to_f64());
             let reach = LINE_HIT_DISTANCE.max(width / 2.0);
             if *closed && fill.is_some() && crate::shape::winding_of(segments, local) != 0 {
                 return true;
@@ -382,7 +392,7 @@ pub(super) fn changed_segments(
     old: &ResolvedElement,
     new: &ResolvedElement,
 ) -> Option<Vec<Bounds>> {
-    let (old_segments, new_segments, stroke) = match (&old.kind, &new.kind) {
+    let (old_segments, new_segments, reach) = match (&old.kind, &new.kind) {
         (
             ResolvedKind::Path {
                 segments: a,
@@ -403,12 +413,24 @@ pub(super) fn changed_segments(
         ) if ca == cb
             && fa == fb
             && sa == sb
+            // A dash pattern shifts along every segment after one that changes length.
+            && sa.as_ref().is_none_or(|s| s.dash.is_empty())
             && ha.is_empty()
             && hb.is_empty()
             && !ea.is_some_and(|e| e.pinned)
             && !eb.is_some_and(|e| e.pinned) =>
         {
-            (a, b, sa.map_or(0.0, |s| s.width.to_f64()))
+            // A square end reaches past the half width at its corners.
+            let reach = sa.as_ref().map_or(0.0, |s| {
+                let square = s.line_cap == crate::model::LineCap::Square;
+                let corner = if square {
+                    std::f64::consts::SQRT_2
+                } else {
+                    1.0
+                };
+                s.width.to_f64() / 2.0 * corner
+            });
+            (a, b, reach)
         }
         // Paths with heads or pinned ends move their heads with the body's ends, so they are
         // redrawn whole.
@@ -420,7 +442,7 @@ pub(super) fn changed_segments(
     if !unchanged || old_segments.len() != new_segments.len() {
         return None;
     }
-    let margin = stroke / 2.0 + 1.0;
+    let margin = reach + 1.0;
     let mut parts = Vec::new();
     for (a, b) in old_segments.iter().zip(new_segments) {
         if a == b {

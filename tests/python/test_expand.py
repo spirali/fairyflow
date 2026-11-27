@@ -38,3 +38,37 @@ def test_a_collection_expands_every_element(console):
     assert console.value("(a.x, a.w, b.y, b.h)") == "(0, 1920, 0, 1080)"
     console.ok("undo()")
     assert console.value("(a.x, b.y)") == "(1, 4)"
+
+
+def test_a_child_fills_a_group_away_from_the_origin(console):
+    console.ok("r = Rect(x=10, y=10, w=100, h=50)")
+    console.ok("g = Group(r, w=400, h=300); g.place(500, 300)")
+    console.ok("r.expand()")
+    assert console.value("(r.x, r.y, r.w, r.h)") == "(500, 300, 400, 300)"
+    console.ok("undo()")
+    assert console.value("(r.x, r.y, r.w, r.h)") == "(510, 310, 100, 50)"
+
+
+def test_a_child_of_a_rotated_group_sits_at_its_corner(console):
+    console.ok("r = Rect(x=10, y=10, w=100, h=50)")
+    console.ok("g = Group(r, w=400, h=300); g.place(500, 300); g.rotation = 90")
+    console.ok("r.expand()")
+    assert console.value("(r.x, r.y) == (g.x, g.y)") == "True"
+
+
+def test_a_child_of_a_column_is_refused_and_unchanged(console):
+    console.ok("c = Column(Rect(w=50, h=50), Rect(w=50, h=50))")
+    console.ok("r = c.children[0]")
+    refused = errors(console.run("r.expand()"))
+    assert "In a row or column, use stretch across instead." in str(refused)
+    assert console.value("(r.w, r.h)") == "(50, 50)"
+
+
+def test_a_run_inside_a_component_gives_the_components_reason(console):
+    console.ok(
+        "@ff2.component\ndef boxed(c):\n"
+        "    c.add(Column(Rect(w=10, h=10, name='cell'), name='col'), at=(0, 0))\n"
+    )
+    console.ok("s = Component(boxed, w=100, h=100, name='s')")
+    refused = str(errors(console.run("s.col.children[0].expand()")))
+    assert "the inside of component s changes only through its parameters" in refused

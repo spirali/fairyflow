@@ -103,9 +103,24 @@ fn color(value: &mut ColorRef, f: &mut Visit<'_>) {
 }
 
 fn stroke(value: &mut Option<Stroke>, f: &mut Visit<'_>) {
-    if let Some(Stroke { color: c, width }) = value {
+    if let Some(Stroke {
+        color: c,
+        width,
+        dash,
+        dash_offset,
+        line_cap: _,
+    }) = value
+    {
         color(c, f);
         coord(width, f);
+        // Only a dashed stroke has dash slots, so stored slot numbers of solid output stay
+        // valid. The count of lengths is structure, so equal structures have equal slots.
+        if !dash.is_empty() {
+            for length in dash {
+                coord(length, f);
+            }
+            coord(dash_offset, f);
+        }
     }
 }
 

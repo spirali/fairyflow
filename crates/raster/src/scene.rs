@@ -101,9 +101,11 @@ pub struct Style {
     pub stroke_color: Color,
     pub stroke_width: f64,
     pub alpha: f64,
-    /// `(on, off)` pixel lengths. `None` means a solid (non-dashed) stroke.
-    pub dash: Option<(f64, f64)>,
+    /// Alternating dash and gap lengths in pixels. Empty means solid; otherwise an even number
+    /// of lengths that add up to at least 1, as the core resolves them.
+    pub dash: Arc<[f64]>,
     pub dash_offset: f64,
+    pub line_cap: ff2_core::LineCap,
 }
 
 /// Paragraph alignment for a `Text` block or a per-line `TextGroup` override.

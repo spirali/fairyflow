@@ -27,8 +27,8 @@ pub use fonts::{FontBytes, RecordedFont, RecordedResolution, ScriptFallback};
 pub use glyph_cache::{CachedGlyph, CachedLine, FontKey, PathVerb, Variations, prune_text_cache};
 pub use image_cache::{RecordedLinks, clear_image_cache, measure_image, svg_image_layers};
 pub use path_utils::{
-    build_cropped_path_verbs, build_path_verbs, build_rounded_rect_verbs, offset_verbs,
-    verbs_bounds,
+    build_cropped_path_verbs, build_ellipse_verbs, build_path_verbs, build_rounded_rect_verbs,
+    offset_verbs, verbs_bounds,
 };
 pub use resources::RenderContext;
 pub use text_decorations::{DecorationKind, DecorationRect, decoration_rects};

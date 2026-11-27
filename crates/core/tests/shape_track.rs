@@ -41,10 +41,10 @@ fn path(keys: Vec<Key>) -> Element {
         ElementKind::Path(Path::new(
             line(0.0),
             None,
-            Some(ff2_core::Stroke {
-                color: Color::from_rgba8(255, 255, 255, 255).into(),
-                width: c(2.0),
-            }),
+            Some(ff2_core::Stroke::solid(
+                Color::from_rgba8(255, 255, 255, 255),
+                c(2.0),
+            )),
         )),
     );
     if keys.is_empty() {

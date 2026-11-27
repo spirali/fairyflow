@@ -79,10 +79,7 @@ fn group_id(n: u64) -> ElementId {
 }
 
 fn stroke(width: i32) -> Stroke {
-    Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255).into(),
-        width: px(width),
-    }
+    Stroke::solid(Color::from_rgba8(255, 255, 255, 255), px(width))
 }
 
 fn rect(n: u64, placement: Placement, w: i32, h: i32) -> Element {
@@ -971,7 +968,7 @@ fn named_colors_resolve_and_animate_between_current_values() {
     assert_eq!(*fill, Some(Color::from_rgba8(200, 100, 0, 255)));
     // Halfway from accent to black.
     assert_eq!(
-        stroke.unwrap().color,
+        stroke.as_ref().unwrap().color,
         Color::from_rgba8(100, 50, 0, 255),
         "the animation runs between the colors' current values"
     );

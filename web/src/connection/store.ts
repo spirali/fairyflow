@@ -15,6 +15,7 @@ import type { NoticeAction } from "./generated/NoticeAction";
 import type { NoticeLevel } from "./generated/NoticeLevel";
 import type { SceneRow } from "./generated/SceneRow";
 import type { SegmentRow } from "./generated/SegmentRow";
+import type { Swatch } from "./generated/Swatch";
 import type { Tool } from "./generated/Tool";
 import type { AssetFile } from "./generated/AssetFile";
 import type { BirthBadge } from "./generated/BirthBadge";
@@ -223,6 +224,10 @@ export interface EditorState {
   /** The amount the Wait and Remove time buttons use, in seconds. */
   timeAmount: number;
   thumbnails: Record<string, string>;
+  /** The colors of the current scene's elements at the playhead, by ID (feature 026). */
+  swatches: Record<string, Swatch>;
+  /** Each image file's thumbnail, by the path written on the element; `null` if unreadable. */
+  imageThumbs: Record<string, string | null>;
   editHint: string | null;
   /** The latest answer to a `check_expression` request (feature 017). */
   expressionCheck: { request: number; error: ExpressionError | null; value: string | null } | null;
@@ -363,6 +368,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   tracksFolded: new Set<string>(),
   timeAmount: 0.5,
   thumbnails: {},
+  swatches: {},
+  imageThumbs: {},
   editHint: null,
   expressionCheck: null,
   pendingRename: null,

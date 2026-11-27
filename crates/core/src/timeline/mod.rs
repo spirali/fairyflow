@@ -549,6 +549,17 @@ pub fn edit_properties(
             } else if let Some((moved, delta)) = shifted(&track, &old, &value) {
                 shifts.shifts.push((property, moved.len(), delta));
                 Some(moved)
+            } else if property == Property::Dash {
+                // Lengths cannot go below 0, so a pattern is not shifted: the edit keys it
+                // here (feature 027).
+                let key = Key {
+                    seg: current,
+                    at,
+                    v: value.clone(),
+                    ease: context.defaults.transition_ease,
+                };
+                put_key(&draft, &mut track, key, true);
+                Some(track)
             } else {
                 // A color has no difference to shift by, so the nearest key changes.
                 let order = draft.segment_order();

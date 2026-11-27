@@ -214,8 +214,9 @@ mod tests {
             stroke_color: Color::from_rgba8(0, 0, 0, 0),
             stroke_width: 0.0,
             alpha: 1.0,
-            dash: None,
+            dash: std::sync::Arc::from([]),
             dash_offset: 0.0,
+            line_cap: ff2_core::LineCap::Flat,
         }
     }
 

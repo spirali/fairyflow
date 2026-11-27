@@ -80,6 +80,19 @@ l.end_head = "triangle"
 value bends it to the right. The curve keeps its shape relative to the ends, so it stretches and
 turns as they move.
 
+## Dashed lines and arrows
+
+```ff2
+Arrow((260, 360), (1660, 360), stroke_width=6, dash=[24, 12], start_head="dot")
+Path([(0, 300), Node(250, 0, out=(140, 0), smooth=True), (500, 300)],
+     x=700, y=520, stroke="#f5c542", stroke_width=16, dash=[1, 32], line_cap="round")
+```
+
+`dash`, `dash_offset` and `line_cap` work on every path, as on
+[shapes](shapes.md#dashes-and-line-ends). Only the body is dashed: heads are always solid. The
+pattern is measured from the path's first node, so changing a head does not shift the dashes. A
+head covers the path's end, so `line_cap` shows only at ends without one.
+
 ## Bézier paths
 
 ```ff2

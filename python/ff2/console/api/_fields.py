@@ -219,6 +219,125 @@ def _paint_field(doc: str | None = None):
     return property(getter, setter, doc=doc)
 
 
+_LINE_CAPS = ("flat", "round", "square")
+
+
+def _dash_lengths(member: str, argument: str | None, value) -> list:
+    """A dash pattern as stored: a list of lengths of 0 or more; `None` or `[]` for solid."""
+    if value is None:
+        return []
+    prefix = f"{member}: " if argument is None else f"{member}: {argument}: "
+    listed = isinstance(value, (tuple, list))
+    for item in value if listed else (value,):
+        if not listed or not checks.is_number(item) or item != item or abs(item) == float("inf"):
+            raise TypeError(f"{prefix}expected a list of numbers, got {item!r}")
+        if item < 0:
+            raise ValueError(f"{prefix}lengths must be 0 or more, got {item!r}")
+    return list(value)
+
+
+def _line_cap(member: str, argument: str | None, value) -> str:
+    if value not in _LINE_CAPS:
+        prefix = f"{member}: " if argument is None else f"{member}: {argument}: "
+        kind = ValueError if isinstance(value, str) else TypeError
+        raise kind(f"{prefix}expected 'flat', 'round' or 'square', got {value!r}")
+    return value
+
+
+def _dressed(stroke: dict, dash: list, offset, cap: str) -> dict:
+    """A stroke with its dashes and line ends, leaving out the values that are not stored."""
+    stroke = {k: v for k, v in stroke.items() if k not in ("dash", "dash_offset", "line_cap")}
+    if dash:
+        stroke["dash"] = dash
+    if offset:
+        stroke["dash_offset"] = offset
+    if cap != "flat":
+        stroke["line_cap"] = cap
+    return stroke
+
+
+def _stroke_of(element, member: str) -> dict:
+    """An element's saved stroke, which `dash`, `dash_offset` and `line_cap` are written to."""
+    stroke = element._data_of(("rect", "ellipse", "path"), member).get("stroke")
+    if stroke is None:
+        raise ValueError(
+            f"{element._id}.{member}: {element._id} has no stroke; set {element._id}.stroke first"
+        )
+    return stroke
+
+
+def _stroke_member(name: str, doc: str, read, check):
+    """A member of the stroke beside its color and width: `dash`, `dash_offset` or `line_cap`.
+    `read` gives the shown value and `check` the stored one."""
+
+    def getter(self):
+        stroke = self._data_of(("rect", "ellipse", "path"), name).get("stroke")
+        names = ["stroke_color", "stroke_width"]
+        if stroke is None and not self._ctx.doc.is_animated(self._scene, self._id, names):
+            return None
+        return read(self, stroke or {})
+
+    @_labelled(_element_label(name, False))
+    def setter(self, value):
+        if isinstance(value, Expr):
+            # Only reached by members without an expression key.
+            advice = "; key it instead" if name == "dash" else ""
+            raise ValueError(f"{self._id}.{name} takes no expression{advice}")
+        stroke = _stroke_of(self, name)
+        value = check(f"{self._id}.{name}", None, value)
+        animatable = name != "line_cap"
+        if animatable and self._ctx.doc.is_animated(self._scene, self._id, [name]):
+            self._edit(**{name: value})
+            return
+        stored = {
+            "dash": stroke.get("dash", []),
+            "dash_offset": stroke.get("dash_offset", 0),
+            "line_cap": stroke.get("line_cap", "flat"),
+            name: value,
+        }
+        self._write(stroke=_dressed(stroke, stored["dash"], stored["dash_offset"], stored["line_cap"]))
+
+    return property(getter, setter, doc=doc)
+
+
+def _offset_value(member: str, argument: str | None, value):
+    if not checks.is_number(value) or value != value or abs(value) == float("inf"):
+        prefix = f"{member}: " if argument is None else f"{member}: {argument}: "
+        raise TypeError(f"{prefix}expected a number, got {value!r}")
+    return value
+
+
+def _dash_field():
+    return _stroke_member(
+        "dash",
+        "The outline's dash pattern: lengths of dashes and gaps in turn, in slide pixels, such as\n"
+        "`[12, 6]`. `[]` or `None` is solid, and an odd number of lengths repeats twice. `None` is\n"
+        "read when there is no stroke. Animatable with `key()`.",
+        lambda self, stroke: [_number(v) for v in self._value_of("dash")],
+        _dash_lengths,
+    )
+
+
+def _dash_offset_field():
+    return _stroke_member(
+        "dash_offset",
+        "How far along its dash pattern the outline starts, in slide pixels; changing it moves the\n"
+        "dashes. Animatable with `key()`, and takes an expression.",
+        lambda self, stroke: _number(self._value_of("dash_offset")),
+        _offset_value,
+    )
+
+
+def _line_cap_field():
+    return _stroke_member(
+        "line_cap",
+        'How the ends of an open path and of every dash are drawn: `"flat"` (the default), `"round"`\n'
+        'or `"square"`. Not animatable.',
+        lambda self, stroke: stroke.get("line_cap", "flat"),
+        _line_cap,
+    )
+
+
 def _stroke_field(kinds: tuple[str, ...], doc: str | None = None):
     names = ["stroke_color", "stroke_width"]
 
@@ -230,7 +349,7 @@ def _stroke_field(kinds: tuple[str, ...], doc: str | None = None):
 
     @_labelled(_element_label("stroke", False))
     def setter(self, value):
-        self._data_of(kinds, "stroke")
+        current = self._data_of(kinds, "stroke").get("stroke")
         if value is None:
             self._write(stroke=None)
             return
@@ -242,8 +361,12 @@ def _stroke_field(kinds: tuple[str, ...], doc: str | None = None):
         checks.positive(member, "width", width)
         if self._ctx.doc.is_animated(self._scene, self._id, names):
             self._edit(stroke_color=color, stroke_width=width)
-        else:
-            self._write(stroke={"color": color, "width": width})
+            return
+        if current is None:
+            # A new stroke starts from the project's pattern and line ends (feature 027).
+            defaults = json.loads(self._ctx.doc.defaults_json())
+            current = _dressed({}, defaults.get("dash", []), 0, defaults.get("line_cap", "flat"))
+        self._write(stroke={**current, "color": color, "width": width})
 
     return property(getter, setter, doc=doc)
 

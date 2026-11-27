@@ -249,6 +249,15 @@ pub struct ExpressionError {
     pub unknown_name: bool,
 }
 
+/// A dash pattern the panel offers by name.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct DashPreset {
+    pub name: String,
+    /// Its lengths, as the pattern field shows them.
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
@@ -287,6 +296,13 @@ pub enum RowValue {
         size: f64,
         /// The head styles to choose from, as the core defines them.
         options: Vec<String>,
+    },
+    /// A stroke's dash pattern (feature 027): the stored lengths at the playhead, the preset
+    /// that gives them (or `custom`), and what each preset gives at the stroke's width.
+    Dash {
+        text: String,
+        preset: String,
+        presets: Vec<DashPreset>,
     },
     /// An optional property that is not set.
     Off,

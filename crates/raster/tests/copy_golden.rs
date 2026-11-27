@@ -102,10 +102,7 @@ fn group() -> Element {
     }
     // Two arrows pinned between a text's tag and a box.
     for n in 1..=2u64 {
-        let stroke = Stroke {
-            color: Color::from_rgba8(231, 229, 254, 255).into(),
-            width: c(3),
-        };
+        let stroke = Stroke::solid(Color::from_rgba8(231, 229, 254, 255), c(3));
         let arrow = Element::new(
             id("path", n),
             Placement::at(c(0), c(0)),

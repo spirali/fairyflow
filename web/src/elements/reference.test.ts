@@ -3,7 +3,7 @@ import type { TreeRow } from "../connection/generated/TreeRow";
 import { shortestReference } from "./reference";
 
 const row = (id: string, name: string | null, children: TreeRow[] = []): TreeRow =>
-  ({ id, name, kind: "rect", children, born: null, dies: null, alive: true, file: null }) as unknown as TreeRow;
+  ({ id, name, kind: "rect", children, alive: true, file: null }) as unknown as TreeRow;
 
 describe("shortestReference", () => {
   const tree = [

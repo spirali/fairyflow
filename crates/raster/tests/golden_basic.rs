@@ -1,7 +1,7 @@
 #[path = "support/golden.rs"]
 mod golden;
 
-use ff2_raster::build::{self, RectStyle, TextOptions};
+use ff2_raster::build::{self, RectStyle, StrokeStyle, TextOptions};
 use ff2_raster::{Color, render_scene};
 use golden::{assert_golden, test_context};
 
@@ -34,7 +34,7 @@ fn rectangles_and_text() {
                 140.0,
                 RectStyle {
                     fill: Color::from_rgba8(66, 58, 106, 255),
-                    stroke: Some((white.clone(), 3.0)),
+                    stroke: Some(StrokeStyle::solid(white.clone(), 3.0)),
                     corner_radius: 16.0,
                 },
             ),
@@ -73,7 +73,7 @@ fn region_render_matches_the_same_area_of_a_full_render() {
                 500.0,
                 RectStyle {
                     fill: Color::from_rgba8(150, 138, 224, 200),
-                    stroke: Some((white.clone(), 3.0)),
+                    stroke: Some(StrokeStyle::solid(white.clone(), 3.0)),
                     corner_radius: 24.0,
                 },
             ),

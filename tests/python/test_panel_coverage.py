@@ -10,8 +10,9 @@ import json
 import ff2.console.api as api
 
 KINDS = {
-    "rect": "Rect(x=10, y=10)",
-    "ellipse": "Ellipse(x=300, y=10)",
+    # With an outline, which brings the rows for its dashes (feature 027).
+    "rect": "Rect(x=10, y=10, stroke='white', stroke_width=2)",
+    "ellipse": "Ellipse(x=300, y=10, stroke='white', stroke_width=2)",
     "line": "Line(0, 300, 200, 300)",
     "text": 'Text("Hi", x=10, y=500)',
     "code": 'Code("x = 1", "python", x=10, y=700)',

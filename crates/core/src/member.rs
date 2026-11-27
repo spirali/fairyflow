@@ -77,6 +77,10 @@ pub enum MemberType {
     Color,
     Point,
     Shape,
+    /// A list of dash and gap lengths.
+    Dash,
+    /// One of a fixed set of names.
+    Choice,
 }
 
 /// One editable member.
@@ -123,8 +127,8 @@ const fn member(
 use KindSet as K;
 use MemberType as T;
 
-/// Every member that has an expression key or a keyable property, in the order of `PropKey::ALL`
-/// followed by `shape`.
+/// Every member that has an expression key or a keyable property, plus `line_cap`, which has
+/// neither but belongs with the other stroke members.
 pub const MEMBERS: &[MemberSpec] = &[
     member(
         "x",
@@ -207,6 +211,25 @@ pub const MEMBERS: &[MemberSpec] = &[
         K::NONE,
         1.0,
     ),
+    member(
+        "dash",
+        None,
+        Some(Property::Dash),
+        T::Dash,
+        K::SHAPES,
+        K::NONE,
+        1.0,
+    ),
+    member(
+        "dash_offset",
+        Some(PropKey::DashOffset),
+        Some(Property::DashOffset),
+        T::Number,
+        K::SHAPES,
+        K::NONE,
+        1.0,
+    ),
+    member("line_cap", None, None, T::Choice, K::SHAPES, K::NONE, 1.0),
     // `end_x`, `end_y` and `end` need a pinned path; `applies_to` checks that besides `kinds`.
     member(
         "end_x",

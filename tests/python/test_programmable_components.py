@@ -182,6 +182,7 @@ def test_editing_a_child_is_refused_with_one_message(console):
         "s.cell1.opacity = 0.5",
         "s.cell1.key(x=50, at=0.5)",
         "s.cell1.x = expr('cell0.x + 10')",
+        "s.cell1.expand()",
     ):
         text = "\n".join(errors(console.run(edit)))
         assert INSIDE in text, (edit, text)

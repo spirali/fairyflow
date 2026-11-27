@@ -127,6 +127,20 @@ impl Session {
     pub(crate) fn publish_properties(&mut self) {
         let resolved = self.resolved();
         self.publish_properties_with(&resolved);
+        self.publish_swatches_with(&resolved);
+    }
+
+    /// Sends the tree's swatches, if they changed. Not while playing: they settle when the
+    /// playhead stops (feature 026, FR-005).
+    pub(super) fn publish_swatches_with(&mut self, resolved: &ResolvedScene) {
+        if self.timeline.is_playing() {
+            return;
+        }
+        let swatches = crate::swatches::swatches(resolved, self.document.settings());
+        if self.sent_swatches.as_ref() != Some(&swatches) {
+            self.sent_swatches = Some(swatches.clone());
+            self.send(ServerMessage::Swatches { swatches });
+        }
     }
 
     pub(super) fn publish_properties_with(&mut self, resolved: &ResolvedScene) {

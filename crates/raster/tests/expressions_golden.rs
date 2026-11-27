@@ -135,10 +135,7 @@ fn the_clock_reads_its_variable_at_the_start_middle_and_end() {
 // ---- attached arrows and a dot on a path --------------------------------------------
 
 fn stroke() -> Option<Stroke> {
-    Some(Stroke {
-        color: Color::from_rgba8(230, 230, 230, 255).into(),
-        width: c(3),
-    })
+    Some(Stroke::solid(Color::from_rgba8(230, 230, 230, 255), c(3)))
 }
 
 fn pair(element: Element, key: PropKey, text: &str) -> Element {

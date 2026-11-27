@@ -52,7 +52,7 @@ function commitEditor(): void {
 }
 
 /** The Group, Column and Row toolbar buttons (feature 018). */
-export const LAYOUT_BUTTONS = ["insert.group", "insert.column", "insert.row", "element.expand"] as const;
+export const LAYOUT_BUTTONS = ["insert.group", "insert.column", "insert.row"] as const;
 
 /** Group, Wrap in column and Wrap in row, for the palette and the Ctrl+G menu (R-14). */
 export function registerLayoutActions(getState: () => EditorState): void {

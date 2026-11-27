@@ -48,10 +48,7 @@ fn arrows() -> Vec<Element> {
                 ElementKind::Path(Path::arrow(
                     PathEnd::at(px(0.0), px(0.0)),
                     body,
-                    Stroke {
-                        color: Color::from_rgba8(255, 255, 255, 255).into(),
-                        width: px(3.0),
-                    },
+                    Stroke::solid(Color::from_rgba8(255, 255, 255, 255), px(3.0)),
                     Head::none(),
                     Head::triangle(),
                 )),

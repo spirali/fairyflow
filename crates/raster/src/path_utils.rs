@@ -71,6 +71,22 @@ pub fn build_rounded_rect_verbs(w: f32, h: f32, radius: f32) -> Vec<PathVerb> {
     ]
 }
 
+/// Backend-independent ellipse outline for a `0,0`-origin `w`×`h` box: four cubic arcs from the
+/// rightmost point, clockwise in slide coordinates (y down). Every output uses it, so dash
+/// patterns start and run alike (feature 027, FR-016).
+pub fn build_ellipse_verbs(w: f32, h: f32) -> Vec<PathVerb> {
+    let (rx, ry) = (w / 2.0, h / 2.0);
+    let (kx, ky) = (rx * RRECT_KAPPA, ry * RRECT_KAPPA);
+    vec![
+        PathVerb::MoveTo(w, ry),
+        PathVerb::CubicTo(w, ry + ky, rx + kx, h, rx, h),
+        PathVerb::CubicTo(rx - kx, h, 0.0, ry + ky, 0.0, ry),
+        PathVerb::CubicTo(0.0, ry - ky, rx - kx, 0.0, rx, 0.0),
+        PathVerb::CubicTo(rx + kx, 0.0, w, ry - ky, w, ry),
+        PathVerb::Close,
+    ]
+}
+
 /// Shift every point of `verbs` by `(dx, dy)` — plain coordinate math, no
 /// rotation/scale (a caller applies those separately, e.g. via the same
 /// per-run transform glyph paths already go through). Used to place a
@@ -383,6 +399,16 @@ impl CubicBezier {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ellipse_starts_at_its_rightmost_point_and_runs_clockwise() {
+        let verbs = build_ellipse_verbs(40.0, 20.0);
+        assert_eq!(verbs[0], PathVerb::MoveTo(40.0, 10.0));
+        assert!(matches!(
+            verbs[1],
+            PathVerb::CubicTo(.., x, y) if x == 20.0 && y == 20.0
+        ));
+    }
 
     #[test]
     fn rounded_rect_zero_radius_is_a_plain_rect() {

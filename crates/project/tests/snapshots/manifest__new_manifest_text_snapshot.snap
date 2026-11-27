@@ -21,6 +21,9 @@ paths = []
 # [defaults]
 # Outline color for shapes; used when stroke_width is above 0.
 # stroke = "#ffffffff"
+# Dash pattern and line ends of new outlines and lines; without them, solid and flat.
+# dash = [8, 4]
+# line_cap = "round"   # flat, round or square
 # Time and easing of transitions between segments, in milliseconds.
 # transition_ms = 300
 # transition_ease = "ease_out"   # linear, ease_in, ease_out, ease_in_out or step

@@ -142,6 +142,12 @@ fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
         let shape: ff2_core::Shape = serde_json::from_value(value.clone()).map_err(value_error)?;
         return Ok(TrackValue::Shape(Arc::new(shape)));
     }
+    // By property, never by the value's shape: two numbers are also a point.
+    if property == Property::Dash {
+        let lengths: Vec<ff2_core::Coord> = serde_json::from_value(value.clone())
+            .map_err(|_| PyValueError::new_err("dash needs a list of numbers"))?;
+        return Ok(TrackValue::Dash(lengths.into()));
+    }
     if property.is_color() {
         let text = value
             .as_str()
@@ -156,6 +162,25 @@ fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
     Ratio::from_f64(number)
         .map(TrackValue::Number)
         .map_err(value_error)
+}
+
+/// A new element's stroke as the constructors take it.
+fn stroke_json(stroke: &ff2_core::Stroke) -> Value {
+    serde_json::json!({
+        "color": stroke.color.to_string(),
+        "width": stroke.width.to_f64(),
+        "dash": stroke.dash,
+        "line_cap": stroke.line_cap.name(),
+    })
+}
+
+/// A keyed value as the console reads it: a dash pattern is its list of lengths.
+fn console_json(value: &TrackValue) -> PyResult<String> {
+    match value {
+        TrackValue::Dash(lengths) => serde_json::to_string(lengths.as_ref()),
+        other => serde_json::to_string(other),
+    }
+    .map_err(value_error)
 }
 
 /// A shape passed through `map`: positions by the whole transform, handles by
@@ -504,6 +529,26 @@ impl ConsoleDocument {
         Ok(self.record || element.has_position_track())
     }
 
+    /// Moves an element by `(dx, dy)` in its parent's coordinates, from where it is at `local`:
+    /// its position keys when the position is animated, else a new fixed placement.
+    fn place_by(
+        &mut self,
+        scene: SceneId,
+        id: ElementId,
+        local: (f64, f64),
+        (dx, dy): (f64, f64),
+    ) -> PyResult<()> {
+        if self.position_is_animated(&scene, &id)? {
+            return self.move_animated(&scene, &id, dx, dy);
+        }
+        let placement = Placement::at(coord(local.0 + dx)?, coord(local.1 + dy)?);
+        self.apply(Op::SetPlacement {
+            scene,
+            id,
+            placement,
+        })
+    }
+
     fn move_animated(
         &mut self,
         scene: &SceneId,
@@ -724,16 +769,12 @@ impl ConsoleDocument {
             "fill": defaults.fill.to_string(),
             "stroke": defaults.stroke.as_ref().map(|c| c.to_string()),
             "stroke_width": defaults.stroke_width.to_f64(),
+            "dash": defaults.dash,
+            "line_cap": defaults.line_cap.name(),
             "corner_radius": defaults.corner_radius.to_f64(),
             // What a new shape and a new line get, from the core (feature 024, FR-015).
-            "outline": defaults.outline().map(|s| serde_json::json!({
-                "color": s.color.to_string(),
-                "width": s.width.to_f64(),
-            })),
-            "line": {
-                "color": defaults.line_stroke().color.to_string(),
-                "width": defaults.line_stroke().width.to_f64(),
-            },
+            "outline": defaults.outline().as_ref().map(stroke_json),
+            "line": stroke_json(&defaults.line_stroke()),
         })
         .to_string()
     }
@@ -948,5 +989,26 @@ fn fill_style(object: &mut serde_json::Map<String, Value>, defaults: &ff2_core::
     fill("color", style.color.to_string().into());
     if let Some(theme) = theme {
         fill("theme", theme.into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dash_key_takes_a_list_of_numbers() {
+        let value = |json: &str| serde_json::from_str::<Value>(json).unwrap();
+        let TrackValue::Dash(lengths) = track_value(Property::Dash, &value("[12, 6]")).unwrap()
+        else {
+            panic!("a list for dash is a pattern, not a point");
+        };
+        assert_eq!(lengths.len(), 2);
+        for wrong in ["12", "\"12 6\"", "[12, \"x\"]", "[12, null]", "[1e300]"] {
+            assert!(
+                track_value(Property::Dash, &value(wrong)).is_err(),
+                "{wrong}"
+            );
+        }
     }
 }

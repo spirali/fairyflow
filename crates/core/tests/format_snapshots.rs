@@ -1,8 +1,8 @@
 use ff2_core::format::{parse_scene, write_scene};
 use ff2_core::{
-    Anchor, Code, Color, Component, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image,
-    Op, Param, Path, Placement, Port, PortAt, PropKey, Rect, Scene, SceneId, Stroke, Text,
-    Transform,
+    Anchor, Code, Color, Component, Coord, Ease, Element, ElementId, ElementKind, Ellipse, Group,
+    Image, Key, LineCap, Op, Param, Path, Placement, Port, PortAt, PropKey, Property, Rect, Scene,
+    SceneId, Segment, SegmentId, Stroke, Text, Transform, Value,
 };
 
 mod support;
@@ -53,10 +53,10 @@ fn built_scene_snapshot() {
     let rect = Rect::new(
         (Coord::from_pixels(10), Coord::from_pixels(20)),
         Color::parse("#ABCDEF").unwrap(),
-        Some(Stroke {
-            color: Color::parse("red").unwrap().into(),
-            width: Coord::from_hundredths(150),
-        }),
+        Some(Stroke::solid(
+            Color::parse("red").unwrap(),
+            Coord::from_hundredths(150),
+        )),
         Coord::ZERO,
     );
     let scene = Scene::new(
@@ -69,6 +69,44 @@ fn built_scene_snapshot() {
         )],
     );
     insta::assert_snapshot!(write_scene(&scene));
+}
+
+#[test]
+fn a_dashed_stroke_snapshot_and_round_trip() {
+    let px_list = |lengths: &[i32]| lengths.iter().map(|l| px(*l)).collect();
+    let rect = |n: u64, stroke: Stroke| {
+        Element::new(
+            ElementId::new("rect", n),
+            Placement::at(px(0), px(0)),
+            ElementKind::Rect(Rect::new(
+                (px(100), px(50)),
+                None::<ff2_core::ColorRef>,
+                Some(stroke),
+                Coord::ZERO,
+            )),
+        )
+    };
+    let dashed = Stroke {
+        dash: px_list(&[12, 6, 2, 6]),
+        dash_offset: px(3),
+        line_cap: LineCap::Round,
+        ..white_stroke()
+    };
+    // Nothing about dashes is written for a solid, flat stroke (FR-010, FR-015).
+    let key = |at: u32, lengths: &[i32]| Key {
+        seg: SegmentId::new(1),
+        at,
+        v: Value::Dash(lengths.iter().map(|l| px(*l)).collect()),
+        ease: Ease::Linear,
+    };
+    let scene = scene_of(vec![
+        rect(1, dashed).with_track(Property::Dash, vec![key(0, &[12, 6]), key(800, &[])]),
+        rect(2, white_stroke()),
+    ])
+    .with_segments(vec![Segment::new(SegmentId::new(1), None)]);
+    let text = write_scene(&scene);
+    insta::assert_snapshot!(text);
+    assert_eq!(write_scene(&parse_scene("demo", &text).unwrap()), text);
 }
 
 #[test]
@@ -106,10 +144,7 @@ fn op_type_is_usable_from_outside() {
 }
 
 fn white_stroke() -> Stroke {
-    Stroke {
-        color: Color::parse("white").unwrap().into(),
-        width: px(2),
-    }
+    Stroke::solid(Color::parse("white").unwrap(), px(2))
 }
 
 fn scene_of(elements: Vec<Element>) -> Scene {

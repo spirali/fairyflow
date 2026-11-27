@@ -160,10 +160,7 @@ fn color_key(ms: u32, r: u8) -> Key {
 
 #[test]
 fn fill_and_stroke_are_animated() {
-    let stroke = Stroke {
-        color: Color::from_rgba8(0, 0, 0, 255).into(),
-        width: px(2),
-    };
+    let stroke = Stroke::solid(Color::from_rgba8(0, 0, 0, 255), px(2));
     let ellipse = Element::new(
         ElementId::new("ellipse", 1),
         at(0, 0),
@@ -176,21 +173,18 @@ fn fill_and_stroke_are_animated() {
     )
     .with_track(Property::StrokeWidth, ramp(2.0, 6.0));
     let out = resolve(vec![ellipse], 0, 500.0);
-    let ResolvedKind::Ellipse { fill, stroke } = out.elements[0].kind else {
+    let ResolvedKind::Ellipse { fill, stroke } = &out.elements[0].kind else {
         panic!("expected an ellipse");
     };
     assert_eq!(fill.unwrap().rgba8(), [50, 0, 0, 255]);
-    let stroke = stroke.unwrap();
+    let stroke = stroke.as_ref().unwrap();
     assert_eq!(stroke.color.rgba8(), [150, 0, 0, 255]);
     assert_eq!(stroke.width, px(4));
 }
 
 #[test]
 fn a_line_animates_its_stroke_width() {
-    let stroke = Stroke {
-        color: Color::from_rgba8(0, 0, 0, 255).into(),
-        width: px(2),
-    };
+    let stroke = Stroke::solid(Color::from_rgba8(0, 0, 0, 255), px(2));
     let line = Element::new(
         ElementId::new("path", 21),
         at(0, 0),
@@ -201,7 +195,7 @@ fn a_line_animates_its_stroke_width() {
     let ResolvedKind::Path { stroke, .. } = &out.elements[0].kind else {
         panic!("expected a path");
     };
-    assert_eq!(stroke.unwrap().width, px(4));
+    assert_eq!(stroke.as_ref().unwrap().width, px(4));
 }
 
 fn group(transform: Transform, children: Vec<Element>) -> Element {
@@ -427,4 +421,61 @@ fn a_documents_place_counts_the_steps_of_earlier_scenes_in_manifest_order() {
         (2, 3, 5, 6)
     );
     assert!(document.place_of(&SceneId::parse("zz").unwrap()).is_none());
+}
+
+#[test]
+fn a_dash_track_alone_gives_a_shape_no_stroke() {
+    let element = rect(1, at(0, 0)).with_track(
+        Property::Dash,
+        vec![Key {
+            seg: SegmentId::new(1),
+            at: 0,
+            v: Value::Dash([px(12), px(6)].into()),
+            ease: Ease::Linear,
+        }],
+    );
+    let out = resolve(vec![element], 0, 0.0);
+    let ResolvedKind::Rect { stroke, .. } = &out.elements[0].kind else {
+        panic!("expected a rect");
+    };
+    assert_eq!(*stroke, None);
+}
+
+#[test]
+fn dashes_follow_their_keys_and_a_bound_offset() {
+    use ff2_core::{Expr, PropKey};
+    let stroke = Stroke {
+        dash: vec![px(2), px(2)],
+        ..Stroke::solid(Color::from_rgba8(0, 0, 0, 255), px(3))
+    };
+    let shape = |n: u64| {
+        Element::new(
+            ElementId::new("ellipse", n),
+            at(0, 0),
+            ElementKind::Ellipse(Ellipse::new((px(10), px(10)), None, Some(stroke.clone()))),
+        )
+    };
+    let keyed = shape(1)
+        .with_track(Property::DashOffset, ramp(0.0, 36.0))
+        .with_track(
+            Property::Dash,
+            vec![Key {
+                seg: SegmentId::new(1),
+                at: 0,
+                v: Value::Dash([px(12), px(6)].into()),
+                ease: Ease::Linear,
+            }],
+        );
+    // An offset may follow the element's own width, which is no cycle.
+    let expr = Expr::parse(
+        "self.stroke_width * 4 + ids.ellipse1.dash_offset",
+        PropKey::DashOffset,
+    );
+    let bound = shape(2).with_expr(PropKey::DashOffset, expr.unwrap());
+    let out = resolve(vec![keyed, bound], 0, 500.0);
+    let drawn = |index: usize| out.elements[index].kind.stroke().unwrap().clone();
+    assert_eq!(drawn(0).dash.to_vec(), [12.0, 6.0]);
+    close(drawn(0).dash_offset, 18.0);
+    close(drawn(1).dash_offset, 30.0);
+    assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
 }

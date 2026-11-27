@@ -614,3 +614,134 @@ fn text_and_code_have_a_markup_row_in_the_text_tab_with_their_own_default() {
         );
     }
 }
+
+#[test]
+fn a_stroke_brings_rows_for_its_dashes_and_line_ends() {
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    let bare = select(&mut s, &["rect1"]);
+    assert!(!members(&bare).iter().any(|m| m == "dash"));
+    stroked(&mut s, "rect1", 2, |_| {});
+    let view = select(&mut s, &["rect1"]);
+    let names = members(&view);
+    let stroke = names.iter().position(|m| m == "stroke").unwrap();
+    assert_eq!(
+        names[stroke + 1..stroke + 4],
+        ["dash", "dash_offset", "line_cap"]
+    );
+    let RowValue::Dash {
+        text,
+        preset,
+        presets,
+    } = &row(&view, "dash").value
+    else {
+        panic!("a dash row");
+    };
+    assert_eq!((text.as_str(), preset.as_str()), ("", "solid"));
+    let offered: Vec<(&str, &str)> = presets
+        .iter()
+        .map(|p| (p.name.as_str(), p.text.as_str()))
+        .collect();
+    assert_eq!(
+        offered,
+        [
+            ("solid", ""),
+            ("dashed", "8 4"),
+            ("dotted", "0 4"),
+            ("dash-dot", "8 4 0 4")
+        ]
+    );
+    assert!(row(&view, "dash").keyable && !row(&view, "dash").bindable);
+    assert!(row(&view, "dash_offset").keyable && row(&view, "dash_offset").bindable);
+    assert!(!row(&view, "line_cap").keyable);
+    assert_eq!(row(&view, "line_cap").label, "Ends");
+}
+
+/// The pattern text and preset the dash row of the selection shows.
+fn shown_dash(s: &mut Session, ids: &[&str]) -> (String, String) {
+    let view = select(s, ids);
+    let rows = match (&view.single, &view.multi) {
+        (Some(single), _) => &single.rows,
+        (_, Some(multi)) => &multi.rows,
+        _ => panic!("nothing shown"),
+    };
+    match &rows.iter().find(|r| r.member == "dash").unwrap().value {
+        RowValue::Dash { text, preset, .. } => (text.clone(), preset.clone()),
+        RowValue::Mixed => (String::new(), "mixed".to_string()),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_preset_is_named_only_where_the_stroke_matches_it_exactly() {
+    use ff2_core::LineCap;
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    let cases: [(i32, &[i32], LineCap, &str); 7] = [
+        (2, &[8, 4], LineCap::Flat, "dashed"),
+        (2, &[0, 4], LineCap::Round, "dotted"),
+        (2, &[0, 4], LineCap::Flat, "custom"),
+        (2, &[8, 4, 0, 4], LineCap::Round, "dash-dot"),
+        // The same lengths at another width.
+        (3, &[8, 4], LineCap::Flat, "custom"),
+        (2, &[0, 0], LineCap::Flat, "solid"),
+        (2, &[], LineCap::Round, "solid"),
+    ];
+    for (width, lengths, cap, expected) in cases {
+        stroked(&mut s, "rect1", width, |stroke| {
+            stroke.dash = pixels(lengths);
+            stroke.line_cap = cap;
+        });
+        let (_, preset) = shown_dash(&mut s, &["rect1"]);
+        assert_eq!(preset, expected, "{width} {lengths:?} {cap:?}");
+    }
+}
+
+#[test]
+fn selected_patterns_share_a_row_unless_their_lengths_differ() {
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    draw(&mut s, 500.0, 100.0);
+    stroked(&mut s, "rect1", 2, |stroke| stroke.dash = pixels(&[8, 4]));
+    stroked(&mut s, "rect2", 3, |stroke| stroke.dash = pixels(&[8, 4]));
+    assert_eq!(
+        shown_dash(&mut s, &["rect1", "rect2"]),
+        ("8 4".to_string(), "custom".to_string())
+    );
+    stroked(&mut s, "rect2", 2, |stroke| stroke.dash = pixels(&[5, 5]));
+    assert_eq!(shown_dash(&mut s, &["rect1", "rect2"]).1, "mixed");
+}
+
+#[test]
+fn an_animated_pattern_shows_its_value_and_state_at_the_playhead() {
+    use ff2_server::protocol::RowSource;
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    stroked(&mut s, "rect1", 2, |_| {});
+    let scene = s.current_scene().clone();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0].id();
+    let key = |at: u32, lengths: &[i32]| Key {
+        seg: segment,
+        at,
+        v: Value::Dash(pixels(lengths).into()),
+        ease: Ease::Linear,
+    };
+    s.commit_for_tests(vec![Op::SetTrack {
+        scene,
+        id: ElementId::parse("rect1").unwrap(),
+        property: Property::Dash,
+        track: vec![key(0, &[12, 6]), key(1000, &[4, 4])],
+    }])
+    .unwrap();
+    select(&mut s, &["rect1"]);
+    let view = seek(&mut s, 500.0);
+    let dash = row(&view, "dash");
+    assert_eq!(dash.source, RowSource::Interpolated);
+    assert!(
+        matches!(&dash.value, RowValue::Dash { text, preset, .. } if text == "8 5" && preset == "custom"),
+        "{:?}",
+        dash.value
+    );
+    let view = seek(&mut s, 0.0);
+    assert_eq!(row(&view, "dash").source, RowSource::OnKey);
+}

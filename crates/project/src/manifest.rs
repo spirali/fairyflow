@@ -2,7 +2,7 @@
 
 use ff2_core::format::SCHEMA_VERSION;
 use ff2_core::model::{Defaults, FontSettings, GENERIC_FAMILIES, StyleDefaults};
-use ff2_core::{Color, ColorRef, Coord, Document, SceneId, Settings};
+use ff2_core::{Color, ColorRef, Coord, Document, LineCap, SceneId, Settings};
 use std::collections::{BTreeMap, HashMap};
 use toml_edit::{Array, DocumentMut, Item, Table, Value, value};
 
@@ -300,6 +300,24 @@ fn positive_coord(table: &Table, key: &str) -> Result<Option<Coord>, String> {
     }
 }
 
+/// `defaults.dash`: the lengths of a new stroke's dash pattern; absent is solid.
+fn read_dash(table: &Table) -> Result<Vec<Coord>, String> {
+    let Some(item) = table.get("dash") else {
+        return Ok(Vec::new());
+    };
+    let wrong = || "defaults.dash must be a list of numbers of 0 or more".to_string();
+    item.as_array()
+        .ok_or_else(wrong)?
+        .iter()
+        .map(|v| {
+            let n = v.as_float().or_else(|| v.as_integer().map(|i| i as f64));
+            n.and_then(|n| Coord::from_f64(n).ok())
+                .filter(|length| *length >= Coord::ZERO)
+                .ok_or_else(wrong)
+        })
+        .collect()
+}
+
 fn read_defaults(
     table: Option<&Table>,
     colors: &[(String, Color)],
@@ -315,6 +333,14 @@ fn read_defaults(
         fill: color(table, "fill", colors)?.unwrap_or(fallback.fill),
         stroke: color(table, "stroke", colors)?,
         stroke_width: coord(table, "stroke_width", fallback.stroke_width)?,
+        dash: read_dash(table)?,
+        line_cap: match table.get("line_cap") {
+            None => fallback.line_cap,
+            Some(item) => item
+                .as_str()
+                .and_then(LineCap::parse)
+                .ok_or("defaults.line_cap must be \"flat\", \"round\" or \"square\"")?,
+        },
         corner_radius: coord(table, "corner_radius", fallback.corner_radius)?,
         text: read_style(sub("text"), "text", colors, problems),
         code: read_style(sub("code"), "code", colors, problems),
@@ -414,6 +440,8 @@ pub const MANIFEST_OPTIONS: &[&str] = &[
     "defaults.fill",
     "defaults.stroke",
     "defaults.stroke_width",
+    "defaults.dash",
+    "defaults.line_cap",
     "defaults.corner_radius",
     "defaults.transition_ms",
     "defaults.transition_ease",
@@ -690,6 +718,19 @@ fn write_defaults(document: &mut DocumentMut, defaults: &Defaults) {
         "corner_radius",
         Some(number_item(defaults.corner_radius)),
     );
+    // Written only when they are not the usual ones, or already in the file; a value that reads
+    // the same stays as written.
+    let dash = if read_dash(table).is_ok_and(|old| old == defaults.dash) {
+        table.get("dash").cloned()
+    } else {
+        let lengths = defaults.dash.iter().map(|l| number_item(*l));
+        let lengths: Array = lengths.filter_map(|i| i.into_value().ok()).collect();
+        (!defaults.dash.is_empty() || table.contains_key("dash")).then(|| value(lengths))
+    };
+    set_kept(table, "dash", dash);
+    let cap = (defaults.line_cap != LineCap::Flat || table.contains_key("line_cap"))
+        .then(|| value(defaults.line_cap.name()));
+    set_kept(table, "line_cap", cap);
     let mut set = |key: &str, item: Option<Item>| set_kept(table, key, item);
     let fallback = Defaults::default();
     set(
@@ -879,6 +920,18 @@ const OPTIONS_REFERENCE: &[(&str, &str, &str, &str)] = &[
         "Outline color for shapes; used when stroke_width is above 0.",
         "stroke",
         "\"#ffffffff\"",
+    ),
+    (
+        "defaults",
+        "Dash pattern and line ends of new outlines and lines; without them, solid and flat.",
+        "dash",
+        "[8, 4]",
+    ),
+    (
+        "defaults",
+        "",
+        "line_cap",
+        "\"round\"   # flat, round or square",
     ),
     (
         "defaults",

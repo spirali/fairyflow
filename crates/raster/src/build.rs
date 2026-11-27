@@ -4,6 +4,7 @@ use crate::{
     Camera, Color, Inheritable, Node, NodeBox, NodeKind, Paint, Position, RenderContext, Scene,
     Size, Style, TextAlign, TextChild, TextSpan, TextStyle, measure_text,
 };
+use ff2_core::LineCap;
 use std::sync::Arc;
 
 fn node_box(x: f64, y: f64, width: f64, height: f64) -> NodeBox {
@@ -36,27 +37,61 @@ pub fn scene(width: f64, height: f64, background: Color, children: Vec<Node>) ->
 
 pub struct RectStyle {
     pub fill: Color,
-    /// Color and width.
-    pub stroke: Option<(Color, f64)>,
+    pub stroke: Option<StrokeStyle>,
     pub corner_radius: f64,
 }
 
+/// An outline, with the dashes and ends of [`Style`].
+pub struct StrokeStyle {
+    pub color: Color,
+    pub width: f64,
+    pub dash: Arc<[f64]>,
+    pub dash_offset: f64,
+    pub line_cap: LineCap,
+}
+
+impl StrokeStyle {
+    /// A solid outline with flat ends.
+    pub fn solid(color: Color, width: f64) -> StrokeStyle {
+        StrokeStyle {
+            color,
+            width,
+            ..StrokeStyle::none()
+        }
+    }
+
+    /// No outline at all.
+    pub(crate) fn none() -> StrokeStyle {
+        StrokeStyle {
+            color: Color::from_rgba8(0, 0, 0, 0),
+            width: 0.0,
+            dash: Arc::from([]),
+            dash_offset: 0.0,
+            line_cap: LineCap::Flat,
+        }
+    }
+
+    /// A shape's painting style with this outline.
+    pub(crate) fn with_fill(self, fill: Color) -> Style {
+        Style {
+            fill_color: Paint::Solid(fill),
+            stroke_color: self.color,
+            stroke_width: self.width,
+            alpha: 1.0,
+            dash: self.dash,
+            dash_offset: self.dash_offset,
+            line_cap: self.line_cap,
+        }
+    }
+}
+
 pub fn rect(id: u64, x: f64, y: f64, width: f64, height: f64, style: RectStyle) -> Node {
-    let (stroke_color, stroke_width) = style
-        .stroke
-        .unwrap_or_else(|| (Color::from_rgba8(0, 0, 0, 0), 0.0));
+    let stroke = style.stroke.unwrap_or_else(StrokeStyle::none);
     Node {
         id,
         kind: NodeKind::Rect {
             node_box: node_box(x, y, width, height),
-            style: Style {
-                fill_color: Paint::Solid(style.fill),
-                stroke_color,
-                stroke_width,
-                alpha: 1.0,
-                dash: None,
-                dash_offset: 0.0,
-            },
+            style: stroke.with_fill(style.fill),
             radius: style.corner_radius,
         },
     }

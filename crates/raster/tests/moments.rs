@@ -95,10 +95,7 @@ fn a_shape_halfway_through_its_animation() {
         ElementKind::Path(Path::new(
             triangle(0, 600),
             Some(Color::from_rgba8(150, 138, 224, 255).into()),
-            Some(Stroke {
-                color: Color::from_rgba8(231, 229, 254, 255).into(),
-                width: c(6),
-            }),
+            Some(Stroke::solid(Color::from_rgba8(231, 229, 254, 255), c(6))),
         )),
     )
     .with_track(

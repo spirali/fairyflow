@@ -1,9 +1,9 @@
 //! Turns a resolved scene into pixels. Every output shares this path.
 
-use crate::build::{self, RectStyle};
+use crate::build::{self, RectStyle, StrokeStyle};
 use crate::{
-    Camera, Color, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand, Position,
-    RasterRenderer, Region, RenderContext, Scene, Size, Style, TextAlign,
+    Camera, Color, Inheritable, Node, NodeBox, NodeKind, PathCommand, Position, RasterRenderer,
+    Region, RenderContext, Scene, Size, Style, TextAlign,
 };
 use ff2_core::eval::ResolvedStroke as Stroke;
 use ff2_core::eval::{Bounds, ResolvedElement};
@@ -47,17 +47,20 @@ fn shape_box((x, y): (f64, f64), size: Bounds) -> NodeBox {
     }
 }
 
-fn shape_style(fill: Option<Color>, stroke: Option<Stroke>) -> Style {
-    let (stroke_color, stroke_width) =
-        stroke.map_or((transparent(), 0.0), |s| (color(s.color), s.width.to_f64()));
-    Style {
-        fill_color: Paint::Solid(fill.unwrap_or(transparent())),
-        stroke_color,
-        stroke_width,
-        alpha: 1.0,
-        dash: None,
-        dash_offset: 0.0,
+fn stroke_style(stroke: &Stroke) -> StrokeStyle {
+    StrokeStyle {
+        color: color(stroke.color),
+        width: stroke.width.to_f64(),
+        dash: stroke.dash.clone(),
+        dash_offset: stroke.dash_offset,
+        line_cap: stroke.line_cap,
     }
+}
+
+fn shape_style(fill: Option<Color>, stroke: Option<&Stroke>) -> Style {
+    stroke
+        .map_or_else(StrokeStyle::none, stroke_style)
+        .with_fill(fill.unwrap_or(transparent()))
 }
 
 fn path_node(id: u64, style: Style, commands: Vec<PathCommand>) -> Node {
@@ -145,7 +148,14 @@ fn circle_commands(origin: (f64, f64), (cx, cy): (f64, f64), r: f64) -> Vec<Path
 }
 
 /// The paths drawing an arrow's heads.
-fn head_nodes(id: u64, origin: (f64, f64), heads: &[HeadShape], stroke: Stroke) -> Vec<Node> {
+fn head_nodes(id: u64, origin: (f64, f64), heads: &[HeadShape], stroke: &Stroke) -> Vec<Node> {
+    // Heads are solid with flat ends, whatever the body's pattern (feature 027, FR-005).
+    let solid = Stroke {
+        dash: std::sync::Arc::from([]),
+        dash_offset: 0.0,
+        line_cap: ff2_core::LineCap::Flat,
+        ..stroke.clone()
+    };
     heads
         .iter()
         .enumerate()
@@ -153,8 +163,8 @@ fn head_nodes(id: u64, origin: (f64, f64), heads: &[HeadShape], stroke: Stroke) 
             let id = id + 1 + i as u64;
             match head {
                 HeadShape::Polygon { points, filled } => {
-                    let fill = filled.then(|| color(stroke.color));
-                    let outline = (!filled).then_some(stroke);
+                    let fill = filled.then(|| color(solid.color));
+                    let outline = (!filled).then_some(&solid);
                     path_node(
                         id,
                         shape_style(fill, outline),
@@ -163,12 +173,12 @@ fn head_nodes(id: u64, origin: (f64, f64), heads: &[HeadShape], stroke: Stroke) 
                 }
                 HeadShape::Polyline { points } => path_node(
                     id,
-                    shape_style(None, Some(stroke)),
+                    shape_style(None, Some(&solid)),
                     poly_commands(origin, points, false),
                 ),
                 HeadShape::Circle { center, radius } => path_node(
                     id,
-                    shape_style(Some(color(stroke.color)), None),
+                    shape_style(Some(color(solid.color)), None),
                     circle_commands(origin, *center, *radius),
                 ),
             }
@@ -215,14 +225,7 @@ fn placeholder(id: u64, element: &ResolvedElement, origin: (f64, f64)) -> Node {
             corner_radius: 0.0,
         },
     )];
-    let stripe = Style {
-        fill_color: Paint::Solid(transparent()),
-        stroke_color: placeholder_stripe(),
-        stroke_width: 3.0,
-        alpha: 1.0,
-        dash: None,
-        dash_offset: 0.0,
-    };
+    let stripe = StrokeStyle::solid(placeholder_stripe(), 3.0).with_fill(transparent());
     let mut offset = PLACEHOLDER_STRIPE_SPACING;
     let mut stripe_id = id + 2;
     while offset < w + h {
@@ -385,7 +388,7 @@ impl Builder<'_> {
                 RectStyle {
                     // A rectangle without fill draws only its stroke (feature 012, FR-022).
                     fill: fill.map_or_else(|| Color::from_rgba8(0, 0, 0, 0), color),
-                    stroke: stroke.map(|s| (color(s.color), s.width.to_f64())),
+                    stroke: stroke.as_ref().map(stroke_style),
                     corner_radius: *corner_radius,
                 },
             )),
@@ -393,7 +396,7 @@ impl Builder<'_> {
                 id,
                 kind: NodeKind::Ellipse {
                     node_box: shape_box((origin_x, origin_y), size),
-                    style: shape_style(fill.map(color), *stroke),
+                    style: shape_style(fill.map(color), stroke.as_ref()),
                 },
             }),
             ResolvedKind::Path {
@@ -418,12 +421,12 @@ impl Builder<'_> {
                     };
                     children.push(path_node(
                         id,
-                        shape_style(fill.map(color), *stroke),
+                        shape_style(fill.map(color), stroke.as_ref()),
                         commands,
                     ));
                 }
                 if let Some(stroke) = stroke {
-                    children.extend(head_nodes(id, origin, heads, *stroke));
+                    children.extend(head_nodes(id, origin, heads, stroke));
                 }
                 match children.len() {
                     0 => None,

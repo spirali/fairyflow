@@ -10,7 +10,7 @@ from ..expr import Expr
 from ff2 import _native
 
 from ._common import _NO_HEAD, _TRANSFORM_DEFAULTS, _element_label, _head_json, _is_point, _labelled, _number
-from ._fields import _BINDABLE, _MEMBERS, _align_value, _check_head, _length, _shown_kind, _stored_length
+from ._fields import _BINDABLE, _MEMBERS, _align_value, _check_head, _dash_lengths, _length, _shown_kind, _stored_length
 from .geometry import Point
 from .params import Param, Params, Ports, _param_json, _type_text
 from .paths import NodeList, _nodes_json
@@ -660,8 +660,9 @@ class _KeyMembers:
         `hold=True`, each named property is keyed with the value of its last keyframe before that
         moment, so it stays still until then (`box.key("x", at=0.6, hold=True)`). The
         animatable properties are `x`, `y`, `scale` (or `scale_x` and `scale_y`), `rotation`, `opacity`,
-        `fill`, `stroke_color`, `stroke_width`, a path's or arrow's `shape`, an arrow's `end_x` and
-        `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
+        `fill`, `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
+        blend length by length; others hold until the later keyframe), `dash_offset`, a path's or
+        arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
         list of points or Nodes on the slide, with as many nodes as the element has.
         """
         member = f"{self._id}.key()"
@@ -699,6 +700,8 @@ class _KeyMembers:
                     checks.pair(member, name, value, "a number or (scale_x, scale_y)")
                 else:
                     checks.positive(member, name, value)
+            elif name == "dash":
+                values[name] = _dash_lengths(member, name, value)
             elif name == "shape":
                 if not isinstance(value, (list, tuple)):
                     raise checks.wrong_type(member, name, "a list of points or Nodes", value)

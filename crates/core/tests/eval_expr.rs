@@ -355,10 +355,7 @@ fn a_pivot_expression_reads_geometry_in_the_elements_own_coordinates() {
         ElementKind::Path(Path::new(
             shape,
             None::<ff2_core::ColorRef>,
-            Some(Stroke {
-                color: Color::from_rgba8(1, 1, 1, 255).into(),
-                width: px(2),
-            }),
+            Some(Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2))),
         )),
     )
     .with_name("hand")
@@ -642,10 +639,7 @@ fn a_pinned_paths_end_can_be_bound() {
         ElementKind::Path(Path::arrow(
             PathEnd::at(px(100), px(0)),
             straight_body(),
-            Stroke {
-                color: Color::from_rgba8(1, 1, 1, 255).into(),
-                width: px(2),
-            },
+            Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2)),
             Head::none(),
             Head::none(),
         )),
@@ -846,10 +840,7 @@ fn curved_path() -> Element {
         ElementKind::Path(Path::new(
             shape,
             None::<ff2_core::ColorRef>,
-            Some(Stroke {
-                color: Color::from_rgba8(1, 1, 1, 255).into(),
-                width: px(2),
-            }),
+            Some(Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2))),
         )),
     )
     .with_name("route")
@@ -956,10 +947,7 @@ fn ends_reading_the_other_end_cycle_but_reading_centers_does_not() {
                     false,
                 ),
                 None::<ff2_core::ColorRef>,
-                Some(Stroke {
-                    color: Color::from_rgba8(1, 1, 1, 255).into(),
-                    width: px(2),
-                }),
+                Some(Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2))),
             )),
         )
         .with_name("arrow");

@@ -535,3 +535,55 @@ fn existing_manifest_gets_no_reference() {
 fn new_manifest_text_snapshot() {
     insta::assert_snapshot!("new_manifest_text_snapshot", new_text());
 }
+
+#[test]
+fn default_dashes_and_line_ends_load_and_bad_ones_are_refused() {
+    let text =
+        format!("{PLAIN}\n[defaults]\ndash = [8, 4.5]  # draft look\nline_cap = \"round\"\n");
+    let (_, data) = parse(&text).unwrap();
+    let stroke = data.settings.defaults.line_stroke();
+    let dash: Vec<f64> = stroke.dash.iter().map(|c| c.to_f64()).collect();
+    assert_eq!(dash, [8.0, 4.5]);
+    assert_eq!(stroke.line_cap, ff2_core::LineCap::Round);
+    for (line, key) in [
+        ("dash = [4, -1]", "defaults.dash"),
+        ("dash = [4, \"x\"]", "defaults.dash"),
+        ("dash = 4", "defaults.dash"),
+        ("line_cap = \"butt\"", "defaults.line_cap"),
+    ] {
+        let error = parse(&format!("{PLAIN}\n[defaults]\n{line}\n")).err();
+        let error = error.map(|e| e.to_string()).unwrap_or_default();
+        assert!(error.contains(key), "{line}: {error}");
+    }
+}
+
+#[test]
+fn rewriting_a_manifest_leaves_written_dash_settings_as_they_are() {
+    // Spelled the usual way or not, and even when they say nothing new.
+    for lines in [
+        "",
+        "dash = [8,4]   # mine\nline_cap = \"flat\"\n",
+        "dash = []\n",
+    ] {
+        let text = format!("{PLAIN}\n[defaults]\ncorner_radius = 0\n{lines}");
+        let (dir, mut project) = project_with(&text);
+        let mut settings = project.document.settings().clone();
+        settings.defaults.corner_radius = ff2_core::Coord::from_pixels(4);
+        project
+            .document
+            .apply(Op::SetProjectSettings { settings })
+            .unwrap();
+        project
+            .files
+            .sync(&project.document, &HashSet::new())
+            .unwrap();
+        let written = fs::read_to_string(dir.path().join("project.toml")).unwrap();
+        assert!(written.contains("corner_radius = 4"), "{written}");
+        assert!(written.contains(lines), "{written}");
+        assert_eq!(
+            written.matches("dash").count(),
+            lines.matches("dash").count(),
+            "{written}"
+        );
+    }
+}

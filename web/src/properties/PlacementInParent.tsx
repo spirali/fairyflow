@@ -1,5 +1,6 @@
-import { CrosshairIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowsOutIcon, CrosshairIcon, XIcon } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useState } from "react";
+import { actions } from "../app/actions";
 import { send } from "../connection/client";
 import type { ChildPlacement } from "../connection/generated/ChildPlacement";
 import { useEditor } from "../connection/store";
@@ -11,9 +12,10 @@ import { panelEdit } from "./usePanelEdit";
 const CHOICES = ["start", "center", "end", "group", "stretch"];
 
 /**
- * How an element sits in its parent (FR-023a, design addendum "Placement in parent"): across a
- * row or column, or aligned by fractions inside its parent (the slide at the top level), or
- * inside another target picked on the canvas or in the tree. Each change runs `align_to`.
+ * The Placement section: how an element sits in its parent (FR-023a, design addendum "Placement
+ * in parent"): across a row or column, or aligned by fractions inside its parent (the slide at
+ * the top level), or inside another target picked on the canvas or in the tree. Each change runs
+ * `align_to`. Expand makes the element fill its parent (feature 025).
  */
 export function PlacementInParent({
   id,
@@ -26,12 +28,13 @@ export function PlacementInParent({
 }) {
   if (view.mode === "in_run") {
     return (
-      <Section parent={view.parent}>
-        <div className="flex items-center gap-2 text-[12px]">
+      <Section parent={view.parent} readOnly={readOnly}>
+        {/* The choices take the panel's whole width: beside the label they do not fit. */}
+        <div className="flex flex-col gap-1 text-[12px]">
           <span className="text-neutral-400">across</span>
           <div data-testid="cross-axis" className="seg" role="radiogroup" aria-label="cross-axis alignment">
             {CHOICES.map((choice) => (
-              <label key={choice} className="seg-opt" style={{ padding: "4px 8px", fontSize: 12 }}>
+              <label key={choice} className="seg-opt flex-auto justify-center" style={{ padding: "4px 2px", fontSize: 12 }}>
                 <input
                   type="radio"
                   name={`cross-${id}`}
@@ -51,12 +54,37 @@ export function PlacementInParent({
   return <AlignInside id={id} view={view} readOnly={readOnly} />;
 }
 
-function Section({ parent, children }: { parent: string; children: ReactNode }) {
+function Section({ parent, readOnly, children }: { parent: string; readOnly: boolean; children: ReactNode }) {
   return (
     <section data-testid="placement-in-parent" className="flex flex-col gap-2 border-t border-divider pt-3">
-      <div className="text-[11px] tracking-[.06em] text-neutral-400 uppercase">In {parent}</div>
+      <div data-testid="placement-heading" className="text-[11px] tracking-[.06em] text-neutral-400 uppercase">
+        Placement · {parent}
+      </div>
       {children}
+      <ExpandButton parent={parent} readOnly={readOnly} />
     </section>
+  );
+}
+
+/** The palette's Expand, for the one element shown: the panel's element is the selection. */
+function ExpandButton({ parent, readOnly }: { parent: string; readOnly: boolean }) {
+  // What the core would accept for the selection (feature 024).
+  useEditor((s) => s.panel?.layout_actions);
+  const action = actions().find((a) => a.id === "element.expand");
+  if (!action) return null;
+  const enabled = action.enabled(useEditor.getState());
+  return (
+    <button
+      type="button"
+      data-testid="placement-expand"
+      aria-label="Expand"
+      title={enabled === true ? `Fills ${parent}, at its top left corner` : enabled}
+      disabled={readOnly || enabled !== true}
+      onClick={() => action.run()}
+      className="btn btn-secondary h-[24px] self-start px-2 text-[11.5px]"
+    >
+      <ArrowsOutIcon size={12} /> Expand
+    </button>
   );
 }
 
@@ -107,7 +135,7 @@ function AlignInside({ id, view, readOnly }: { id: string; view: ChildPlacement;
   useEffect(() => stopPicking, []);
 
   return (
-    <Section parent={view.parent}>
+    <Section parent={view.parent} readOnly={readOnly}>
       <div className="grid items-start gap-x-2 gap-y-2 text-[12px]" style={{ gridTemplateColumns: "44px 1fr" }}>
         <span className="pt-[4px] text-neutral-400">align</span>
         <div className="flex items-start gap-3">

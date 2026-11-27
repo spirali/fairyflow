@@ -9,7 +9,7 @@ from .. import checks, expr as expressions
 from ..expr import Bound, Const, Expr, Keys, fill
 
 from ._common import _element_label, _labelled, _number
-from ._fields import CONTAINERS, GROUPS, RUNS, _BINDABLE, _HALF, _align_value, _field, _font_name, _paint_field, _shown_kind, _stroke_field, _style_field, _with_component_box
+from ._fields import CONTAINERS, GROUPS, RUNS, _BINDABLE, _HALF, _align_value, _dash_field, _dash_offset_field, _field, _font_name, _line_cap_field, _paint_field, _shown_kind, _stroke_field, _style_field, _with_component_box
 from .geometry import Part, _BOX_EDGES, _Boxed
 from .members import _ComponentMembers, _KeyMembers, _LifetimeMembers, _PathMembers, _TransformMembers
 
@@ -143,7 +143,13 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
 
     fill = _paint_field(doc='The fill color of a rectangle, ellipse or path, as a CSS color such as `"red"` or `"#968ae0"`.\n`None` means no fill. Animatable with `key()`.')
 
-    stroke = _stroke_field(("rect", "ellipse", "path"), doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and paths (lines and\narrows are paths); a path with heads needs one.\nThe color and width animate separately as `stroke_color` and `stroke_width`.')
+    stroke = _stroke_field(("rect", "ellipse", "path"), doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and paths (lines and\narrows are paths); a path with heads needs one.\nThe color and width animate separately as `stroke_color` and `stroke_width`. Its dashes and line ends\nare `dash`, `dash_offset` and `line_cap`; replacing the color and width keeps them, and `None` removes\nthem with the stroke.')
+
+    dash = _dash_field()
+
+    dash_offset = _dash_offset_field()
+
+    line_cap = _line_cap_field()
 
     markup = _field("markup", ("text",), doc="A text element's markup: words, `<text color=… size=… font=… weight=… italic=…>` spans and\n`«name:…»` tags. Write `\\<`, `\\«` and `\\»` for the characters themselves.", check=checks.text)
 
@@ -384,15 +390,27 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
     @_labelled(_element_label("expand", True))
     def expand(self) -> None:
         """Makes the element fill its parent: `w` and `h` become `"fill"` and it is placed at
-        `(0, 0)`, the parent's top left corner (the slide's, at the top level). For rectangles,
-        ellipses, images and groups; other elements take their size from their content.
+        `(0, 0)` of its parent, the parent's top left corner (the slide's, at the top level),
+        wherever the parent is. For rectangles, ellipses, images and groups; other elements take
+        their size from their content. A child of a row or column cannot expand: its position comes
+        from the run; use stretch across instead.
         """
         kind = self._data()["kind"]
         if kind not in ("rect", "ellipse", "image", "group"):
             raise AttributeError(f"a {kind}'s size comes from its content, so it cannot expand")
+        parents = []
+        parent = self.parent
+        while parent is not None:
+            parents.append(parent)
+            parent = parent.parent
+        # Inside a component, the first edit below is refused with the component's reason.
+        in_component = any(p.kind == "component" for p in parents)
+        if parents and not in_component and parents[0].direction is not None:
+            raise ValueError("In a row or column, use stretch across instead.")
         self.w = "fill"
         self.h = "fill"
-        self.place(0, 0)
+        self._ctx.doc.place_in_parent(self._scene, self._id, 0, 0)
+        self._ctx.touch(self._scene, self._id, "moved")
 
     def select(self) -> None:
         """Selects this element on the canvas when the command finishes."""
@@ -763,7 +781,7 @@ def _bindable(name: str, *keys: str) -> None:
 for _name, _keys in (
     ("end", ()), ("x", ()), ("y", ()), ("w", ()), ("h", ()), ("rotation", ()), ("opacity", ()),
     ("fill", ()), ("gap", ()), ("padding", ()), ("scale", ("scale_x", "scale_y")),
-    ("pivot", ()),
+    ("pivot", ()), ("dash_offset", ()),
 ):
     _bindable(_name, *_keys)
 

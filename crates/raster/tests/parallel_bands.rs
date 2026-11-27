@@ -94,10 +94,7 @@ fn turned() -> Vec<Element> {
             ElementKind::Rect(Rect::new(
                 (px(260), px(120)),
                 Color::from_rgba8(90, 200, 160, 200),
-                Some(Stroke {
-                    color: Color::from_rgba8(255, 255, 255, 255).into(),
-                    width: px(3),
-                }),
+                Some(Stroke::solid(Color::from_rgba8(255, 255, 255, 255), px(3))),
                 px(30),
             ))
         };

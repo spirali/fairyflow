@@ -3,4 +3,4 @@
 /**
  * A value typed into the panel.
  */
-export type EditValue = boolean | number | [number, number] | string | null | null;
+export type EditValue = boolean | number | [number, number] | string | { preset: string, } | null | null;

@@ -100,3 +100,33 @@ pub fn rect_position(session: &Session, id: &str) -> (f64, f64) {
     };
     (x.to_f64(), y.to_f64())
 }
+
+/// Gives an element of the current scene a solid stroke `width` wide, dressed by `change`.
+#[allow(dead_code)]
+pub fn stroked(
+    session: &mut Session,
+    id: &str,
+    width: i32,
+    change: impl FnOnce(&mut ff2_core::Stroke),
+) {
+    let scene = session.current_scene().clone();
+    let id = ff2_core::ElementId::parse(id).unwrap();
+    let element = session.document().scene(&scene).unwrap().element(&id);
+    let mut stroke = ff2_core::Stroke::solid(
+        ff2_core::Color::from_rgba8(255, 255, 255, 255),
+        ff2_core::Coord::from_pixels(width),
+    );
+    change(&mut stroke);
+    let kind = element.unwrap().kind().with_stroke(Some(stroke)).unwrap();
+    session
+        .commit_for_tests(vec![ff2_core::Op::SetElementKind { scene, id, kind }])
+        .unwrap();
+}
+
+#[allow(dead_code)]
+pub fn pixels(lengths: &[i32]) -> Vec<ff2_core::Coord> {
+    lengths
+        .iter()
+        .map(|l| ff2_core::Coord::from_pixels(*l))
+        .collect()
+}

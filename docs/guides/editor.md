@@ -25,12 +25,43 @@ box.select()
 | Area | What it holds |
 |---|---|
 | Scenes | The project's scenes in order. Drag to reorder; add, duplicate, rename and delete. |
-| Elements | The current scene's element tree with IDs, names and lifetimes. Selection follows the canvas. |
+| Elements | The current scene's element tree with colors, names and IDs. Selection follows the canvas. See [The element tree](#the-element-tree). |
 | Canvas | The slide at the playhead. Select, drag and draw here. |
 | Properties | Everything about the selection: values, keyframes, expressions, lifetime and layout. See [The Properties panel](#the-properties-panel). |
 | Console | Python commands that edit the document. See [The console](console.md). |
-| Segment strip | One thumbnail per segment. Click to jump. |
+| Segment strip | One thumbnail per segment. Click to jump. Shows the selected element's lifetime. See [The segment strip](#the-segment-strip). |
 | Timeline | The keyframes of the current segment. Scrub, play the segment, and toggle record mode. |
+
+## The element tree
+
+Each row shows the element's kind, a small square with its colors, and its name, with the ID after
+a name you gave it.
+
+- **Rectangles, ellipses and paths:** the square is filled with the element's fill and bordered
+  with its stroke color, dashed when the stroke is. It is hollow without a fill, and has a faint
+  outline without a stroke.
+- **Text and code:** the square has the element's color. Colors of markup spans and of code
+  highlighting are not shown.
+- **Images:** a thumbnail of the file takes the square's place. It changes when the file does. A
+  file that is missing or cannot be read shows a warning mark instead.
+- **Groups, rows, columns and components:** no square.
+
+The colors are those at the playhead, animated and computed ones included; during playback they
+change when it stops. Point at a square to read its values, such as
+`fill #3fa34d · stroke #222222 2px dashed 12 6`. Rows of elements that are not alive at the playhead are
+dimmed.
+
+## The segment strip
+
+Click a thumbnail to jump to its segment. With one element selected, a bar under the thumbnails
+shows the segments it is alive in. Point at the bar to read when the element is born and dies and
+how long it fades; a tapered end means it fades there. A small arrow at an end of the strip means
+the lifetime goes on past the thumbnails in view.
+
+Drag either end of the bar onto another segment to change when the element is born or dies. Holding
+the end at the edge of the strip scrolls the thumbnails. The change is one undo step, echoed as a
+console command such as `rect1.dies = 6`. An element inside a component has no handles. Fades, and
+exact choices of segments, are in the **Lifetime** tab of the Properties panel.
 
 ## Tools
 
@@ -178,6 +209,10 @@ box.select()
 - **Values:** type and press Enter, or Escape to keep the old value. Up and Down step a number
   (Shift for ten steps); either way the change is one undo step. Opacity also takes a percentage,
   such as `50%`. A value that is not valid is refused under the field with the console's message.
+- **Dashes:** an element with a stroke has a **dash** row, with a preset menu and a field for the
+  lengths (spaces or commas between them; empty is solid), an **offset** row and an **Ends** row.
+  The menu says **custom** when no preset gives exactly those lengths at the stroke's width. See
+  [Dashes and line ends](shapes.md#dashes-and-line-ends).
 - **Sizes:** a width or height has a unit menu: pixels, `fill`, or a fraction of the parent with
   an offset. Typing `fill` or `rel(0.5, -40)` works too.
 - **Where a value comes from:** the first column of every row shows one glyph. Nothing means a
@@ -198,11 +233,14 @@ box.select()
   picking.
 - **Bindings on the canvas:** a selected element's bindings are drawn as dashed lines to what it
   reads. Elements that read the selection show their lines fainter.
-- **Aligning:** the **In slide** section (**In group1** inside a group) aligns the element by
-  fractions with `align_to`: click a dot or type `fx` and `fy`. **to** is the parent unless you
-  Pick another target; × goes back to the parent. Inside a group without a fixed size, give the
-  group a size or pick another target. In a row or column it sets the alignment across the
-  direction.
+- **Aligning:** the **Placement · slide** section (**Placement · group1** inside a group) of the
+  Position tab aligns the element by fractions with `align_to`: click a dot or type `fx` and `fy`.
+  **to** is the parent unless you Pick another target; × goes back to the parent. Inside a group
+  without a fixed size, give the group a size or pick another target. In a row or column it sets
+  the alignment across the direction.
+- **Expand:** the **Expand** button in the Placement section makes a rectangle, ellipse, image or
+  group fill its parent, at the parent's top left corner (`expand()`). In a row or column, use
+  stretch across instead. For several elements at once, use Expand in the command palette.
 - **Lifetime:** when the element is born and dies, and its fades, with Born here + fade, Born here,
   Dies here and Always.
 - **Several elements:** align and distribute buttons, center on slide, and the properties they
@@ -243,6 +281,7 @@ never changes them.
 ## Problems
 
 The warning count in the top bar lists what needs attention, such as an image file that is
-missing or broken. The slide keeps the last good version of an image until the file is fixed.
+missing or broken. The slide keeps the last good version of an image until the file is fixed;
+its row in the element tree shows a warning mark meanwhile.
 
 See [Keyboard shortcuts](../shortcuts.md) for every key.

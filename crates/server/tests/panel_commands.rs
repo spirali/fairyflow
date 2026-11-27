@@ -671,3 +671,94 @@ fn stretching_a_child_across_its_row_binds_fill_and_leaving_it_keeps_the_size() 
         "rect11.align_to(y=1)"
     );
 }
+
+#[test]
+fn dash_changes_become_their_console_commands() {
+    let (_dir, mut s) = setup();
+    stroked(&mut s, "rect1", 2, |_| {});
+    stroked(&mut s, "rect2", 3, |_| {});
+    let preset = |name: &str| {
+        set(
+            "dash",
+            EditValue::Preset {
+                preset: name.into(),
+            },
+        )
+    };
+    let typed = |text: &str| set("dash", EditValue::Text(text.into()));
+    let cases: Vec<(Vec<&str>, Change, &str)> = vec![
+        (vec!["rect1"], preset("dashed"), "rect1.dash = [8, 4]"),
+        (
+            vec!["rect1"],
+            preset("dotted"),
+            "rect1.dash = [0, 4]; rect1.line_cap = \"round\"",
+        ),
+        (
+            vec!["rect1"],
+            preset("dash-dot"),
+            "rect1.dash = [8, 4, 0, 4]; rect1.line_cap = \"round\"",
+        ),
+        (vec!["rect1"], preset("solid"), "rect1.dash = []"),
+        (
+            vec!["rect1"],
+            typed("12, 6 2 6"),
+            "rect1.dash = [12, 6, 2, 6]",
+        ),
+        (vec!["rect1"], typed("  "), "rect1.dash = []"),
+        (
+            vec!["rect1"],
+            set("dash", EditValue::Null(None)),
+            "rect1.dash = []",
+        ),
+        (
+            vec!["rect1"],
+            set("dash_offset", EditValue::Number(3.0)),
+            "rect1.dash_offset = 3",
+        ),
+        (
+            vec!["rect1"],
+            set("line_cap", EditValue::Text("square".into())),
+            "rect1.line_cap = \"square\"",
+        ),
+        // Presets follow each element's own width, in one command.
+        (
+            vec!["rect1", "rect2"],
+            preset("dashed"),
+            "rect1.dash = [8, 4]; rect2.dash = [12, 6]",
+        ),
+        (
+            vec!["rect1", "rect2"],
+            preset("solid"),
+            "scene.pick(\"rect1\", \"rect2\").dash = []",
+        ),
+        (
+            vec!["rect1", "rect2"],
+            typed("5 5"),
+            "scene.pick(\"rect1\", \"rect2\").dash = [5, 5]",
+        ),
+        (
+            vec!["rect1"],
+            Change::AddKey {
+                member: "dash".into(),
+            },
+            "rect1.key(\"dash\")",
+        ),
+    ];
+    for (targets, change, expected) in cases {
+        let text = command(&mut s, &targets, change).unwrap();
+        assert_eq!(text, expected);
+        finish(&mut s, CommandStatus::Ok, Vec::new(), None);
+    }
+    for wrong in [
+        typed("4 -2"),
+        typed("4 x"),
+        preset("wavy"),
+        set("line_cap", EditValue::Text("butt".into())),
+    ] {
+        let error = command(&mut s, &["rect1"], wrong).unwrap_err();
+        assert!(
+            error.starts_with("dash:") || error.starts_with("line_cap:"),
+            "{error}"
+        );
+    }
+}

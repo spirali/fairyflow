@@ -694,6 +694,12 @@ fn the_inside_of_a_component_is_shown_read_only_and_the_component_itself_is_not(
     let child = select(&mut s, "rect1");
     assert!(child.read_only);
     assert_eq!(child.locked_by.as_deref(), Some("s"));
+    // Expand is refused up front, with the op layer's reason (feature 025).
+    let expand = child.layout_actions.iter().find(|a| a.id == "expand");
+    assert_eq!(
+        expand.and_then(|a| a.reason.as_deref()),
+        Some("the inside of component `s` changes only through its parameters")
+    );
     let own = select(&mut s, "component1");
     assert!(!own.read_only);
     assert_eq!(own.locked_by, None);

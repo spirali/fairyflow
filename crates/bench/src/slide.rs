@@ -1,7 +1,7 @@
 //! The representative slide for the drag benchmark: 200 rectangles, three text
 //! blocks and a full-slide image, with one rectangle moved per frame.
 
-use ff2_raster::build::{self, RectStyle, TextOptions};
+use ff2_raster::build::{self, RectStyle, StrokeStyle, TextOptions};
 use ff2_raster::{Color, Region, RenderContext, Scene};
 use std::path::PathBuf;
 
@@ -62,7 +62,7 @@ pub fn slide(context: &RenderContext, frame: u32) -> Scene {
             50.0,
             RectStyle {
                 fill: Color::from_rgba8(150, 138, 224, 200),
-                stroke: Some((white.clone(), 2.0)),
+                stroke: Some(StrokeStyle::solid(white.clone(), 2.0)),
                 corner_radius: 8.0,
             },
         ));

@@ -49,6 +49,7 @@ impl Session {
                 self.current_scene = self.document.scenes()[index].id().clone();
                 self.current_index = index;
                 self.selection.clear();
+                self.sent_swatches = None;
             }
         }
         let scene = self
@@ -70,6 +71,7 @@ impl Session {
                 .expect("the scene being opened exists");
             self.timeline = Timeline::at_start(scene);
             self.next_tick = None;
+            self.sent_swatches = None;
             self.thumbnails_reset();
             self.settle_current_scene();
             let opened = self.current_scene.clone();

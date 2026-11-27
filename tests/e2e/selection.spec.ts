@@ -47,15 +47,41 @@ test("a click on a sibling of the selected child selects it, not the column", as
   await expect(elementRow(page, "column1")).not.toHaveAttribute("data-selected", "true");
 });
 
-test("the Expand button makes the selected rectangle fill the slide", async ({ page }) => {
+test("Expand in the placement section fills the parent; the toolbar has none", async ({ page }) => {
   await start(page);
-  const button = page.getByTestId("layout-button-expand");
-  await expect(button).toBeDisabled();
+  await expect(page.getByTestId("layout-button-group")).toBeVisible();
+  await expect(page.getByTestId("layout-button-expand")).toHaveCount(0);
+  const heading = page.getByTestId("placement-heading");
+  const button = page.getByTestId("placement-expand");
+
   await run(page, 'scene.pick("rect1").select()');
+  await expect(heading).toHaveText("Placement · slide");
   await expect(button).toBeEnabled();
   await button.click();
-  await expect(await value(page, "(rect1.x, rect1.w, rect1.h)")).toHaveText("(0, 1920, 1080)");
   await expect(log(page)).toContainText('scene.pick("rect1").expand()');
+  await expect(await value(page, "(rect1.x, rect1.w, rect1.h)")).toHaveText("(0, 1920, 1080)");
+  await run(page, "undo()");
+  await expect(await value(page, "(rect1.x, rect1.w, rect1.h)")).toHaveText("(100, 200, 200)");
+
+  // A content-sized element says why it cannot expand. A text opens on its Text tab.
+  await run(page, 'Text("hi").select()');
+  await page.locator('[data-tab="position"]').click();
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAttribute("title", "Only rectangles, ellipses, images and groups can expand.");
+
+  // Inside a group away from the slide's corner, the element fills the group at its corner.
+  await run(page, 'g = Group(Ellipse(w=50, h=50), w=400, h=300); g.place(500, 300); scene.pick("ellipse1").select()');
+  await expect(heading).toHaveText("Placement · group1");
+  await button.click();
+  await expect(await value(page, "(ellipse1.x, ellipse1.y, ellipse1.w, ellipse1.h)")).toHaveText(
+    "(500, 300, 400, 300)",
+  );
+
+  // A column sets its children's positions.
+  await run(page, 'Column(Rect(w=50, h=50), Rect(w=50, h=50)); scene.pick("rect4").select()');
+  await expect(heading).toHaveText("Placement · column1");
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAttribute("title", "In a row or column, use stretch across instead.");
 });
 
 test("dragging a resize handle resizes the rectangle and one undo restores it", async ({ page }) => {

@@ -227,3 +227,29 @@ fn every_draw_tool_commits_one_undo_step_and_sends_one_echo() {
     assert_eq!(echoes(&out).len(), 1, "{out:?}");
     assert_eq!(undo_steps(&mut s), 1);
 }
+
+#[test]
+fn drawn_shapes_take_the_default_dashes_and_line_ends() {
+    let (_dir, mut s) = project();
+    let mut settings = s.document().settings().clone();
+    settings.defaults.stroke = Some(ff2_core::Color::from_rgba8(255, 255, 255, 255).into());
+    settings.defaults.stroke_width = ff2_core::Coord::from_pixels(2);
+    settings.defaults.dash = pixels(&[8, 4]);
+    settings.defaults.line_cap = ff2_core::LineCap::Round;
+    s.commit_for_tests(vec![ff2_core::Op::SetProjectSettings { settings }])
+        .unwrap();
+    for (tool, y) in [
+        (Tool::Rect, 100.0),
+        (Tool::Line, 300.0),
+        (Tool::Arrow, 400.0),
+    ] {
+        drag_with(&mut s, tool, (100.0, y), (300.0, y + 80.0), false);
+    }
+    let scene = s.document().scene(s.current_scene()).unwrap();
+    assert_eq!(scene.elements().len(), 3);
+    for element in scene.elements() {
+        let stroke = element.kind().stroke().expect("an outline");
+        assert_eq!(stroke.dash, pixels(&[8, 4]), "{}", element.id());
+        assert_eq!(stroke.line_cap, ff2_core::LineCap::Round);
+    }
+}

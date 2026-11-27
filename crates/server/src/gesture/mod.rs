@@ -16,7 +16,7 @@ use ff2_core::eval::Affine;
 use ff2_core::timeline::{Edit, EditContext, edit_properties, value_at};
 use ff2_core::{
     Coord, Element, ElementId, ElementKind, Op, Placement, Property, Ratio, ResolvedScene, Scene,
-    Stroke, Value,
+    Value,
 };
 
 /// A pointer movement under this many screen pixels is a click.

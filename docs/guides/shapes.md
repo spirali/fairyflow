@@ -35,6 +35,50 @@ Line(x=160, y=500, x2=900, y2=900, stroke="#f5c542", stroke_width=12)
 A line's start is `(x, y)` and its end `(x2, y2)`. Set either afterwards like any property. A line
 is a path, so `l.end_head = "triangle"` turns it into an arrow; see [Paths and arrows](paths-arrows.md).
 
+## Dashes and line ends
+
+An outline or a line can be dashed. `dash` is a list of lengths in slide pixels: a dash, a gap, a
+dash, and so on, repeated along the outline.
+
+```ff2
+Rect(x=160, y=200, w=420, h=260, fill="transparent", stroke="white", stroke_width=4, dash=[12, 6])
+Ellipse(x=660, y=200, w=420, h=260, fill="transparent", stroke="#f5c542", stroke_width=4,
+        dash=[12, 6, 2, 6])
+Line(x=160, y=640, x2=1760, y2=640, stroke="white", stroke_width=8, dash=[32, 16])
+Line(x=160, y=760, x2=1760, y2=760, stroke="#56b6c2", stroke_width=12, dash=[0, 24],
+     line_cap="round")
+Line(x=160, y=880, x2=1760, y2=880, stroke="#e06c75", stroke_width=8, dash=[32, 16, 0, 16],
+     line_cap="round")
+```
+
+On an element that exists, set `dash`, `dash_offset` and `line_cap`:
+
+```ff2
+box = Rect(x=560, y=300, w=800, h=480, fill="transparent", stroke="white", stroke_width=6)
+box.dash = [40, 20]
+box.dash_offset = 20          # start 20 pixels into the pattern
+box.line_cap = "round"        # round the ends of every dash
+```
+
+- `[]` or `None` is solid. An odd number of lengths repeats twice, so `[10, 4, 2]` draws
+  `10 4 2 10 4 2`. A pattern that repeats within less than 1 pixel is drawn solid; the numbers you
+  gave are kept.
+- A pattern starts at the left end of a rectangle's top edge (after a rounded corner) and runs
+  clockwise, and at an ellipse's rightmost point, clockwise. On a path it starts at the first node.
+  The last dash is cut where a closed outline meets its start. A positive `dash_offset` moves the
+  pattern back along that direction.
+- `line_cap` is `"flat"` (the default), `"round"` or `"square"`. It shapes both ends of every dash
+  and the two ends of an open path. Round and square ends reach half the stroke width past each end,
+  so dashes look longer and gaps shorter. A length of `0` shows as a dot with round ends, a square
+  with square ends and nothing with flat ones.
+- Dashes belong to the outline. Setting `stroke` to another color or width keeps them;
+  `stroke = None` removes them, and a new stroke starts from the
+  [project defaults](project-files.md#projecttoml). Setting them needs a stroke.
+
+In the Properties panel, the **dash** row has a preset menu (solid, dashed, dotted, dash-dot) next
+to a field for the lengths, such as `12 6 2 6`. A preset's lengths follow the stroke width at the
+time you choose it; dotted and dash-dot also set round ends.
+
 ## Changing shapes
 
 ```ff2

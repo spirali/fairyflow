@@ -111,11 +111,8 @@ impl Path {
 
     pub(super) fn validate(&self) -> Result<(), OpError> {
         self.shape.validate()?;
-        check(
-            stroke_is_valid(self.stroke.as_ref())
-                && self.start_head.size > Coord::ZERO
-                && self.end_head.size > Coord::ZERO,
-        )?;
+        check_stroke(self.stroke.as_ref())?;
+        check(self.start_head.size > Coord::ZERO && self.end_head.size > Coord::ZERO)?;
         let heads = self.start_head.is_shown() || self.end_head.is_shown();
         if heads && self.stroke.is_none() {
             return Err(OpError::HeadsNeedStroke);

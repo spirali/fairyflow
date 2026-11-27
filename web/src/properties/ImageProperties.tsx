@@ -4,15 +4,7 @@ import type { TreeRow } from "../connection/generated/TreeRow";
 import { useEditor } from "../connection/store";
 import { DANGER, FileStatusText, hasStatus, useFileStatus } from "../elements/FileStatus";
 import { programLabel } from "../elements/fileStatus";
-
-function findRow(rows: TreeRow[], id: string): TreeRow | null {
-  for (const row of rows) {
-    if (row.id === id) return row;
-    const found = findRow(row.children, id);
-    if (found) return found;
-  }
-  return null;
-}
+import { findRow } from "../elements/findRow";
 
 /** The single selected image element, if that is what is selected. */
 export function useSelectedImage(): TreeRow | null {

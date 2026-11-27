@@ -61,7 +61,7 @@ impl ConsoleDocument {
             (index, ms),
             &self.working.document().settings().colors,
         );
-        serde_json::to_string(&value).map_err(value_error)
+        console_json(&value)
     }
 
     /// Keys one property at a moment with the value of the last key before it, so it stays
@@ -349,7 +349,7 @@ impl ConsoleDocument {
                 Ok((
                     target.segment_index(&key.seg).unwrap_or(0),
                     key.at,
-                    serde_json::to_string(&key.v).map_err(value_error)?,
+                    console_json(&key.v)?,
                     ease.as_str().unwrap_or_default().to_string(),
                 ))
             })
@@ -443,15 +443,28 @@ impl ConsoleDocument {
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
         let (from_x, from_y) = current.slide_position();
         let (dx, dy) = resolved.delta_to_parent(&id_value, x - from_x, y - from_y);
-        if self.position_is_animated(&scene_value, &id_value)? {
-            return self.move_animated(&scene_value, &id_value, dx, dy);
-        }
-        let placement = Placement::at(coord(current.local.x + dx)?, coord(current.local.y + dy)?);
-        self.apply(Op::SetPlacement {
-            scene: scene_value,
-            id: id_value,
-            placement,
-        })
+        let local = (current.local.x, current.local.y);
+        self.place_by(scene_value, id_value, local, (dx, dy))
+    }
+
+    /// Fixes an element at `(x, y)` in its parent's coordinates: `(0, 0)` is the parent's top
+    /// left corner.
+    pub(super) fn place_in_parent(
+        &mut self,
+        scene: &str,
+        id: &str,
+        x: f64,
+        y: f64,
+    ) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let id_value = element_id(id)?;
+        self.refuse_in_run(&scene_value, &id_value)?;
+        let resolved = self.resolved(&scene_value)?;
+        let current = resolved
+            .get(&id_value)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        let local = (current.local.x, current.local.y);
+        self.place_by(scene_value, id_value, local, (x - local.0, y - local.1))
     }
 
     /// A fade-in or fade-out as `("none", 0)`, `("ms", length)` or `("custom", 0)`.

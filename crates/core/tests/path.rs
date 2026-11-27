@@ -11,10 +11,7 @@ fn c(v: f64) -> Coord {
 }
 
 fn stroke() -> Option<Stroke> {
-    Some(Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255).into(),
-        width: c(4.0),
-    })
+    Some(Stroke::solid(Color::from_rgba8(255, 255, 255, 255), c(4.0)))
 }
 
 fn fill() -> Option<ff2_core::ColorRef> {
@@ -151,10 +148,7 @@ fn the_painted_box_covers_a_chevron_heads_mitered_tip() {
     let arrow = Path::arrow(
         PathEnd::at(c(500.0), c(400.0)),
         ff2_core::path_end::straight_body(),
-        Stroke {
-            color: Color::from_rgba8(0, 0, 0, 255).into(),
-            width: c(10.0),
-        },
+        Stroke::solid(Color::from_rgba8(0, 0, 0, 255), c(10.0)),
         Head::none(),
         Head {
             style: HeadStyle::Chevron,

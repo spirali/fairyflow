@@ -4,20 +4,21 @@
 use crate::{opacity, paint, transform, visible};
 use ff2_raster::{
     AffineTransform, NodeBox, Paint, PathCommand, PathVerb, Style, build_cropped_path_verbs,
-    build_rounded_rect_verbs, gradient_line_endpoints, transform_node_box, verbs_bounds,
+    build_ellipse_verbs, build_rounded_rect_verbs, gradient_line_endpoints, transform_node_box,
+    verbs_bounds,
 };
 use krilla::color::rgb;
 use krilla::geom::{Path, PathBuilder, Transform};
 use krilla::num::NormalizedF32;
-use krilla::paint::{Fill, FillRule, LinearGradient, SpreadMethod, Stop, Stroke, StrokeDash};
+use krilla::paint::{
+    Fill, FillRule, LineCap, LinearGradient, SpreadMethod, Stop, Stroke, StrokeDash,
+};
 use krilla::surface::Surface;
 
 /// The raster renderer's miter limit.
 const MITER_LIMIT: f32 = 4.0;
 /// A box thinner than this is not filled, as in the raster renderer.
 const NEARLY_ZERO: f32 = 1.0 / 4096.0;
-/// The standard quarter-circle constant.
-const KAPPA: f32 = 0.552_284_8;
 
 /// How a path is painted.
 #[derive(Default)]
@@ -125,17 +126,26 @@ fn look_of(style: &Style, bounds: (f32, f32, f32, f32), parent_alpha: f32) -> Lo
             width: style.stroke_width as f32,
             miter_limit: MITER_LIMIT,
             opacity,
-            dash: style.dash.and_then(|(on, off)| {
-                // As tiny-skia: lengths that cannot make a pattern give a solid line.
-                (on >= 0.0 && off >= 0.0 && on + off > 0.0).then(|| StrokeDash {
-                    array: vec![on as f32, off as f32],
-                    offset: style.dash_offset as f32,
-                })
-            }),
+            line_cap: match style.line_cap {
+                ff2_core::LineCap::Flat => LineCap::Butt,
+                ff2_core::LineCap::Round => LineCap::Round,
+                ff2_core::LineCap::Square => LineCap::Square,
+            },
+            dash: dash_of(style),
             ..Stroke::default()
         }
     });
     Look { fill, stroke }
+}
+
+/// The style's dash pattern, if it has one.
+fn dash_of(style: &Style) -> Option<StrokeDash> {
+    let repeat: f64 = style.dash.iter().sum();
+    (repeat > 0.0).then(|| StrokeDash {
+        array: style.dash.iter().map(|d| *d as f32).collect(),
+        // A PDF dash phase may not be negative, so it is brought into the first repeat.
+        offset: style.dash_offset.rem_euclid(repeat) as f32,
+    })
 }
 
 /// Draws `verbs`, given in the space `to_page` maps to the page.
@@ -152,8 +162,7 @@ fn shape(
     let (Some(path), Some(bounds)) = (build(verbs), verbs_bounds(verbs)) else {
         return;
     };
-    let (left, top, right, bottom) = bounds;
-    let look = look_of(style, (left, top, right - left, bottom - top), alpha);
+    let look = look_of(style, bounds, alpha);
     surface.push_transform(&transform(to_page));
     draw(surface, &path, &look);
     surface.pop();
@@ -192,16 +201,7 @@ pub(crate) fn ellipse(
     if w <= 0.0 || h <= 0.0 {
         return;
     }
-    let (rx, ry) = (w / 2.0, h / 2.0);
-    let (kx, ky) = (rx * KAPPA, ry * KAPPA);
-    let verbs = [
-        PathVerb::MoveTo(w, ry),
-        PathVerb::CubicTo(w, ry + ky, rx + kx, h, rx, h),
-        PathVerb::CubicTo(rx - kx, h, 0.0, ry + ky, 0.0, ry),
-        PathVerb::CubicTo(0.0, ry - ky, rx - kx, 0.0, rx, 0.0),
-        PathVerb::CubicTo(rx + kx, 0.0, w, ry - ky, w, ry),
-        PathVerb::Close,
-    ];
+    let verbs = build_ellipse_verbs(w, h);
     shape(
         surface,
         &verbs,

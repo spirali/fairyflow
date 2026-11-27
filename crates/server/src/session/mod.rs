@@ -109,6 +109,8 @@ pub struct Session {
     pub(crate) next_confirmation: u32,
     /// The panel view last sent, so an unchanged one is not sent again.
     sent_properties: Option<crate::protocol::PanelView>,
+    /// The tree's swatches last sent, so unchanged ones are not sent again (feature 026).
+    sent_swatches: Option<std::collections::BTreeMap<String, crate::protocol::Swatch>>,
     /// While on, canvas clicks pick a relation's reference instead of selecting.
     pub(crate) pick_mode: bool,
     /// A live preview from the properties panel (research R-02).
@@ -171,6 +173,8 @@ pub(crate) fn key_value_label(value: &ff2_core::Value) -> String {
                 crate::panel::number(y.to_f64())
             )
         }
+        ff2_core::Value::Dash(lengths) if lengths.is_empty() => "solid".to_string(),
+        ff2_core::Value::Dash(lengths) => crate::dash::text(lengths),
         ff2_core::Value::Bool(b) => b.to_string(),
         ff2_core::Value::Str(s) => s.clone(),
     }
@@ -184,13 +188,7 @@ fn tree_row(
     locked: bool,
     editors: &Editors,
 ) -> TreeRow {
-    let lifetime = element.lifetime();
-    let index = |id: &Option<ff2_core::SegmentId>| {
-        id.as_ref()
-            .and_then(|id| scene.segment_index(id))
-            .map(|i| i as u32)
-    };
-    let (first, last) = scene.lifetime_range(lifetime);
+    let (first, last) = scene.lifetime_range(element.lifetime());
     let alive = parent_alive && (first..=last).contains(&segment);
     TreeRow {
         id: element.id().to_string(),
@@ -206,8 +204,6 @@ fn tree_row(
                 tree_row(scene, child, segment, alive, locked || inside, editors)
             })
             .collect(),
-        born: index(&lifetime.from),
-        dies: index(&lifetime.to),
         alive,
         locked,
         file: match element.kind() {
@@ -291,6 +287,7 @@ impl Session {
             next_confirmation: 0,
             reported: HashSet::new(),
             sent_properties: None,
+            sent_swatches: None,
             pick_mode: false,
             panel_gesture: None,
             live: std::cell::RefCell::default(),
@@ -390,11 +387,13 @@ impl Session {
         self.needs_frame = true;
         self.outbound.clear();
         self.sent_properties = None;
+        self.sent_swatches = None;
         self.pick_mode = false;
         self.panel_gesture = None;
         self.key_gesture = None;
         self.editor = None;
         self.thumbnails_reset();
+        self.image_thumbnails_reset();
         self.publish_state();
         self.console_client_connected();
         self.resend_confirmation();

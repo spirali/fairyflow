@@ -169,3 +169,45 @@ fn reordering_a_one_line_list_keeps_normal_spacing() {
         text
     );
 }
+
+/// Every file under `root`, with its bytes.
+fn files_under(root: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                let name = path.strip_prefix(root).unwrap().to_path_buf();
+                found.push((name, fs::read(path).unwrap()));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn tracked_projects_without_dashes_save_byte_for_byte() {
+    // Feature 027, SC-004: the documentation's example project, and one with solid strokes.
+    let tracked = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for project in ["docs/example-project", "tests/fixtures/roundtrip_project"] {
+        let source = tracked.join(project);
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes) in files_under(&source) {
+            let to = dir.path().join(name);
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::write(to, bytes).unwrap();
+        }
+        let mut loaded = open_or_create(dir.path()).ok().unwrap();
+        let scenes = loaded.document.scenes().iter();
+        let all: HashSet<_> = scenes.map(|s| s.id().clone()).collect();
+        loaded.files.sync(&loaded.document, &all).unwrap();
+        for (name, bytes) in files_under(&source) {
+            let saved = fs::read(dir.path().join(&name)).unwrap();
+            assert!(saved == bytes, "{project}: {} changed", name.display());
+        }
+    }
+}

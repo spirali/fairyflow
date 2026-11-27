@@ -32,6 +32,8 @@ background = "#14151fff"
 fill = "#968ae0ff"
 stroke = "#ffffffff"            # optional; used when an outline width is set
 stroke_width = 0
+dash = [8, 4]                   # optional: dashes of new outlines and lines
+line_cap = "round"              # optional: "flat" (default), "round" or "square"
 corner_radius = 0
 
 [defaults.text]                 # copied into each new text; every key is optional
@@ -52,6 +54,12 @@ paths = ["../fonts"]            # relative to the project, or absolute
 [editors]
 svg = "inkscape"                # opens .svg images from "Open in"
 ```
+
+`dash` and `line_cap` under `[defaults]` give every new shape outline, line and arrow its
+[dashes and line ends](shapes.md#dashes-and-line-ends), from the tools and the console alike, and so
+does a stroke added to an element that had none. What the console call says wins (`dash=[]` for
+solid). Changing the defaults later leaves existing elements as they are. A negative length or an
+unknown line end is an error that names the setting.
 
 Every `[defaults]` entry except `background`, `fill`, `stroke_width` and `corner_radius` is
 optional. The gear button in the top bar, or `project.edit()` in the console, opens
@@ -90,6 +98,13 @@ the human view. They are still friendly to version control:
 - stable key and element order, so saving an unchanged scene changes nothing;
 - whole milliseconds for times and rounded coordinates, so there is no float noise in diffs;
 - a schema version, so older projects open in newer versions.
+
+An outline is stored with its color and width, and, only when they are not the usual ones, its
+dashes and line ends:
+
+```json
+"stroke": { "color": "#222222ff", "width": 2, "dash": [12, 6], "dash_offset": 3, "line_cap": "round" }
+```
 
 ## Changes on disk
 

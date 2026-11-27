@@ -7,6 +7,7 @@ mod panel;
 pub use panel::*;
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use ts_rs::TS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, TS)]
@@ -464,6 +465,10 @@ pub enum EditValue {
     Number(f64),
     Pair([f64; 2]),
     Text(String),
+    /// One of the dash row's presets, whose lengths follow the stroke width (feature 027).
+    Preset {
+        preset: String,
+    },
     /// `None` in the console: unset, automatic, or back to the default.
     Null(Option<()>),
 }
@@ -593,9 +598,6 @@ pub struct TreeRow {
     /// A group, row or column: it holds children an element can be dropped into.
     pub container: bool,
     pub children: Vec<TreeRow>,
-    /// The segment positions it is born in and dies at the end of, if not the scene's ends.
-    pub born: Option<u32>,
-    pub dies: Option<u32>,
     pub alive: bool,
     /// Inside a component: its elements are generated and change only through the component's
     /// parameters, so the tree neither drags, drops into, nor renames them.
@@ -604,6 +606,29 @@ pub struct TreeRow {
     pub file: Option<String>,
     /// The program that opens the image, if one is set for its file type.
     pub program: Option<String>,
+}
+
+/// The colors of one element as drawn at the playhead, for its square in the tree (feature 026).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum Swatch {
+    /// A rectangle, ellipse or path.
+    Shape {
+        fill: Option<String>,
+        stroke: Option<SwatchStroke>,
+    },
+    /// The base color of text or code.
+    Ink { color: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SwatchStroke {
+    pub color: String,
+    pub width: f64,
+    /// The dash pattern as drawn (feature 027); empty when solid.
+    pub dash: Vec<f64>,
 }
 
 /// What the session knows about one image file in use.
@@ -795,10 +820,23 @@ pub enum ServerMessage {
     Tracks {
         rows: Vec<TrackRow>,
     },
+    /// The swatch of every element that has one, by ID (feature 026). Replaces the last map;
+    /// never sent while playing.
+    Swatches {
+        swatches: BTreeMap<String, Swatch>,
+    },
     Thumbnail {
         scene: String,
         segment: String,
         png: String,
+    },
+    /// A small picture of one image file as the canvas draws it, for the tree (feature 026):
+    /// sent when the path first appears, when its file reloads, and to a new window.
+    ImageThumbnail {
+        /// As written on the element.
+        path: String,
+        /// Base64 PNG, 24×24 device pixels; `None` if the file is missing or cannot be read.
+        png: Option<String>,
     },
     EditHint {
         text: Option<String>,

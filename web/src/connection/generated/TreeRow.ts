@@ -11,11 +11,7 @@ run: boolean,
 /**
  * A group, row or column: it holds children an element can be dropped into.
  */
-container: boolean, children: Array<TreeRow>, 
-/**
- * The segment positions it is born in and dies at the end of, if not the scene's ends.
- */
-born: number | null, dies: number | null, alive: boolean, 
+container: boolean, children: Array<TreeRow>, alive: boolean, 
 /**
  * Inside a component: its elements are generated and change only through the component's
  * parameters, so the tree neither drags, drops into, nor renames them.

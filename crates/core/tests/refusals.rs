@@ -332,10 +332,7 @@ fn a_rename_that_closes_a_cycle_is_refused() {
         ElementKind::Path(
             ff2_core::Path::line(
                 (Coord::from_pixels(10), Coord::from_pixels(0)),
-                ff2_core::Stroke {
-                    color: Color::from_rgba8(0, 0, 0, 255).into(),
-                    width: Coord::from_pixels(2),
-                },
+                ff2_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), Coord::from_pixels(2)),
             )
             .with_end(Some(ff2_core::path_end::PathEnd::at(
                 Coord::from_pixels(10),
@@ -363,5 +360,47 @@ fn a_rename_that_closes_a_cycle_is_refused() {
         })
         .unwrap_err();
     assert!(matches!(error, OpError::ReferenceCycle(_)), "{error:?}");
+    assert_eq!(document, before);
+}
+
+#[test]
+fn negative_dash_lengths_are_refused_in_strokes_and_keys() {
+    let mut document = document();
+    let before = document.clone();
+    let stroke = ff2_core::Stroke {
+        dash: vec![Coord::from_pixels(4), Coord::from_pixels(-2)],
+        ..ff2_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), Coord::from_pixels(2))
+    };
+    let id = ElementId::new("rect", 2);
+    let error = document
+        .apply(Op::SetElementKind {
+            scene: scene_id(),
+            id,
+            kind: rect_kind().with_stroke(Some(stroke.clone())).unwrap(),
+        })
+        .unwrap_err();
+    assert!(
+        matches!(error, OpError::InvalidValue { member: "dash", .. }),
+        "{error:?}"
+    );
+    for value in [
+        Value::Dash(stroke.dash.into()),
+        Value::Point(Coord::from_pixels(4), Coord::from_pixels(2)),
+    ] {
+        let error = document
+            .apply(Op::SetTrack {
+                scene: scene_id(),
+                id,
+                property: Property::Dash,
+                track: vec![Key {
+                    seg: SegmentId::new(1),
+                    at: 0,
+                    v: value,
+                    ease: Ease::Linear,
+                }],
+            })
+            .unwrap_err();
+        assert!(matches!(error, OpError::InvalidKey(_)), "{error:?}");
+    }
     assert_eq!(document, before);
 }

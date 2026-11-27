@@ -45,9 +45,9 @@ pub use ids::{ElementId, IdAllocator, SceneId, SegmentId};
 pub use key_edit::{KeyEdit, KeyEditResult, KeyPick};
 pub use model::{
     Anchor, Code, Component, ConstValue, Defaults, Direction, Document, Element, ElementKind,
-    Ellipse, FontSettings, Group, Image, Lifetime, Origin, Param, ParamType, ParamValue, Part,
-    Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, SizeMode, Stroke, StyleDefaults,
-    Text, TextStyle, Transform, VarType, VarValue, Variable, check_weight,
+    Ellipse, FontSettings, Group, Image, Lifetime, LineCap, Origin, Param, ParamType, ParamValue,
+    Part, Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, SizeMode, Stroke,
+    StyleDefaults, Text, TextStyle, Transform, VarType, VarValue, Variable, check_weight,
 };
 pub use op::{Op, OpError, SideEffect};
 pub use path_end::{Head, HeadStyle, PathEnd};

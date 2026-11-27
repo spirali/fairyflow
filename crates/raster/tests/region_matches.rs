@@ -131,10 +131,7 @@ fn text_and_code() {
 
 #[test]
 fn ellipses_and_lines() {
-    let stroke = Stroke {
-        color: Color::from_rgba8(255, 255, 255, 255).into(),
-        width: px(6),
-    };
+    let stroke = Stroke::solid(Color::from_rgba8(255, 255, 255, 255), px(6));
     let ellipse = Element::new(
         ElementId::new("ellipse", 1),
         Placement::at(px(100), px(100)),
@@ -146,4 +143,25 @@ fn ellipses_and_lines() {
         ElementKind::Path(Path::line((px(900), px(-400)), stroke)),
     );
     assert_region_matches(vec![ellipse, line], &Settings::default(), ROTATED_TOLERANCE);
+}
+
+/// A dashed ellipse is drawn with cubic curves, whose edges clipping shifts by more than the
+/// conics of a solid one: under four of the rasterizer's coverage levels, as between bands.
+#[test]
+fn dashed_outlines() {
+    let dashed = Stroke {
+        dash: vec![px(24), px(12)],
+        ..Stroke::solid(Color::from_rgba8(255, 255, 255, 255), px(6))
+    };
+    let ellipse = Element::new(
+        ElementId::new("ellipse", 1),
+        Placement::at(px(100), px(100)),
+        ElementKind::Ellipse(Ellipse::new((px(500), px(300)), None, Some(dashed.clone()))),
+    );
+    let line = Element::new(
+        ElementId::new("path", 21),
+        Placement::at(px(300), px(600)),
+        ElementKind::Path(Path::line((px(900), px(-400)), dashed)),
+    );
+    assert_region_matches(vec![ellipse, line], &Settings::default(), 64);
 }

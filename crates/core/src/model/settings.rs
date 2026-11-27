@@ -22,6 +22,10 @@ pub struct Defaults {
     pub fill: ColorRef,
     pub stroke: Option<ColorRef>,
     pub stroke_width: Coord,
+    /// The dash pattern of a new outline or line; empty is solid (feature 027).
+    pub dash: Vec<Coord>,
+    /// The line ends of a new outline or line.
+    pub line_cap: LineCap,
     pub corner_radius: Coord,
     pub text: StyleDefaults,
     pub code: StyleDefaults,
@@ -71,6 +75,8 @@ impl Default for Defaults {
             fill: Color::from_rgba8(0x96, 0x8a, 0xe0, 0xff).into(),
             stroke: None,
             stroke_width: Coord::ZERO,
+            dash: Vec::new(),
+            line_cap: LineCap::Flat,
             corner_radius: Coord::ZERO,
             text: StyleDefaults::default(),
             code: StyleDefaults::default(),
@@ -108,22 +114,29 @@ impl Defaults {
         self.stroke
             .clone()
             .filter(|_| self.stroke_width > Coord::ZERO)
-            .map(|color| Stroke {
-                color,
-                width: self.stroke_width,
-            })
+            .map(|color| self.dressed(color, self.stroke_width))
     }
 
     /// The stroke of a new line or arrow: the stroke color (the fill without one), and the
     /// default width, 2 px when that is 0.
     pub fn line_stroke(&self) -> Stroke {
+        let width = if self.stroke_width > Coord::ZERO {
+            self.stroke_width
+        } else {
+            Coord::from_pixels(2)
+        };
+        self.dressed(
+            self.stroke.clone().unwrap_or_else(|| self.fill.clone()),
+            width,
+        )
+    }
+
+    /// A new stroke with the default dashes and line ends.
+    fn dressed(&self, color: ColorRef, width: Coord) -> Stroke {
         Stroke {
-            color: self.stroke.clone().unwrap_or_else(|| self.fill.clone()),
-            width: if self.stroke_width > Coord::ZERO {
-                self.stroke_width
-            } else {
-                Coord::from_pixels(2)
-            },
+            dash: self.dash.clone(),
+            line_cap: self.line_cap,
+            ..Stroke::solid(color, width)
         }
     }
 

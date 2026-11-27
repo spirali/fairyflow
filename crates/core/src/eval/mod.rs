@@ -10,23 +10,19 @@ mod diagnostic;
 pub use diagnostic::*;
 mod resolved;
 pub use resolved::*;
+mod stroke;
+pub use stroke::ResolvedStroke;
 
 use crate::color::Color;
 use crate::coord::Coord;
 use crate::expr::{EvalValue, Problem};
 use crate::ids::ElementId;
 use crate::model::{
-    Anchor, Code, Direction, Element, ElementKind, Group, Part, Placement, Scene, Settings, Stroke,
-    Text,
+    Anchor, Code, Direction, Element, ElementKind, Group, LineCap, Part, Placement, Scene,
+    Settings, Stroke, Text,
 };
 use crate::track::{PropKey, Value};
 
-/// A stroke with its color resolved, as the renderer draws it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ResolvedStroke {
-    pub color: Color,
-    pub width: Coord,
-}
 use crate::path_end::{ArrowGeometry, EndInput, Outline};
 use crate::track::{Property, SegmentOrder, sample};
 use std::collections::{HashMap, HashSet};
@@ -130,6 +126,7 @@ struct Animated {
     fill: Option<Color>,
     stroke_color: Option<Color>,
     stroke_width: Option<f64>,
+    dash_offset: Option<f64>,
     /// A group's animated size and alignment.
     w: Option<f64>,
     h: Option<f64>,
@@ -185,26 +182,11 @@ impl Animated {
             fill: color(Property::Fill),
             stroke_color: color(Property::StrokeColor),
             stroke_width: value(Property::StrokeWidth).and_then(|v| v.as_number()),
+            dash_offset: value(Property::DashOffset).and_then(|v| v.as_number()),
             w: value(Property::W).and_then(|v| v.as_number()),
             h: value(Property::H).and_then(|v| v.as_number()),
             align_x: value(Property::AlignX).and_then(|v| v.as_number()),
             align_y: value(Property::AlignY).and_then(|v| v.as_number()),
-        }
-    }
-
-    fn stroke(&self, stored: Option<&Stroke>, settings: &Settings) -> Option<ResolvedStroke> {
-        let width = self.stroke_width.and_then(|w| Coord::from_f64(w).ok());
-        match stored {
-            Some(stroke) => Some(ResolvedStroke {
-                color: self
-                    .stroke_color
-                    .unwrap_or_else(|| settings.resolve(&stroke.color)),
-                width: width.filter(|w| *w > Coord::ZERO).unwrap_or(stroke.width),
-            }),
-            None => Some(ResolvedStroke {
-                color: self.stroke_color?,
-                width: width.filter(|w| *w > Coord::ZERO)?,
-            }),
         }
     }
 
@@ -269,6 +251,8 @@ struct Resolver<'a, M: Measurer> {
     expr_cycles: Vec<String>,
     /// Each node's sampled `shape` track, when it has one.
     shapes: Vec<Option<Arc<crate::shape::Shape>>>,
+    /// Each node's sampled `dash` track, when it has one.
+    dashes: Vec<Option<Arc<[Coord]>>>,
     arrows: Vec<Option<Arc<ArrowGeometry>>>,
     alive: Vec<bool>,
     size: Vec<Slot<Bounds>>,
@@ -331,15 +315,20 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             .iter()
             .map(|n| Animated::at(n.element, &order, moment, settings))
             .collect();
+        let sampled = |element: &Element, property| {
+            element
+                .track(property)
+                .and_then(|track| sample(track, &order, moment.segment, moment.t, &settings.colors))
+        };
         let shapes = nodes
             .iter()
-            .map(|n| {
-                n.element
-                    .track(Property::Shape)
-                    .and_then(|track| {
-                        sample(track, &order, moment.segment, moment.t, &settings.colors)
-                    })
-                    .and_then(|v| v.as_shape().cloned())
+            .map(|n| sampled(n.element, Property::Shape).and_then(|v| v.as_shape().cloned()))
+            .collect();
+        let dashes = nodes
+            .iter()
+            .map(|n| match sampled(n.element, Property::Dash) {
+                Some(Value::Dash(lengths)) => Some(lengths),
+                _ => None,
             })
             .collect();
         let mut alive = Vec::with_capacity(count);
@@ -372,6 +361,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             see_dead: false,
             expr_cycles: Vec::new(),
             shapes,
+            dashes,
             arrows: vec![None; count],
             alive,
             size: (0..count).map(|_| Slot::Empty).collect(),
@@ -910,7 +900,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let point = crate::shape::Node::point;
         let first = point(&body.nodes()[0]);
         let last = point(&body.nodes()[body.nodes().len() - 1]);
-        let stroke = animated.stroke(arrow.stroke(), self.settings);
+        let stroke = self.stroke_of(node, &animated, arrow.stroke());
         let stroke_width = stroke.map_or(0.0, |s| s.width.to_f64());
         let aim_end = match arrow.end() {
             // A free path with heads: its ends are its first and last nodes.
@@ -935,6 +925,16 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         ));
         self.arrows[node] = Some(geometry.clone());
         geometry
+    }
+
+    /// The stroke an element draws with these values.
+    fn stroke_of(
+        &self,
+        node: usize,
+        animated: &Animated,
+        stored: Option<&Stroke>,
+    ) -> Option<ResolvedStroke> {
+        animated.stroke(stored, self.dashes[node].as_deref(), self.settings)
     }
 
     /// Where a path with an end ends, in its parent's coordinates.
@@ -989,20 +989,25 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     }
 
     fn resolve_kind(&mut self, node: usize) -> ResolvedKind {
-        let animated = self.paint(node);
+        let mut animated = self.paint(node);
+        // Only drawing needs the offset, so it is not part of `paint`: an offset may then
+        // follow the element's own width or colors without closing a cycle.
+        if let Some(offset) = self.bound_number(node, PropKey::DashOffset) {
+            animated.dash_offset = Some(offset);
+        }
         match self.nodes[node].element.kind() {
             ElementKind::Rect(rect) => ResolvedKind::Rect {
                 fill: animated
                     .fill
                     .or_else(|| rect.fill().map(|c| self.settings.resolve(c))),
-                stroke: animated.stroke(rect.stroke(), self.settings),
+                stroke: self.stroke_of(node, &animated, rect.stroke()),
                 corner_radius: rect.corner_radius().to_f64(),
             },
             ElementKind::Ellipse(ellipse) => ResolvedKind::Ellipse {
                 fill: animated
                     .fill
                     .or_else(|| ellipse.fill().map(|c| self.settings.resolve(c))),
-                stroke: animated.stroke(ellipse.stroke(), self.settings),
+                stroke: self.stroke_of(node, &animated, ellipse.stroke()),
             },
             ElementKind::Text(text) => ResolvedKind::Text {
                 text: match self.shown(node).as_deref() {
@@ -1029,7 +1034,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     .fill
                     .or_else(|| path.fill().map(|c| self.settings.resolve(c)))
                     .filter(|_| shape.is_closed());
-                let stroke = animated.stroke(path.stroke(), self.settings);
+                let mut stroke = self.stroke_of(node, &animated, path.stroke());
                 let pair = |p: kurbo::Point| (p.x, p.y);
                 if shape.is_closed() {
                     return ResolvedKind::Path {
@@ -1060,6 +1065,11 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     };
                 }
                 let geometry = self.path_geometry(node, path);
+                // The body starts after the start head's inset, but the pattern is measured
+                // from the path's first point, so it does not move with the head (R-07).
+                if let Some(stroke) = stroke.as_mut().filter(|s| !s.dash.is_empty()) {
+                    stroke.dash_offset += geometry.trimmed_start;
+                }
                 ResolvedKind::Path {
                     segments: geometry.segments.clone(),
                     closed: false,
@@ -1079,14 +1089,21 @@ impl<'a, M: Measurer> Resolver<'a, M> {
 
     fn painted_margin(&mut self, node: usize) -> f64 {
         let animated = self.paint(node);
-        let settings = self.settings;
         let half = |stroke: Option<ResolvedStroke>| stroke.map_or(0.0, |s| s.width.to_f64() / 2.0);
+        // A square end of a dash on a curve reaches past the half width at its corners.
+        let outline = |stroke: Option<ResolvedStroke>| {
+            let reach = match &stroke {
+                Some(s) if s.line_cap == LineCap::Square => std::f64::consts::SQRT_2,
+                _ => 1.0,
+            };
+            half(stroke) * reach
+        };
         match self.nodes[node].element.kind() {
-            ElementKind::Rect(r) => half(animated.stroke(r.stroke(), settings)),
-            ElementKind::Ellipse(e) => half(animated.stroke(e.stroke(), settings)),
+            ElementKind::Rect(r) => outline(self.stroke_of(node, &animated, r.stroke())),
+            ElementKind::Ellipse(e) => outline(self.stroke_of(node, &animated, e.stroke())),
             // Strokes join with miters (limit 4), so a sharp corner or a chevron head's tip reaches
             // up to four half-widths past the curve; the redrawn area must cover it.
-            ElementKind::Path(p) => half(animated.stroke(p.stroke(), settings)) * MITER_LIMIT,
+            ElementKind::Path(p) => half(self.stroke_of(node, &animated, p.stroke())) * MITER_LIMIT,
             ElementKind::Text(_) | ElementKind::Code(_) => self
                 .text_metrics(node)
                 .map_or(0.0, |metrics| metrics.max_font_size / 4.0),

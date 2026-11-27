@@ -5,8 +5,8 @@ ROWS = {
     "ellipse": ["x", "y", "w", "h", "fill", "stroke", "scale", "rotation", "opacity", "origin", "pivot"],
     # Feature 012: lines and arrows are paths, with the same rows; a pinned end adds its own.
     "line": [
-        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end",
-        "scale", "rotation", "opacity", "origin", "pivot",
+        "x", "y", "fill", "stroke", "dash", "dash_offset", "line_cap", "closed", "start_head",
+        "end_head", "end", "scale", "rotation", "opacity", "origin", "pivot",
     ],
     # Feature 015: text and code show their whole style.
     "text": ["x", "y", "font", "size", "weight", "italic", "color", "rich", "scale", "rotation", "opacity", "origin", "pivot"],
@@ -15,12 +15,12 @@ ROWS = {
         "scale", "rotation", "opacity", "origin", "pivot",
     ],
     "path": [
-        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end",
-        "scale", "rotation", "opacity", "origin", "pivot",
+        "x", "y", "fill", "stroke", "dash", "dash_offset", "line_cap", "closed", "start_head",
+        "end_head", "end", "scale", "rotation", "opacity", "origin", "pivot",
     ],
     "arrow": [
-        "x", "y", "fill", "stroke", "closed", "start_head", "end_head", "end",
-        "scale", "rotation", "opacity", "origin", "pivot",
+        "x", "y", "fill", "stroke", "dash", "dash_offset", "line_cap", "closed", "start_head",
+        "end_head", "end", "scale", "rotation", "opacity", "origin", "pivot",
     ],
     "group": ["x", "y", "scale", "rotation", "opacity", "origin", "pivot"],
 }

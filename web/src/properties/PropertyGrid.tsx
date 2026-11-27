@@ -4,6 +4,7 @@ import { useEditor } from "../connection/store";
 import type { PropertyRow } from "../connection/generated/PropertyRow";
 import { BoundField } from "./fields/BoundField";
 import { ColorField } from "./fields/ColorField";
+import { DashField } from "./fields/DashField";
 import { ChoiceField, focusField, NumberField, Switch, TextField } from "./fields/Field";
 import { formatNumber } from "./fields/format";
 import { LengthField } from "./fields/LengthField";
@@ -37,7 +38,20 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
           hint={row.hint}
         />
       );
+    case "dash":
+      return (
+        <DashField
+          targets={targets}
+          value={v.text}
+          preset={v.preset}
+          presets={v.presets.map((p) => p.name)}
+          state={row.source}
+          editable={editable}
+        />
+      );
     case "mixed":
+      if (row.member === "dash")
+        return <DashField targets={targets} value="" preset="mixed" state={row.source} editable={editable} />;
       return (
         <NumberField
           targets={targets}

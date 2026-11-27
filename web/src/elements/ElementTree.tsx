@@ -17,10 +17,8 @@ import {
 import {
   type KeyboardEvent,
   type MouseEvent,
-  type PointerEvent as ReactPointerEvent,
   useEffect,
   useRef,
-  useState,
 } from "react";
 import {
   type CursorProps,
@@ -36,10 +34,8 @@ import { send } from "../connection/client";
 import type { TreeRow } from "../connection/generated/TreeRow";
 import { useEditor } from "../connection/store";
 import { shortestReference } from "./reference";
+import { SwatchSlot } from "./SwatchSlot";
 import { promptControl } from "../console/promptControl";
-
-const LIFETIME_CELLS = 8;
-const LIFETIME_WIDTH = 112;
 
 export const KIND_ICONS: Record<string, Icon> = {
   rect: RectangleIcon,
@@ -76,117 +72,6 @@ function clickRow(event: MouseEvent, id: string) {
   }
   send({ type: "select", ids });
 }
-
-/** The eight segments shown, centred on the current one and clamped at the ends. */
-function lifetimeWindow(current: number, total: number): number {
-  return Math.max(0, Math.min(current - 3, Math.max(0, total - LIFETIME_CELLS)));
-}
-
-function LifetimeRuler() {
-  const current = useEditor((s) => s.currentSegment);
-  const total = useEditor((s) => s.segments.length);
-  const start = lifetimeWindow(current, total);
-  return (
-    <div
-      data-testid="lifetime-ruler"
-      className="grid font-mono text-[9px] text-neutral-500"
-      style={{ width: LIFETIME_WIDTH, gridTemplateColumns: `repeat(${LIFETIME_CELLS}, 1fr)` }}
-    >
-      {Array.from({ length: Math.min(LIFETIME_CELLS, total) }, (_, offset) => {
-        const index = start + offset;
-        return (
-          <span
-            key={index}
-            className={`text-center ${index === current ? "rounded-[2px] bg-accent-900 text-accent-200" : ""}`}
-          >
-            {index + 1}
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-function LifetimeBar({ row, selected }: { row: TreeRow; selected: boolean }) {
-  const current = useEditor((s) => s.currentSegment);
-  const total = useEditor((s) => s.segments.length);
-  const area = useRef<HTMLDivElement>(null);
-  const [preview, setPreview] = useState<{ from: number; to: number } | null>(null);
-  const start = lifetimeWindow(current, total);
-  const from = preview?.from ?? row.born ?? 0;
-  const to = preview?.to ?? row.dies ?? total - 1;
-  const left = Math.max(from - start, 0);
-  const right = Math.min(to - start + 1, LIFETIME_CELLS);
-  if (right <= left) return <div style={{ width: LIFETIME_WIDTH }} className="shrink-0" />;
-  const cell = 100 / LIFETIME_CELLS;
-
-  const segmentAt = (clientX: number) => {
-    const box = area.current!.getBoundingClientRect();
-    const offset = Math.floor((clientX - box.left) / (box.width / LIFETIME_CELLS));
-    return Math.max(0, Math.min(total - 1, start + offset));
-  };
-  const drag = (edge: "from" | "to") => (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const target = event.currentTarget;
-    let latest = { from, to };
-    const move = (moved: PointerEvent) => {
-      const index = segmentAt(moved.clientX);
-      latest =
-        edge === "from"
-          ? { from: Math.min(index, latest.to), to: latest.to }
-          : { from: latest.from, to: Math.max(index, latest.from) };
-      setPreview(latest);
-    };
-    const up = () => {
-      target.removeEventListener("pointermove", move);
-      target.removeEventListener("pointerup", up);
-      setPreview(null);
-      if (latest.from !== from || latest.to !== to) {
-        send({
-          type: "set_lifetime",
-          id: row.id,
-          from: latest.from === 0 ? null : latest.from,
-          to: latest.to === total - 1 ? null : latest.to,
-        });
-      }
-    };
-    target.addEventListener("pointermove", move);
-    target.addEventListener("pointerup", up);
-  };
-
-  const handle = (edge: "from" | "to", position: number) => (
-    <div
-      data-lifetime-handle={edge}
-      onPointerDown={drag(edge)}
-      onClick={(event) => event.stopPropagation()}
-      className="absolute top-1/2 h-[12px] w-[3px] -translate-x-1/2 -translate-y-1/2 cursor-ew-resize bg-accent-200"
-      style={{ left: `${position * cell}%` }}
-    />
-  );
-  return (
-    <div
-      ref={area}
-      data-lifetime={row.id}
-      className="relative h-full shrink-0"
-      style={{ width: LIFETIME_WIDTH }}
-    >
-      <div
-        className={`absolute top-1/2 -translate-y-1/2 ${
-          selected
-            ? "h-[6px] bg-accent"
-            : row.alive
-              ? "h-[4px] bg-neutral-600"
-              : "h-0 border-t border-dashed border-neutral-600"
-        }`}
-        style={{ left: `${left * cell}%`, width: `${(right - left) * cell}%` }}
-      />
-      {selected && from - start >= 0 && handle("from", left)}
-      {selected && to - start < LIFETIME_CELLS && handle("to", right)}
-    </div>
-  );
-}
-
 
 /** The row ids in tree order, parents before their children. */
 function treeOrder(rows: TreeRow[], into: string[] = []): string[] {
@@ -266,7 +151,10 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeRow>) {
             : "text-neutral-500"
       }`}
     >
-      {row.children.length > 0 && (
+      {/* Rows without children keep the caret's room, so names at one depth align. */}
+      {row.children.length === 0 ? (
+        <span className="-mr-1 w-[12px] shrink-0" />
+      ) : (
         <button
           type="button"
           aria-label={node.isOpen ? `Collapse ${row.name ?? row.id}` : `Expand ${row.name ?? row.id}`}
@@ -280,9 +168,10 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeRow>) {
           {node.isOpen ? <CaretDownIcon size={10} /> : <CaretRightIcon size={10} />}
         </button>
       )}
-      {/* Only this part starts a drag; the lifetime bar's handles drag by pointer events. */}
+      {/* The caret stays out of the part that starts a drag. */}
       <div ref={dragHandle} className="flex min-w-0 flex-1 items-center gap-2">
       <KindIcon size={14} className="shrink-0" />
+      <SwatchSlot id={row.id} file={row.file} />
       {node.isEditing ? (
         <InlineRename
           value={renameError?.name ?? row.name ?? row.id}
@@ -298,13 +187,14 @@ function Row({ node, style, dragHandle }: NodeRendererProps<TreeRow>) {
         />
       ) : (
         <>
-          <span className="min-w-0 shrink-0 truncate">{row.name ?? row.id}</span>
+          <span data-element-name className="min-w-0 shrink-0 truncate">
+            {row.name ?? row.id}
+          </span>
           {row.name && <span className="min-w-0 truncate text-neutral-500">{row.id}</span>}
           <span className="flex-1" />
         </>
       )}
       </div>
-      <LifetimeBar row={row} selected={selected} />
     </div>
   );
 }
@@ -364,10 +254,9 @@ export function ElementTree() {
       <div
         role="heading"
         aria-level={2}
-        className="flex items-center justify-between text-[11px] tracking-[.06em] text-neutral-400 uppercase"
+        className="text-[11px] tracking-[.06em] text-neutral-400 uppercase"
       >
         Elements
-        <LifetimeRuler />
       </div>
       <div
         ref={container}

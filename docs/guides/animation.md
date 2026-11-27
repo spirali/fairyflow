@@ -23,7 +23,9 @@ it splits that segment at the playhead.
 
 ## Lifetimes
 
-An element exists in a range of segments. Outside it, it is listed in the tree but not drawn.
+An element exists in a range of segments. Outside it, it is not drawn, and its row in the element
+tree is dimmed. In the editor, the lifetime of the selected element shows as a bar under the
+[segment strip](editor.md#the-segment-strip)'s thumbnails; drag its ends to change it.
 
 ```ff2 show="cues"
 Text("<text size='64'>Always here</text>", x=200, y=200)
@@ -63,11 +65,41 @@ print(box.keys("x"))                 # (segment, seconds, value, ease) for each 
 box.clear_key("x")
 ```
 
-Position (`x`, `y`), `scale`, `rotation`, `opacity`, `fill`, `stroke_color` and `stroke_width` can
+Position (`x`, `y`), `scale`, `rotation`, `opacity`, `fill`, `stroke_color`, `stroke_width`,
+`dash` and `dash_offset` can
 be animated, and so can the size (`w`, `h`) of a rectangle, ellipse, image, group or component, a
 path's or arrow's whole `shape` and an arrow's end, as `end_x` and
 `end_y` (its position, or its offset when attached); see [Paths and arrows](paths-arrows.md). The easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `step`; without `ease=`, a key gets the project's default, `ease-in-out` unless changed in the project settings. Values only
 change between keys in the same segment, and otherwise hold.
+
+## Moving dashes
+
+Animating the `dash_offset` of a [dashed](shapes.md#dashes-and-line-ends) outline makes its dashes
+travel along it, which shows a direction or a flow. A growing offset moves them towards the path's
+start, so key it downwards to move them the other way:
+
+```ff2 animate
+a = Arrow((300, 540), (1620, 540), stroke_width=10, dash=[40, 20])
+cue()
+a.key(dash_offset=0, at=0, ease="linear")
+a.key(dash_offset=-240, at=2, ease="linear")
+```
+
+The offset also takes an [expression](expressions.md), such as
+`a.dash_offset = expr("deck.progress * -600")`.
+
+The pattern itself animates with keys. Two patterns with the same number of lengths blend length by
+length, so half way from `[12, 6]` to `[4, 4]` is `[8, 5]`. With different numbers of lengths, such
+as from solid `[]` to `[12, 6]`, the earlier pattern holds until the later keyframe:
+
+```python
+l.key(dash=[12, 6], at=0)
+l.key(dash=[4, 4], at=1)
+```
+
+A pattern takes no expression. `line_cap` cannot be animated. In the editor, changing the pattern
+between two keyframes with record off keys it at the playhead, since lengths cannot be shifted
+below 0.
 
 ## Playback in the editor
 

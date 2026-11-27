@@ -1,0 +1,67 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 8,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "rect1",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 50,
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2,
+        "dash": [
+          12,
+          6,
+          2,
+          6
+        ],
+        "dash_offset": 3,
+        "line_cap": "round"
+      },
+      "corner_radius": 0,
+      "tracks": {
+        "dash": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": {
+              "dash": [
+                12,
+                6
+              ]
+            },
+            "ease": "linear"
+          },
+          {
+            "seg": "s1",
+            "at": 800,
+            "v": {
+              "dash": []
+            },
+            "ease": "linear"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rect2",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 50,
+      "stroke": {
+        "color": "#ffffffff",
+        "width": 2
+      },
+      "corner_radius": 0
+    }
+  ]
+}

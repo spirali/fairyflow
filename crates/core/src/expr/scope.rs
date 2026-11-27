@@ -74,9 +74,8 @@ fn member_type(base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
     let _ = args;
     Some(match member {
         "x" | "y" | "w" | "h" | "left" | "right" | "top" | "bottom" | "center_x" | "center_y"
-        | "rotation" | "scale_x" | "scale_y" | "opacity" | "stroke_width" | "baseline" => {
-            Ty::Number
-        }
+        | "rotation" | "scale_x" | "scale_y" | "opacity" | "stroke_width" | "dash_offset"
+        | "baseline" => Ty::Number,
         "pos" | "start" | "end" | "at" | "tangent" | "edge_toward" | "point" | "top_left"
         | "top_center" | "top_right" | "left_center" | "center" | "right_center"
         | "bottom_left" | "bottom_center" | "bottom_right" => Ty::Point,

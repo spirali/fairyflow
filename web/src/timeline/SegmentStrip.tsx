@@ -12,9 +12,8 @@ import { useElementSize } from "../app/useElementSize";
 import { send } from "../connection/client";
 import type { SegmentRow } from "../connection/generated/SegmentRow";
 import { useEditor } from "../connection/store";
-
-const THUMB_WIDTH = 72;
-const THUMB_GAP = 6;
+import { StripLifetime } from "./StripLifetime";
+import { THUMB_GAP, THUMB_WIDTH } from "./stripLifetime";
 
 function StripButton({
   label,
@@ -166,12 +165,16 @@ export function SegmentStrip() {
   const { width } = useElementSize(area);
   const [jumping, setJumping] = useState(false);
 
+  // Set while a drag of the lifetime bar scrolls the window.
+  const [override, setOverride] = useState<number | null>(null);
+
   // The window keeps the current segment centred and clamps at the ends.
   const fits = Math.max(1, Math.floor((width + THUMB_GAP) / (THUMB_WIDTH + THUMB_GAP)));
-  const start = Math.max(
+  const centred = Math.max(
     0,
     Math.min(current - Math.floor(fits / 2), Math.max(0, segments.length - fits)),
   );
+  const start = override ?? centred;
   const go = (index: number) => {
     if (index >= 0 && index < segments.length) send({ type: "go_segment", index });
   };
@@ -192,10 +195,18 @@ export function SegmentStrip() {
           <CaretLeftIcon size={12} />
         </StripButton>
       </div>
-      <div ref={area} className="flex min-w-0 flex-1 gap-[6px] overflow-hidden">
-        {segments.slice(start, start + fits).map((segment, offset) => (
-          <Thumbnail key={segment.id} segment={segment} index={start + offset} />
-        ))}
+      <div ref={area} className="relative min-w-0 flex-1">
+        <div className="flex gap-[6px] overflow-hidden">
+          {segments.slice(start, start + fits).map((segment, offset) => (
+            <Thumbnail key={segment.id} segment={segment} index={start + offset} />
+          ))}
+        </div>
+        <StripLifetime
+          windowStart={start}
+          fits={fits}
+          areaRef={area}
+          onWindowStart={setOverride}
+        />
       </div>
       <div data-testid="strip-controls" className="flex shrink-0 flex-col gap-[4px]">
         <StripButton label="Last segment" onClick={() => go(segments.length - 1)}>

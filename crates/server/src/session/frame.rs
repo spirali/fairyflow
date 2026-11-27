@@ -224,6 +224,7 @@ impl Session {
             .collect();
         let overlay = self.overlay(&resolved).map(Box::new);
         self.publish_properties_with(&resolved);
+        self.publish_swatches_with(&resolved);
         self.send(ServerMessage::Geometry {
             seq,
             frame_width,

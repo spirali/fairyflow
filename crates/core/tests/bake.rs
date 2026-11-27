@@ -505,3 +505,45 @@ fn an_argument_that_holds_for_five_seconds_and_then_moves_costs_one_plus_thirty_
     assert!(report.failures.is_empty());
     assert_eq!(host.underlying.get(), 1 + 30);
 }
+
+#[test]
+fn a_bound_dash_offset_plays_from_the_bake() {
+    // A package has no Python: the offset's calls come from the bake (feature 027).
+    let dashed = ff2_core::Stroke {
+        dash: vec![px(4), px(4)],
+        ..ff2_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), px(2))
+    };
+    let kind = rect(1).kind().with_stroke(Some(dashed)).unwrap();
+    let element = Element::new(ElementId::new("rect", 1), Placement::at(px(0), px(0)), kind)
+        .with_expr(
+            PropKey::DashOffset,
+            Expr::parse("f(1)", PropKey::DashOffset)
+                .unwrap()
+                .with_fallback(number(-1.0)),
+        );
+    let clock = rect(2).with_track(
+        Property::X,
+        vec![
+            key(1, 0, 0.0, Ease::Linear),
+            key(1, 1000, 1000.0, Ease::Linear),
+        ],
+    );
+    let scene = Scene::new(
+        SceneId::parse("s").unwrap(),
+        "s".to_string(),
+        vec![element, clock],
+    );
+    let (baked, report) = bake(&scene, &Host::of_time(|t| EvalValue::Number(t / 10.0)));
+    assert!(report.failures.is_empty());
+    let resolved = evaluate_with(
+        &scene,
+        &Settings::default(),
+        0,
+        500.0,
+        &NullMeasurer,
+        &BakedCalls { baked: &baked },
+        &Place::alone(&scene),
+    );
+    let stroke = resolved.elements[0].kind.stroke().unwrap();
+    assert!((stroke.dash_offset - 50.0).abs() < 0.1, "{stroke:?}");
+}

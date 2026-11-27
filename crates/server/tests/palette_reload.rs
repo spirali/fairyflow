@@ -42,10 +42,7 @@ fn use_accent_everywhere(session: &mut Session) {
         ElementKind::Rect(Rect::new(
             (Coord::from_pixels(50), Coord::from_pixels(50)),
             named("accent"),
-            Some(Stroke {
-                color: named("accent"),
-                width: Coord::from_pixels(2),
-            }),
+            Some(Stroke::solid(named("accent"), Coord::from_pixels(2))),
             Coord::ZERO,
         )),
     );

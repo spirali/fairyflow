@@ -9,7 +9,9 @@ use crate::protocol::{Change, EditValue};
 use crate::python::literal;
 use ff2_core::model::ElementKind;
 use ff2_core::track::Property;
-use ff2_core::{Defaults, Direction, ElementId, HeadStyle, OpError, PropKey, ResolvedScene, Scene};
+use ff2_core::{
+    Defaults, Direction, ElementId, HeadStyle, LineCap, OpError, PropKey, ResolvedScene, Scene,
+};
 
 /// What a command is built from: the scene as it is and how it is shown.
 pub struct CommandContext<'a> {
@@ -229,13 +231,73 @@ fn find<'a>(
         .ok_or_else(|| format!("no element with ID {id}"))
 }
 
+/// The color and width a stroke switched on from the panel gets; the console adds the default
+/// dashes and line ends.
 fn default_stroke(context: &CommandContext<'_>) -> (String, f64) {
-    let defaults = context.defaults;
-    let color = defaults.stroke.as_ref().unwrap_or(&defaults.fill);
-    let width = Some(defaults.stroke_width.to_f64())
-        .filter(|w| *w > 0.0)
-        .unwrap_or(2.0);
-    (color_ref_text(color), width)
+    let stroke = context.defaults.line_stroke();
+    (color_ref_text(&stroke.color), stroke.width.to_f64())
+}
+
+/// A pattern as a Python list.
+fn dash_literal(lengths: &[f64]) -> String {
+    let lengths: Vec<String> = lengths.iter().map(|l| number(*l)).collect();
+    format!("[{}]", lengths.join(", "))
+}
+
+/// `el.dash = […]` from a typed pattern or a preset. A preset's lengths follow each element's own
+/// stroke width, so elements of different widths get a statement each, in one command.
+fn dash_command(
+    context: &CommandContext<'_>,
+    ids: &[ElementId],
+    value: &EditValue,
+) -> Result<String, String> {
+    let preset = match value {
+        EditValue::Text(typed) => {
+            let lengths = crate::dash::parse(typed)
+                .ok_or_else(|| wrong("dash", "lengths of 0 or more, such as 12 6"))?;
+            return Ok(format!("{}.dash = {}", target(ids), dash_literal(&lengths)));
+        }
+        EditValue::Preset { preset } => preset.as_str(),
+        // A cleared field.
+        EditValue::Null(_) => "solid",
+        _ => return Err(wrong("dash", "a preset or lengths")),
+    };
+    let mut lengths = Vec::new();
+    for id in ids {
+        let stroke = find(context, id)?.kind().stroke();
+        // The width now, which may be animated or bound.
+        let width = context
+            .resolved
+            .get(id)
+            .and_then(|resolved| resolved.kind.stroke())
+            .map(|s| s.width)
+            .or_else(|| stroke.map(|s| s.width))
+            .ok_or_else(|| format!("dash: {id} has no stroke"))?;
+        let preset_lengths = crate::dash::preset_lengths(preset, width.to_f64())
+            .ok_or_else(|| wrong("dash", "a preset or lengths"))?;
+        lengths.push(dash_literal(
+            &preset_lengths
+                .iter()
+                .map(|l| l.to_f64())
+                .collect::<Vec<_>>(),
+        ));
+    }
+    let statements = |who: String, lengths: &str| {
+        let mut command = format!("{who}.dash = {lengths}");
+        if let Some(cap) = crate::dash::preset_cap(preset) {
+            command.push_str(&format!("; {who}.line_cap = {}", literal(cap.name())));
+        }
+        command
+    };
+    Ok(match lengths.split_first() {
+        Some((first, rest)) if rest.iter().all(|l| l == first) => statements(target(ids), first),
+        _ => ids
+            .iter()
+            .zip(&lengths)
+            .map(|(id, lengths)| statements(id.to_string(), lengths))
+            .collect::<Vec<_>>()
+            .join("; "),
+    })
 }
 
 /// `el.stroke = (color, width)` with one part changed.
@@ -368,6 +430,11 @@ fn set_command(
         "stroke_width" => {
             return stroke_command(context, ids, None, Some(value_number(member, value)?));
         }
+        "dash" => return dash_command(context, ids, value),
+        "line_cap" => match value {
+            EditValue::Text(text) if LineCap::parse(text).is_some() => literal(text),
+            _ => return Err(wrong(member, "flat, round or square")),
+        },
         m if is_number(m) => number(value_number(m, value)?),
         m if is_length(m) => length_literal(m, value)?,
         "scale" => match value {

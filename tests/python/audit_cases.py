@@ -292,6 +292,19 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     # A rectangle takes `None` for no fill (feature 012, FR-022); words is text, which has no fill.
     "Element.fill=": [("box.fill = {bad}", None, COLOR), ("words.fill = {bad}", None, ["None"])],
     "Element.stroke=": [("box.stroke = {bad}", None, STROKE)],
+    # Feature 027: `bare` has no stroke to dash; `None` is a solid pattern, so it is accepted.
+    "Element.dash=": [
+        ("line1.dash = {bad}", None, ['"abc"', "42", "True", "[4, -1]", '["a"]']),
+        ("bare.dash = {bad}", None, ["[4, 4]"]),
+    ],
+    "Element.dash_offset=": [
+        ("line1.dash_offset = {bad}", None, NUMBER),
+        ("bare.dash_offset = {bad}", None, ["1"]),
+    ],
+    "Element.line_cap=": [
+        ("line1.line_cap = {bad}", None, ['"butt"', "42", "None"]),
+        ("bare.line_cap = {bad}", None, ['"round"']),
+    ],
     "Element.font=": [("snippet.font = {bad}", None, OPTIONAL_TEXT)],
     "Element.theme=": [("snippet.theme = {bad}", None, OPTIONAL_TEXT)],
     "Element.language=": [("snippet.language = {bad}", None, TEXT)],

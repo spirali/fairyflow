@@ -2,14 +2,77 @@
 
 use super::*;
 
+/// How the ends of every dash, and of an open path, are drawn (feature 027).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineCap {
+    /// The stroke stops at the end, as SVG's `butt`.
+    #[default]
+    Flat,
+    Round,
+    Square,
+}
+
+impl LineCap {
+    pub const ALL: [LineCap; 3] = [LineCap::Flat, LineCap::Round, LineCap::Square];
+
+    pub fn parse(name: &str) -> Option<LineCap> {
+        LineCap::ALL.into_iter().find(|cap| cap.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            LineCap::Flat => "flat",
+            LineCap::Round => "round",
+            LineCap::Square => "square",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stroke {
     pub color: ColorRef,
     pub width: Coord,
+    /// Alternating dash and gap lengths in slide pixels, as typed; empty is solid.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dash: Vec<Coord>,
+    /// How far along the pattern the outline starts.
+    #[serde(default, skip_serializing_if = "is_zero_coord")]
+    pub dash_offset: Coord,
+    #[serde(default, skip_serializing_if = "is_flat")]
+    pub line_cap: LineCap,
 }
 
-pub(super) fn stroke_is_valid(stroke: Option<&Stroke>) -> bool {
-    stroke.is_none_or(|s| s.width > Coord::ZERO)
+impl Stroke {
+    /// A solid stroke with flat ends.
+    pub fn solid(color: impl Into<ColorRef>, width: Coord) -> Stroke {
+        Stroke {
+            color: color.into(),
+            width,
+            dash: Vec::new(),
+            dash_offset: Coord::ZERO,
+            line_cap: LineCap::Flat,
+        }
+    }
+}
+
+fn is_flat(cap: &LineCap) -> bool {
+    *cap == LineCap::Flat
+}
+
+/// Refuses a stroke without a width or with a negative dash length.
+pub(super) fn check_stroke(stroke: Option<&Stroke>) -> Result<(), OpError> {
+    let Some(stroke) = stroke else {
+        return Ok(());
+    };
+    check(stroke.width > Coord::ZERO)?;
+    if stroke.dash.iter().any(|length| *length < Coord::ZERO) {
+        return Err(OpError::InvalidValue {
+            member: "dash",
+            reason: "lengths must be 0 or more".to_string(),
+        });
+    }
+    Ok(())
 }
 
 /// A font weight as a whole number from 1 to 1000.
@@ -91,12 +154,8 @@ impl Rect {
     }
 
     pub(crate) fn validate(&self) -> Result<(), OpError> {
-        check(
-            size_is_valid(self.w)
-                && size_is_valid(self.h)
-                && self.corner_radius >= Coord::ZERO
-                && stroke_is_valid(self.stroke.as_ref()),
-        )
+        check(size_is_valid(self.w) && size_is_valid(self.h) && self.corner_radius >= Coord::ZERO)?;
+        check_stroke(self.stroke.as_ref())
     }
 }
 
@@ -141,8 +200,7 @@ impl Ellipse {
     }
 
     pub(super) fn validate(&self) -> Result<(), OpError> {
-        check(
-            size_is_valid(self.w) && size_is_valid(self.h) && stroke_is_valid(self.stroke.as_ref()),
-        )
+        check(size_is_valid(self.w) && size_is_valid(self.h))?;
+        check_stroke(self.stroke.as_ref())
     }
 }

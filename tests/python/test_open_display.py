@@ -179,6 +179,12 @@ class Session:
         flags = termios.tcgetattr(self.terminal)[3]
         return bool(flags & termios.ECHO) and bool(flags & termios.ICANON)
 
+    def wait_for_echo(self, wanted: bool, timeout: float = 5) -> None:
+        deadline = time.monotonic() + timeout
+        while self.echoes_lines() != wanted:
+            assert time.monotonic() < deadline, f"the terminal does not echo lines: {wanted}"
+            time.sleep(0.05)
+
     def exit_code(self, timeout: float = 15) -> int:
         deadline = time.monotonic() + timeout
         while self.status is None:
@@ -209,9 +215,29 @@ def test_quitting_during_a_console_command_restores_the_terminal(tmp_path):
             pass
         session.press(b"q")
         session.wait_for("Stopped. All changes are saved.")
-        assert session.echoes_lines()
         assert session.exit_code() == 0
+        # After the exit, so that nothing in the editor can change the settings again.
+        assert session.echoes_lines()
         client.close()
+    finally:
+        session.close()
+
+
+def test_keys_are_read_one_by_one_again_after_the_job_was_stopped(tmp_path):
+    session = Session(tmp_path / "talk", tmp_path / "data")
+    try:
+        session.wait_for("Ctrl+C")
+        session.wait_for_echo(False)
+        # As a shell does around Ctrl+Z and `fg`.
+        os.kill(session.pid, signal.SIGSTOP)
+        settings = termios.tcgetattr(session.terminal)
+        settings[3] |= termios.ECHO | termios.ICANON
+        termios.tcsetattr(session.terminal, termios.TCSANOW, settings)
+        os.kill(session.pid, signal.SIGCONT)
+        session.wait_for_echo(False)
+        session.press(b"q")
+        session.wait_for("Stopped.")
+        assert session.exit_code() == 0
     finally:
         session.close()
 
@@ -221,10 +247,7 @@ def test_keys_stop_the_editor_and_restore_the_terminal(tmp_path, key):
     session = Session(tmp_path / "talk", tmp_path / "data")
     try:
         session.wait_for("Ctrl+C")
-        deadline = time.monotonic() + 5
-        while session.echoes_lines():
-            assert time.monotonic() < deadline, "keys are not read one by one"
-            time.sleep(0.05)
+        session.wait_for_echo(False)
         session.press(b"o")
         session.press(key)
         session.wait_for("Stopped. All changes are saved.")

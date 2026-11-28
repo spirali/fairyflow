@@ -160,39 +160,60 @@ class EventPrinter:
 class KeyReader:
     """Reads single keys from a terminal: no echo and no line buffering, while Ctrl+C and Ctrl+Z
     still work. The terminal is put back on exit, and by `atexit` should that never be reached.
-
     A job in the background leaves the terminal alone, as touching it would stop the process.
+
+    The settings are taken once, and again only after the job was stopped or in the background.
+    Setting them whenever they differ would undo the restore of an editor that exits without
+    returning to Python, which happens while this reader still runs.
+
+    Enter and exit on the main thread, as signal handling requires.
     """
 
     def __init__(self, fd: int):
         self.fd = fd
         self._saved: list | None = None
+        self._taken = False
 
     def __enter__(self) -> Self:
         self._saved = termios.tcgetattr(self.fd)
         atexit.register(self.restore)
+        # The shell puts its own settings back while a job is stopped. A signal handler would
+        # wait for the main thread, which is serving, so the signal is read from a pipe.
+        self._woken, self._wake = os.pipe()
+        os.set_blocking(self._woken, False)
+        os.set_blocking(self._wake, False)
+        self._handler = signal.signal(signal.SIGCONT, lambda *_: None)
+        self._wakeup = signal.set_wakeup_fd(self._wake, warn_on_full_buffer=False)
         self._take()
         return self
 
     def __exit__(self, *_error) -> None:
+        signal.set_wakeup_fd(self._wakeup)
+        signal.signal(signal.SIGCONT, self._handler)
+        os.close(self._woken)
+        os.close(self._wake)
         self.restore()
         atexit.unregister(self.restore)
 
     def _take(self) -> bool:
         """Sets the terminal to give single keys, if this job is in the foreground."""
         if os.tcgetpgrp(self.fd) != os.getpgrp():
-            return False
-        # Also after `fg`, when the shell has put its own settings back.
-        if termios.tcgetattr(self.fd)[3] & termios.ICANON:
+            self._taken = False
+        elif not self._taken:
             tty.setcbreak(self.fd, termios.TCSANOW)
-        return True
+            self._taken = True
+        return self._taken
 
     def read(self, timeout: float) -> str:
         """The key pressed within `timeout` seconds, or an empty string."""
         if not self._take():
             time.sleep(timeout)
             return ""
-        if not select.select([self.fd], [], [], timeout)[0]:
+        ready = select.select([self.fd, self._woken], [], [], timeout)[0]
+        if self._woken in ready and signal.SIGCONT in os.read(self._woken, 512):
+            self._taken = False
+            return ""
+        if self.fd not in ready:
             return ""
         key = os.read(self.fd, 1)
         if not key:

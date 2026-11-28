@@ -1,11 +1,13 @@
 """The `fairyflow` command."""
 
 import argparse
+import signal
 import sys
 import webbrowser
 from pathlib import Path
 
-from fairyflow._native import VERSION, init_project, play, serve
+from fairyflow._native import VERSION, EventFeed, init_project, play, serve
+from fairyflow._terminal import TerminalMode, header, key_line, run_terminal
 
 THEMES = ("dark", "light")
 
@@ -47,9 +49,15 @@ def parser() -> argparse.ArgumentParser:
     return result
 
 
+def say(text: str) -> None:
+    """Writes a line for the person at the terminal; stdout is left to programs."""
+    print(text, file=sys.stderr, flush=True)
+
+
 def ask(question: str) -> str:
+    print(question, end="", file=sys.stderr, flush=True)
     try:
-        return input(question).strip().lower()
+        return input("").strip().lower()
     except EOFError:
         return ""
 
@@ -76,14 +84,14 @@ def create_if_missing(folder: Path, yes: bool, theme: str | None) -> bool:
         theme = "dark"
         if not yes:
             while (answer := ask("Theme, dark or light? [dark] ")) not in ("", *THEMES):
-                print("Please answer dark or light.")
+                say("Please answer dark or light.")
             theme = answer or "dark"
     try:
         init_project(folder, theme)
     except (RuntimeError, ValueError) as error:
         print(f"fairyflow: {error}", file=sys.stderr)
         return False
-    print(f"Created a {theme} project in {folder}.", file=sys.stderr, flush=True)
+    say(f"Created a {theme} project in {folder}.")
     return True
 
 
@@ -104,27 +112,62 @@ def play_package(package: Path, twin: bool, scene: int | None) -> int:
     return 0
 
 
+def open_project(folder: Path, no_browser: bool) -> int:
+    """Serves the project in `folder`, or points the browser at the editor that already does.
+    Returns the exit code.
+    """
+    web_dist = Path(__file__).parent / "web"
+    feed = EventFeed()
+    # Stops the event lines and keys; set once this process serves the project.
+    stop_terminal = None
+    saved = True
+
+    def on_ready(url: str, reused: bool, pid: int | None) -> None:
+        nonlocal stop_terminal
+        mode = TerminalMode.detect(no_browser, started=not reused)
+        say(header(mode, VERSION, folder, url, reused, pid))
+        # Scripts wait for this line, so the header is complete by the time they have it.
+        if mode.url_on_stdout:
+            print(url, flush=True)
+        if not reused:
+            if mode.interactive:
+                say(key_line(mode))
+            stop_terminal = run_terminal(feed, mode, lambda: webbrowser.open(url))
+        if not no_browser:
+            webbrowser.open(url)
+        if reused:
+            say("  This terminal is done; the editor keeps running in its own terminal.")
+
+    # Ctrl+C is the editor's to handle: it saves and stops. It reaches Python as well, which
+    # would raise KeyboardInterrupt in the middle of whatever runs here.
+    interrupt = signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        try:
+            serve(folder, web_dist, on_ready, feed)
+        finally:
+            if stop_terminal is not None:
+                saved = stop_terminal()
+    except RuntimeError as error:
+        say(f"fairyflow: {error}")
+        return 1
+    finally:
+        signal.signal(signal.SIGINT, interrupt)
+    if stop_terminal is not None:
+        say(
+            "  Stopped. All changes are saved."
+            if saved
+            else "  Stopped. Some changes could not be saved."
+        )
+    return 0
+
+
 def main() -> int:
     args = parser().parse_args()
     if args.command == "play":
         return play_package(args.package, args.twin, args.scene)
-    web_dist = Path(__file__).parent / "web"
     if not create_if_missing(args.folder, args.yes, args.theme):
         return 1
-
-    def on_ready(url: str, _already_running: bool) -> None:
-        if args.no_browser:
-            print(url, flush=True)
-        else:
-            webbrowser.open(url)
-            print("Editor is open. Press Ctrl+C to stop.", flush=True)
-
-    try:
-        serve(args.folder, web_dist, on_ready)
-    except RuntimeError as error:
-        print(f"fairyflow: {error}", file=sys.stderr)
-        return 1
-    return 0
+    return open_project(args.folder, args.no_browser)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,12 @@ pub struct InstanceLock {
 
 pub enum Instance {
     Acquired(InstanceLock),
-    Running { port: u16, secret: String },
+    Running {
+        port: u16,
+        secret: String,
+        /// Unknown when the lock file was written without it.
+        pid: Option<u32>,
+    },
 }
 
 fn lock_directory() -> io::Result<PathBuf> {
@@ -38,14 +43,16 @@ fn lock_path(project: &Path) -> io::Result<PathBuf> {
     Ok(lock_directory()?.join(format!("{:016x}.lock", hasher.finish())))
 }
 
-fn read_published(file: &mut File) -> io::Result<Option<(u16, String)>> {
+/// The port, secret and process ID the serving editor wrote, once it has.
+fn read_published(file: &mut File) -> io::Result<Option<(u16, String, Option<u32>)>> {
     let mut text = String::new();
     file.seek(SeekFrom::Start(0))?;
     file.read_to_string(&mut text)?;
     let mut lines = text.lines();
     Ok(match (lines.next(), lines.next()) {
         (Some(port), Some(secret)) if !secret.is_empty() => {
-            port.parse().ok().map(|p| (p, secret.to_string()))
+            let pid = lines.next().and_then(|pid| pid.parse().ok());
+            port.parse().ok().map(|p| (p, secret.to_string(), pid))
         }
         _ => None,
     })
@@ -69,12 +76,14 @@ pub fn acquire(project: &Path) -> io::Result<Instance> {
         Err(TryLockError::WouldBlock) => {
             // The other editor may still be starting up.
             for _ in 0..PUBLISH_ATTEMPTS {
-                if let Some((port, secret)) = read_published(&mut file)? {
-                    return Ok(Instance::Running { port, secret });
+                if let Some((port, secret, pid)) = read_published(&mut file)? {
+                    return Ok(Instance::Running { port, secret, pid });
                 }
                 std::thread::sleep(PUBLISH_WAIT);
             }
-            Err(io::Error::other("the running editor did not respond"))
+            Err(io::Error::other(
+                "another editor holds this project but did not respond; stop it and try again",
+            ))
         }
         Err(TryLockError::Error(error)) => Err(error),
     }
@@ -84,7 +93,60 @@ impl InstanceLock {
     pub fn publish(&mut self, port: u16, secret: &str) -> io::Result<()> {
         self.file.set_len(0)?;
         self.file.seek(SeekFrom::Start(0))?;
-        writeln!(self.file, "{port}\n{secret}")?;
+        // One write, so that a reader never sees part of a line.
+        let text = format!("{port}\n{secret}\n{}\n", std::process::id());
+        self.file.write_all(text.as_bytes())?;
         self.file.sync_all()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A project folder whose lock file is removed with it.
+    struct Project(tempfile::TempDir);
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            if let Ok(path) = lock_path(self.0.path()) {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+
+    fn held() -> (Project, InstanceLock) {
+        let project = Project(tempfile::tempdir().unwrap());
+        let Instance::Acquired(lock) = acquire(project.0.path()).unwrap() else {
+            panic!("a new project is not locked");
+        };
+        (project, lock)
+    }
+
+    fn running(project: &Project) -> (u16, String, Option<u32>) {
+        match acquire(project.0.path()).unwrap() {
+            Instance::Running { port, secret, pid } => (port, secret, pid),
+            Instance::Acquired(_) => panic!("the lock is held"),
+        }
+    }
+
+    #[test]
+    fn a_held_lock_names_the_process_that_published() {
+        let (project, mut lock) = held();
+        lock.publish(4321, "s3cret").unwrap();
+        let path = lock_path(project.0.path()).unwrap();
+        assert_eq!(
+            fs::read_to_string(path).unwrap(),
+            format!("4321\ns3cret\n{}\n", std::process::id())
+        );
+        let pid = Some(std::process::id());
+        assert_eq!(running(&project), (4321, "s3cret".to_string(), pid));
+    }
+
+    #[test]
+    fn a_lock_file_without_a_process_id_gives_none() {
+        let (project, mut lock) = held();
+        lock.file.write_all(b"4321\ns3cret\n").unwrap();
+        assert_eq!(running(&project), (4321, "s3cret".to_string(), None));
     }
 }

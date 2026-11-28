@@ -430,6 +430,10 @@ impl Session {
             Some(error) => {
                 let location = loaded.locations.last().cloned();
                 let summary = summary_line(&error);
+                self.problem(&match &location {
+                    Some(at) => format!("{} line {}: {summary}", at.file, at.line),
+                    None => summary.clone(),
+                });
                 self.console_line_at(ConsoleLineKind::Error, error, loaded.locations);
                 if current {
                     self.set_code_state(CodeState::Failed {

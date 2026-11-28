@@ -60,7 +60,7 @@ impl ProjectFiles {
     }
 
     /// Writes `dirty` scenes and any structural changes.
-    pub fn sync(&mut self, document: &Document, dirty: &HashSet<SceneId>) -> io::Result<()> {
+    pub fn sync(&mut self, document: &Document, dirty: &HashSet<SceneId>) -> io::Result<usize> {
         self.sync_with(document, dirty, &mut |_| Ok(()))
     }
 
@@ -72,7 +72,8 @@ impl ProjectFiles {
         document: &Document,
         dirty: &HashSet<SceneId>,
         hook: &mut dyn FnMut(SyncStep) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> io::Result<usize> {
+        let mut written = 0;
         let mut retired: Vec<String> = Vec::new();
         for scene in document.scenes() {
             let previous = self.on_disk.get(scene.id()).cloned();
@@ -81,9 +82,10 @@ impl ProjectFiles {
                 let path = scene_path(&self.root, scene.name());
                 if !self.blocked.contains(&path) {
                     let name = scene.name().to_string();
-                    self.write(&path, write_scene(scene).into_bytes(), &mut |step| {
+                    let bytes = write_scene(scene).into_bytes();
+                    written += usize::from(self.write(&path, bytes, &mut |step| {
                         hook(SyncStep::WriteScene(name.clone(), step))
-                    })?;
+                    })?);
                 }
             }
             if moved {
@@ -107,9 +109,9 @@ impl ProjectFiles {
         let text = self.manifest.update(document);
         let manifest_path = self.manifest_path();
         if !self.blocked.contains(&manifest_path) {
-            self.write(&manifest_path, text.into_bytes(), &mut |step| {
+            written += usize::from(self.write(&manifest_path, text.into_bytes(), &mut |step| {
                 hook(SyncStep::WriteManifest(step))
-            })?;
+            })?);
         }
 
         let in_use: HashSet<&str> = document.scenes().iter().map(|s| s.name()).collect();
@@ -126,20 +128,21 @@ impl ProjectFiles {
             }
             self.last_written.remove(&path);
         }
-        Ok(())
+        Ok(written)
     }
 
+    /// Writes `bytes` unless the file already holds them. Returns whether it wrote.
     fn write(
         &mut self,
         path: &Path,
         bytes: Vec<u8>,
         hook: &mut dyn FnMut(WriteStep) -> io::Result<()>,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         if self.last_written.get(path) == Some(&bytes) {
-            return Ok(());
+            return Ok(false);
         }
         write_atomic_with(path, &bytes, hook)?;
         self.last_written.insert(path.to_path_buf(), bytes);
-        Ok(())
+        Ok(true)
     }
 }

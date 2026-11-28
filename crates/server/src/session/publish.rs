@@ -302,9 +302,11 @@ impl Session {
 
     /// Records that files cannot be watched, so the author knows saves will not reload.
     pub fn set_watch_problem(&mut self, error: impl std::fmt::Display) {
-        self.watch_problem = Some(format!(
+        let text = format!(
             "Files cannot be watched, so saved images and edited project files will not reload until the editor is restarted: {error}"
-        ));
+        );
+        self.problem(&text);
+        self.watch_problem = Some(text);
         self.publish_problems();
     }
 

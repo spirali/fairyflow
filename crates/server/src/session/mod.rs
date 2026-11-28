@@ -10,6 +10,7 @@ use crate::autosave::Autosave;
 use crate::console::ConsoleControl;
 use crate::echo;
 use crate::eval_cache::Slot;
+use crate::events::{EditorEvent, EventSink};
 use crate::playback::{Tick, Timeline};
 use crate::protocol::{
     ClientMessage, ConsoleLineKind, ElementBounds, KeyInfo, NoticeAction, NoticeLevel, SceneRow,
@@ -29,7 +30,7 @@ use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub(crate) use crate::gesture::Gesture;
 
@@ -138,6 +139,7 @@ pub struct Session {
     /// Evaluations shared until something they read changes (feature 024).
     pub(crate) eval_cache: crate::eval_cache::EvalCache,
     project_name: std::cell::OnceCell<String>,
+    events: Option<EventSink>,
     pub(crate) next_server_request: u32,
     /// The window's tool session of the latest press (research R-02).
     pub(crate) tool_session: u32,
@@ -319,6 +321,7 @@ impl Session {
             dry: Default::default(),
             eval_cache: Default::default(),
             project_name: Default::default(),
+            events: None,
             next_server_request: 0,
             tool_session: 0,
             background: Vec::new(),
@@ -721,11 +724,32 @@ impl Session {
     }
 
     pub(crate) fn notice(&mut self, level: NoticeLevel, text: &str, action: Option<NoticeAction>) {
+        if level == NoticeLevel::Warning {
+            self.problem(text);
+        }
         self.send(ServerMessage::Notice {
             level,
             text: text.to_string(),
             action,
             location: crate::code_reload::location_in(text),
+        });
+    }
+
+    /// Where events go from now on.
+    pub fn set_events(&mut self, sink: EventSink) {
+        self.events = Some(sink);
+    }
+
+    pub(crate) fn raise(&self, event: EditorEvent) {
+        if let Some(sink) = &self.events {
+            sink(event);
+        }
+    }
+
+    pub(crate) fn problem(&self, text: &str) {
+        self.raise(EditorEvent::Problem {
+            at: SystemTime::now(),
+            text: text.to_string(),
         });
     }
 
@@ -855,12 +879,21 @@ impl Session {
 
     /// Writes pending edits. A failure is reported and retried later.
     pub fn flush(&mut self) -> io::Result<()> {
-        let result = self.autosave.flush(&mut self.files, &self.document);
-        if let Err(error) = &result {
-            let text = format!("Could not save: {error}");
-            self.notice(NoticeLevel::Warning, &text, None);
+        match self.autosave.flush(&mut self.files, &self.document) {
+            Ok(0) => Ok(()),
+            Ok(files) => {
+                self.raise(EditorEvent::Saved {
+                    at: SystemTime::now(),
+                    files,
+                });
+                Ok(())
+            }
+            Err(error) => {
+                let text = format!("Could not save: {error}");
+                self.notice(NoticeLevel::Warning, &text, None);
+                Err(error)
+            }
         }
-        result
     }
 
     pub fn files(&self) -> &ProjectFiles {

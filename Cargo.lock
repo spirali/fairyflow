@@ -885,6 +885,7 @@ dependencies = [
  "fairyflow-raster",
  "fairyflow-server",
  "kurbo",
+ "libc",
  "pyo3",
  "serde_json",
 ]

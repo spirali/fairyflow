@@ -4,28 +4,48 @@
 mod backend;
 mod cache;
 mod calls;
+mod events;
 mod generators;
 mod render;
+mod terminal;
 mod view;
 mod working;
 
 use backend::PythonBackend;
-use fairyflow_server::{RunOptions, logging, run};
+use events::EventFeed;
+use fairyflow_server::{ForcedExit, RunOptions, logging, run};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use std::path::PathBuf;
 
-/// Serves `project` until interrupted. Calls `on_ready(url, already_running)`
-/// once the editor can be opened.
+/// Serves `project` until interrupted. Calls `on_ready(url, already_running, pid)` once the
+/// editor can be opened. The editor's events go into `events`.
 #[pyfunction]
-fn serve(py: Python<'_>, project: PathBuf, web_dist: PathBuf, on_ready: Py<PyAny>) -> PyResult<()> {
+#[pyo3(signature = (project, web_dist, on_ready, events = None))]
+fn serve(
+    py: Python<'_>,
+    project: PathBuf,
+    web_dist: PathBuf,
+    on_ready: Py<PyAny>,
+    events: Option<PyRef<'_, EventFeed>>,
+) -> PyResult<()> {
     logging::init();
     let backend = PythonBackend::new(project.clone());
-    let options = RunOptions { project, web_dist };
+    // Taken before `on_ready`, which is where Python starts to change them.
+    let terminal = terminal::Settings::current();
+    let before_forced_exit = events
+        .as_ref()
+        .map(|_| -> ForcedExit { Box::new(move |saved| terminal.restore_and_say_stopped(saved)) });
+    let options = RunOptions {
+        project,
+        web_dist,
+        events: events.map(|feed| feed.sink()),
+        before_forced_exit,
+    };
     py.detach(|| {
-        run(options, backend, |url, already_running| {
+        run(options, backend, |url, already_running, pid| {
             Python::attach(|py| {
-                if let Err(error) = on_ready.call1(py, (url, already_running)) {
+                if let Err(error) = on_ready.call1(py, (url, already_running, pid)) {
                     error.print(py);
                 }
             });
@@ -254,6 +274,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         fairyflow_core::path_end::DEFAULT_HEAD_SIZE.to_f64(),
     )?;
     module.add_class::<working::ConsoleDocument>()?;
+    module.add_class::<EventFeed>()?;
     module.add(
         "ExportError",
         module.py().get_type::<working::ExportError>(),

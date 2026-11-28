@@ -14,6 +14,7 @@ pub mod drawing;
 mod echo;
 mod editor;
 mod eval_cache;
+pub mod events;
 pub mod external_editor;
 pub mod files;
 mod function_gate;
@@ -51,14 +52,16 @@ pub mod ws;
 use axum::Router;
 use axum::routing::get;
 use console::{ConsoleBackend, ConsoleJob};
+use events::{EditorEvent, EventSink};
 use fairyflow_project::{ProjectError, open_or_create};
 use instance::Instance;
 use protocol::ServerMessage;
 use session::Session;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 use thiserror::Error;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::{mpsc, oneshot};
@@ -76,19 +79,26 @@ pub enum RunError {
 pub struct RunOptions {
     pub project: PathBuf,
     pub web_dist: PathBuf,
+    /// Hears what the editor does, once it runs.
+    pub events: Option<EventSink>,
+    /// Called when a console command is still running at the stop, so the process exits
+    /// without `run` returning. Says whether the last save succeeded.
+    pub before_forced_exit: Option<ForcedExit>,
 }
+
+pub type ForcedExit = Box<dyn FnOnce(bool) + Send>;
 
 fn editor_url(port: u16, secret: &str) -> String {
     format!("http://127.0.0.1:{port}/#secret={secret}")
 }
 
-/// Runs the editor until interrupted. Calls `on_ready` with the window's URL
-/// and whether another process was already serving this project; in that case
-/// it returns immediately afterwards.
+/// Runs the editor until interrupted. Calls `on_ready` with the window's URL,
+/// whether another process was already serving this project, and the serving
+/// process's ID where known. In that case it returns immediately afterwards.
 pub fn run<B: ConsoleBackend>(
     options: RunOptions,
     backend: B,
-    on_ready: impl FnOnce(String, bool),
+    on_ready: impl FnOnce(String, bool, Option<u32>),
 ) -> Result<(), RunError> {
     let root = options.project.as_path();
     if root.exists() && !root.is_dir() {
@@ -96,8 +106,8 @@ pub fn run<B: ConsoleBackend>(
     }
     std::fs::create_dir_all(root)?;
     let mut lock = match instance::acquire(root)? {
-        Instance::Running { port, secret } => {
-            on_ready(editor_url(port, &secret), true);
+        Instance::Running { port, secret, pid } => {
+            on_ready(editor_url(port, &secret), true, pid);
             return Ok(());
         }
         Instance::Acquired(lock) => lock,
@@ -115,6 +125,9 @@ pub fn run<B: ConsoleBackend>(
         let mut session = Session::new(project);
         session.set_calls(backend.calls());
         session.set_generators(backend.generators());
+        if let Some(sink) = options.events {
+            session.set_events(sink);
+        }
         let (events, received) = mpsc::unbounded_channel();
         let gate = Arc::new(ConnectionGate {
             secret: secret.clone(),
@@ -146,8 +159,17 @@ pub fn run<B: ConsoleBackend>(
             signal(SignalKind::interrupt())?,
             signal(SignalKind::terminate())?,
         );
-        on_ready(editor_url(port, &secret), false);
-        run_session(session, backend, events, received, signals).await;
+        on_ready(editor_url(port, &secret), false, Some(std::process::id()));
+        let before_forced_exit = options.before_forced_exit;
+        run_session(
+            session,
+            backend,
+            events,
+            received,
+            signals,
+            before_forced_exit,
+        )
+        .await;
         let _ = stop_server.send(());
         server.abort();
         drop(lock);
@@ -169,6 +191,7 @@ async fn run_session<B: ConsoleBackend>(
     events: mpsc::UnboundedSender<Event>,
     mut received: mpsc::UnboundedReceiver<Event>,
     (mut interrupt, mut terminate): (Signal, Signal),
+    mut before_forced_exit: Option<ForcedExit>,
 ) {
     let render_events = events.clone();
     let renderer = render_worker::spawn(move |frame| {
@@ -242,6 +265,8 @@ async fn run_session<B: ConsoleBackend>(
     // An event taken from the queue while collapsing pointer moves, handled next (FR-007).
     let mut pending: Option<Event> = None;
     let mut present: Option<(u64, mpsc::UnboundedSender<Outgoing>)> = None;
+    // The kind of window behind every open connection, including ones another has replaced.
+    let mut windows: HashMap<u64, events::Window> = HashMap::new();
 
     loop {
         tokio::select! {
@@ -265,6 +290,7 @@ async fn run_session<B: ConsoleBackend>(
                 let Some(event) = event else { break };
                 match event {
                     Event::Connected { connection, role: ws::Role::Editor, sender } => {
+                        connected(&session, &mut windows, connection, events::Window::Editor);
                         if let Some((_, previous)) = client.take() {
                             let _ = previous.send(encode(&ServerMessage::SessionReplaced));
                         }
@@ -272,6 +298,7 @@ async fn run_session<B: ConsoleBackend>(
                         session.client_connected();
                     }
                     Event::Connected { connection, role: ws::Role::Present, sender } => {
+                        connected(&session, &mut windows, connection, events::Window::Present);
                         if let Some((_, previous)) = present.take() {
                             let _ = previous.send(ws::encode_present(
                                 &present_protocol::PresentServerMessage::SessionReplaced,
@@ -281,6 +308,10 @@ async fn run_session<B: ConsoleBackend>(
                         session.present_connected();
                     }
                     Event::Disconnected { connection } => {
+                        if let Some(window) = windows.remove(&connection) {
+                            let at = SystemTime::now();
+                            session.raise(EditorEvent::Disconnected { at, window });
+                        }
                         if client.as_ref().is_some_and(|(id, _)| *id == connection) {
                             client = None;
                         }
@@ -434,12 +465,22 @@ async fn run_session<B: ConsoleBackend>(
             }
         }
     }
-    if let Err(error) = session.flush() {
-        eprintln!("could not save: {error}");
-    }
+    let saved = match session.flush() {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!("could not save: {error}");
+            false
+        }
+    };
+    let mut force_exit = move || -> ! {
+        if let Some(hook) = before_forced_exit.take() {
+            hook(saved);
+        }
+        std::process::exit(0)
+    };
     if session.console_stuck() {
         // Returning to Python would wait for the command that is still running.
-        std::process::exit(0);
+        force_exit();
     }
     // The generator worker runs Python too: it finishes its generation before Python goes.
     drop(generator_worker);
@@ -451,8 +492,20 @@ async fn run_session<B: ConsoleBackend>(
         .recv_timeout(std::time::Duration::from_secs(5))
         .is_err()
     {
-        std::process::exit(0);
+        force_exit();
     }
+}
+
+/// Records a new connection and reports it.
+fn connected(
+    session: &Session,
+    windows: &mut HashMap<u64, events::Window>,
+    connection: u64,
+    window: events::Window,
+) {
+    windows.insert(connection, window);
+    let at = SystemTime::now();
+    session.raise(EditorEvent::Connected { at, window });
 }
 
 /// Starts the console thread. The receiver hears when the thread has finished, after the

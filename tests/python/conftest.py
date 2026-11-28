@@ -20,6 +20,7 @@ class Editor:
     process: subprocess.Popen
     project: Path
     url: str
+    stderr_path: Path
 
     @property
     def port(self) -> int:
@@ -47,19 +48,25 @@ def start_editor(
     # Never the user's own data folder (trusted projects are recorded there).
     environment["XDG_DATA_HOME"] = str(data_home or project.parent / "data")
     environment.update(extra_environment or {})
-    process = subprocess.Popen(
-        [sys.executable, "-m", "fairyflow", "open", str(project), "--no-browser", "--yes"],
-        stdout=subprocess.PIPE,
-        text=True,
-        env=environment,
-    )
+    # A file, not a pipe: nothing reads while the editor runs, and a full pipe would stop it.
+    stderr_path = project.parent / f"{project.name}-stderr.txt"
+    stderr_path.parent.mkdir(parents=True, exist_ok=True)
+    with stderr_path.open("w") as stderr:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "fairyflow", "open", str(project), "--no-browser", "--yes"],
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            text=True,
+            env=environment,
+        )
     line = process.stdout.readline()
     _running.append(process)
     match = re.search(r"http://\S+", line)
     if not match:
         process.kill()
-        raise RuntimeError(f"editor printed no URL: {line!r}")
-    return Editor(process, project, match.group(0))
+        process.wait()
+        raise RuntimeError(f"editor printed no URL: {line!r}\n{stderr_path.read_text()}")
+    return Editor(process, project, match.group(0), stderr_path)
 
 
 def stop_editor(editor: Editor) -> None:

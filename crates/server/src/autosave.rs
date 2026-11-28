@@ -36,16 +36,17 @@ impl Autosave {
             .then(|| self.last_change.expect("set when pending") + FLUSH_DELAY)
     }
 
-    /// Writes pending changes. On failure they stay pending and are retried.
-    pub fn flush(&mut self, files: &mut ProjectFiles, document: &Document) -> io::Result<()> {
+    /// Writes pending changes, and returns how many files it wrote. On failure they stay pending
+    /// and are retried.
+    pub fn flush(&mut self, files: &mut ProjectFiles, document: &Document) -> io::Result<usize> {
         if !self.pending {
-            return Ok(());
+            return Ok(0);
         }
         match files.sync(document, &self.dirty) {
-            Ok(()) => {
+            Ok(written) => {
                 self.dirty.clear();
                 self.pending = false;
-                Ok(())
+                Ok(written)
             }
             Err(error) => {
                 self.last_change = Some(Instant::now());

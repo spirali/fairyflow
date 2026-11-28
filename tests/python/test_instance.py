@@ -4,8 +4,9 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
-from conftest import start_editor, stop_editor
+from conftest import ConsoleClient, start_editor, stop_editor
 
 
 def run_cli(*arguments):
@@ -31,8 +32,36 @@ def test_version_flag():
 def test_second_launch_reuses_the_running_editor(editor):
     second = run_cli(editor.project)
     assert second.returncode == 0
-    assert second.stdout.strip() == editor.url
+    assert second.stdout == f"{editor.url}\n"
+    reuse = f"reusing the process already running for this project (pid {editor.process.pid})"
+    assert reuse in second.stderr
+    assert "This terminal is done" in second.stderr
     assert editor.process.poll() is None
+
+
+def test_a_started_editor_says_so_and_reports_its_events(editor):
+    from fairyflow import _native
+
+    def wait_for_line(words):
+        deadline = time.monotonic() + 5
+        while words not in (text := editor.stderr_path.read_text()):
+            assert time.monotonic() < deadline, f"no {words!r} in {text!r}"
+            time.sleep(0.05)
+
+    # The header is written before the address that `start_editor` waits for.
+    header = editor.stderr_path.read_text()
+    assert f"started a new process (pid {editor.process.pid})" in header
+    assert f"Flow  {_native.VERSION}" in header
+    client = ConsoleClient(editor)
+    wait_for_line("browser connected (editor)")
+    client.ok("Rect()")
+    wait_for_line("saved 1 file")
+    client.close()
+    wait_for_line("browser disconnected (editor)")
+    stop_editor(editor)
+    text = editor.stderr_path.read_text()
+    assert "Stopped. All changes are saved." in text
+    assert "\x1b" not in text
 
 
 def test_killed_editor_does_not_block_a_new_launch(tmp_path):

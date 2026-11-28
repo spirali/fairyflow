@@ -247,10 +247,10 @@ test("Ctrl+wheel zooms so close keys can be dragged apart, and Fit shows the who
   await expect(ruler).toContainText("20s");
 });
 
-test("an empty segment shows 2 s, and the selected element's track takes a key there", async ({ page }) => {
+test("an empty segment spans 2 s, and the selected element's track takes a key there", async ({ page }) => {
   await animated(page);
   await run(page, "playhead.time = 1\ncue()\nr.select()");
-  await expect(page.getByTestId("timeline-ruler")).toContainText("2s");
+  await expect(page.getByTestId("single-frame")).toBeVisible();
   const area = page.locator('[data-track-area="rect1:x"]');
   const box = (await area.boundingBox())!;
   await page.mouse.dblclick(box.x + box.width * 0.25, box.y + box.height / 2);
@@ -305,7 +305,7 @@ test("Wait at the end makes the segment longer, and Remove time takes it back", 
   await page.getByLabel("Segment end").click();
   await page.getByLabel("Wait").click();
   await expectEcho(page, "scene.insert_time(0.5, at=1)");
-  await expect(page.getByTestId("timeline-readout")).toContainText("/ 045");
+  await expect(page.getByTestId("timeline-readout")).toContainText("f 045 / 045");
   await page.getByLabel("Segment start").click();
   await run(page, "playhead.time = 1");
   await page.getByLabel("Remove time").click();
@@ -319,17 +319,34 @@ test("Wait in the middle pauses the motion and moves later keys", async ({ page 
   await page.getByTestId("time-amount").fill("1");
   await page.getByLabel("Wait").click();
   await expectEcho(page, "scene.insert_time(1, at=0.3)");
+  // The playhead moves to where the inserted time ends: 1.3 s.
+  await expect(page.getByTestId("timeline-readout")).toContainText("f 039 / 060");
   await expect(await value(page, "[k[1] for k in r.keys('x')]")).toHaveText("[0.0, 0.3, 1.5, 2.0]");
 });
 
-test("the timeline marks where a short segment ends", async ({ page }) => {
+test("the timeline marks a single frame, and where a short segment ends", async ({ page }) => {
   await start(page);
+  // No time yet: the end is at frame 0, and a note replaces the time labels.
+  await expect(page.getByTestId("single-frame")).toBeVisible();
+  await expect(page.getByTestId("segment-end")).toHaveAttribute("data-ms", "0");
+  await expect(page.getByTestId("after-end")).toBeVisible();
+  await expect(page.getByTestId("time-range")).toHaveCount(0);
+  await expect(page.getByTestId("timeline-ruler")).toHaveText("Single frame · Wait adds time");
   await page.getByLabel("Wait").click();
   await expectEcho(page, "scene.insert_time(0.5, at=0)");
   const end = page.getByTestId("segment-end");
   await expect(end).toHaveAttribute("data-ms", "500");
+  await expect(page.getByTestId("single-frame")).toHaveCount(0);
+  await expect(page.getByTestId("timeline-ruler")).toContainText("f15");
   const ruler = (await page.getByTestId("timeline-ruler").boundingBox())!;
   const line = (await end.boundingBox())!;
   // Half of the 1 s ruler.
   expect(Math.abs(line.x - (ruler.x + ruler.width / 2))).toBeLessThan(3);
+  const after = (await page.getByTestId("after-end").boundingBox())!;
+  expect(Math.abs(after.x - line.x)).toBeLessThan(1);
+  expect(after.x + after.width).toBeGreaterThan(ruler.x + ruler.width);
+  // The playhead's range is tinted up to the end.
+  const range = (await page.getByTestId("time-range").boundingBox())!;
+  expect(Math.abs(range.x - ruler.x)).toBeLessThan(1);
+  expect(Math.abs(range.x + range.width - line.x)).toBeLessThan(1);
 });

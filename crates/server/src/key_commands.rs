@@ -210,7 +210,13 @@ impl Session {
         }
         let at = ff2_core::timeline::round_to_frame(at);
         match self.commit(ops) {
-            Ok(()) => self.echo(echo::change_time(insert, ms, at)),
+            Ok(()) => {
+                // Wait leaves the playhead where the inserted time ends.
+                if insert {
+                    self.move_playhead_within_segment(at + ff2_core::timeline::round_to_frame(ms));
+                }
+                self.echo(echo::change_time(insert, ms, at));
+            }
             Err(error) => self.refuse(request, error),
         }
     }

@@ -16,6 +16,16 @@ import { type TimelineView, fit, follow, pan, rulerStep, zoom } from "./timeline
 
 const RECORDING = "oklch(0.72 0.14 25)";
 const HINT = "oklch(0.82 0.11 80)";
+/** The time the playhead can move in: slightly lighter than the labels' column. */
+const TIME_RANGE = "color-mix(in srgb, var(--color-neutral-100) 5%, transparent)";
+/** The playhead's line starts at its moment, so the tint reaches this far past the last one. */
+const PLAYHEAD_WIDTH = 1.5;
+/** The time after the segment's end: darkened and hatched. */
+const AFTER_END = {
+  backgroundColor: "rgb(0 0 0 / 0.55)",
+  backgroundImage:
+    "repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--color-neutral-500) 22%, transparent) 5px 7px)",
+};
 
 function TransportButton({
   label,
@@ -166,6 +176,10 @@ export function TimelinePanel() {
 
   const length = view.toMs - view.fromMs;
   const playheadColor = record ? RECORDING : "var(--color-neutral-400)";
+  const percent = (t: number) => ((t - view.fromMs) / length) * 100;
+  const endsBeforeRight = segment !== undefined && duration < view.toMs;
+  // No time at all: the end is at frame 0, and a note stands in for the time labels.
+  const singleFrame = segment !== undefined && duration === 0;
 
   const seekTo = (event: PointerEvent<HTMLDivElement>) => {
     if (!segment || !ruler.current) return;
@@ -268,73 +282,116 @@ export function TimelinePanel() {
           </span>
         </div>
       </header>
-      <div ref={scroller} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-        <div
-          className="grid h-[18px]"
-          style={{
-            gridTemplateColumns: `${LABEL_WIDTH}px minmax(0,1fr)`,
-            paddingRight: TRACK_END_MARGIN,
-          }}
-        >
-          <span />
-          <div
-            ref={ruler}
-            data-testid="timeline-ruler"
-            className="relative cursor-ew-resize font-mono text-[9.5px] text-neutral-500 select-none"
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture(event.pointerId);
-              scrubbing.current = true;
-              seekTo(event);
-            }}
-            onPointerMove={(event) => {
-              if (scrubbing.current) seekTo(event);
-            }}
-            onPointerUp={() => {
-              scrubbing.current = false;
-            }}
-          >
-            {ticks.map((t) => (
-              <span key={t} className="absolute top-0" style={{ left: `${((t - view.fromMs) / length) * 100}%` }}>
-                {tickLabel(t)}
-              </span>
-            ))}
-          </div>
-        </div>
-        <Tracks fromMs={view.fromMs} toMs={view.toMs} />
-        <div
-          className="pointer-events-none absolute top-0 bottom-0"
-          style={{ left: LABEL_WIDTH, right: TRACK_END_MARGIN }}
-        >
-          {/* The segment's end: a line, the time after it shaded, and an "end" tag (design addendum). */}
-          {duration > view.fromMs && duration < view.toMs && (
-            <>
+      <div ref={scroller} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        {/* As tall as the rows, so the end shade and the playhead reach the scrolled ones too. */}
+        <div className="relative min-h-full">
+          {/* Where the playhead can move: from the view's start to the segment's end. */}
+          {duration > view.fromMs && (
+            <div
+              data-testid="time-range"
+              className="pointer-events-none absolute top-0 bottom-0"
+              style={{
+                background: TIME_RANGE,
+                left: LABEL_WIDTH,
+                ...(endsBeforeRight
+                  ? { width: `calc((100% - ${LABEL_WIDTH + TRACK_END_MARGIN}px) * ${percent(duration) / 100})` }
+                  : { right: TRACK_END_MARGIN - PLAYHEAD_WIDTH }),
+              }}
+            />
+          )}
+          {/* The segment's end: the time after it shaded, a thick line and a filled "end" tag (design
+              addendum). Drawn before the ruler and the rows, so their labels and keys stay on top. The
+              tag is left of the line, clear of the playhead's head and of the tick label at the end. */}
+          {endsBeforeRight && (
+            <div
+              data-testid="after-end"
+              className="pointer-events-none absolute top-0 right-0 bottom-0"
+              style={{
+                ...AFTER_END,
+                left: `calc(${LABEL_WIDTH}px + (100% - ${LABEL_WIDTH + TRACK_END_MARGIN}px) * ${Math.max(0, percent(duration) / 100)})`,
+              }}
+            />
+          )}
+          {endsBeforeRight && duration >= view.fromMs && (
+            <div
+              className="pointer-events-none absolute top-0 bottom-0"
+              style={{ left: LABEL_WIDTH, right: TRACK_END_MARGIN }}
+            >
               <div
                 data-testid="segment-end"
                 data-ms={duration}
-                className="absolute top-0 bottom-0 w-px bg-neutral-500"
-                style={{ left: `${((duration - view.fromMs) / length) * 100}%` }}
+                className="absolute top-0 bottom-0 w-[3px] bg-warning"
+                style={{ left: `${percent(duration)}%` }}
               >
-                <span className="absolute top-0 left-[3px] font-mono text-[9.5px] leading-[18px] text-neutral-400">
+                <span className="absolute top-[2px] right-full mr-[5px] rounded-[3px] bg-warning px-[4px] font-mono text-[10px] leading-[14px] font-medium text-bg">
                   end
                 </span>
               </div>
-              <div
-                className="absolute top-[18px] right-0 bottom-0 bg-neutral-900/50"
-                style={{ left: `${((duration - view.fromMs) / length) * 100}%` }}
-              />
-            </>
+            </div>
           )}
           <div
-            data-testid="playhead"
-            data-recording={record || undefined}
-            className="absolute top-0 bottom-0 w-[1.5px]"
+            className="grid h-[18px]"
             style={{
-              left: `${((ms - view.fromMs) / length) * 100}%`,
-              background: playheadColor,
-              display: ms < view.fromMs - 1 || ms > view.toMs + 1 ? "none" : undefined,
+              gridTemplateColumns: `${LABEL_WIDTH}px minmax(0,1fr)`,
+              paddingRight: TRACK_END_MARGIN,
             }}
           >
-            <div className="absolute top-0 left-[-4px] h-[9px] w-[9px]" style={{ background: playheadColor }} />
+            <span />
+            <div
+              ref={ruler}
+              data-testid="timeline-ruler"
+              className="relative cursor-ew-resize font-mono text-[9.5px] text-neutral-500 select-none"
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+                scrubbing.current = true;
+                seekTo(event);
+              }}
+              onPointerMove={(event) => {
+                if (scrubbing.current) seekTo(event);
+              }}
+              onPointerUp={() => {
+                scrubbing.current = false;
+              }}
+            >
+              {singleFrame ? (
+                <span
+                  data-testid="single-frame"
+                  className="absolute top-0 left-[10px] text-[10.5px] whitespace-nowrap text-neutral-300"
+                >
+                  Single frame · Wait adds time
+                </span>
+              ) : (
+                ticks.map((t) => (
+                  <span
+                    key={t}
+                    data-after-end={(endsBeforeRight && t > duration) || undefined}
+                    className="absolute top-0 data-after-end:text-neutral-700"
+                    style={{ left: `${percent(t)}%` }}
+                  >
+                    {tickLabel(t)}
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+          <Tracks fromMs={view.fromMs} toMs={view.toMs} />
+          <div
+            className="pointer-events-none absolute top-0 bottom-0"
+            style={{ left: LABEL_WIDTH, right: TRACK_END_MARGIN }}
+          >
+            <div
+              data-testid="playhead"
+              data-recording={record || undefined}
+              className="absolute top-0 bottom-0"
+              style={{
+                width: PLAYHEAD_WIDTH,
+                left: `${((ms - view.fromMs) / length) * 100}%`,
+                background: playheadColor,
+                display: ms < view.fromMs - 1 || ms > view.toMs + 1 ? "none" : undefined,
+              }}
+            >
+              <div className="absolute top-0 left-[-4px] h-[9px] w-[9px]" style={{ background: playheadColor }} />
+            </div>
           </div>
         </div>
       </div>

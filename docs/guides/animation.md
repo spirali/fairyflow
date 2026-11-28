@@ -157,14 +157,16 @@ them, or for every animated element when nothing is selected. Each element has a
     | ■ square | step: holds, then jumps |
 - **Add**: double-click a track to add a key holding the value the track has at that moment, so
   nothing jumps. A selected element's animated properties show even in a segment where they have no
-  keys yet, so an empty segment (shown 2 s long) can take keys this way.
+  keys yet, so an empty segment can take keys this way: its track area spans 2 s, shaded because
+  the segment is still a single frame.
 - **Hold**: right-click a track and choose **Hold previous value here** to add a key with the
   value of the last key before that time, so the property stays still until then and moves only
   after it. The ◆ menu in the Properties panel does the same at the playhead.
 - **Wait and Remove time**: in the timeline header, set an amount (0.5 s by default) and press
   **Wait** (hourglass) to insert that much time at the playhead: every key after it moves later, a
   motion passing through the playhead pauses there, and at the segment's end the segment simply gets
-  longer, so the step holds before its cue. **Remove time** (scissors) takes up to that much time out
+  longer, so the step holds before its cue. The playhead moves to the end of the inserted time.
+  **Remove time** (scissors) takes up to that much time out
   after the playhead, deleting the keys inside it. A segment can now last longer than its last key.
 - **Delete**: press Delete with keys selected, or right-click a track for **Clear track in this
   segment**.

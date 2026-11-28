@@ -66,7 +66,12 @@ function TracksView({ fromMs, toMs }: { fromMs: number; toMs: number }) {
   const drag = useKeyDrag(pxPerMs);
 
   if (rows.length === 0 || !segment) {
-    return <p className="px-[10px] py-2 text-[12px] text-neutral-500">No keyframes in this segment</p>;
+    // In the track area, clear of the segment's end line.
+    return (
+      <p className="relative py-2 text-[12px] text-neutral-500" style={{ paddingLeft: LABEL_WIDTH + 10 }}>
+        No keyframes in this segment
+      </p>
+    );
   }
 
   const timelineRows = buildRows(rows, tree, treeCollapsed, tracksFolded);

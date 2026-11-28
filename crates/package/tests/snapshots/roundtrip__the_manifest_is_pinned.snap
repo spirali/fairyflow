@@ -20,7 +20,7 @@ expression: "text_of(&input().write(), \"package.json\")"
     }
   ],
   "format_version": 2,
-  "generator": "ff2 0.1.0",
+  "generator": "fairyflow 2.0.0",
   "generic_families": {
     "sans-serif": "Some Sans"
   },

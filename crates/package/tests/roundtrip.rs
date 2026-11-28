@@ -148,7 +148,7 @@ fn input() -> Input {
     let manifest = PackageManifest {
         format_version: fairyflow_package::FORMAT_VERSION,
         schema_version: SCHEMA_VERSION,
-        generator: "ff2 0.1.0".to_string(),
+        generator: "fairyflow 2.0.0".to_string(),
         resolution: (1920, 1080),
         settings: PackageSettings::from_settings(&settings),
         scenes: scenes

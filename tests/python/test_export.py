@@ -86,7 +86,7 @@ def element(scene: dict, name: str) -> dict:
 
 def test_the_default_target_is_in_the_export_folder(opened):
     project = opened()
-    target = project.root / "export" / "export_talk.ff2pkg"
+    target = project.root / "export" / "export_talk.ffpkg"
     lines = project.console.ok("path = export_package()")
     size = f"{target.stat().st_size / 1e6:.1f} MB"
     assert output(lines) == [f"exported 3 scenes, 9 stops to {target} ({size})"]
@@ -97,16 +97,16 @@ def test_the_default_target_is_in_the_export_folder(opened):
 def test_a_relative_path_is_in_the_project_and_gets_the_extension(opened):
     project = opened()
     project.console.ok("written = export_package('talk')")
-    assert project.console.value("written") == repr(str(project.root / "talk.ff2pkg"))
-    assert (project.root / "talk.ff2pkg").is_file()
-    project.console.ok("import pathlib; export_package(pathlib.Path('other.ff2pkg'))")
-    assert (project.root / "other.ff2pkg").is_file()
+    assert project.console.value("written") == repr(str(project.root / "talk.ffpkg"))
+    assert (project.root / "talk.ffpkg").is_file()
+    project.console.ok("import pathlib; export_package(pathlib.Path('other.ffpkg'))")
+    assert (project.root / "other.ffpkg").is_file()
 
 
 def test_a_path_of_the_wrong_type_is_refused(opened):
     project = opened()
     assert errors(project.console.run("export_package(3)")) == [
-        'TypeError: export_package: path must be a path such as "talk.ff2pkg", got 3 (int)'
+        'TypeError: export_package: path must be a path such as "talk.ffpkg", got 3 (int)'
     ]
     assert not (project.root / "export").exists()
 
@@ -133,7 +133,7 @@ def test_python_functions_are_baked_into_the_package(opened):
     report = output(lines)[0]
     assert report.startswith("exported 2 scenes, 5 stops to ")
     assert report.endswith(" function calls baked"), report
-    target = project.root / "export" / "export_extras.ff2pkg"
+    target = project.root / "export" / "export_extras.ffpkg"
     assert manifest(target)["scenes"][0]["baked"] == "baked/waves.json"
     with zipfile.ZipFile(target) as package:
         baked = json.loads(package.read("baked/waves.json"))
@@ -209,7 +209,7 @@ def test_a_command_that_edits_and_exports_exports_the_edit(opened):
     project = opened()
     before = project.console.value("scene.elements[0].x")
     project.console.ok("scene.elements[0].x = 640; export_package()")
-    target = project.root / "export" / "export_talk.ff2pkg"
+    target = project.root / "export" / "export_talk.ffpkg"
     exported = element(scene_file(target, "intro"), "title")
     assert 640 in [exported["x"], *(k["v"] for k in exported["tracks"].get("x", []))]
     project.console.ok("undo()")
@@ -317,12 +317,12 @@ def fairyflow_play(*arguments) -> subprocess.CompletedProcess:
 def test_fairyflow_play_reports_bad_arguments_and_opens_no_window(opened):
     project = opened()
     project.console.ok("export_package()")
-    package = project.root / "export" / "export_talk.ff2pkg"
+    package = project.root / "export" / "export_talk.ffpkg"
     for scene in (9, 0, -1):
         result = fairyflow_play(package, "--scene", scene)
         assert result.returncode == 2, result.stderr
         assert result.stderr.strip() == f"fairyflow: --scene must be 1 to 3, got {scene}"
-    missing = project.root / "no.ff2pkg"
+    missing = project.root / "no.ffpkg"
     result = fairyflow_play(missing)
     assert result.returncode == 2
     assert result.stderr.startswith(f"fairyflow: cannot open {missing}: ")

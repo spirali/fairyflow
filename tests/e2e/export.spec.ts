@@ -20,7 +20,7 @@ test("Export package echoes export_package() and reports what it wrote", async (
   await run(page, "Rect(x=100, y=100, w=200, h=100)");
   await runFromPalette(page, "export_package", "export_package");
   await expect(log(page)).toContainText("export_package()");
-  await expect(log(page)).toContainText(/exported 1 scene, 2 stops to .*\.ff2pkg \(\d+\.\d MB\)/);
+  await expect(log(page)).toContainText(/exported 1 scene, 2 stops to .*\.ffpkg \(\d+\.\d MB\)/);
   await expect(log(page)).not.toContainText("Traceback");
   await editor.stop();
 });

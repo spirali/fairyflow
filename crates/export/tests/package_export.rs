@@ -27,7 +27,7 @@ fn missing(error: ExportError) -> Vec<String> {
 fn the_package_holds_every_scene_with_its_stops() {
     let project = Project::talk();
     let report = project.export().unwrap();
-    assert_eq!(report.path, project.root.join("export/export_talk.ff2pkg"));
+    assert_eq!(report.path, project.root.join("export/export_talk.ffpkg"));
     assert_eq!((report.scenes, report.stops, report.calls), (3, 9, 0));
     assert_eq!(report.warnings, []);
     assert_eq!(report.bytes, std::fs::metadata(&report.path).unwrap().len());

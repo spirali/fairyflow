@@ -13,19 +13,19 @@ Exporting changes nothing in the project and is not an undo step.
 In the console, or from the commands (Ctrl+K, **Export package**):
 
 ```python
-export_package()                          # export/<project-folder>.ff2pkg
-export_package("handout/talk.ff2pkg")     # a path relative to the project folder
+export_package()                          # export/<project-folder>.ffpkg
+export_package("handout/talk.ffpkg")      # a path relative to the project folder
 ```
 
 The console reports what it wrote:
 
 ```text
-exported 12 scenes, 41 stops to /home/you/talks/my_talk/export/my_talk.ff2pkg (8.3 MB)
+exported 12 scenes, 41 stops to /home/you/talks/my_talk/export/my_talk.ffpkg (8.3 MB)
 ```
 
 Without a path the package goes to the project's `export/` folder, which is created when missing.
 If your project is under version control, add `export/` to its `.gitignore`. The function returns
-the path it wrote, and adds `.ff2pkg` to a path without it.
+the path it wrote, and adds `.ffpkg` to a path without it.
 
 ### What a package holds
 
@@ -89,9 +89,9 @@ date is exported as stored, with a warning.
 ## Play a package
 
 ```bash
-fairyflow play export/my_talk.ff2pkg              # one window
-fairyflow play export/my_talk.ff2pkg --twin       # a projector window and a presenter window
-fairyflow play export/my_talk.ff2pkg --scene 3    # start at the third scene
+fairyflow play export/my_talk.ffpkg               # one window
+fairyflow play export/my_talk.ffpkg --twin        # a projector window and a presenter window
+fairyflow play export/my_talk.ffpkg --scene 3     # start at the third scene
 ```
 
 `fairyflow play` comes with the editor. For a computer without Python, build the player on its own with

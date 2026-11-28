@@ -21,7 +21,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// The extension of a package.
-pub const PACKAGE_EXTENSION: &str = "ff2pkg";
+pub const PACKAGE_EXTENSION: &str = "ffpkg";
 /// The extension of a PDF.
 pub const PDF_EXTENSION: &str = "pdf";
 
@@ -412,7 +412,7 @@ fn package_bytes(document: &Document, prepared: &Prepared) -> Vec<u8> {
     let manifest = PackageManifest {
         format_version: FORMAT_VERSION,
         schema_version: SCHEMA_VERSION,
-        generator: format!("ff2 {}", env!("CARGO_PKG_VERSION")),
+        generator: format!("fairyflow {}", env!("CARGO_PKG_VERSION")),
         resolution: document.settings().resolution,
         settings: PackageSettings::from_settings(document.settings()),
         scenes: scene_entries,
@@ -534,17 +534,17 @@ mod tests {
     fn the_target_is_in_the_export_folder_unless_a_path_is_given() {
         let root = Path::new("/talks/my_talk");
         assert_eq!(
-            target_of(root, None, "ff2pkg"),
-            (PathBuf::from("/talks/my_talk/export/my_talk.ff2pkg"), true)
+            target_of(root, None, "ffpkg"),
+            (PathBuf::from("/talks/my_talk/export/my_talk.ffpkg"), true)
         );
         for (given, wanted) in [
-            ("talk.ff2pkg", "/talks/my_talk/talk.ff2pkg"),
-            ("out/talk", "/talks/my_talk/out/talk.ff2pkg"),
-            ("talk.v2", "/talks/my_talk/talk.v2.ff2pkg"),
-            ("/tmp/elsewhere.ff2pkg", "/tmp/elsewhere.ff2pkg"),
+            ("talk.ffpkg", "/talks/my_talk/talk.ffpkg"),
+            ("out/talk", "/talks/my_talk/out/talk.ffpkg"),
+            ("talk.v2", "/talks/my_talk/talk.v2.ffpkg"),
+            ("/tmp/elsewhere.ffpkg", "/tmp/elsewhere.ffpkg"),
         ] {
             assert_eq!(
-                target_of(root, Some(Path::new(given)), "ff2pkg"),
+                target_of(root, Some(Path::new(given)), "ffpkg"),
                 (PathBuf::from(wanted), false),
                 "{given}"
             );

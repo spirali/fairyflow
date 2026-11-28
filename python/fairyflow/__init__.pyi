@@ -1667,8 +1667,8 @@ def export_package(path=None) -> builtins.str:
     """Writes the whole project to a single package that the player plays on any computer,
     and returns the path written.
 
-    Without a `path` it writes `export/<project-folder>.ff2pkg` in the project folder; a
-    relative path is relative to the project folder, and `.ff2pkg` is added when missing.
+    Without a `path` it writes `export/<project-folder>.ffpkg` in the project folder; a
+    relative path is relative to the project folder, and `.ffpkg` is added when missing.
     The package holds every scene, image and font the talk uses, and the results of the
     Python functions its expressions call, so it plays without Python. If an image or font
     is missing, or a function fails, nothing is written and `ExportError` lists every
@@ -1676,7 +1676,7 @@ def export_package(path=None) -> builtins.str:
 
     ```python
     export_package()
-    export_package("handout/talk.ff2pkg")
+    export_package("handout/talk.ffpkg")
     ```"""
 
 def export_pdf(path=None) -> builtins.str:

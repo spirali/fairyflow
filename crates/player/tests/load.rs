@@ -169,7 +169,7 @@ fn the_start_is_checked_before_any_window_opens() {
             format!("--scene must be 1 to 3, got {scene}")
         );
     }
-    let nowhere = project.root.join("no.ff2pkg");
+    let nowhere = project.root.join("no.ffpkg");
     let error = fairyflow_player::load(&nowhere, None)
         .err()
         .unwrap()

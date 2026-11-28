@@ -35,7 +35,7 @@ def parser() -> argparse.ArgumentParser:
             "to the next stop, Left and Page Up go back, F5 is full screen, and Q twice quits."
         ),
     )
-    play_command.add_argument("package", type=Path, help="the .ff2pkg file")
+    play_command.add_argument("package", type=Path, help="the .ffpkg file")
     play_command.add_argument(
         "--twin",
         action="store_true",

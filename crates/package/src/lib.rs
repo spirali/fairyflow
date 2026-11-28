@@ -1,4 +1,4 @@
-//! The package format (`.ff2pkg`, format 2): a deterministic zip holding a talk's scenes, the
+//! The package format (`.ffpkg`, format 2): a deterministic zip holding a talk's scenes, the
 //! settings evaluation reads, baked function results, images and fonts
 //! (specs/014-export-player/contracts/package-format.md).
 //!

@@ -200,3 +200,18 @@ def test_bind_to_keeps_the_place_and_follows_the_edge(console):
     assert console.value("label.y") == "350"
     console.ok("label.x = slide.ref.right + (label.x - slide.right)")
     assert console.value("label.definition('x')") == 'Expr("slide.right - 1820")'
+
+
+# ---- known bugs: this test fails until the bug is fixed ----------------------------
+
+
+def test_one_line_of_code_can_be_pointed_at(console):
+    setup(console)
+    console.ok('code = Code("a = 1\\nb = 2", "python", x=100, y=500, name="code")')
+    console.ok("marker = Rect(x=0, y=0, w=6, h=6, name='marker')")
+    console.ok("marker.pos = code.ref.line(2).right_center + (4, 0)")
+    line_right = float(console.value("code.lines(2, 2).right"))
+    assert float(console.value("marker.pos.x")) == line_right + 4
+    console.ok("code.x = 400")
+    assert float(console.value("marker.pos.x")) == line_right + 304
+

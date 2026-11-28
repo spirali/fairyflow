@@ -696,7 +696,7 @@ impl Session {
                             _ => None,
                         })
                     {
-                        self.select(&[id.to_string()]);
+                        self.select(&[id]);
                     }
                     self.send(ServerMessage::PropertyApplied { request });
                     if after.notice_output && !output.trim().is_empty() {
@@ -837,8 +837,13 @@ impl Session {
         {
             self.clipboard = Some(clip);
         }
+        // The console names elements as Python strings.
         if let Some(ids) = &result.selection {
-            self.select(ids);
+            let ids: Vec<ElementId> = ids
+                .iter()
+                .filter_map(|text| ElementId::parse(text).ok())
+                .collect();
+            self.select(&ids);
         }
         if let Some(summary) = result.summary {
             self.console_line(ConsoleLineKind::Result, format!("✓ {summary}"));

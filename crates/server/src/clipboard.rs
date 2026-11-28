@@ -165,12 +165,12 @@ impl Session {
     }
 
     /// A drop in the element tree.
-    pub(crate) fn move_elements(&mut self, ids: Vec<String>, parent: Option<String>, index: usize) {
-        let ids: Vec<ElementId> = ids
-            .iter()
-            .filter_map(|t| ElementId::parse(t).ok())
-            .collect();
-        let parent = parent.and_then(|t| ElementId::parse(&t).ok());
+    pub(crate) fn move_elements(
+        &mut self,
+        ids: Vec<ElementId>,
+        parent: Option<ElementId>,
+        index: usize,
+    ) {
         let commands = match drop_commands(self.current(), &ids, parent.as_ref(), index) {
             Ok(commands) => commands,
             Err(reason) => return self.refuse("move_elements", reason),
@@ -178,8 +178,7 @@ impl Session {
         if commands.is_empty() {
             return;
         }
-        let moved: Vec<String> = ids.iter().map(ToString::to_string).collect();
-        self.select(&moved);
+        self.select(&ids);
         let request = self.server_request();
         self.run_gui_command(
             commands.join("\n"),

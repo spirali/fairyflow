@@ -24,7 +24,7 @@ export function usePointerGestures() {
 
   const onPointerDown = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
-    // While a relation popover picks, a click picks the reference. With the console prompt
+    // While a field picks an element, a click picks it. With the console prompt
     // focused, Ctrl+click inserts the element's name; a plain click selects as usual and takes
     // focus out of the prompt (feature 018).
     if (useEditor.getState().pick) {

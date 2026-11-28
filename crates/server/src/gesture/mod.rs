@@ -597,8 +597,8 @@ fn move_echo(items: &[MoveItem], start: (f64, f64), end: (f64, f64)) -> String {
 }
 
 impl Session {
-    /// The console command that attaches `side` of the arrow `id` to the element under `point`,
-    /// if there is one that is not the arrow, one of its ancestors or a group.
+    /// The console command that attaches `side` of the open path `id` to the element under
+    /// `point`, if there is one that is not the path, one of its ancestors or a group.
     fn attach_command(&self, id: &ElementId, side: ArrowSide, point: (f64, f64)) -> Option<String> {
         let scene = self.document.scene(&self.current_scene)?;
         let resolved = self.resolved_document();
@@ -639,9 +639,14 @@ impl Session {
             .and_then(|e| e.text().split_once(".edge_toward("))
             .map(|(whom, _)| format!("{whom}.center"))
             .unwrap_or_else(|| format!("{mine}.{other}"));
-        Some(format!(
-            "{handle}.{this} = expr(\"{them}.edge_toward({toward}, 8)\")"
-        ))
+        let attach = format!("{handle}.{this} = expr(\"{them}.edge_toward({toward}, 8)\")");
+        // A free path has no end to bind, and moves as one piece, so neither end can aim at the
+        // other: its end is fixed where it is first.
+        Some(if path.is_pinned() {
+            attach
+        } else {
+            format!("{handle}.end = {handle}.end\n{attach}")
+        })
     }
 }
 

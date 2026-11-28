@@ -6,6 +6,7 @@ mod support;
 use fairyflow_server::protocol::{ClientMessage, PanelView, ServerMessage};
 use fairyflow_server::session::Session;
 use std::fs;
+use support::eid;
 use support::*;
 
 const RECT: &str =
@@ -33,9 +34,7 @@ fn project() -> (tempfile::TempDir, Session) {
 fn view_of(session: &mut Session, id: &str) -> PanelView {
     session.handle(ClientMessage::Select { ids: Vec::new() });
     session.take_outbound();
-    session.handle(ClientMessage::Select {
-        ids: vec![id.to_string()],
-    });
+    session.handle(ClientMessage::Select { ids: vec![eid(id)] });
     session
         .take_outbound()
         .into_iter()
@@ -121,7 +120,7 @@ fn the_overlay_draws_what_the_selection_reads_and_what_reads_it() {
     let (_dir, mut session) = project();
     for (selected, other, follower) in [("rect2", "rect1", false), ("rect1", "rect2", true)] {
         session.handle(ClientMessage::Select {
-            ids: vec![selected.to_string()],
+            ids: vec![eid(selected)],
         });
         while let Some(job) = session.next_render() {
             session.handle(ClientMessage::FrameAck { seq: job.seq });
@@ -178,7 +177,7 @@ fn multi_view(session: &mut Session, ids: &[&str]) -> fairyflow_server::protocol
     session.handle(ClientMessage::Select { ids: Vec::new() });
     session.take_outbound();
     session.handle(ClientMessage::Select {
-        ids: ids.iter().map(|i| i.to_string()).collect(),
+        ids: ids.iter().map(|i| eid(i)).collect(),
     });
     let view = session
         .take_outbound()

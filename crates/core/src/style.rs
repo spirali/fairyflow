@@ -731,29 +731,26 @@ pub fn materialize(kind: &mut ElementKind, props: &StyleProps) {
         dash_offset: literal(&props.dash_offset, Coord::ZERO),
         line_cap: props.line_cap.unwrap_or_default(),
     });
-    let text_style = || {
+    // A closed path keeps its heads without drawing them.
+    let drawn = stroke.is_some();
+    if let Some((kind_fill, kind_stroke)) = kind.paint_mut() {
+        (*kind_fill, *kind_stroke) = (fill, stroke);
+    }
+    if let Some(style) = kind.text_style_mut() {
         let fallback = TextStyle::default();
-        TextStyle {
+        *style = TextStyle {
             font: props.font.clone().unwrap_or(fallback.font),
             size: literal(&props.size, fallback.size),
             weight: props.weight.unwrap_or(fallback.weight),
             italic: props.italic.unwrap_or(false),
             color: props.color.clone().unwrap_or(fallback.color),
-        }
-    };
+        };
+    }
     match kind {
         ElementKind::Rect(rect) => {
-            rect.fill = fill;
-            rect.stroke = stroke;
             rect.corner_radius = literal(&props.corner_radius, Coord::ZERO);
         }
-        ElementKind::Ellipse(ellipse) => {
-            ellipse.fill = fill;
-            ellipse.stroke = stroke;
-        }
         ElementKind::Path(path) => {
-            // A closed path keeps its heads without drawing them.
-            let drawn = stroke.is_some();
             let head = |style: Option<HeadStyle>, size: &Option<NumberRef>| {
                 if drawn {
                     Head {
@@ -766,18 +763,14 @@ pub fn materialize(kind: &mut ElementKind, props: &StyleProps) {
             };
             path.start_head = head(props.start_head, &props.start_head_size);
             path.end_head = head(props.end_head, &props.end_head_size);
-            path.fill = fill;
-            path.stroke = stroke;
         }
-        ElementKind::Text(text) => text.style = text_style(),
         ElementKind::Code(code) => {
-            code.style = text_style();
             code.theme = props
                 .theme
                 .clone()
                 .unwrap_or_else(|| BUILTIN_THEME.to_string());
         }
-        ElementKind::Image(_) | ElementKind::Group(_) | ElementKind::Component(_) => {}
+        _ => {}
     }
 }
 
@@ -786,7 +779,7 @@ pub fn materialize(kind: &mut ElementKind, props: &StyleProps) {
 pub fn own_from_kind(kind: &ElementKind) -> StyleProps {
     let mut own = StyleProps::default();
     let number = |value: Coord| Some(NumberRef::Literal(value));
-    let paint = |own: &mut StyleProps, fill: Option<&ColorRef>, stroke: Option<&Stroke>| {
+    if let Some((fill, stroke)) = kind.paint() {
         own.fill = Some(fill.cloned().into());
         match stroke {
             Some(stroke) => {
@@ -798,35 +791,24 @@ pub fn own_from_kind(kind: &ElementKind) -> StyleProps {
             }
             None => own.stroke_width = number(Coord::ZERO),
         }
-    };
-    let words = |own: &mut StyleProps, style: &TextStyle| {
+    }
+    if let Some(style) = kind.text_style() {
         own.font = Some(style.font.clone());
         own.size = number(style.size);
         own.weight = Some(style.weight);
         own.italic = Some(style.italic);
         own.color = Some(style.color.clone());
-    };
+    }
     match kind {
-        ElementKind::Rect(rect) => {
-            paint(&mut own, rect.fill.as_ref(), rect.stroke.as_ref());
-            own.corner_radius = number(rect.corner_radius);
-        }
-        ElementKind::Ellipse(ellipse) => {
-            paint(&mut own, ellipse.fill.as_ref(), ellipse.stroke.as_ref());
-        }
+        ElementKind::Rect(rect) => own.corner_radius = number(rect.corner_radius),
         ElementKind::Path(path) => {
-            paint(&mut own, path.fill.as_ref(), path.stroke.as_ref());
             own.start_head = Some(path.start_head.style);
             own.start_head_size = number(path.start_head.size);
             own.end_head = Some(path.end_head.style);
             own.end_head_size = number(path.end_head.size);
         }
-        ElementKind::Text(text) => words(&mut own, &text.style),
-        ElementKind::Code(code) => {
-            words(&mut own, &code.style);
-            own.theme = Some(code.theme.clone());
-        }
-        ElementKind::Image(_) | ElementKind::Group(_) | ElementKind::Component(_) => {}
+        ElementKind::Code(code) => own.theme = Some(code.theme.clone()),
+        _ => {}
     }
     own
 }
@@ -839,7 +821,7 @@ pub(crate) fn overlay(kind: &mut ElementKind, own: &StyleProps) {
             *field = value;
         }
     };
-    let paint = |fill: &mut Option<ColorRef>, stroke: &mut Option<Stroke>| {
+    if let Some((fill, stroke)) = kind.paint_mut() {
         if let Some(own) = &own.fill {
             *fill = own.color().cloned();
         }
@@ -856,8 +838,8 @@ pub(crate) fn overlay(kind: &mut ElementKind, own: &StyleProps) {
                 stroke.line_cap = cap;
             }
         }
-    };
-    let words = |style: &mut TextStyle| {
+    }
+    if let Some(style) = kind.text_style_mut() {
         if let Some(font) = &own.font {
             style.font = font.clone();
         }
@@ -867,30 +849,21 @@ pub(crate) fn overlay(kind: &mut ElementKind, own: &StyleProps) {
         if let Some(color) = &own.color {
             style.color = color.clone();
         }
-    };
+    }
     match kind {
-        ElementKind::Rect(rect) => {
-            paint(&mut rect.fill, &mut rect.stroke);
-            number(&own.corner_radius, &mut rect.corner_radius);
+        ElementKind::Rect(rect) => number(&own.corner_radius, &mut rect.corner_radius),
+        ElementKind::Path(path) if path.stroke.is_some() => {
+            path.start_head.style = own.start_head.unwrap_or(path.start_head.style);
+            path.end_head.style = own.end_head.unwrap_or(path.end_head.style);
+            number(&own.start_head_size, &mut path.start_head.size);
+            number(&own.end_head_size, &mut path.end_head.size);
         }
-        ElementKind::Ellipse(ellipse) => paint(&mut ellipse.fill, &mut ellipse.stroke),
-        ElementKind::Path(path) => {
-            paint(&mut path.fill, &mut path.stroke);
-            if path.stroke.is_some() {
-                path.start_head.style = own.start_head.unwrap_or(path.start_head.style);
-                path.end_head.style = own.end_head.unwrap_or(path.end_head.style);
-                number(&own.start_head_size, &mut path.start_head.size);
-                number(&own.end_head_size, &mut path.end_head.size);
-            }
-        }
-        ElementKind::Text(text) => words(&mut text.style),
         ElementKind::Code(code) => {
-            words(&mut code.style);
             if let Some(theme) = &own.theme {
                 code.theme = theme.clone();
             }
         }
-        ElementKind::Image(_) | ElementKind::Group(_) | ElementKind::Component(_) => {}
+        _ => {}
     }
 }
 

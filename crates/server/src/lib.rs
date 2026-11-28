@@ -44,6 +44,7 @@ pub mod protocol;
 mod python;
 pub mod render_worker;
 mod scene_commands;
+mod sent;
 pub mod session;
 pub mod stale;
 mod swatches;

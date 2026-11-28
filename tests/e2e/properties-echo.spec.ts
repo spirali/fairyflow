@@ -21,13 +21,6 @@ async function oneStep(page: Page, select: string[], action: () => Promise<void>
   await expect.poll(() => documentText(page)).toBe(snapshot);
 }
 
-async function popover(page: Page) {
-  const open = page.getByTestId("relation-popover");
-  if (!(await open.isVisible())) (await showing(page, page.getByTestId("relation-position"))).click();
-  await expect(open).toBeVisible();
-  return open;
-}
-
 async function type(page: Page, scope: ReturnType<Page["locator"]>, text: string) {
   await showing(page, scope);
   await scope.click();

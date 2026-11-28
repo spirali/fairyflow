@@ -324,10 +324,7 @@ impl Session {
         }
     }
 
-    pub(super) fn set_lifetime(&mut self, id: &str, from: Option<u32>, to: Option<u32>) {
-        let Ok(id) = ElementId::parse(id) else {
-            return self.refuse("set_lifetime", "unknown element");
-        };
+    pub(super) fn set_lifetime(&mut self, id: ElementId, from: Option<u32>, to: Option<u32>) {
         let scene = self.current();
         let Some(element) = scene.element(&id) else {
             return self.refuse("set_lifetime", "unknown element");

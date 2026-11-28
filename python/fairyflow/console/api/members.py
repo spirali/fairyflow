@@ -48,10 +48,12 @@ class _PathMembers:
         member = f"{self._id}.arrow_to()"
         self._data_of(("code", "text"), "arrow_to")
         checks.text(member, "tag", tag)
-        part = self.tag(tag)
-        left, _, _, _ = self._box()
-        y = part._box()[1] + part._box()[3] / 2
-        arrow = SceneRef(self._ctx, self._scene).Arrow((left - 200, y), part.left)
+        x, y, _, h = self.tag(tag)._box()
+        middle = y + h / 2
+        start = (self._box()[0] - 200, middle)
+        arrow = SceneRef(self._ctx, self._scene).Arrow(start, (x, middle))
+        # The end follows the tag.
+        arrow.end = self.ref.tag(tag).left_center
         arrow.select()
         return arrow
 

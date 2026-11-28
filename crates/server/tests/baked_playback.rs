@@ -14,6 +14,7 @@ use fairyflow_server::session::Session;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+use support::eid;
 use support::*;
 
 /// Gives 42 for every call, counts them, and fails on request.
@@ -157,7 +158,7 @@ fn play_bakes_first_and_runs_no_function_while_playing() {
         session.take_outbound();
     }
     session.handle(ClientMessage::Select {
-        ids: vec!["rect1".to_string()],
+        ids: vec![eid("rect1")],
     });
     assert!(
         session

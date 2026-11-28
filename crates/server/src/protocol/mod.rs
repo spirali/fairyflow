@@ -6,6 +6,7 @@ pub use overlay::*;
 mod panel;
 pub use panel::*;
 
+use fairyflow_core::ElementId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
@@ -100,11 +101,13 @@ pub enum ClientMessage {
     },
     CancelGesture,
     Select {
-        ids: Vec<String>,
+        #[ts(as = "Vec<String>")]
+        ids: Vec<ElementId>,
     },
     DeleteSelection,
     RenameElement {
-        id: String,
+        #[ts(as = "String")]
+        id: ElementId,
         name: Option<String>,
     },
     OpenScene {
@@ -128,7 +131,8 @@ pub enum ClientMessage {
     },
     /// Keeps a stale component's stored output (feature 023, FR-019).
     KeepStale {
-        id: String,
+        #[ts(as = "String")]
+        id: ElementId,
     },
     Undo,
     Redo,
@@ -162,7 +166,8 @@ pub enum ClientMessage {
     },
     /// Opens the source of a component's generator.
     EditComponentCode {
-        id: String,
+        #[ts(as = "String")]
+        id: ElementId,
     },
     HitTest {
         x: f64,
@@ -181,7 +186,8 @@ pub enum ClientMessage {
     /// Opens the markup editor on a text or code element: the Text tab's editor got focus
     /// (feature 012, FR-012).
     OpenEditor {
-        id: String,
+        #[ts(as = "String")]
+        id: ElementId,
     },
     OpenEditorAt {
         x: f64,
@@ -224,7 +230,8 @@ pub enum ClientMessage {
         segment: String,
     },
     SetLifetime {
-        id: String,
+        #[ts(as = "String")]
+        id: ElementId,
         from: Option<u32>,
         to: Option<u32>,
     },
@@ -238,7 +245,8 @@ pub enum ClientMessage {
     },
     /// Adds a key holding the value the track has at that moment.
     KeyAddHere {
-        element: String,
+        #[ts(as = "String")]
+        element: ElementId,
         property: String,
         segment: String,
         ms: f64,
@@ -264,7 +272,8 @@ pub enum ClientMessage {
     PresentNative,
     /// Adds a key repeating the previous key's value, so the property stays still until then.
     KeyHoldHere {
-        element: String,
+        #[ts(as = "String")]
+        element: ElementId,
         property: String,
         segment: String,
         ms: f64,
@@ -279,7 +288,8 @@ pub enum ClientMessage {
     },
     /// Clears a track's keys in the current segment.
     TrackClear {
-        element: String,
+        #[ts(as = "String")]
+        element: ElementId,
         property: String,
     },
     BornHere {
@@ -299,7 +309,8 @@ pub enum ClientMessage {
     },
     /// Opens an image element's file in its program, from Properties.
     OpenInProgram {
-        id: String,
+        #[ts(as = "String")]
+        id: ElementId,
     },
     /// Creates a drawing from the dialog, centered on the slide, and opens it.
     NewDrawing {
@@ -327,8 +338,10 @@ pub enum ClientMessage {
     /// A drop in the element tree: moves `ids` into `parent` (the top level for `None`) at
     /// `index`, counted as the tree shows it with the moved rows still in place.
     MoveElements {
-        ids: Vec<String>,
-        parent: Option<String>,
+        #[ts(as = "Vec<String>")]
+        ids: Vec<ElementId>,
+        #[ts(as = "Option<String>")]
+        parent: Option<ElementId>,
         index: u32,
     },
     /// Answers `CopyDrawingsQuestion`.
@@ -338,7 +351,8 @@ pub enum ClientMessage {
     },
     /// Enters node editing for a path or arrow, or leaves it with `None`.
     NodeEdit {
-        id: Option<String>,
+        #[ts(as = "Option<String>")]
+        id: Option<ElementId>,
     },
     /// Acts on the selected nodes: `delete` or `toggle_smooth`.
     NodeCommand {
@@ -401,7 +415,8 @@ pub enum ClientMessage {
     },
     /// Moves the playhead to the next key of one property.
     GoPropertyKey {
-        id: String,
+        #[ts(as = "String")]
+        id: ElementId,
         member: String,
         /// `false` goes to the previous key (feature 019).
         #[serde(default = "yes")]
@@ -442,30 +457,31 @@ pub enum ClientMessage {
 pub enum LayoutAction {
     /// Wrap in column or Wrap in row: `column` or `row`.
     Wrap {
-        ids: Vec<String>,
+        #[ts(as = "Vec<String>")]
+        ids: Vec<ElementId>,
         direction: String,
     },
     Group {
-        ids: Vec<String>,
+        #[ts(as = "Vec<String>")]
+        ids: Vec<ElementId>,
     },
     /// `expand()`: each element fills its parent.
     Expand {
-        ids: Vec<String>,
+        #[ts(as = "Vec<String>")]
+        ids: Vec<ElementId>,
     },
     /// An empty column or row, centered on the slide: `column` or `row`.
-    InsertRun {
-        direction: String,
-    },
+    InsertRun { direction: String },
     AddItem {
-        group: String,
+        #[ts(as = "String")]
+        group: ElementId,
     },
     /// Places a programmable component of `generator` (the only registered one when absent) in
     /// the middle of the slide at a default size.
-    Component {
-        generator: Option<String>,
-    },
+    Component { generator: Option<String> },
     Grid {
-        targets: Vec<String>,
+        #[ts(as = "Vec<String>")]
+        targets: Vec<ElementId>,
         /// `selection` or `copies`.
         source: String,
         cols: u32,
@@ -480,7 +496,8 @@ pub enum LayoutAction {
         group: bool,
     },
     Stagger {
-        ids: Vec<String>,
+        #[ts(as = "Vec<String>")]
+        ids: Vec<ElementId>,
         start: u32,
         /// `top`, `left` or `id`.
         order: String,
@@ -534,8 +551,6 @@ pub enum Change {
     Set { member: String, value: EditValue },
     /// An optional property on (with its default) or off (`None`).
     Switch { member: String, on: bool },
-    /// A length's unit: `px`, `fill` or `relative`.
-    Unit { member: String, unit: String },
     /// Keys the property at the playhead: `el.key(member)` (feature 019).
     AddKey { member: String },
     /// Removes the key at the playhead: `el.clear_key(member, at=…, segment=…)` (feature 019).
@@ -544,21 +559,11 @@ pub enum Change {
     ClearTrack { member: String },
     /// Keys the property at the playhead with the previous key's value (`key(..., hold=True)`).
     HoldKey { member: String },
-    /// Changes a relation: its anchor on the reference, the reference, or the offset.
-    /// `own` is the element's own anchor (`left`, …), or `start`/`end` for an arrow end.
-    Relation {
-        own: String,
-        anchor: Option<String>,
-        reference: Option<String>,
-        offset: Option<[f64; 2]>,
-    },
-    /// A relation typed as a console expression, such as `box1.right + (10, 0)`.
+    /// A property bound to an expression typed in its field, such as `box1.right + 10`.
     Expression { own: String, text: String },
     /// Binds `x` or `y` to another element's edge, keeping where the element is now:
     /// `el.x = other.ref.right + 24` (feature 017). `to` is an element ID or `slide`.
     BindTo { member: String, to: String },
-    /// Replaces a relation by the absolute position it has now.
-    Bake { own: String },
     /// An element's alignment in its parent (the slide at the top level): `start`, `center`,
     /// `end`, `group`, or fractions with `x`/`y`, inside `to` when it is given.
     ChildAlign {
@@ -583,11 +588,7 @@ pub enum Change {
     /// `del project.styles.name`; the target is the style.
     DeleteStyle,
     /// A button of the multi-selection strip.
-    Strip {
-        action: String,
-        gap: Option<f64>,
-        keep: Option<bool>,
-    },
+    Strip { action: String, gap: Option<f64> },
     /// A fade-in or fade-out in seconds, or none.
     Fade { side: String, seconds: Option<f64> },
 }
@@ -779,7 +780,8 @@ pub struct TrackRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub struct KeyPickRow {
-    pub element: String,
+    #[ts(as = "String")]
+    pub element: ElementId,
     pub property: String,
     pub segment: String,
     /// Milliseconds from the segment's start.

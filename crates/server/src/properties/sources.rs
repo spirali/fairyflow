@@ -35,11 +35,11 @@ pub(super) fn style_names(settings: &Settings) -> Vec<String> {
 
 /// Marks each appearance value of `element` that is neither keyed nor bound as set on the element
 /// or inherited, naming the style it comes from.
-pub(super) fn mark_sources(ctx: &Ctx<'_>, element: &Element, rows: &mut [PropertyRow]) {
+pub(super) fn mark_sources(ctx: &PanelInput<'_>, element: &Element, rows: &mut [PropertyRow]) {
     if !element.has_style() {
         return;
     }
-    let settings = ctx.input.settings;
+    let settings = ctx.settings;
     let layers = layers(settings, element.style(), element.kind());
     let own = element.own().set_names();
     let from = |member: &str| provider(settings, &layers, member).map(str::to_string);
@@ -113,9 +113,9 @@ pub(super) fn combined(
 }
 
 /// The Style picker, the first row of the Style tab.
-pub(super) fn picker_row(ctx: &Ctx<'_>, element: &Element) -> Option<PropertyRow> {
+pub(super) fn picker_row(ctx: &PanelInput<'_>, element: &Element) -> Option<PropertyRow> {
     let name = used_style(element)?;
-    let mut options = style_names(ctx.input.settings);
+    let mut options = style_names(ctx.settings);
     // A scene file may name a style the project does not define.
     if !options.iter().any(|o| o == name) {
         options.push(name.to_string());
@@ -130,7 +130,7 @@ pub(super) fn picker_row(ctx: &Ctx<'_>, element: &Element) -> Option<PropertyRow
         },
     );
     result.tab = PanelTab::Style;
-    result.editable = !ctx.input.playing;
+    result.editable = !ctx.playing;
     result.sources = vec![RowSource::Static];
     Some(result)
 }

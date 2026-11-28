@@ -113,3 +113,21 @@ def test_image_tool_matches_its_echo(console, editor, case):
     steps = [start, up(300, 200)] if case == "click" else [start, move(700, 230), move(1100, 260), up(1100, 260)]
     echo = compare(console, steps)
     assert echo.startswith('Image("assets/g.png", x=300, y=200')
+
+
+def test_arrow_to_token_matches_its_echo(console):
+    console.ok("import json")
+    console.ok('Code("def f():\\n    «ret:return» 42", "python", x=600, y=400, size=48)')
+    console.send(type="open_editor", id="code1")
+    console.wait_for("editor_opened")
+    console.messages.clear()
+    console.send(type="arrow_to_token", tag="ret")
+    settle(console)
+    echoes = [m["text"] for m in console.messages if m["type"] == "console_line" and m["kind"] == "echo"]
+    assert echoes == ['code1.arrow_to("ret")']
+    by_button = element(console, "path1")
+    console.ok("undo()")
+    console.ok(f"_made = {echoes[0]}")
+    by_console = element(console, console.value("_made.id").strip("'"))
+    assert by_button == by_console
+

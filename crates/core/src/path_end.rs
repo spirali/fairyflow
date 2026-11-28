@@ -70,11 +70,6 @@ impl Head {
         self.style != HeadStyle::None
     }
 
-    /// No head with the default size, which files leave out.
-    pub fn is_default(&self) -> bool {
-        *self == Head::none()
-    }
-
     pub fn none() -> Head {
         Head {
             style: HeadStyle::None,

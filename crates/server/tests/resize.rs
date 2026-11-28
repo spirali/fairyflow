@@ -12,6 +12,7 @@ use fairyflow_server::protocol::{
     ClientMessage, ConsoleLineKind, OverlayResize, ServerMessage, Tool,
 };
 use fairyflow_server::session::Session;
+use support::eid;
 use support::*;
 
 fn project() -> (tempfile::TempDir, Session) {
@@ -69,7 +70,7 @@ const L: usize = 7;
 
 fn select(s: &mut Session, names: &[&str]) {
     s.handle(ClientMessage::Select {
-        ids: names.iter().map(|n| n.to_string()).collect(),
+        ids: names.iter().map(|n| eid(n)).collect(),
     });
 }
 

@@ -16,17 +16,9 @@ pub(crate) fn variable_row(property: &str) -> Option<&str> {
         .or_else(|| property.starts_with("params.").then_some(property))
 }
 
-pub(crate) fn property_named(name: &str) -> Option<Property> {
-    Property::from_name(name)
-}
-
-pub(crate) fn ease_named(name: &str) -> Option<Ease> {
-    Ease::parse(name)
-}
-
 pub(crate) fn pick_row(pick: &KeyPick) -> KeyPickRow {
     KeyPickRow {
-        element: pick.element.to_string(),
+        element: pick.element,
         property: match &pick.variable {
             Some(name) if name.starts_with("params.") => name.clone(),
             Some(name) => format!("vars.{name}"),
@@ -42,10 +34,10 @@ pub(crate) fn parse_picks(rows: &[KeyPickRow]) -> Option<Vec<KeyPick>> {
         .map(|row| {
             let variable = variable_row(&row.property).map(str::to_string);
             Some(KeyPick {
-                element: ElementId::parse(&row.element).ok()?,
+                element: row.element,
                 property: match &variable {
                     Some(_) => Property::X,
-                    None => property_named(&row.property)?,
+                    None => Property::from_name(&row.property)?,
                 },
                 variable,
                 segment: SegmentId::parse(&row.segment).ok()?,
@@ -89,7 +81,7 @@ impl Session {
     }
 
     pub(crate) fn key_ease(&mut self, picks: &[KeyPickRow], ease: &str) {
-        let (Some(picks), Some(ease)) = (parse_picks(picks), ease_named(ease)) else {
+        let (Some(picks), Some(ease)) = (parse_picks(picks), Ease::parse(ease)) else {
             return self.refuse("key_ease", "unknown keyframe or easing");
         };
         self.run_key_edit("key_ease", &picks, &KeyEdit::Ease { ease }, None);
@@ -106,14 +98,13 @@ impl Session {
     fn variable_key_here(
         &mut self,
         request: &str,
-        element: &str,
+        element: ElementId,
         name: &str,
         segment: &str,
         ms: f64,
         hold: bool,
     ) {
-        let (Ok(element), Ok(segment)) = (ElementId::parse(element), SegmentId::parse(segment))
-        else {
+        let Ok(segment) = SegmentId::parse(segment) else {
             return self.refuse(request, "unknown element or segment");
         };
         let edit = KeyEdit::AddHereVariable {
@@ -127,15 +118,19 @@ impl Session {
         self.run_key_edit(request, &[], &edit, None);
     }
 
-    pub(crate) fn key_add_here(&mut self, element: &str, property: &str, segment: &str, ms: f64) {
+    pub(crate) fn key_add_here(
+        &mut self,
+        element: ElementId,
+        property: &str,
+        segment: &str,
+        ms: f64,
+    ) {
         if let Some(name) = variable_row(property) {
             return self.variable_key_here("key_add_here", element, name, segment, ms, false);
         }
-        let (Ok(element), Some(property), Ok(segment)) = (
-            ElementId::parse(element),
-            property_named(property),
-            SegmentId::parse(segment),
-        ) else {
+        let (Some(property), Ok(segment)) =
+            (Property::from_name(property), SegmentId::parse(segment))
+        else {
             return self.refuse("key_add_here", "unknown element, property or segment");
         };
         let at = fairyflow_core::timeline::round_to_frame(ms);
@@ -159,15 +154,19 @@ impl Session {
         }
     }
 
-    pub(crate) fn key_hold_here(&mut self, element: &str, property: &str, segment: &str, ms: f64) {
+    pub(crate) fn key_hold_here(
+        &mut self,
+        element: ElementId,
+        property: &str,
+        segment: &str,
+        ms: f64,
+    ) {
         if let Some(name) = variable_row(property) {
             return self.variable_key_here("key_hold_here", element, name, segment, ms, true);
         }
-        let (Ok(element), Some(property), Ok(segment)) = (
-            ElementId::parse(element),
-            property_named(property),
-            SegmentId::parse(segment),
-        ) else {
+        let (Some(property), Ok(segment)) =
+            (Property::from_name(property), SegmentId::parse(segment))
+        else {
             return self.refuse("key_hold_here", "unknown element, property or segment");
         };
         let edit = KeyEdit::HoldHere {
@@ -223,8 +222,8 @@ impl Session {
         }
     }
 
-    pub(crate) fn track_clear(&mut self, element: &str, property: &str) {
-        let (Ok(id), Some(property)) = (ElementId::parse(element), property_named(property)) else {
+    pub(crate) fn track_clear(&mut self, id: ElementId, property: &str) {
+        let Some(property) = Property::from_name(property) else {
             return self.refuse("track_clear", "unknown element or property");
         };
         let scene = self.current();

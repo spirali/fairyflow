@@ -4,6 +4,7 @@ mod support;
 
 use fairyflow_core::{ElementId, ElementKind, Path, Placement, Property};
 use fairyflow_server::protocol::{ClientMessage, ConsoleLineKind, ServerMessage, Tool};
+use support::eid;
 use support::*;
 
 fn project() -> (tempfile::TempDir, fairyflow_server::session::Session) {
@@ -357,7 +358,7 @@ fn the_select_tool_stretches_a_pinned_path_dragged_by_its_end() {
     );
     session.handle(ClientMessage::NodeEdit { id: None });
     session.handle(ClientMessage::Select {
-        ids: vec!["path1".to_string()],
+        ids: vec![eid("path1")],
     });
     let before = slide_segments(&session, "path1")[0];
     drag_with(
@@ -383,7 +384,7 @@ fn the_select_tool_moves_a_free_paths_end_node_alone() {
         false,
     );
     session.handle(ClientMessage::Select {
-        ids: vec!["path1".to_string()],
+        ids: vec![eid("path1")],
     });
     session.take_outbound();
     drag_with(
@@ -484,9 +485,7 @@ fn finishing_with_fewer_than_two_nodes_draws_nothing() {
 }
 
 fn enter_node_edit(session: &mut fairyflow_server::session::Session, id: &str) {
-    session.handle(ClientMessage::NodeEdit {
-        id: Some(id.to_string()),
-    });
+    session.handle(ClientMessage::NodeEdit { id: Some(eid(id)) });
     session.take_outbound();
 }
 
@@ -679,7 +678,7 @@ fn releasing_an_arrow_end_over_an_element_attaches_it_by_an_expression() {
         false,
     );
     session.handle(ClientMessage::Select {
-        ids: vec!["path1".to_string()],
+        ids: vec![eid("path1")],
     });
     session.take_console_jobs();
     drag_with(

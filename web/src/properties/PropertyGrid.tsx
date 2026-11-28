@@ -45,7 +45,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
     const pairY = row.binding?.key === "pos" && row.member === "y";
     return <BoundField targets={targets} row={row} editable={editable && !pairY} />;
   }
-  if (row.units.length > 0 || v.type === "length")
+  if (v.type === "length")
     return <LengthField targets={targets} row={row} editable={editable} />;
   switch (v.type) {
     case "number":

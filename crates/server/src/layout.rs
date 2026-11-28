@@ -23,7 +23,7 @@ impl Session {
     /// Runs a layout action as a console command, answered like a panel edit.
     pub(crate) fn layout_action(&mut self, request: u32, action: &LayoutAction) {
         if let LayoutAction::AddItem { group } = action
-            && self.add_text_item(group)
+            && self.add_text_item(*group)
         {
             return self.send(ServerMessage::PropertyApplied { request });
         }
@@ -97,10 +97,7 @@ impl Session {
 
     /// "+ item" for text and code: a pending editor in the row or column, committed as
     /// `group.add_item("…")` when it closes (FR-013, research R-04). False for other kinds.
-    fn add_text_item(&mut self, group: &str) -> bool {
-        let Ok(group_id) = ElementId::parse(group) else {
-            return false;
-        };
+    fn add_text_item(&mut self, group_id: ElementId) -> bool {
         let scene = self.current().clone();
         let Some(run) = scene.element(&group_id) else {
             return false;
@@ -157,17 +154,14 @@ impl Session {
 
     /// The "position binding removed" notice a wrap or a grid of a selection shows (FR-017).
     fn layout_notice(&self, scene: &Scene, action: &LayoutAction) -> Option<String> {
-        let ids: Vec<ElementId> = match action {
+        let ids = match action {
             LayoutAction::Wrap { ids, .. } => ids,
             LayoutAction::Grid {
                 targets, source, ..
             } if source == "selection" => targets,
             _ => return None,
-        }
-        .iter()
-        .filter_map(|text| ElementId::parse(text).ok())
-        .collect();
-        layout_actions::relation_notice_targets(scene, &ids)
+        };
+        layout_actions::relation_notice_targets(scene, ids)
             .then(|| "position binding removed".to_string())
     }
 

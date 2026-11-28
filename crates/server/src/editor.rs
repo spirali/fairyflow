@@ -124,7 +124,7 @@ impl Session {
         // A double-click reaches into groups, rows and columns: the element under it is selected,
         // whatever it is. Text and code select themselves as the editor opens.
         if self.selection != [id] && !self.is_text_or_code(&id) {
-            self.select(&[id.to_string()]);
+            self.select(&[id]);
         }
         if self.is_image(&id) {
             let bounds = self.element_bounds(&id);

@@ -16,6 +16,7 @@ use fairyflow_server::protocol::{
 use fairyflow_server::session::Session;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
+use support::eid;
 use support::*;
 
 fn setup() -> (tempfile::TempDir, Session) {
@@ -156,7 +157,7 @@ fn the_arrow_tool_makes_arrows_of_its_style() {
 
 fn view(session: &mut Session, ids: &[&str]) -> PanelView {
     session.handle(ClientMessage::Select {
-        ids: ids.iter().map(|id| id.to_string()).collect(),
+        ids: ids.iter().map(|id| eid(id)).collect(),
     });
     session.publish_state_for_tests();
     session

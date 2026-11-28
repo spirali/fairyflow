@@ -1,6 +1,7 @@
 import { type Page, expect } from "@playwright/test";
 import { test } from "./support/test";
 import { drag, launch, open, tempProject } from "./support/editor";
+import { panelRow } from "./support/panel";
 import { log, run, value } from "./support/timeline";
 
 /** The end handle's centre in slide units. */
@@ -98,4 +99,22 @@ test("Arrow to token tags the selection and points at it, as one undo step", asy
   await run(page, "undo()");
   await expect(await value(page, "code1.source")).toHaveText("value = 42");
   await expect(await value(page, "len(scene.elements)")).toHaveText("1");
+});
+
+// Known bug: this test fails until the bug is fixed.
+test("an attached arrow end can be unbound from its row's menu", async ({ page }) => {
+  const editor = await launch(tempProject());
+  await open(page, editor);
+  await run(page, "box = Rect(x=800, y=100, w=200, h=100)\na = Arrow((100, 300), (400, 700))\na.end = box.ref.left_center\na.select()");
+  await expect(panelRow(page, "end")).toBeVisible();
+  const label = panelRow(page, "end").getByTestId("label-end");
+  await expect(label, "the end row's label opens a menu").toBeVisible();
+  await label.click();
+  // The item may be in the menu itself or in the submenu of one of the row's parts.
+  const unbind = page.getByTestId("menu-unbind-end").first();
+  const part = page.getByTestId("menu-part-end").first();
+  await expect(unbind.or(part).first()).toBeVisible();
+  if (!(await unbind.isVisible())) await part.hover();
+  await unbind.click();
+  await expect(await value(page, "a.definition('end')")).toContainText("Const");
 });

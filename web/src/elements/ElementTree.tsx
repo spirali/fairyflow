@@ -53,7 +53,7 @@ export const KIND_ICONS: Record<string, Icon> = {
 };
 
 function clickRow(event: MouseEvent, id: string) {
-  // A relation popover picking its reference takes the click (FR-015).
+  // A field picking an element takes the click (FR-015).
   const pick = useEditor.getState().pick;
   if (pick) {
     pick.onPick(id);

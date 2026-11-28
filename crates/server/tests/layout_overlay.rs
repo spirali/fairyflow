@@ -5,6 +5,7 @@ mod support;
 use fairyflow_core::Direction;
 use fairyflow_server::protocol::{ClientMessage, OverlayLayout, ServerMessage};
 use fairyflow_server::session::Session;
+use support::eid;
 use support::layout::{run, segments};
 use support::*;
 
@@ -15,9 +16,7 @@ fn project() -> (tempfile::TempDir, Session) {
 }
 
 fn select(s: &mut Session, id: &str) {
-    s.handle(ClientMessage::Select {
-        ids: vec![id.to_string()],
-    });
+    s.handle(ClientMessage::Select { ids: vec![eid(id)] });
 }
 
 fn overlay(s: &mut Session) -> Option<OverlayLayout> {

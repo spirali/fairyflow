@@ -79,48 +79,49 @@ impl ElementKind {
             .ok_or_else(|| OpError::automatic_size(member, self.name()))
     }
 
-    /// The fill of a rectangle, ellipse or path; `None` for no fill or a kind without one.
-    pub fn fill(&self) -> Option<&ColorRef> {
+    /// The fill and stroke of a rectangle, ellipse or path, each `None` when it has none;
+    /// `None` for a kind that is not painted.
+    pub fn paint(&self) -> Option<(Option<&ColorRef>, Option<&Stroke>)> {
         match self {
-            ElementKind::Rect(r) => r.fill.as_ref(),
-            ElementKind::Ellipse(e) => e.fill.as_ref(),
-            ElementKind::Path(p) => p.fill.as_ref(),
+            ElementKind::Rect(r) => Some((r.fill.as_ref(), r.stroke.as_ref())),
+            ElementKind::Ellipse(e) => Some((e.fill.as_ref(), e.stroke.as_ref())),
+            ElementKind::Path(p) => Some((p.fill.as_ref(), p.stroke.as_ref())),
             _ => None,
         }
+    }
+
+    /// `paint`, to change in place.
+    pub(crate) fn paint_mut(&mut self) -> Option<(&mut Option<ColorRef>, &mut Option<Stroke>)> {
+        match self {
+            ElementKind::Rect(r) => Some((&mut r.fill, &mut r.stroke)),
+            ElementKind::Ellipse(e) => Some((&mut e.fill, &mut e.stroke)),
+            ElementKind::Path(p) => Some((&mut p.fill, &mut p.stroke)),
+            _ => None,
+        }
+    }
+
+    /// The fill of a rectangle, ellipse or path; `None` for no fill or a kind without one.
+    pub fn fill(&self) -> Option<&ColorRef> {
+        self.paint()?.0
     }
 
     /// This kind with another fill, everything else kept; `None` for a kind without a fill.
     pub fn with_fill(&self, fill: Option<ColorRef>) -> Option<ElementKind> {
         let mut kind = self.clone();
-        match &mut kind {
-            ElementKind::Rect(r) => r.fill = fill,
-            ElementKind::Ellipse(e) => e.fill = fill,
-            ElementKind::Path(p) => p.fill = fill,
-            _ => return None,
-        }
+        *kind.paint_mut()?.0 = fill;
         Some(kind)
     }
 
     /// The stroke of a rectangle, ellipse or path; `None` for no stroke or a kind without one.
     pub fn stroke(&self) -> Option<&Stroke> {
-        match self {
-            ElementKind::Rect(r) => r.stroke.as_ref(),
-            ElementKind::Ellipse(e) => e.stroke.as_ref(),
-            ElementKind::Path(p) => p.stroke.as_ref(),
-            _ => None,
-        }
+        self.paint()?.1
     }
 
     /// This kind with another stroke, everything else kept (a path keeps its heads, end and
     /// shape); `None` for a kind without a stroke.
     pub fn with_stroke(&self, stroke: Option<Stroke>) -> Option<ElementKind> {
         let mut kind = self.clone();
-        match &mut kind {
-            ElementKind::Rect(r) => r.stroke = stroke,
-            ElementKind::Ellipse(e) => e.stroke = stroke,
-            ElementKind::Path(p) => p.stroke = stroke,
-            _ => return None,
-        }
+        *kind.paint_mut()?.1 = stroke;
         Some(kind)
     }
 
@@ -145,15 +146,13 @@ impl ElementKind {
         }
     }
 
-    /// This kind with another style, everything else kept; `None` for a kind without one.
-    pub fn with_text_style(&self, style: TextStyle) -> Option<ElementKind> {
-        let mut kind = self.clone();
-        match &mut kind {
-            ElementKind::Text(t) => t.style = style,
-            ElementKind::Code(c) => c.style = style,
-            _ => return None,
+    /// `text_style`, to change in place.
+    pub(crate) fn text_style_mut(&mut self) -> Option<&mut TextStyle> {
+        match self {
+            ElementKind::Text(t) => Some(&mut t.style),
+            ElementKind::Code(c) => Some(&mut c.style),
+            _ => None,
         }
-        Some(kind)
     }
 
     /// Whether this is a path pinned between a start and an end point (an arrow).

@@ -62,7 +62,7 @@ Typing an expression into it binds them all.
   `top_left`, `top_right`, `bottom_left`, `bottom_right`, `left_center`, `right_center`,
   `top_center`, `bottom_center`. They are in the reader's own coordinates.
 - `point(fx, fy)` by fractions of the box, `edge_toward(p, gap)` for where a line toward `p`
-  leaves the outline, a tag's or line's box: `code1.tag("ret").right`, `code1.line(3).bottom`.
+  leaves the outline, a tag's or line's box: `code1.tag("ret").right`, `code1.lines(3, 3).bottom`.
 - Open paths: `start`, `end`, `at(t)` and `tangent(t)` for a point `t` of the way along.
 - `slide`, `parent`, `self`, the project's constants and the group variables ([Variables](variables.md)).
 

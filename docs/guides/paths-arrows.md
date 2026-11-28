@@ -24,36 +24,43 @@ note.start = code1.ref.tag("ret").right_center + (12, 0)
 note.end = box.ref.center
 ```
 
-`Arrow(start, end)` takes a point `(x, y)` or an anchor for each end. An end attached at a
-`center` stops just outside its target's outline, 8 pixels short of it. An end attached at an edge
-or corner, such as `box.left`, goes exactly there, plus any offset you add with `+ (dx, dy)`.
+`Arrow(start, end)` takes a point `(x, y)` for each end. To attach an end, assign it an anchor read
+from `.ref`, such as `box.ref.left_center`, with any offset added as `+ (dx, dy)`: the end goes
+exactly there. `box.ref.edge_toward(point, 8)` instead stops 8 pixels outside the box's outline, on
+the side facing `point`; [Expressions](expressions.md#arrows) connects two shapes this way.
 
 Move the box and the arrow follows it:
 
 ```fairyflow
 box = Rect(x=1200, y=200, w=420, h=260, fill="#56b6c2")
-a = Arrow((300, 540), box.center, stroke_width=4)
+a = Arrow((300, 540), (900, 540), stroke_width=4)
+a.end = box.ref.left_center
 box.move(0, 400)
 ```
 
-Assign a point to fix an end, or an anchor to attach it:
+Assign an anchor to attach an end, and unbind it to detach it:
 
-```python
-a.end = (900, 300)          # fixed at a point
-a.end = box.bottom + (0, 10)
-a.start = code1.line(2).left
-a.end_gap = 20              # stop further from a center-attached target
+```fairyflow
+box = Rect(x=1200, y=360, w=420, h=260, fill="#56b6c2")
+code1 = Code("def f():\n    «ret:return» 42", "python", x=160, y=420, size=48)
+a = Arrow((900, 300), (900, 700), stroke_width=4)
+a.end = box.ref.bottom_center + (0, 10)      # attached, 10 pixels below the box
+a.start = code1.ref.lines(2, 2).left_center  # attached to a line of code
+a.unbind("end")                              # detached, and left where it was
+a.end = (900, 900)                           # fixed at another point
 ```
 
-Other elements can be placed relative to an arrow's ends, which are anchors too:
-`label.left = a.end + (8, 0)`. Every open path has `start` and `end`, and `x2`, `y2` read and move
-its end point.
+The end is unbound as `"end"` and the start as `"pos"`.
+
+Other elements can be placed relative to an arrow's ends, which are read from `.ref` like anchors:
+`label.pos = a.ref.end + (8, 0)`. Every open path has `start` and `end`, and `x2`, `y2` read and
+move its end point.
 
 When an end is fixed or attached, the path is *pinned*: its curve stretches and turns between its
 start and its end, as an arrow's does. A free path, such as a fresh `Line()` or pen path, moves as
-one piece. Setting `end` (or attaching `start`) pins a free path without moving it, and
-`a.end = None` unpins it again, keeping its current shape. A pinned path cannot be closed; unpin it
-first.
+one piece, also when its `start` is attached. Setting `end` pins a free path, leaving its start
+where it is, and `a.end = None` unpins it again, keeping its current shape. A pinned path cannot be
+closed; unpin it first.
 
 ## Heads and curves
 
@@ -122,26 +129,26 @@ p.closed = True
 
 A path keeps at least two nodes. Deleting an end node makes its neighbour the new end, and an
 attached end stays attached. On a pinned path, moving the first or last node with `nodes[i].move()`
-moves that end alone: the other nodes stay where they are, and an attached end stays attached
-with a new offset.
+moves that end alone: the other nodes stay where they are. An attached end does not move this way.
 
 ## On the canvas
 
-- **Arrow tool (A):** drag from one point to another. Hold **Ctrl** to see anchor dots on nearby
-  elements and tags, and release on one to attach that end.
+- **Arrow tool (A):** drag from one point to another. Both ends are fixed points; attach them with
+  the select tool or from the console.
 - **Line tool (L):** drag from one point to another for a two-node path.
 - **Pen tool (P):** click to place sharp corners and click-drag to place smooth nodes. Click the
   first node to close the path, or press Enter or Escape to finish it open.
-- **Select tool (V):** a selected open path shows a handle at each end. Dragging an end follows the
-  usual rules for relations: a drag moves it (on a pinned path the curve stretches to it), an
-  attached end stays attached and only its offset changes, and **Ctrl**-drag attaches it to an
-  anchor. To detach an end, bake it in its relation popover. Dragging anywhere else on the path moves it.
+- **Select tool (V):** a selected open path shows a handle at each end. Release an end over an
+  element to attach it: it follows that element and stops 8 pixels outside its outline. A free path
+  is pinned first. Drag a fixed end to an empty part of the slide to move it (on a pinned path the
+  curve stretches to it). An attached end does not move to an empty part of the slide: unbind it
+  first, with `a.unbind("end")` or, for the start, `a.unbind("pos")`. Dragging anywhere else on the
+  path moves it.
 - **Node tool (N):** click a path and its nodes and handles show at once. Drag a node or handle to
   move only it; drag a segment to bend it. Shift-click or drag a box to select several nodes, press
   **S** to switch them between smooth and corner, **Delete** to remove them, and double-click a
-  segment to add a node. Dragging an attached end keeps it attached, and Ctrl-drags of an end work as with the select
-  tool. Double-click a
-  path or press Enter with it selected to switch to the node tool; Escape goes back to select.
+  segment to add a node. Dragging an attached end keeps it attached. Double-click a path or press
+  Enter with it selected to switch to the node tool; Escape goes back to select.
 - **Arrow to token:** in the code editor, select a token and press **Arrow to token**. The token
   is tagged if it is not already, and a new arrow points at it, as one undo step. From the console
   this is `code1.arrow_to("ret")`.

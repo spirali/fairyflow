@@ -11,8 +11,8 @@ use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
     ChildPlacement, ChildRow, CrossAxis, Fade, GroupDirection, GroupView, KindCount, LifetimeView,
     MultiView, PanelTab, PanelView, PlacementMode, PositionMode, PositionView, PropertyRow,
-    RelationView, RowOffer, RowPart, RowSource, RowState, RowValue, SegmentRef, SingleView,
-    SizeModeView, StripState,
+    RowOffer, RowPart, RowSource, RowState, RowValue, SegmentRef, SingleView, SizeModeView,
+    StripState,
 };
 use fairyflow_core::eval::{Diagnostic, ResolvedKind};
 use fairyflow_core::model::{ElementKind, Placement};
@@ -45,37 +45,21 @@ pub struct PanelInput<'a> {
     pub component_inputs: Option<&'a fairyflow_core::component::Inputs>,
 }
 
-/// Two decimals, as files store values.
-fn round2(value: f64) -> f64 {
-    let rounded = (value * 100.0).round() / 100.0;
+/// `value` to `places` decimals, never `-0`. Files store two.
+fn round_to(value: f64, places: i32) -> f64 {
+    let factor = 10f64.powi(places);
+    let rounded = (value * factor).round() / factor;
     if rounded == 0.0 { 0.0 } else { rounded }
 }
 
-fn round4(value: f64) -> f64 {
-    let rounded = (value * 10_000.0).round() / 10_000.0;
-    if rounded == 0.0 { 0.0 } else { rounded }
-}
-
-struct Ctx<'a> {
-    input: &'a PanelInput<'a>,
-}
-
-impl Ctx<'_> {
-    fn scene(&self) -> &Scene {
-        self.input.scene
-    }
-
-    fn at(&self) -> (usize, f64) {
-        self.input.playhead
-    }
-
+impl PanelInput<'_> {
     fn number(&self, element: &Element, property: Property) -> f64 {
         value_at(
-            self.scene(),
+            self.scene,
             element,
             property,
-            self.at(),
-            &self.input.settings.constants,
+            self.playhead,
+            &self.settings.constants,
         )
         .as_number()
         .unwrap_or_default()
@@ -83,11 +67,11 @@ impl Ctx<'_> {
 
     fn color(&self, element: &Element, property: Property) -> Option<String> {
         match value_at(
-            self.scene(),
+            self.scene,
             element,
             property,
-            self.at(),
-            &self.input.settings.constants,
+            self.playhead,
+            &self.settings.constants,
         ) {
             Value::Color(color) => Some(color_ref_text(&color)),
             _ => None,
@@ -96,8 +80,8 @@ impl Ctx<'_> {
 
     /// The state of one or more tracks at the playhead, and their key count.
     fn state(&self, element: &Element, properties: &[Property]) -> (RowState, u32) {
-        let (index, ms) = self.at();
-        let segment = self.scene().segments().get(index).map(|s| *s.id());
+        let (index, ms) = self.playhead;
+        let segment = self.scene.segments().get(index).map(|s| *s.id());
         let mut keys = 0u32;
         let mut on_key = false;
         for property in properties {
@@ -131,7 +115,6 @@ fn row(member: &str, label: &str, section: &str, value: RowValue) -> PropertyRow
         hint: None,
         editable: true,
         optional: false,
-        units: Vec::new(),
         problem: None,
         binding: None,
         source: RowSource::Static,
@@ -162,44 +145,40 @@ fn number_row(member: &str, label: &str, section: &str, value: f64) -> PropertyR
         label,
         section,
         RowValue::Number {
-            value: round2(value),
+            value: round_to(value, 2),
         },
     )
 }
 
 /// A width or height in pixels.
-fn length_row(
-    member: &str,
-    length: Option<Coord>,
-    px: f64,
-    optional: bool,
-    _relative_allowed: bool,
-) -> PropertyRow {
-    let label = member;
+fn length_row(member: &str, length: Option<Coord>, px: f64, optional: bool) -> PropertyRow {
     let value = match length {
         None if optional => RowValue::Off,
         _ => RowValue::Length {
-            px: round2(px),
-            rel: None,
-            fill: false,
+            px: round_to(px, 2),
         },
     };
-    let mut result = row(member, label, "size", value);
+    let mut result = row(member, member, "size", value);
     result.optional = optional;
     result.hint = match length {
-        None => Some(format!("auto · {} px", round2(px))),
+        None => Some(format!("auto · {} px", round_to(px, 2))),
         Some(_) => None,
     };
     result
 }
 
-fn stroke_row(ctx: &Ctx<'_>, element: &Element, present: bool, optional: bool) -> PropertyRow {
+fn stroke_row(
+    ctx: &PanelInput<'_>,
+    element: &Element,
+    present: bool,
+    optional: bool,
+) -> PropertyRow {
     let value = if present {
         RowValue::Stroke {
             color: ctx
                 .color(element, Property::StrokeColor)
                 .unwrap_or_else(|| "#000000".into()),
-            width: round2(ctx.number(element, Property::StrokeWidth)),
+            width: round_to(ctx.number(element, Property::StrokeWidth), 2),
         }
     } else {
         RowValue::Off
@@ -212,7 +191,7 @@ fn stroke_row(ctx: &Ctx<'_>, element: &Element, present: bool, optional: bool) -
     result
 }
 
-fn fill_row(ctx: &Ctx<'_>, element: &Element, present: bool, optional: bool) -> PropertyRow {
+fn fill_row(ctx: &PanelInput<'_>, element: &Element, present: bool, optional: bool) -> PropertyRow {
     let value = match (present, ctx.color(element, Property::Fill)) {
         (true, Some(color)) => RowValue::Color { value: color },
         _ => RowValue::Off,
@@ -232,7 +211,7 @@ fn head_row(member: &str, label: &str, head: fairyflow_core::Head) -> PropertyRo
         "appearance",
         RowValue::Head {
             style: head.style.name().to_string(),
-            size: round2(head.size.to_f64()),
+            size: round_to(head.size.to_f64(), 2),
             options: fairyflow_core::HeadStyle::ALL
                 .iter()
                 .map(|style| style.name().to_string())
@@ -243,13 +222,13 @@ fn head_row(member: &str, label: &str, head: fairyflow_core::Head) -> PropertyRo
 
 /// The style rows of a text or code element: every value concrete (feature 015, FR-001).
 fn style_rows(
-    ctx: &Ctx<'_>,
+    ctx: &PanelInput<'_>,
     element: &Element,
     style: &fairyflow_core::TextStyle,
 ) -> Vec<PropertyRow> {
     // A font that was not found is shown at the font field (feature 015, FR-016).
     let mut font = text_row("font", Some(&style.font), "");
-    font.problem = ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
+    font.problem = ctx.resolved.diagnostics.iter().find_map(|d| match d {
         Diagnostic::MissingFont {
             element: Some(id),
             member: Some("font"),
@@ -332,8 +311,8 @@ pub fn fades(scene: &Scene, element: &Element) -> (Fade, Fade) {
     )
 }
 
-fn lifetime_view(ctx: &Ctx<'_>, element: &Element) -> LifetimeView {
-    let scene = ctx.scene();
+fn lifetime_view(ctx: &PanelInput<'_>, element: &Element) -> LifetimeView {
+    let scene = ctx.scene;
     let cue = |index: usize| {
         scene
             .segments()
@@ -361,12 +340,12 @@ fn lifetime_view(ctx: &Ctx<'_>, element: &Element) -> LifetimeView {
                 cue: cue(i),
             })
             .collect(),
-        playhead_segment: ctx.at().0 as u32,
+        playhead_segment: ctx.playhead.0 as u32,
     }
 }
 
 fn group_view(
-    ctx: &Ctx<'_>,
+    ctx: &PanelInput<'_>,
     element: &Element,
     group: &fairyflow_core::model::Group,
     px: (f64, f64),
@@ -382,18 +361,17 @@ fn group_view(
     );
     let w_state = ctx.state(element, &[Property::W]);
     let h_state = ctx.state(element, &[Property::H]);
-    let mut align = animated(
+    let align = animated(
         row(
             "align",
             "align",
             "layout",
             RowValue::Pair {
-                value: [round4(fx), round4(fy)],
+                value: [round_to(fx, 4), round_to(fy, 4)],
             },
         ),
         ctx.state(element, &[Property::AlignX, Property::AlignY]),
     );
-    align.section = "layout".into();
     let runs = group.direction().is_some();
     let sourced = |row: PropertyRow| {
         let mut row = bind_rows(ctx, element, vec![row]).remove(0);
@@ -402,14 +380,8 @@ fn group_view(
     };
     GroupView {
         direction,
-        w: sourced(animated(
-            length_row("w", group.w(), px.0, true, true),
-            w_state,
-        )),
-        h: sourced(animated(
-            length_row("h", group.h(), px.1, true, true),
-            h_state,
-        )),
+        w: sourced(animated(length_row("w", group.w(), px.0, true), w_state)),
+        h: sourced(animated(length_row("h", group.h(), px.1, true), h_state)),
         padding: sourced(number_row(
             "padding",
             "padding",
@@ -508,15 +480,15 @@ fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
         },
         cross_axis: None,
         cross: None,
-        align_self: own.map(|(fx, fy)| [round4(fx.to_f64()), round4(fy.to_f64())]),
+        align_self: own.map(|(fx, fy)| [round_to(fx.to_f64(), 4), round_to(fy.to_f64(), 4)]),
         parent_sized: sized,
     })
 }
 
 /// The rows of one element and how its position is defined.
-fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, PositionView) {
-    let scene = ctx.scene();
-    let resolved = ctx.input.resolved.get(element.id());
+fn element_rows(ctx: &PanelInput<'_>, element: &Element) -> (Vec<PropertyRow>, PositionView) {
+    let scene = ctx.scene;
+    let resolved = ctx.resolved.get(element.id());
     let (slide_x, slide_y) = resolved.map(|r| r.slide_position()).unwrap_or_default();
     let px = resolved
         .map(|r| (r.local_bounds.w, r.local_bounds.h))
@@ -525,7 +497,6 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
     let mut rows = Vec::new();
 
     // Position.
-    let relation: Option<RelationView> = None;
     let mode = match element.placement() {
         Placement::Auto { .. } if run.is_none() => PositionMode::Automatic,
         _ if run.is_some() => PositionMode::InRun,
@@ -547,13 +518,11 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         }
         rows.push(position);
     }
-    let end_relation: Option<RelationView> = None;
-
     // Size and appearance, by kind.
     match element.kind() {
         ElementKind::Rect(rect) => {
-            rows.push(length_row("w", Some(rect.w()), px.0, false, true));
-            rows.push(length_row("h", Some(rect.h()), px.1, false, true));
+            rows.push(length_row("w", Some(rect.w()), px.0, false));
+            rows.push(length_row("h", Some(rect.h()), px.1, false));
             rows.push(fill_row(ctx, element, rect.fill().is_some(), true));
             rows.push(stroke_row(ctx, element, rect.stroke().is_some(), true));
             rows.extend(dash_rows::dash_rows(ctx, element));
@@ -566,9 +535,9 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         }
         ElementKind::Component(component) => {
             // Without its generator the box cannot change: the children would not follow.
-            let available = ctx.input.generators.has(&component.generator);
+            let available = ctx.generators.has(&component.generator);
             for (member, length, measured) in [("w", component.w, px.0), ("h", component.h, px.1)] {
-                let mut row = length_row(member, Some(length), measured, false, true);
+                let mut row = length_row(member, Some(length), measured, false);
                 if !available {
                     row.editable = false;
                     row.hint = Some(format!(
@@ -580,8 +549,8 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             }
         }
         ElementKind::Ellipse(ellipse) => {
-            rows.push(length_row("w", Some(ellipse.w()), px.0, false, true));
-            rows.push(length_row("h", Some(ellipse.h()), px.1, false, true));
+            rows.push(length_row("w", Some(ellipse.w()), px.0, false));
+            rows.push(length_row("h", Some(ellipse.h()), px.1, false));
             rows.push(fill_row(ctx, element, ellipse.fill().is_some(), true));
             rows.push(stroke_row(ctx, element, ellipse.stroke().is_some(), true));
             rows.extend(dash_rows::dash_rows(ctx, element));
@@ -597,27 +566,15 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             );
             path.section = "size".into();
             rows.push(path);
-            for (member, length, size) in [("w", image.w(), px.0), ("h", image.h(), px.1)] {
-                let mut size_row = length_row(member, length, size, false, true);
+            for (member, own, other, length, size) in [
+                ("w", PropKey::W, PropKey::H, image.w(), px.0),
+                ("h", PropKey::H, PropKey::W, image.h(), px.1),
+            ] {
+                let mut size_row = length_row(member, length, size, false);
                 if length.is_none() {
-                    size_row.value = RowValue::Length {
-                        px: round2(size),
-                        rel: None,
-                        fill: false,
-                    };
                     size_row.state = RowState::Automatic;
                     size_row.hint = Some("automatic".into());
                 }
-                let other = if member == "w" {
-                    PropKey::H
-                } else {
-                    PropKey::W
-                };
-                let own = if member == "w" {
-                    PropKey::W
-                } else {
-                    PropKey::H
-                };
                 // A fixed size next to a size that is bound: offer to let it follow (R-02).
                 if length.is_some()
                     && element.expr(own).is_none()
@@ -703,7 +660,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             "end",
             "position",
             RowValue::Pair {
-                value: [round2(end_point.0), round2(end_point.1)],
+                value: [round_to(end_point.0, 2), round_to(end_point.1, 2)],
             },
         );
         end_row = animated(end_row, end_state);
@@ -714,10 +671,12 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
     let sx = ctx.number(element, Property::ScaleX);
     let sy = ctx.number(element, Property::ScaleY);
     let scale_value = if close(sx, sy) {
-        RowValue::Number { value: round4(sx) }
+        RowValue::Number {
+            value: round_to(sx, 4),
+        }
     } else {
         RowValue::Pair {
-            value: [round4(sx), round4(sy)],
+            value: [round_to(sx, 4), round_to(sy, 4)],
         }
     };
     rows.push(animated(
@@ -740,7 +699,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
             "opacity",
             "transform",
             RowValue::Number {
-                value: round4(opacity),
+                value: round_to(opacity, 4),
             },
         ),
         ctx.state(element, &[Property::Opacity]),
@@ -753,7 +712,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         let (px, py) = r
             .transform
             .apply(b.x + fx.to_f64() * b.w, b.y + fy.to_f64() * b.h);
-        [round2(px), round2(py)]
+        [round_to(px, 2), round_to(py, 2)]
     });
     let pivot_row = row(
         "pivot",
@@ -770,7 +729,7 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         "position",
         match element.transform().origin() {
             Some(fairyflow_core::Origin::Fraction(fx, fy)) => RowValue::Pair {
-                value: [round2(fx.to_f64()), round2(fy.to_f64())],
+                value: [round_to(fx.to_f64(), 2), round_to(fy.to_f64(), 2)],
             },
             None => RowValue::Pair { value: [0.0, 0.0] },
             Some(fairyflow_core::Origin::Start) => RowValue::Off,
@@ -779,19 +738,12 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
     rows.push(origin_row);
     rows.push(pivot_row);
 
-    if ctx.input.playing {
+    if ctx.playing {
         for row in &mut rows {
             row.editable = false;
         }
     }
-    (
-        rows,
-        PositionView {
-            mode,
-            relation,
-            end_relation,
-        },
-    )
+    (rows, PositionView { mode })
 }
 
 /// The tab a row goes in (research R-11): position, size and transform in Position; fill, stroke,
@@ -896,8 +848,8 @@ fn bound_key(element: &Element, member: &str) -> Option<PropKey> {
 }
 
 /// Why an expression fails at the playhead, if it does.
-fn expression_problem(ctx: &Ctx<'_>, element: &Element, key: PropKey) -> Option<String> {
-    ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
+fn expression_problem(ctx: &PanelInput<'_>, element: &Element, key: PropKey) -> Option<String> {
+    ctx.resolved.diagnostics.iter().find_map(|d| match d {
         Diagnostic::Expression {
             element: Some(id),
             property,
@@ -908,12 +860,12 @@ fn expression_problem(ctx: &Ctx<'_>, element: &Element, key: PropKey) -> Option<
 }
 
 /// A note for a binding whose function exists only in the console (feature 021, FR-007).
-fn console_function_note(ctx: &Ctx<'_>, expr: &fairyflow_core::Expr) -> Option<String> {
+fn console_function_note(ctx: &PanelInput<'_>, expr: &fairyflow_core::Expr) -> Option<String> {
     let mut names: Vec<String> = Vec::new();
     expr.ast().walk(&mut |node| {
         if let fairyflow_core::expr::Node::Call(callee, _) = &node.node
             && let Some(name) = fairyflow_core::expr::interp::is_external_call(callee)
-            && ctx.input.calls.origin(name).as_deref() == Some("console")
+            && ctx.calls.origin(name).as_deref() == Some("console")
             && !names.iter().any(|n| n == name)
         {
             names.push(name.to_string());
@@ -977,7 +929,7 @@ fn part_specs(member: &str) -> Vec<PartSpec> {
     }
 }
 
-fn parts_of(ctx: &Ctx<'_>, element: &Element, member: &str) -> Vec<RowPart> {
+fn parts_of(ctx: &PanelInput<'_>, element: &Element, member: &str) -> Vec<RowPart> {
     part_specs(member)
         .iter()
         .map(|(part, label, properties, key)| {
@@ -1003,13 +955,12 @@ fn parts_of(ctx: &Ctx<'_>, element: &Element, member: &str) -> Vec<RowPart> {
 }
 
 /// The one element an expression reads, if it reads exactly one.
-fn single_source(ctx: &Ctx<'_>, element: &Element, key: PropKey) -> Option<String> {
-    let mut ids: Vec<ElementId> =
-        fairyflow_core::expr::scope::references(ctx.scene(), element.id())
-            .into_iter()
-            .filter(|(k, _)| *k == key)
-            .map(|(_, id)| id)
-            .collect();
+fn single_source(ctx: &PanelInput<'_>, element: &Element, key: PropKey) -> Option<String> {
+    let mut ids: Vec<ElementId> = fairyflow_core::expr::scope::references(ctx.scene, element.id())
+        .into_iter()
+        .filter(|(k, _)| *k == key)
+        .map(|(_, id)| id)
+        .collect();
     ids.sort();
     ids.dedup();
     match ids.as_slice() {
@@ -1020,7 +971,11 @@ fn single_source(ctx: &Ctx<'_>, element: &Element, key: PropKey) -> Option<Strin
 
 /// Marks the rows whose property an expression drives, with the failure at the playhead if
 /// there is one, and gives every row its source (feature 019).
-fn bind_rows(ctx: &Ctx<'_>, element: &Element, mut rows: Vec<PropertyRow>) -> Vec<PropertyRow> {
+fn bind_rows(
+    ctx: &PanelInput<'_>,
+    element: &Element,
+    mut rows: Vec<PropertyRow>,
+) -> Vec<PropertyRow> {
     for row in &mut rows {
         row.keyable = crate::panel::keyable_row(&row.member);
         if let Some(key) = bound_key(element, &row.member)
@@ -1066,19 +1021,19 @@ pub(crate) fn display_value(value: &RowValue) -> Option<String> {
     }
 }
 
-fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
-    let scene = ctx.scene();
+fn single_view(ctx: &PanelInput<'_>, element: &Element) -> SingleView {
+    let scene = ctx.scene;
     let (rows, position) = element_rows(ctx, element);
     let rows = sourced_rows(ctx, element, rows);
     let source = element.kind().source().map(str::to_string);
-    let resolved = ctx.input.resolved.get(element.id());
+    let resolved = ctx.resolved.get(element.id());
     let px = resolved
         .map(|r| (r.local_bounds.w, r.local_bounds.h))
         .unwrap_or_default();
     let group = match element.kind() {
         ElementKind::Group(group) => {
             let mut view = group_view(ctx, element, group, px);
-            if ctx.input.playing {
+            if ctx.playing {
                 for row in [&mut view.w, &mut view.h, &mut view.padding, &mut view.align] {
                     row.editable = false;
                 }
@@ -1106,7 +1061,11 @@ fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
 
 /// An element's rows as the panel shows them: in their tabs, each with where its value comes
 /// from, and the Style picker first.
-fn sourced_rows(ctx: &Ctx<'_>, element: &Element, rows: Vec<PropertyRow>) -> Vec<PropertyRow> {
+fn sourced_rows(
+    ctx: &PanelInput<'_>,
+    element: &Element,
+    rows: Vec<PropertyRow>,
+) -> Vec<PropertyRow> {
     let mut rows = bind_rows(ctx, element, with_tabs(rows, element.kind()));
     sources::mark_sources(ctx, element, &mut rows);
     if let Some(picker) = sources::picker_row(ctx, element) {
@@ -1116,12 +1075,15 @@ fn sourced_rows(ctx: &Ctx<'_>, element: &Element, rows: Vec<PropertyRow>) -> Vec
 }
 
 /// The generator of a component, whether it is there, and its stale mark.
-fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::ComponentView> {
+fn component_view(
+    ctx: &PanelInput<'_>,
+    element: &Element,
+) -> Option<crate::protocol::ComponentView> {
     use crate::stale::StaleReason;
     let ElementKind::Component(component) = element.kind() else {
         return None;
     };
-    let available = ctx.input.generators.has(&component.generator);
+    let available = ctx.generators.has(&component.generator);
     let label = element.label().to_string();
     let note = (!available).then(|| {
         format!(
@@ -1129,8 +1091,8 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
             component.generator
         )
     });
-    let key = (ctx.scene().id().clone(), *element.id());
-    let stale = ctx.input.stale.get(&key).map(|reason| {
+    let key = (ctx.scene.id().clone(), *element.id());
+    let stale = ctx.stale.get(&key).map(|reason| {
         let (code, text, error) = match reason {
             StaleReason::CodeChanged => (
                 "code_changed",
@@ -1158,7 +1120,7 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
         }
     });
     let signature = if available {
-        ctx.input.generators.signature(&component.generator)
+        ctx.generators.signature(&component.generator)
     } else {
         None
     };
@@ -1182,7 +1144,6 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
                 }
             };
             let now = ctx
-                .input
                 .component_inputs
                 .and_then(|inputs| inputs.params.iter().find(|(n, _)| n == &param.name))
                 .map(|(_, arg)| arg.clone());
@@ -1216,12 +1177,11 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
                 keys,
                 min: range.map(|r| r.0),
                 max: range.map(|r| r.1),
-                editable: available && !ctx.input.playing,
+                editable: available && !ctx.playing,
             }
         })
         .collect();
     let code = ctx
-        .input
         .generators
         .source(&component.generator)
         .map(|(file, line)| crate::protocol::CodeLocation { file, line });
@@ -1248,14 +1208,13 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
 
 /// The variables of a group (or of the slide), with their values at the playhead.
 fn variable_views(
-    ctx: &Ctx<'_>,
+    ctx: &PanelInput<'_>,
     owner: Option<&ElementId>,
     vars: &std::collections::BTreeMap<String, fairyflow_core::Variable>,
 ) -> Vec<crate::protocol::VariableView> {
     vars.iter()
         .map(|(name, var)| {
             let value = ctx
-                .input
                 .resolved
                 .variables
                 .iter()
@@ -1267,7 +1226,7 @@ fn variable_views(
                 VarValue::Keys(keys) => ("keys", None, keys.len() as u32),
                 VarValue::Expr(expr) => ("expr", Some(expr.text().to_string()), 0),
             };
-            let error = ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
+            let error = ctx.resolved.diagnostics.iter().find_map(|d| match d {
                 Diagnostic::Expression {
                     element,
                     property,
@@ -1284,8 +1243,8 @@ fn variable_views(
                 VarValue::Expr(_) if error.is_some() => RowSource::BoundError,
                 VarValue::Expr(_) => RowSource::Bound,
                 VarValue::Keys(track) => {
-                    let (index, ms) = ctx.at();
-                    let segment = ctx.scene().segments().get(index).map(|s| *s.id());
+                    let (index, ms) = ctx.playhead;
+                    let segment = ctx.scene.segments().get(index).map(|s| *s.id());
                     let on_key = track.iter().any(|k| {
                         Some(&k.seg) == segment.as_ref() && (f64::from(k.at) - ms).abs() < 0.5
                     });
@@ -1310,8 +1269,8 @@ fn variable_views(
         .collect()
 }
 
-fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
-    let scene = ctx.scene();
+fn multi_view(ctx: &PanelInput<'_>, elements: &[&Element]) -> MultiView {
+    let scene = ctx.scene;
     let mut kinds: Vec<KindCount> = Vec::new();
     for element in elements {
         let kind = element.kind().shown_name();
@@ -1369,7 +1328,6 @@ fn multi_view(ctx: &Ctx<'_>, elements: &[&Element]) -> MultiView {
                 shared.state = RowState::Mixed;
             }
             shared.keys = 0;
-            shared.units.clear();
             merge_sources(&mut shared, candidate, &others);
             rows.push(shared);
         }
@@ -1453,7 +1411,6 @@ fn same_kind(a: &RowValue, b: &RowValue) -> bool {
 
 /// What the panel shows for the selection.
 pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
-    let ctx = Ctx { input };
     let elements: Vec<&Element> = input
         .selection
         .iter()
@@ -1461,8 +1418,8 @@ pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
         .collect();
     let (single, multi) = match elements.as_slice() {
         [] => (None, None),
-        [one] => (Some(single_view(&ctx, one)), None),
-        many => (None, Some(multi_view(&ctx, many))),
+        [one] => (Some(single_view(input, one)), None),
+        many => (None, Some(multi_view(input, many))),
     };
     let locked_by = input
         .selection
@@ -1474,7 +1431,7 @@ pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
         read_only: input.playing || locked_by.is_some(),
         locked_by,
         busy: input.busy,
-        slide_variables: variable_views(&ctx, None, input.scene.vars()),
+        slide_variables: variable_views(input, None, input.scene.vars()),
         layout_actions: crate::layout_actions::states(input.scene, input.selection),
         style: sources::selection_style(&elements),
     }

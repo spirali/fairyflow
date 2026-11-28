@@ -114,7 +114,6 @@ pub struct Session {
     pub(crate) watched: crate::files::WatchedFiles,
     /// The current scene's diagnostics at the last frame, for the problem list.
     scene_diagnostics: Vec<Diagnostic>,
-    sent_problems: Option<Vec<crate::protocol::Problem>>,
     pub(crate) launcher: crate::external_editor::Launcher,
     /// Where each running program's open attempt came from.
     pub(crate) running_origins: std::collections::HashMap<PathBuf, crate::external_editor::Origin>,
@@ -122,20 +121,16 @@ pub struct Session {
     /// Why files cannot be watched, if they cannot.
     watch_problem: Option<String>,
     pub(crate) next_confirmation: u32,
-    /// The panel view last sent, so an unchanged one is not sent again.
-    sent_properties: Option<crate::protocol::PanelView>,
-    /// The tree's swatches last sent, so unchanged ones are not sent again (feature 026).
-    sent_swatches: Option<std::collections::BTreeMap<String, crate::protocol::Swatch>>,
+    /// What the window was last sent: the panel, the tree's swatches, the styles and the
+    /// problems.
+    sent: crate::sent::Sent,
     /// The style each creation tool gives new elements, where one was chosen. Not part of the
     /// document, and empty when the editor opens (feature 028, FR-015).
     tool_styles: std::collections::BTreeMap<crate::protocol::Tool, String>,
-    sent_tool_styles: Option<std::collections::BTreeMap<crate::protocol::Tool, String>>,
     /// The style the Styles view shows, and a rename of it that is on its way.
     selected_style: Option<String>,
     pub(crate) style_rename: Option<(String, String)>,
-    sent_styles: Option<Vec<crate::protocol::StyleSummary>>,
-    sent_style_rows: Option<Option<Box<crate::protocol::StyleView>>>,
-    /// While on, canvas clicks pick a relation's reference instead of selecting.
+    /// While on, canvas clicks pick an element for a field instead of selecting.
     pub(crate) pick_mode: bool,
     /// A live preview from the properties panel (research R-02).
     pub(crate) panel_gesture: Option<crate::panel_gesture::PanelGesture>,
@@ -319,21 +314,16 @@ impl Session {
             context_fonts,
             watched: Default::default(),
             scene_diagnostics: Vec::new(),
-            sent_problems: None,
             launcher: Default::default(),
             running_origins: Default::default(),
             pending_confirmation: None,
             watch_problem: None,
             next_confirmation: 0,
             reported: HashSet::new(),
-            sent_properties: None,
-            sent_swatches: None,
+            sent: Default::default(),
             tool_styles: Default::default(),
-            sent_tool_styles: None,
             selected_style: None,
             style_rename: None,
-            sent_styles: None,
-            sent_style_rows: None,
             pick_mode: false,
             panel_gesture: None,
             live: std::cell::RefCell::default(),
@@ -430,16 +420,11 @@ impl Session {
     /// Prepares for a new window: it needs the state and a full frame.
     pub fn client_connected(&mut self) {
         self.watched.resend();
-        self.sent_problems = None;
         self.in_flight = None;
         self.last_frame = None;
         self.needs_frame = true;
         self.outbound.clear();
-        self.sent_properties = None;
-        self.sent_swatches = None;
-        self.sent_tool_styles = None;
-        self.sent_styles = None;
-        self.sent_style_rows = None;
+        self.sent = Default::default();
         self.pick_mode = false;
         self.panel_gesture = None;
         self.key_gesture = None;
@@ -482,10 +467,7 @@ impl Session {
                 constrain,
                 alt,
             } => self.pointer_move(x, y, snap, constrain, alt),
-            ClientMessage::NodeEdit { id } => {
-                let id = id.and_then(|text| ElementId::parse(&text).ok());
-                self.set_node_edit(id);
-            }
+            ClientMessage::NodeEdit { id } => self.set_node_edit(id),
             ClientMessage::NodeCommand { command } => self.node_command(&command),
             ClientMessage::PenFinish { close } => self.pen_finish(close),
             ClientMessage::ArrowToToken { tag } => self.arrow_to_token(&tag),
@@ -510,13 +492,9 @@ impl Session {
                 self.copy_drawings_answer(request, choice)
             }
             ClientMessage::DeleteSelection => self.delete_selection(),
-            ClientMessage::RenameElement { id, name } => self.rename_element(&id, name),
+            ClientMessage::RenameElement { id, name } => self.rename_element(id, name),
             ClientMessage::OpenScene { id } => self.open_scene(&id),
-            ClientMessage::KeepStale { id } => {
-                if let Ok(id) = ElementId::parse(&id) {
-                    self.keep_stale(&id);
-                }
-            }
+            ClientMessage::KeepStale { id } => self.keep_stale(&id),
             ClientMessage::AddScene => self.add_scene(),
             ClientMessage::DuplicateScene { id, with_history } => {
                 self.duplicate_scene(&id, with_history)
@@ -547,11 +525,7 @@ impl Session {
             ClientMessage::TrustProject => self.trust_project(),
             ClientMessage::WithdrawTrust => self.withdraw_trust(),
             ClientMessage::OpenCode { file, line } => self.open_code(&file, line),
-            ClientMessage::EditComponentCode { id } => {
-                if let Ok(id) = ElementId::parse(&id) {
-                    self.edit_component_code(&id);
-                }
-            }
+            ClientMessage::EditComponentCode { id } => self.edit_component_code(&id),
             ClientMessage::PanelEdit {
                 request,
                 targets,
@@ -584,42 +558,28 @@ impl Session {
                 id,
                 member,
                 forward,
-            } => self.go_property_key(&id, &member, forward),
+            } => self.go_property_key(id, &member, forward),
             ClientMessage::HitTest { x, y } => {
                 let resolved = self.resolved();
-                if self.pick_mode {
-                    // Picking a relation's reference: the element under the pointer, and the tag
-                    // or code line clicked inside it (FR-015).
-                    let id = crate::layout_overlay::hit_with_placeholders(
-                        self.displayed_scene(),
-                        &resolved,
-                        x,
-                        y,
-                        true,
-                        &*self.context,
-                    );
-                    let part = id.as_ref().and_then(|id| self.part_at(&resolved, id, x, y));
-                    let id = id.map(|id| id.to_string());
-                    self.send(ServerMessage::HitResult { id, part });
-                } else {
-                    let id = crate::layout_overlay::hit_with_placeholders(
-                        self.displayed_scene(),
-                        &resolved,
-                        x,
-                        y,
-                        false,
-                        &*self.context,
-                    )
-                    .map(|id| id.to_string());
-                    self.send(ServerMessage::HitResult { id, part: None });
-                }
+                let id = crate::layout_overlay::hit_with_placeholders(
+                    self.displayed_scene(),
+                    &resolved,
+                    x,
+                    y,
+                    self.pick_mode,
+                    &*self.context,
+                );
+                // Picking for a field also names the tag or code line clicked inside the
+                // element (FR-015).
+                let part = id
+                    .as_ref()
+                    .filter(|_| self.pick_mode)
+                    .and_then(|id| self.part_at(&resolved, id, x, y));
+                let id = id.map(|id| id.to_string());
+                self.send(ServerMessage::HitResult { id, part });
             }
             ClientMessage::OpenEditorAt { x, y } => self.open_editor_at(x, y),
-            ClientMessage::OpenEditor { id } => {
-                if let Ok(id) = ElementId::parse(&id) {
-                    self.open_editor(id);
-                }
-            }
+            ClientMessage::OpenEditor { id } => self.open_editor(id),
             ClientMessage::EditorUpdate { source } => self.editor_update(source),
             ClientMessage::EditorSetLanguage { language } => self.editor_set_language(language),
             ClientMessage::EditorCommit => self.commit_editor(),
@@ -636,7 +596,7 @@ impl Session {
             ClientMessage::AddCue => self.add_cue(),
             ClientMessage::RenameCue { segment, name } => self.rename_cue(&segment, name),
             ClientMessage::DeleteCue { segment } => self.delete_cue(&segment),
-            ClientMessage::SetLifetime { id, from, to } => self.set_lifetime(&id, from, to),
+            ClientMessage::SetLifetime { id, from, to } => self.set_lifetime(id, from, to),
             ClientMessage::KeyEase { picks, ease } => self.key_ease(&picks, &ease),
             ClientMessage::KeyDelete { picks } => self.key_delete(&picks),
             ClientMessage::KeyAddHere {
@@ -644,16 +604,14 @@ impl Session {
                 property,
                 segment,
                 ms,
-            } => self.key_add_here(&element, &property, &segment, ms),
-            ClientMessage::TrackClear { element, property } => {
-                self.track_clear(&element, &property)
-            }
+            } => self.key_add_here(element, &property, &segment, ms),
+            ClientMessage::TrackClear { element, property } => self.track_clear(element, &property),
             ClientMessage::KeyHoldHere {
                 element,
                 property,
                 segment,
                 ms,
-            } => self.key_hold_here(&element, &property, &segment, ms),
+            } => self.key_hold_here(element, &property, &segment, ms),
             ClientMessage::InsertTime { ms } => self.change_time(true, ms),
             ClientMessage::RemoveTime { ms } => self.change_time(false, ms),
             ClientMessage::KeyGestureBegin {
@@ -691,11 +649,7 @@ impl Session {
                 text,
                 base_digest,
             } => self.save_project_file(file, text, base_digest),
-            ClientMessage::OpenInProgram { id } => {
-                if let Ok(id) = ElementId::parse(&id) {
-                    self.open_in_program(&id, None);
-                }
-            }
+            ClientMessage::OpenInProgram { id } => self.open_in_program(&id, None),
             ClientMessage::LayoutAction { request, action } => self.layout_action(request, &action),
             ClientMessage::DryRun { seq, action } => self.dry_run(seq, &action),
             ClientMessage::DryRunClear => self.dry_run_clear(),
@@ -803,6 +757,12 @@ impl Session {
         self.check_function_bindings(&ops)?;
         let mut allocator = self.id_allocator.clone();
         self.refresh_components(&mut ops, &mut allocator, force)?;
+        Ok(self.commit_transaction(ops, allocator)?)
+    }
+
+    /// Makes `ops`, which need no further work, one undo step and shows the result.
+    /// `allocator` has the IDs they use taken.
+    fn commit_transaction(&mut self, ops: Vec<Op>, allocator: IdAllocator) -> Result<(), OpError> {
         let transaction = Transaction::new(ops);
         self.history
             .commit(Arc::make_mut(&mut self.document), transaction.clone())?;
@@ -852,12 +812,6 @@ impl Session {
         self.poll_generator_changes();
     }
 
-    /// Whether there is a step to undo, for tests outside this crate.
-    #[doc(hidden)]
-    pub fn can_undo_for_tests(&self) -> bool {
-        self.history.can_undo()
-    }
-
     /// Runs the stale checks the session asked for, on this thread, for tests outside this
     /// crate.
     #[doc(hidden)]
@@ -883,11 +837,7 @@ impl Session {
         self.refresh_components_with(&mut ops, &mut allocator, false, &asked)?;
         self.regenerated_unchanged(&asked);
         if !ops.is_empty() {
-            let transaction = Transaction::new(ops);
-            self.history
-                .commit(Arc::make_mut(&mut self.document), transaction.clone())?;
-            self.id_allocator = allocator;
-            self.after_change(&transaction);
+            self.commit_transaction(ops, allocator)?;
         }
         Ok(())
     }

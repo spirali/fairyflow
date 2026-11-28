@@ -5,7 +5,7 @@ mod support;
 use fairyflow_core::{Ease, ElementId, Key, Op, Property, Ratio, SegmentId, Value};
 use fairyflow_server::protocol::{ClientMessage, ConsoleLineKind, KeyPickRow, ServerMessage};
 use fairyflow_server::session::Session;
-use support::{draw, session_at};
+use support::{draw, eid, session_at};
 
 fn key(segment: &SegmentId, at: u32, value: f64) -> Key {
     Key {
@@ -39,7 +39,7 @@ fn keyed() -> (tempfile::TempDir, Session, SegmentId) {
 
 fn pick(segment: &SegmentId, at: u32) -> KeyPickRow {
     KeyPickRow {
-        element: "rect1".to_string(),
+        element: eid("rect1"),
         property: "x".to_string(),
         segment: segment.to_string(),
         at,

@@ -68,8 +68,8 @@ box.clear_key("x")
 Position (`x`, `y`), `scale`, `rotation`, `opacity`, `fill`, `stroke_color`, `stroke_width`,
 `dash` and `dash_offset` can
 be animated, and so can the size (`w`, `h`) of a rectangle, ellipse, image, group or component, a
-path's or arrow's whole `shape` and an arrow's end, as `end_x` and
-`end_y` (its position, or its offset when attached); see [Paths and arrows](paths-arrows.md). The easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `step`; without `ease=`, a key gets the project's default, `ease-in-out` unless changed in the project settings. Values only
+path's or arrow's whole `shape` and an arrow's fixed end, as `end_x` and
+`end_y`; see [Paths and arrows](paths-arrows.md). The easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `step`; without `ease=`, a key gets the project's default, `ease-in-out` unless changed in the project settings. Values only
 change between keys in the same segment, and otherwise hold.
 
 ## Moving dashes

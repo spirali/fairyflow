@@ -7,6 +7,7 @@ use fairyflow_server::protocol::{ClientMessage, ServerMessage, Swatch, SwatchStr
 use fairyflow_server::session::Session;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
+use support::eid;
 use support::*;
 
 type Swatches = BTreeMap<String, Swatch>;
@@ -127,7 +128,7 @@ fn nothing_is_sent_while_playing_or_when_unchanged() {
     let (_dir, mut s, _) = scene();
     frame(&mut s);
     s.handle(ClientMessage::Select {
-        ids: vec!["rect1".into()],
+        ids: vec![eid("rect1")],
     });
     frame(&mut s);
     assert!(sent(&mut s).is_empty(), "nothing changed");

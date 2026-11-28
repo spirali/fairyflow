@@ -979,6 +979,110 @@ fn ends_reading_the_other_end_cycle_but_reading_centers_does_not() {
     );
 }
 
+/// A pinned path from `(0, 125)` to `(1000, 125)`, named `arrow`.
+fn pinned_arrow() -> Element {
+    Element::new(
+        ElementId::new("path", 1),
+        Placement::at(px(0), px(125)),
+        ElementKind::Path(Path::arrow(
+            PathEnd::at(px(1000), px(125)),
+            straight_body(),
+            Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2)),
+            Head::none(),
+            Head::triangle(),
+        )),
+    )
+    .with_name("arrow")
+}
+
+/// The start and end of `pinned_arrow` on the slide.
+fn arrow_ends(resolved: &ResolvedScene) -> ((f64, f64), (f64, f64)) {
+    let arrow = resolved.get(&ElementId::new("path", 1)).unwrap();
+    let fairyflow_core::ResolvedKind::Path {
+        ends: Some(ends), ..
+    } = &arrow.kind
+    else {
+        panic!("the arrow is an open path");
+    };
+    let on_slide = |(x, y): (f64, f64)| arrow.transform.apply(x, y);
+    (on_slide(ends.start), on_slide(ends.end))
+}
+
+#[test]
+fn one_end_of_a_pinned_path_can_aim_at_the_other() {
+    // The box spans x 500 to 600 around the line, so an end aimed at the other stops 8 pixels
+    // outside the side facing it. This is what releasing an arrow end over an element binds.
+    let cases = [
+        (PropKey::End, "arrow.start", ((0.0, 125.0), (492.0, 125.0))),
+        (PropKey::Pos, "arrow.end", ((608.0, 125.0), (1000.0, 125.0))),
+    ];
+    for (key, other, ends) in cases {
+        let text = format!("r2.edge_toward({other}, 8)");
+        let arrow = bind_point(pinned_arrow(), key, &text, (7, 9));
+        let scene = scene(vec![rect(2, 500, 100, 100, 50), arrow]);
+        assert_eq!(scene.validate(), Ok(()), "{key:?}");
+        let resolved = eval_at(&scene, 0.0);
+        assert!(
+            resolved.diagnostics.is_empty(),
+            "{:?}",
+            resolved.diagnostics
+        );
+        let (start, end) = arrow_ends(&resolved);
+        close(start.0, ends.0.0);
+        close(start.1, ends.0.1);
+        close(end.0, ends.1.0);
+        close(end.1, ends.1.1);
+    }
+}
+
+#[test]
+fn an_end_can_aim_at_another_end_that_aims_at_an_element() {
+    // The start is attached toward the end's box, and the end toward the start.
+    let arrow = bind_point(
+        pinned_arrow(),
+        PropKey::Pos,
+        "r2.edge_toward(r3.center, 8)",
+        (7, 9),
+    );
+    let arrow = bind_point(
+        arrow,
+        PropKey::End,
+        "r3.edge_toward(arrow.start, 8)",
+        (7, 9),
+    );
+    let scene = scene(vec![
+        rect(2, 100, 100, 100, 50),
+        rect(3, 500, 100, 100, 50),
+        arrow,
+    ]);
+    assert_eq!(scene.validate(), Ok(()));
+    let (start, end) = arrow_ends(&eval_at(&scene, 0.0));
+    close(start.0, 208.0);
+    close(end.0, 492.0);
+}
+
+#[test]
+fn pinned_path_ends_that_aim_at_each_other_are_still_a_cycle() {
+    let arrow = bind_point(
+        pinned_arrow(),
+        PropKey::Pos,
+        "r2.edge_toward(arrow.end, 8)",
+        (7, 9),
+    );
+    let arrow = bind_point(
+        arrow,
+        PropKey::End,
+        "r3.edge_toward(arrow.start, 8)",
+        (7, 9),
+    );
+    let scene = scene(vec![
+        rect(2, 100, 100, 100, 50),
+        rect(3, 500, 100, 100, 50),
+        arrow,
+    ]);
+    assert!(matches!(scene.validate(), Err(OpError::ReferenceCycle(_))));
+}
+
 // ----- Calls (feature 021) -----
 
 /// Doubles its first number argument, and records every site it is called from.

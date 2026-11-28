@@ -50,11 +50,10 @@ def test_every_kind_shows_its_rows_in_order(console):
         assert [r["member"] for r in view["single"]["rows"]] == ROWS[kind], kind
 
 
-def test_optional_rows_and_units(console):
+def test_optional_rows(console):
     console.ok("r = Rect(x=10, y=10); e = Ellipse(x=300, y=10); e.fill = None")
     rect = rows(console.view("rect1"))
     assert rect["stroke"]["optional"] and rect["stroke"]["value"]["type"] == "off"
-    assert rect["w"]["units"] == []
     assert rect["fill"]["optional"] is True
     ellipse = rows(console.view("ellipse1"))
     assert ellipse["fill"]["optional"] and ellipse["fill"]["value"]["type"] == "off"
@@ -260,3 +259,15 @@ def test_a_mixed_selection_has_no_text_tab(console):
     view = console.view("text1", "rect1")["multi"]
     assert "text" not in view["tabs"]
     assert view["tabs"]
+
+
+# ---- known bugs: this test fails until the bug is fixed ----------------------------
+
+
+def test_an_attached_arrow_end_is_shown_as_bound(console):
+    console.ok("box = Rect(x=800, y=100, w=200, h=100)")
+    console.ok("a = Arrow((100, 300), (400, 700))")
+    console.ok("a.end = box.ref.left_center")
+    end = rows(console.view("path1"))["end"]
+    assert end["binding"]["key"] == "end"
+    assert end["source"] == "bound"

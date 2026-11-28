@@ -272,10 +272,7 @@ impl Session {
         self.send(ServerMessage::EditHint { text: hint });
     }
 
-    pub(crate) fn go_property_key(&mut self, id: &str, member: &str, forward: bool) {
-        let Ok(id) = ElementId::parse(id) else {
-            return;
-        };
+    pub(crate) fn go_property_key(&mut self, id: ElementId, member: &str, forward: bool) {
         let Some(properties) = panel::key_properties(member) else {
             return;
         };

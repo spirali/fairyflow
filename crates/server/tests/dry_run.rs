@@ -6,6 +6,7 @@ use fairyflow_core::{Coord, ElementId, Op, Placement};
 use fairyflow_server::console::{ConsoleJob, ConsoleReply};
 use fairyflow_server::protocol::{ClientMessage, LayoutAction, ServerMessage};
 use fairyflow_server::session::Session;
+use support::eid;
 use support::*;
 
 fn setup() -> (tempfile::TempDir, Session) {
@@ -23,7 +24,7 @@ fn setup() -> (tempfile::TempDir, Session) {
 
 fn grid() -> LayoutAction {
     LayoutAction::Grid {
-        targets: vec!["rect1".into(), "rect2".into()],
+        targets: vec![eid("rect1"), eid("rect2")],
         source: "selection".into(),
         cols: 2,
         rows: 1,
@@ -156,7 +157,7 @@ fn the_preview_is_dropped_on_clear_and_on_undo() {
 /// Where the next frame shows rect1, from its geometry.
 fn rendered_rect_x(session: &mut Session) -> f64 {
     session.handle(ClientMessage::Select {
-        ids: vec!["rect1".into()],
+        ids: vec![eid("rect1")],
     });
     session.next_render();
     let x = session.take_outbound().into_iter().find_map(|m| match m {
@@ -175,7 +176,7 @@ fn a_grid_dry_run_reports_cells_and_extra_rows() {
     draw(&mut s, 700.0, 100.0);
     s.take_outbound();
     let action = LayoutAction::Grid {
-        targets: vec!["rect1".into(), "rect2".into(), "rect3".into()],
+        targets: vec![eid("rect1"), eid("rect2"), eid("rect3")],
         source: "selection".into(),
         cols: 2,
         rows: 1,
@@ -221,7 +222,7 @@ fn stagger_births_come_back_as_badges() {
     s.handle(ClientMessage::DryRun {
         seq: 3,
         action: LayoutAction::Stagger {
-            ids: vec!["rect1".into(), "rect2".into()],
+            ids: vec![eid("rect1"), eid("rect2")],
             start: 1,
             order: "top".into(),
             fade: true,

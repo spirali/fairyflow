@@ -1,5 +1,8 @@
 """Paths and arrows from the console (feature 008)."""
 
+import math
+
+import pytest
 from conftest import ConsoleClient
 
 errors = ConsoleClient.error_texts
@@ -315,3 +318,125 @@ def test_a_dot_rides_a_path_and_a_pivot_binds_to_the_start(console):
 def test_the_ends_of_an_arrow_read_as_points(console):
     console.ok("arrow = Arrow((10, 20), (110, 20), name='arrow')")
     assert console.value("(arrow.start, arrow.end)") == "(Point(10, 20), Point(110, 20))"
+
+
+# ---- releasing an end over an element on the canvas --------------------------------
+
+
+def release_end(console, path: str, start, end) -> None:
+    """Drags from `start` to `end` with the select tool, the path selected, and waits for the
+    command the release runs."""
+    console.ok(f"{path}.select()")
+    console.messages.clear()
+    request = console._next_request
+    console.send(type="pointer_down", x=start[0], y=start[1], tool="select", extend=False)
+    console.send(type="pointer_move", x=end[0], y=end[1])
+    console.send(type="pointer_up", x=end[0], y=end[1])
+    while True:
+        message = console.wait_for("console_state")
+        if message["state"] == "idle":
+            break
+    assert console._next_request == request
+    failures = [m["text"] for m in console.messages if m["type"] == "property_error"]
+    assert not failures, failures
+
+
+@pytest.mark.parametrize("constructor", ["Arrow((100, 300), (400, 700))", "Line(100, 300, 400, 700)"])
+@pytest.mark.parametrize("first", ["start", "end"])
+def test_both_ends_released_over_elements_follow_them(console, constructor, first):
+    console.ok("box = Rect(x=800, y=100, w=200, h=100, name='box')")
+    console.ok("disc = Ellipse(x=800, y=600, w=200, h=200, name='disc')")
+    console.ok(f"a = {constructor}")
+    targets = {"start": (900, 150), "end": (900, 700)}
+    for side in (first, "end" if first == "start" else "start"):
+        release_end(console, "a", point(console, f"a.{side}"), targets[side])
+        assert "edge_toward" in console.value(f"a.definition({'pos' if side == 'start' else 'end'!r})")
+    # Each end stays 8 pixels outside its element's outline, and follows it.
+    for move in ("pass", "box.x = 1200"):
+        console.ok(move)
+        start, end = point(console, "a.start"), point(console, "a.end")
+        left, top = float(console.value("box.x")), 100
+        dx = max(left - start[0], 0, start[0] - left - 200)
+        dy = max(top - start[1], 0, start[1] - top - 100)
+        assert 4 < max(dx, dy) < 9, ("box", start)
+        # The circle's centre is (900, 700) and its radius 100.
+        assert math.dist(end, (900, 700)) == pytest.approx(108, abs=0.2), ("disc", end)
+
+
+def test_attaching_an_end_by_release_is_one_undo_step(console):
+    console.ok("box = Rect(x=800, y=100, w=200, h=100, name='box')")
+    console.ok("a = Line(100, 300, 400, 700)")
+    release_end(console, "a", (100, 300), (900, 150))
+    console.ok("undo()")
+    assert point(console, "a.start") == (100, 300)
+    console.ok("a.move(10, 0)")
+    assert point(console, "a.end") == (410, 700), "the line is free again"
+
+
+# ---- Arrow to token ----------------------------------------------------------------
+
+
+def test_arrow_to_points_at_a_tag_as_the_editor_button_does(console):
+    console.ok('c = Code("def f():\\n    «ret:return» 42", "python", x=600, y=400, size=48, name="c")')
+    console.ok('a = c.arrow_to("ret")')
+    left, top, height = eval(console.value('(c.tag("ret").x, c.tag("ret").y, c.tag("ret").h)'))
+    middle = top + height / 2
+    assert point(console, "a.start") == pytest.approx((400, middle), abs=0.1)
+    assert point(console, "a.end") == pytest.approx((left, middle), abs=0.1)
+    assert console.value("sel[0].id == a.id") == "True"
+    # The end follows the tag.
+    console.ok("c.x = 900")
+    assert point(console, "a.end") == pytest.approx((left + 300, middle), abs=0.1)
+
+
+# ---- known bugs: these tests fail until the bugs are fixed -------------------------
+
+
+def test_assigning_a_point_to_an_attached_start_moves_it_there(console):
+    console.ok("box = Rect(x=800, y=100, w=200, h=100)")
+    console.ok("a = Arrow((100, 300), (400, 700))")
+    console.ok("a.start = box.ref.left_center")
+    assert point(console, "a.start") == (800, 150)
+    console.ok("a.start = (100, 100)")
+    assert point(console, "a.start") == (100, 100)
+
+
+def drag_end(console, path: str, start, end) -> str:
+    """Drags an end of the path to an empty part of the slide and returns the echoed command."""
+    console.ok(f"{path}.select()")
+    console.send(type="pointer_down", x=start[0], y=start[1], tool="select", extend=False)
+    console.send(type="pointer_move", x=end[0], y=end[1])
+    console.send(type="pointer_up", x=end[0], y=end[1])
+    while True:
+        line = console.wait_for("console_line")
+        if line["kind"] == "echo":
+            return line["text"]
+
+
+@pytest.mark.parametrize("side", ["start", "end"])
+def test_dragging_an_attached_end_to_an_empty_place_does_what_its_echo_says(console, side):
+    console.ok("box = Rect(x=800, y=100, w=200, h=100)")
+    console.ok("a = Arrow((100, 300), (400, 700))")
+    console.ok(f"a.{side} = box.ref.left_center")
+    echo = drag_end(console, "a", point(console, f"a.{side}"), (1200, 800))
+    assert echo.endswith(f"path1.{side} = (1200, 800)"), echo
+    assert point(console, f"a.{side}") == (1200, 800)
+
+
+def test_moving_an_end_to_another_element_turns_the_other_end_toward_it(console):
+    console.ok("disc = Ellipse(x=200, y=440, w=200, h=200)")
+    console.ok("upper = Rect(x=1400, y=100, w=200, h=100)")
+    console.ok("lower = Rect(x=1400, y=900, w=200, h=100)")
+    console.ok("a = Arrow((600, 500), (900, 600))")
+
+    def toward(x, y):
+        """Where the start is when it stops 8 pixels outside the disc, facing `(x, y)`."""
+        length = math.dist((300, 540), (x, y))
+        return (300 + 108 * (x - 300) / length, 540 + 108 * (y - 540) / length)
+
+    release_end(console, "a", point(console, "a.end"), (1500, 150))
+    release_end(console, "a", point(console, "a.start"), (300, 540))
+    assert point(console, "a.start") == pytest.approx(toward(1500, 150), abs=0.2)
+    release_end(console, "a", point(console, "a.end"), (1500, 950))
+    assert "rect2" in console.value("a.definition('end')")
+    assert point(console, "a.start") == pytest.approx(toward(1500, 950), abs=0.2)

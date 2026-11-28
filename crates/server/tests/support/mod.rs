@@ -57,6 +57,12 @@ pub fn draw(session: &mut Session, x: f64, y: f64) {
     drag(session, (x, y), (x + 100.0, y + 100.0), Tool::Rect);
 }
 
+/// The element ID written `text`, as a client message carries it.
+#[allow(dead_code)]
+pub fn eid(text: &str) -> fairyflow_core::ElementId {
+    fairyflow_core::ElementId::parse(text).expect("an element ID")
+}
+
 pub fn element_ids(session: &Session) -> Vec<String> {
     let scene = session.document().scene(session.current_scene()).unwrap();
     scene

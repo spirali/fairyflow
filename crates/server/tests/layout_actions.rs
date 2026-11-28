@@ -8,6 +8,7 @@ use fairyflow_server::console::{
 };
 use fairyflow_server::protocol::{ClientMessage, LayoutAction, LayoutActionState, ServerMessage};
 use fairyflow_server::session::Session;
+use support::eid;
 use support::*;
 
 pub fn setup() -> (tempfile::TempDir, Session) {
@@ -58,8 +59,8 @@ pub fn finish(session: &mut Session, status: CommandStatus, ops: Vec<Op>, error:
     })));
 }
 
-fn ids(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| s.to_string()).collect()
+fn ids(list: &[&str]) -> Vec<fairyflow_core::ElementId> {
+    list.iter().map(|s| eid(s)).collect()
 }
 
 #[test]
@@ -113,7 +114,7 @@ fn add_item_for_shapes_runs_the_console_member() {
     let text = command(
         &mut s,
         LayoutAction::AddItem {
-            group: "column1".into(),
+            group: eid("column1"),
         },
     )
     .unwrap();
@@ -169,7 +170,7 @@ fn add_item_for_text_opens_a_pending_editor_in_the_column_and_commits_with_the_t
     s.handle(ClientMessage::LayoutAction {
         request: 3,
         action: LayoutAction::AddItem {
-            group: "column1".into(),
+            group: eid("column1"),
         },
     });
     let out = s.take_outbound();

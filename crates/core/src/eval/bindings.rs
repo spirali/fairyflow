@@ -40,6 +40,21 @@ pub(crate) const ANCHORS: [(&str, f64, f64); 9] = [
     ("bottom_right", 1.0, 1.0),
 ];
 
+/// A number read from an element's bounds.
+type Side = fn(Bounds) -> f64;
+
+/// The members that read one side, or the middle, of an element's bounds.
+const SIDES: [(&str, Side); 8] = [
+    ("x", |b| b.x),
+    ("y", |b| b.y),
+    ("left", |b| b.x),
+    ("top", |b| b.y),
+    ("right", |b| b.x + b.w),
+    ("bottom", |b| b.y + b.h),
+    ("center_x", |b| b.center().0),
+    ("center_y", |b| b.center().1),
+];
+
 /// The member that reads a point of a box for a port's anchor.
 fn anchor_member(anchor: crate::model::Anchor) -> &'static str {
     use crate::model::Anchor;
@@ -910,9 +925,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             && none
             && matches!(name, "start" | "end")
         {
-            let (start, end) = self.path_ends(node);
-            let (x, y) = if name == "start" { start } else { end };
-            let (x, y) = self.space_transform(Some(node), context.space).apply(x, y);
+            // A path's start is its first node, and the end of a pinned path is a point in its
+            // parent. Neither needs the other end, so one end may aim at the other.
+            let (from, (x, y)) = match (name, path.end()) {
+                ("start", _) => (Some(node), self.first_node(node)),
+                (_, Some(end)) => (self.nodes[node].parent, self.end_point(node, end)),
+                (_, None) => (Some(node), self.path_ends(node).1),
+            };
+            let (x, y) = self.space_transform(from, context.space).apply(x, y);
             return Ok(EvalValue::Point(x, y));
         }
         if let ElementKind::Path(path) = element.kind()
@@ -982,28 +1002,13 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let rect = region.rect;
         let corner = |fx: f64, fy: f64| to.apply(rect.x + fx * rect.w, rect.y + fy * rect.h);
         let point = |(x, y): (f64, f64)| EvalValue::Point(x, y);
+        if args.is_empty()
+            && let Some((_, side)) = SIDES.iter().find(|(n, _)| *n == name)
+        {
+            return Ok(EvalValue::Number(side(to.apply_bounds(rect))));
+        }
         match (name, args) {
-            ("x", []) => Ok(EvalValue::Number(to.apply_bounds(rect).x)),
-            ("y", []) => Ok(EvalValue::Number(to.apply_bounds(rect).y)),
             ("pos", []) => Ok(point(corner(0.0, 0.0))),
-            ("left", []) => Ok(EvalValue::Number(to.apply_bounds(rect).x)),
-            ("top", []) => Ok(EvalValue::Number(to.apply_bounds(rect).y)),
-            ("right", []) => {
-                let b = to.apply_bounds(rect);
-                Ok(EvalValue::Number(b.x + b.w))
-            }
-            ("bottom", []) => {
-                let b = to.apply_bounds(rect);
-                Ok(EvalValue::Number(b.y + b.h))
-            }
-            ("center_x", []) => {
-                let b = to.apply_bounds(rect);
-                Ok(EvalValue::Number(b.x + b.w / 2.0))
-            }
-            ("center_y", []) => {
-                let b = to.apply_bounds(rect);
-                Ok(EvalValue::Number(b.y + b.h / 2.0))
-            }
             ("point", [EvalValue::Number(fx), EvalValue::Number(fy)]) => {
                 Ok(point(corner(*fx, *fy)))
             }

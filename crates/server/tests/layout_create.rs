@@ -7,6 +7,7 @@ use fairyflow_core::{
 };
 use fairyflow_server::protocol::{ClientMessage, ServerMessage, Tool};
 use fairyflow_server::session::Session;
+use support::eid;
 use support::layout::run;
 use support::*;
 
@@ -37,9 +38,7 @@ fn empty_column(s: &mut Session) {
 }
 
 fn select(s: &mut Session, id: &str) {
-    s.handle(ClientMessage::Select {
-        ids: vec![id.to_string()],
-    });
+    s.handle(ClientMessage::Select { ids: vec![eid(id)] });
 }
 
 fn click(s: &mut Session, tool: Tool, x: f64, y: f64) {

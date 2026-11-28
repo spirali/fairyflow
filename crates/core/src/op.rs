@@ -13,6 +13,7 @@ use crate::style::{
     StyleProps, builtin_style_for, is_builtin, materialize_element, materialize_tree,
 };
 use crate::track::{PropKey, Property, Track};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
 // Ops are short-lived and few, so a large variant costs nothing worth boxing for.
@@ -273,34 +274,84 @@ impl OpError {
     }
 }
 
+/// What an op on one scene's elements, variables or segments touches.
+struct ElementEffect<'a> {
+    scene: &'a SceneId,
+    /// The element the op changes: refused inside a component (research R-02).
+    changes: Option<&'a ElementId>,
+    /// The element the op adds a child to: refused for a component and inside one.
+    into: Option<&'a ElementId>,
+    /// What the op can have given a new color name.
+    color: ColorCheck,
+}
+
 impl Op {
+    /// The one list of the element ops, with what each touches; `None` for the ops on a whole
+    /// scene or on the project. Whatever treats element ops apart asks this.
+    fn element_effect(&self) -> Option<ElementEffect<'_>> {
+        let (scene, changes, into, color) = match self {
+            Op::InsertElement {
+                scene,
+                parent,
+                element,
+                ..
+            } => {
+                let color = ColorCheck::Element(element.id, true);
+                (scene, None, parent.as_ref(), color)
+            }
+            // The only op that may change the inside of a component.
+            Op::SetComponentOutput { scene, id, .. } => {
+                (scene, None, None, ColorCheck::Element(*id, true))
+            }
+            Op::ReparentElement {
+                scene, id, parent, ..
+            } => (scene, Some(id), parent.as_ref(), ColorCheck::Nothing),
+            Op::SetElementKind { scene, id, .. }
+            | Op::SetElementStyle { scene, id, .. }
+            | Op::SetTrack { scene, id, .. } => {
+                (scene, Some(id), None, ColorCheck::Element(*id, false))
+            }
+            Op::RemoveElement { scene, id }
+            | Op::SetPlacement { scene, id, .. }
+            | Op::RenameElement { scene, id, .. }
+            | Op::SetTransform { scene, id, .. }
+            | Op::SetLifetime { scene, id, .. }
+            | Op::SetExpression {
+                scene, element: id, ..
+            } => (scene, Some(id), None, ColorCheck::Nothing),
+            Op::SetVariable { scene, owner, .. } | Op::SetVariableTrack { scene, owner, .. } => {
+                (scene, owner.as_ref(), None, ColorCheck::Nothing)
+            }
+            Op::InsertSegment { scene, .. }
+            | Op::RemoveSegment { scene, .. }
+            | Op::RenameCue { scene, .. }
+            | Op::SetSegmentLength { scene, .. } => (scene, None, None, ColorCheck::Nothing),
+            Op::InsertScene { .. }
+            | Op::RemoveScene { .. }
+            | Op::MoveScene { .. }
+            | Op::RenameScene { .. }
+            | Op::ReplaceScene { .. }
+            | Op::SetSceneBackground { .. }
+            | Op::SetProjectSettings { .. } => return None,
+        };
+        Some(ElementEffect {
+            scene,
+            changes,
+            into,
+            color,
+        })
+    }
+
     /// The scene this op changes, if it targets a single existing scene.
     pub fn scene(&self) -> Option<&SceneId> {
         match self {
-            Op::InsertElement { scene, .. }
-            | Op::RemoveElement { scene, .. }
-            | Op::ReparentElement { scene, .. }
-            | Op::SetPlacement { scene, .. }
-            | Op::RenameElement { scene, .. }
-            | Op::SetExpression { scene, .. }
-            | Op::SetVariable { scene, .. }
-            | Op::SetVariableTrack { scene, .. }
-            | Op::SetComponentOutput { scene, .. }
-            | Op::SetElementKind { scene, .. }
-            | Op::SetElementStyle { scene, .. }
-            | Op::SetTransform { scene, .. }
-            | Op::SetLifetime { scene, .. }
-            | Op::SetTrack { scene, .. }
-            | Op::InsertSegment { scene, .. }
-            | Op::RemoveSegment { scene, .. }
-            | Op::RenameCue { scene, .. }
-            | Op::SetSegmentLength { scene, .. } => Some(scene),
             Op::InsertScene { scene, .. } | Op::ReplaceScene { scene } => Some(scene.id()),
             Op::RemoveScene { id }
             | Op::MoveScene { id, .. }
             | Op::RenameScene { id, .. }
             | Op::SetSceneBackground { id, .. } => Some(id),
-            Op::SetProjectSettings { .. } => None,
+            // The element ops; the project's settings belong to no scene.
+            _ => self.element_effect().map(|effect| effect.scene),
         }
     }
 
@@ -308,27 +359,7 @@ impl Op {
     /// `Document::preview_scene` can apply (as opposed to the scene's own name, background or
     /// place in the project).
     pub fn is_element_op(&self) -> bool {
-        matches!(
-            self,
-            Op::InsertElement { .. }
-                | Op::RemoveElement { .. }
-                | Op::ReparentElement { .. }
-                | Op::SetPlacement { .. }
-                | Op::RenameElement { .. }
-                | Op::SetExpression { .. }
-                | Op::SetVariable { .. }
-                | Op::SetVariableTrack { .. }
-                | Op::SetComponentOutput { .. }
-                | Op::SetElementKind { .. }
-                | Op::SetElementStyle { .. }
-                | Op::SetTransform { .. }
-                | Op::SetLifetime { .. }
-                | Op::SetTrack { .. }
-                | Op::InsertSegment { .. }
-                | Op::RemoveSegment { .. }
-                | Op::RenameCue { .. }
-                | Op::SetSegmentLength { .. }
-        )
+        self.element_effect().is_some()
     }
 
     /// Whether this op changes the content of a scene file.
@@ -369,7 +400,6 @@ fn element_using_segment(scene: &Scene, id: &SegmentId) -> Option<ElementId> {
     user
 }
 
-/// The name of the component that `id` is inside of (`include_self`: or is), if any.
 /// What part of a scene an op can have given a new color name. Color names are read from
 /// element kinds and tracks (`model::color_names`).
 enum ColorCheck {
@@ -377,30 +407,6 @@ enum ColorCheck {
     /// The element, and with `true` everything inside it.
     Element(ElementId, bool),
     Scene,
-}
-
-fn color_check(op: &Op) -> ColorCheck {
-    match op {
-        Op::InsertElement { element, .. } => ColorCheck::Element(*element.id(), true),
-        Op::SetComponentOutput { id, .. } => ColorCheck::Element(*id, true),
-        Op::SetElementKind { id, .. }
-        | Op::SetElementStyle { id, .. }
-        | Op::SetTrack { id, .. } => ColorCheck::Element(*id, false),
-        Op::RemoveElement { .. }
-        | Op::ReparentElement { .. }
-        | Op::SetPlacement { .. }
-        | Op::RenameElement { .. }
-        | Op::SetExpression { .. }
-        | Op::SetVariable { .. }
-        | Op::SetVariableTrack { .. }
-        | Op::SetTransform { .. }
-        | Op::SetLifetime { .. }
-        | Op::InsertSegment { .. }
-        | Op::RemoveSegment { .. }
-        | Op::RenameCue { .. }
-        | Op::SetSegmentLength { .. } => ColorCheck::Nothing,
-        _ => ColorCheck::Scene,
-    }
 }
 
 fn unknown_color_in(
@@ -431,6 +437,7 @@ impl From<crate::coord::CoordError> for OpError {
     }
 }
 
+/// The name of the component that `id` is inside of (`include_self`: or is), if any.
 pub fn component_above(scene: &Scene, id: &ElementId, include_self: bool) -> Option<String> {
     let mut found = None;
     let mut at = *id;
@@ -452,35 +459,65 @@ pub fn component_above(scene: &Scene, id: &ElementId, include_self: bool) -> Opt
 /// Refuses an op aimed inside a component (research R-02). Only `SetComponentOutput` may change
 /// the inside, and the op layer is the one place that holds this rule.
 fn check_lock(scene: &Scene, op: &Op) -> Result<(), OpError> {
-    // The element the op changes, and the parent it adds to or removes from.
-    let (target, container): (Option<&ElementId>, Option<&ElementId>) = match op {
-        Op::RemoveElement { id, .. }
-        | Op::RenameElement { id, .. }
-        | Op::SetPlacement { id, .. }
-        | Op::SetElementKind { id, .. }
-        | Op::SetElementStyle { id, .. }
-        | Op::SetTransform { id, .. }
-        | Op::SetLifetime { id, .. }
-        | Op::SetTrack { id, .. } => (Some(id), None),
-        Op::SetExpression { element, .. } => (Some(element), None),
-        Op::SetVariable { owner, .. } | Op::SetVariableTrack { owner, .. } => {
-            (owner.as_ref(), None)
-        }
-        Op::InsertElement { parent, .. } => (None, parent.as_ref()),
-        Op::ReparentElement { id, parent, .. } => (Some(id), parent.as_ref()),
-        _ => return Ok(()),
+    let Some(effect) = op.element_effect() else {
+        return Ok(());
     };
-    if let Some(id) = target
+    if let Some(id) = effect.changes
         && let Some(name) = component_above(scene, id, false)
     {
         return Err(OpError::InsideComponent(name));
     }
-    if let Some(id) = container
+    if let Some(id) = effect.into
         && let Some(name) = component_above(scene, id, true)
     {
         return Err(OpError::InsideComponent(name));
     }
     Ok(())
+}
+
+/// Puts `value` into a place in the scene, and puts the old value back if `check` then refuses
+/// the scene. Returns the old value.
+fn swap_checked<T>(
+    scene: &mut Scene,
+    place: impl Fn(&mut Scene) -> Result<&mut T, OpError>,
+    mut value: T,
+    check: impl FnOnce(&mut Scene) -> Result<(), OpError>,
+) -> Result<T, OpError> {
+    std::mem::swap(place(scene)?, &mut value);
+    if let Err(error) = check(scene) {
+        std::mem::swap(place(scene)?, &mut value);
+        return Err(error);
+    }
+    Ok(value)
+}
+
+/// Sets an entry of a map in the scene, or removes it with `None`, and puts the old entry back
+/// if `check` then refuses the scene. Returns the old entry.
+fn put_checked<K: Ord + Clone, V: Clone>(
+    scene: &mut Scene,
+    map: impl Fn(&mut Scene) -> Result<&mut BTreeMap<K, V>, OpError>,
+    key: K,
+    value: Option<V>,
+    check: impl FnOnce(&mut Scene) -> Result<(), OpError>,
+) -> Result<Option<V>, OpError> {
+    fn put<K: Ord, V>(map: &mut BTreeMap<K, V>, key: K, value: Option<V>) -> Option<V> {
+        match value {
+            Some(value) => map.insert(key, value),
+            None => map.remove(&key),
+        }
+    }
+    let previous = put(map(scene)?, key.clone(), value);
+    if let Err(error) = check(scene) {
+        put(map(scene)?, key, previous);
+        return Err(error);
+    }
+    Ok(previous)
+}
+
+/// The checks after a change to one element: its own values, then what reads what.
+fn check_element(scene: &mut Scene, id: &ElementId) -> Result<(), OpError> {
+    scene.element_mut(id)?.validate_own()?;
+    scene.validate_relations()
 }
 
 /// Applies an op on one scene's elements. `settings` give the appearance of the elements the op
@@ -587,17 +624,14 @@ pub(crate) fn apply_element_op(
             })
         }
         Op::SetPlacement { id, placement, .. } => {
-            let mut previous = std::mem::replace(&mut scene.element_mut(&id)?.placement, placement);
             // An automatic placement makes a position depend on the element's size, which can
             // close a cycle through expressions inside it.
-            let checked = scene
-                .element_mut(&id)?
-                .validate_own()
-                .and_then(|()| scene.validate_relations());
-            if let Err(error) = checked {
-                std::mem::swap(&mut scene.element_mut(&id)?.placement, &mut previous);
-                return Err(error);
-            }
+            let previous = swap_checked(
+                scene,
+                |s| Ok(&mut s.element_mut(&id)?.placement),
+                placement,
+                |s| check_element(s, &id),
+            )?;
             Ok(Op::SetPlacement {
                 scene: scene_id,
                 id,
@@ -615,13 +649,14 @@ pub(crate) fn apply_element_op(
                     return Err(OpError::NameCollision(name.clone()));
                 }
             }
-            let mut previous = std::mem::replace(&mut scene.element_mut(&id)?.name, name);
             // A new name can make an expression read its own element: `path.end = rect1.center`
             // on the path renamed `rect1`.
-            if let Err(error) = scene.validate_relations() {
-                std::mem::swap(&mut scene.element_mut(&id)?.name, &mut previous);
-                return Err(error);
-            }
+            let previous = swap_checked(
+                scene,
+                |s| Ok(&mut s.element_mut(&id)?.name),
+                name,
+                |s| s.validate_relations(),
+            )?;
             Ok(Op::RenameElement {
                 scene: scene_id,
                 id,
@@ -638,25 +673,13 @@ pub(crate) fn apply_element_op(
             {
                 return Err(OpError::PlacementInStack);
             }
-            let mut previous = {
-                let target = scene.element_mut(&element)?;
-                match expr {
-                    Some(expr) => target.exprs.insert(key, expr),
-                    None => target.exprs.remove(&key),
-                }
-            };
-            let checked = scene
-                .element_mut(&element)?
-                .validate_own()
-                .and_then(|()| scene.validate_relations());
-            if let Err(error) = checked {
-                let target = scene.element_mut(&element)?;
-                match previous.take() {
-                    Some(old) => target.exprs.insert(key, old),
-                    None => target.exprs.remove(&key),
-                };
-                return Err(error);
-            }
+            let previous = put_checked(
+                scene,
+                |s| Ok(&mut s.element_mut(&element)?.exprs),
+                key,
+                expr,
+                |s| check_element(s, &element),
+            )?;
             Ok(Op::SetExpression {
                 scene: scene_id,
                 element,
@@ -670,25 +693,16 @@ pub(crate) fn apply_element_op(
             if !is_valid_element_name(&name) {
                 return Err(OpError::InvalidName(name));
             }
-            let mut previous = {
-                let vars = scene.vars_mut(owner.as_ref())?;
-                match var {
-                    Some(var) => vars.insert(name.clone(), var),
-                    None => vars.remove(&name),
-                }
-            };
-            let mut checked = scene.validate_scope_names(owner.as_ref());
-            if checked.is_ok() {
-                checked = scene.validate();
-            }
-            if let Err(error) = checked {
-                let vars = scene.vars_mut(owner.as_ref())?;
-                match previous.take() {
-                    Some(old) => vars.insert(name, old),
-                    None => vars.remove(&name),
-                };
-                return Err(error);
-            }
+            let previous = put_checked(
+                scene,
+                |s| s.vars_mut(owner.as_ref()),
+                name.clone(),
+                var,
+                |s| {
+                    s.validate_scope_names(owner.as_ref())?;
+                    s.validate()
+                },
+            )?;
             Ok(Op::SetVariable {
                 scene: scene_id,
                 owner,
@@ -699,23 +713,21 @@ pub(crate) fn apply_element_op(
         Op::SetVariableTrack {
             owner, name, track, ..
         } => {
-            let vars = scene.vars_mut(owner.as_ref())?;
-            let Some(variable) = vars.get_mut(&name) else {
-                return Err(OpError::UnknownVariable(name));
-            };
-            let previous = match &variable.value {
-                VarValue::Keys(keys) => keys.clone(),
-                _ => return Err(OpError::InvalidBinding(format!("{name} has no keys"))),
-            };
-            variable.value = VarValue::Keys(track);
-            if let Err(error) = scene.validate() {
-                if let Ok(vars) = scene.vars_mut(owner.as_ref())
-                    && let Some(variable) = vars.get_mut(&name)
-                {
-                    variable.value = VarValue::Keys(previous);
-                }
-                return Err(error);
-            }
+            let previous = swap_checked(
+                scene,
+                |s| {
+                    let variable = s
+                        .vars_mut(owner.as_ref())?
+                        .get_mut(&name)
+                        .ok_or_else(|| OpError::UnknownVariable(name.clone()))?;
+                    match &mut variable.value {
+                        VarValue::Keys(keys) => Ok(keys),
+                        _ => Err(OpError::InvalidBinding(format!("{name} has no keys"))),
+                    }
+                },
+                track,
+                |s| s.validate(),
+            )?;
             Ok(Op::SetVariableTrack {
                 scene: scene_id,
                 owner,
@@ -729,18 +741,17 @@ pub(crate) fn apply_element_op(
             if !element.children.is_empty() && !kind.can_have_children() {
                 return Err(OpError::CannotHaveChildren(kind.name().to_string()));
             }
-            let mut previous = std::mem::replace(&mut element.kind, kind);
-            materialize_element(settings, element);
             // A stack refuses related children, and a group's transform decides
             // whether its children depend on its size.
-            let checked = scene
-                .element_mut(&id)?
-                .validate_own()
-                .and_then(|()| scene.validate_relations());
-            if let Err(error) = checked {
-                std::mem::swap(&mut scene.element_mut(&id)?.kind, &mut previous);
-                return Err(error);
-            }
+            let previous = swap_checked(
+                scene,
+                |s| Ok(&mut s.element_mut(&id)?.kind),
+                kind,
+                |s| {
+                    materialize_element(settings, s.element_mut(&id)?);
+                    check_element(s, &id)
+                },
+            )?;
             Ok(Op::SetElementKind {
                 scene: scene_id,
                 id,
@@ -770,12 +781,13 @@ pub(crate) fn apply_element_op(
         }
         Op::SetTransform { id, transform, .. } => {
             transform.validate()?;
-            let mut previous = std::mem::replace(&mut scene.element_mut(&id)?.transform, transform);
             // A transform decides whether a group's position depends on its size.
-            if let Err(error) = scene.validate_relations() {
-                std::mem::swap(&mut scene.element_mut(&id)?.transform, &mut previous);
-                return Err(error);
-            }
+            let previous = swap_checked(
+                scene,
+                |s| Ok(&mut s.element_mut(&id)?.transform),
+                transform,
+                |s| s.validate_relations(),
+            )?;
             Ok(Op::SetTransform {
                 scene: scene_id,
                 id,
@@ -812,29 +824,14 @@ pub(crate) fn apply_element_op(
                 return Err(OpError::PlacementInStack);
             }
             crate::track::validate_track(property, &track, &scene.segment_order())?;
-            let element = scene.element_mut(&id)?;
-            let previous = if track.is_empty() {
-                element.tracks.remove(&property)
-            } else {
-                element.tracks.insert(property, track)
-            };
             // A shape key must match the element's node count.
-            let checked = scene
-                .element_mut(&id)?
-                .validate_own()
-                .and_then(|()| scene.validate_relations());
-            if let Err(error) = checked {
-                let element = scene.element_mut(&id)?;
-                match previous {
-                    Some(track) => {
-                        element.tracks.insert(property, track);
-                    }
-                    None => {
-                        element.tracks.remove(&property);
-                    }
-                }
-                return Err(error);
-            }
+            let previous = put_checked(
+                scene,
+                |s| Ok(&mut s.element_mut(&id)?.tracks),
+                property,
+                (!track.is_empty()).then_some(track),
+                |s| check_element(s, &id),
+            )?;
             Ok(Op::SetTrack {
                 scene: scene_id,
                 id,
@@ -879,11 +876,12 @@ pub(crate) fn apply_element_op(
             let index = scene
                 .segment_index(&id)
                 .ok_or_else(|| OpError::UnknownSegment(id.to_string()))?;
-            let previous = std::mem::replace(&mut scene.segments[index].cue, name);
-            if let Err(error) = scene.validate() {
-                scene.segments[index].cue = previous;
-                return Err(error);
-            }
+            let previous = swap_checked(
+                scene,
+                |s| Ok(&mut s.segments[index].cue),
+                name,
+                |s| s.validate(),
+            )?;
             Ok(Op::RenameCue {
                 scene: scene_id,
                 id,
@@ -930,7 +928,9 @@ impl Document {
             Op::SetProjectSettings { .. } => None,
             other => Some(other.scene().cloned()),
         };
-        let op_target = color_check(&op);
+        let op_target = op
+            .element_effect()
+            .map_or(ColorCheck::Scene, |effect| effect.color);
         // A background that already named no color, as a file may, does not block other changes.
         let changed_background = matches!(
             &op,
@@ -976,27 +976,6 @@ impl Document {
 
     fn apply_unchecked(&mut self, op: Op) -> Result<Op, OpError> {
         match op {
-            Op::InsertElement { .. }
-            | Op::RemoveElement { .. }
-            | Op::ReparentElement { .. }
-            | Op::SetPlacement { .. }
-            | Op::RenameElement { .. }
-            | Op::SetExpression { .. }
-            | Op::SetVariable { .. }
-            | Op::SetVariableTrack { .. }
-            | Op::SetComponentOutput { .. }
-            | Op::SetElementKind { .. }
-            | Op::SetElementStyle { .. }
-            | Op::SetTransform { .. }
-            | Op::SetLifetime { .. }
-            | Op::SetTrack { .. }
-            | Op::InsertSegment { .. }
-            | Op::RemoveSegment { .. }
-            | Op::RenameCue { .. }
-            | Op::SetSegmentLength { .. } => {
-                let index = self.scene_index(op.scene().expect("element ops name a scene"))?;
-                apply_element_op(&mut self.scenes[index], op, &self.settings)
-            }
             Op::InsertScene { index, mut scene } => {
                 if index > self.scenes.len() {
                     return Err(OpError::IndexOutOfRange);
@@ -1071,6 +1050,12 @@ impl Document {
                 Ok(Op::SetProjectSettings {
                     settings: std::sync::Arc::unwrap_or_clone(previous),
                 })
+            }
+            // Every other op changes one scene's elements, variables or segments.
+            op => {
+                let id = op.scene().ok_or(OpError::NotPreviewable)?;
+                let index = self.scene_index(id)?;
+                apply_element_op(&mut self.scenes[index], op, &self.settings)
             }
         }
     }

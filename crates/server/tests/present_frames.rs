@@ -12,7 +12,7 @@ use fairyflow_server::present_protocol::{PresentClientMessage, PresentStart};
 use fairyflow_server::protocol::ClientMessage;
 use fairyflow_server::render_worker::render_frame;
 use fairyflow_server::session::Session;
-use support::{draw, session_at};
+use support::{draw, eid, session_at};
 
 fn key(segment: u64, at: u32, value: f64) -> Key {
     Key {
@@ -143,7 +143,7 @@ fn present_frames_equal_editor_frames_at_every_cue() {
         for ms in [0, *duration / 2, *duration] {
             // The editor at this moment, with an element selected so overlays exist there.
             session.handle(ClientMessage::Select {
-                ids: vec!["rect1".to_string()],
+                ids: vec![eid("rect1")],
             });
             session.handle(ClientMessage::Seek {
                 segment: segment.clone(),

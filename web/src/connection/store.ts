@@ -128,7 +128,7 @@ export interface CopyDrawingsQuestionState {
   count: number;
 }
 
-/** A relation popover waiting for a canvas or tree click to pick its reference. */
+/** A field waiting for a canvas or tree click to pick the element it refers to. */
 export interface PickRequest {
   /** Receives the picked reference as a console expression, such as `box1` or `code1.line(3)`. */
   onPick(reference: string): void;
@@ -289,16 +289,11 @@ export interface EditorState {
   newStylePrompt: boolean;
   /** Palette requests to the Variables section: add a variable, or rename or remove one (counter so repeats count). */
   variablesRequest: { action: "add" | "rename" | "remove"; name: string | null; n: number } | null;
-  /**
-   * The relation popover that is open, as `id:member` (feature 012, research R-10). Kept here so
-   * it stays open when "make relative" turns the row into a relation row.
-   */
-  relationOpen: string | null;
   /** project.toml or prologue.py open in the editor (feature 012, research R-14). */
   projectFile: ProjectFileState | null;
   /** Outcomes of panel changes, by request number. */
   panelOutcomes: Record<number, PanelOutcome>;
-  /** Set while a relation popover picks its reference. */
+  /** Set while a field waits for a picked element. */
   pick: PickRequest | null;
   /** True while Ctrl is held and the console prompt has focus: a slide click inserts a name. */
   ctrlPick: boolean;
@@ -428,7 +423,6 @@ export const useEditor = create<EditorState>((set, get) => ({
   toolStyles: {},
   newStylePrompt: false,
   variablesRequest: null,
-  relationOpen: null,
   projectFile: null,
   panelOutcomes: {},
   pick: null,

@@ -20,7 +20,7 @@ pub(super) fn inherit(ids: &[ElementId], member: Option<&str>) -> Result<String,
         Some(member) => literal(property(member)?),
         None => String::new(),
     };
-    Ok(format!("{}.inherit({member})", target(ids)))
+    Ok(format!("{}.inherit({member})", echo::target(ids)))
 }
 
 fn property(member: &str) -> Result<&'static str, String> {

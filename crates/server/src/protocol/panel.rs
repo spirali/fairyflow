@@ -212,8 +212,6 @@ pub struct PropertyRow {
     pub editable: bool,
     /// Has an on/off switch.
     pub optional: bool,
-    /// For lengths: the units the menu offers.
-    pub units: Vec<String>,
     /// A problem shown at the field, such as a font that was not found (feature 015).
     pub problem: Option<String>,
     /// The expression this property is bound to, if it is (feature 017).
@@ -346,11 +344,9 @@ pub enum RowValue {
     Color {
         value: String,
     },
-    /// Pixels, `rel(f, offset)` or `fill`; `px` is the size now.
+    /// A width or height: the size now, in pixels.
     Length {
         px: f64,
-        rel: Option<[f64; 2]>,
-        fill: bool,
     },
     Pair {
         value: [f64; 2],
@@ -398,47 +394,14 @@ pub enum RowState {
     Static,
     OnKey,
     Interpolated,
-    Relation,
     Automatic,
     Mixed,
-    ErrorCycle,
-    ErrorDeadRef,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub struct PositionView {
     pub mode: PositionMode,
-    pub relation: Option<RelationView>,
-    /// For arrows: the end's relation, when attached.
-    pub end_relation: Option<RelationView>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[ts(export, export_to = "../../../web/src/connection/generated/")]
-pub struct RelationView {
-    /// `left`, `center`, …, or `start`/`end` for an arrow end.
-    pub own_anchor: String,
-    /// `rect1`, `code1 › «ret»`, `code1 › line 3`, `slide`.
-    pub reference: String,
-    /// The reference as a console expression: `rect1`, `code1.tag("ret")`, `slide`.
-    pub reference_expression: String,
-    pub reference_id: Option<String>,
-    pub anchor: String,
-    pub allowed_anchors: Vec<String>,
-    pub offset: [f64; 2],
-    pub offset_state: RowState,
-    /// As the console writes it: `rect1.right + (10, 0)`.
-    pub expression: String,
-    pub error: Option<RelationError>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[serde(tag = "type", rename_all = "snake_case")]
-#[ts(export, export_to = "../../../web/src/connection/generated/")]
-pub enum RelationError {
-    Cycle { path: Vec<String> },
-    DeadReference,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

@@ -180,8 +180,6 @@ function handleMessage(message: ServerMessage): void {
     case "selection":
       if (editor.selection.join() !== message.selection.join()) {
         useEditor.setState({ selection: message.selection });
-        // A popover belongs to the element it was opened on (research R-10).
-        if (!editor.pick) useEditor.setState({ relationOpen: null });
       }
       break;
     case "state":
@@ -217,10 +215,6 @@ function handleMessage(message: ServerMessage): void {
           nodeEdit: message.node_edit,
         }),
       );
-      // A popover belongs to the element it was opened on (research R-10).
-      if (editor.selection.join() !== message.selection.join() && !editor.pick) {
-        useEditor.setState({ relationOpen: null });
-      }
       // A double-click on a path shows its nodes: that is the node tool (feature 012, FR-009).
       if (message.node_edit && useEditor.getState().tool === "select") {
         useEditor.setState({ tool: "node", toolLocked: false });

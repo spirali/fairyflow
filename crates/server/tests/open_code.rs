@@ -12,6 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use support::eid;
 use support::*;
 
 /// A project with `parts/stack.py`, a stand-in program that logs its arguments, and an empty
@@ -233,7 +234,7 @@ fn with_component(s: &mut Setup, generator: &str) -> PanelView {
         .unwrap();
     s.session.take_outbound();
     s.session.handle(ClientMessage::Select {
-        ids: vec!["component1".to_string()],
+        ids: vec![eid("component1")],
     });
     s.session
         .take_outbound()
@@ -263,7 +264,7 @@ fn edit_code_opens_the_generators_source() {
     );
     assert_eq!(view.code_unavailable, None);
     s.session.handle(ClientMessage::EditComponentCode {
-        id: "component1".to_string(),
+        id: eid("component1"),
     });
     let sent = s.session.take_outbound();
     s.allow(&sent);
@@ -286,7 +287,7 @@ fn edit_code_is_unavailable_without_the_generator() {
         "{view:?}"
     );
     s.session.handle(ClientMessage::EditComponentCode {
-        id: "component1".to_string(),
+        id: eid("component1"),
     });
     assert!(asked(&s.session.take_outbound()).is_none());
 }

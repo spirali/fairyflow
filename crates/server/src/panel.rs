@@ -3,8 +3,9 @@
 //! A change is built from typed values into console text, which the session runs exactly as
 //! if it had been typed: the console checks it, applies the record-mode rules, and its text is
 //! the echo. Member names come from a fixed list, so a panel request can only name things the
-//! console offers; only the relation popover's raw expression is passed through as typed.
+//! console offers; only a typed expression is passed through, quoted as text.
 
+use crate::echo;
 use crate::protocol::{Change, EditValue};
 use crate::python::literal;
 use fairyflow_core::model::ElementKind;
@@ -30,7 +31,7 @@ pub struct CommandContext<'a> {
 
 /// Whether the panel can key a member: a row, or one part of the stroke row.
 pub(crate) fn keyable_member(member: &str) -> bool {
-    key_properties(member).is_some() && !matches!(member, "offset" | "end" | "end_offset")
+    key_properties(member).is_some() && member != "end"
 }
 
 /// Whether a panel row (not one part of a row) can be keyed.
@@ -48,11 +49,10 @@ pub(crate) fn key_properties(member: &str) -> Option<Vec<Property>> {
         ])
     };
     match member {
-        "offset" => pair("x", "y"),
         "scale" => pair("scale_x", "scale_y"),
         "stroke" => pair("stroke_color", "stroke_width"),
         "align" => pair("align_x", "align_y"),
-        "end" | "end_offset" => pair("end_x", "end_y"),
+        "end" => pair("end_x", "end_y"),
         _ => Some(vec![fairyflow_core::member::by_name(member)?.property?]),
     }
 }
@@ -95,7 +95,6 @@ fn pair(a: f64, b: f64) -> String {
     format!("({}, {})", number(a), number(b))
 }
 
-/// The console expression for the elements a change applies to.
 /// A JSON value as Python source: what a parameter row sends, as the console takes it.
 fn python_value(value: &serde_json::Value) -> String {
     match value {
@@ -114,10 +113,6 @@ fn python_value(value: &serde_json::Value) -> String {
         ),
         serde_json::Value::Object(_) => "None".to_string(),
     }
-}
-
-pub fn target(ids: &[ElementId]) -> String {
-    crate::echo::target(ids)
 }
 
 /// Number members only the panel names; the rest come from the member table.
@@ -270,7 +265,11 @@ fn dash_command(
         EditValue::Text(typed) => {
             let lengths = crate::dash::parse(typed)
                 .ok_or_else(|| wrong("dash", "lengths of 0 or more, such as 12 6"))?;
-            return Ok(format!("{}.dash = {}", target(ids), dash_literal(&lengths)));
+            return Ok(format!(
+                "{}.dash = {}",
+                echo::target(ids),
+                dash_literal(&lengths)
+            ));
         }
         EditValue::Preset { preset } => preset.as_str(),
         // A cleared field.
@@ -305,7 +304,9 @@ fn dash_command(
         command
     };
     Ok(match lengths.split_first() {
-        Some((first, rest)) if rest.iter().all(|l| l == first) => statements(target(ids), first),
+        Some((first, rest)) if rest.iter().all(|l| l == first) => {
+            statements(echo::target(ids), first)
+        }
         _ => ids
             .iter()
             .zip(&lengths)
@@ -374,7 +375,7 @@ fn set_command(
     member: &str,
     value: &EditValue,
 ) -> Result<String, String> {
-    let who = target(ids);
+    let who = echo::target(ids);
     // Opacity also takes a percentage, such as `50%` (feature 019).
     let percent = match (member, value) {
         ("opacity", EditValue::Text(text)) => text
@@ -453,15 +454,13 @@ fn set_command(
             EditValue::Null(_) => "None".to_string(),
             _ => number(value_number(member, value)?),
         },
-        "origin" | "pivot" | "align" | "align_self" | "offset" | "start_offset" | "end_offset" => {
-            match value {
-                EditValue::Null(_) if member == "pivot" => "None".to_string(),
-                _ => {
-                    let (a, b) = value_pair(member, value)?;
-                    pair(a, b)
-                }
+        "origin" | "pivot" | "align" | "align_self" => match value {
+            EditValue::Null(_) if member == "pivot" => "None".to_string(),
+            _ => {
+                let (a, b) = value_pair(member, value)?;
+                pair(a, b)
             }
-        }
+        },
         m if TEXTS.contains(&m) => match value {
             EditValue::Text(text) if !text.trim().is_empty() => literal(text.trim()),
             _ => return Err(wrong(m, "a name")),
@@ -516,7 +515,7 @@ fn switch_command(
     member: &str,
     on: bool,
 ) -> Result<String, String> {
-    let who = target(ids);
+    let who = echo::target(ids);
     if !on {
         return match member {
             "stroke" | "fill" | "w" | "h" | "pivot" | "color" => {
@@ -572,38 +571,6 @@ fn switch_command(
         }
         _ => Err(format!("{member} cannot be switched on")),
     }
-}
-
-fn unit_command(
-    context: &CommandContext<'_>,
-    ids: &[ElementId],
-    member: &str,
-    unit: &str,
-) -> Result<String, String> {
-    if !is_length(member) {
-        return Err(format!("{member} has no unit"));
-    }
-    let [id] = ids else {
-        return Err(format!("{member}: one element at a time"));
-    };
-    let ((w, h), parent) = sizes(context, id).ok_or_else(|| format!("no element with ID {id}"))?;
-    let horizontal = member == "w";
-    let px = if horizontal { w } else { h };
-    let literal = match unit {
-        "px" => number(px.max(1.0)),
-        "fill" => literal("fill"),
-        "relative" => {
-            let base = if horizontal { parent.0 } else { parent.1 };
-            if base <= 0.0 {
-                return Err(format!(
-                    "{member}: the parent has no size to be relative to"
-                ));
-            }
-            rel_text(((px / base) * 10_000.0).round() / 10_000.0, 0.0)
-        }
-        _ => return Err(format!("{member}: unknown unit {unit}")),
-    };
-    Ok(format!("{id}.{member} = {literal}"))
 }
 
 fn child_align_command(
@@ -698,13 +665,8 @@ fn valid_reference(text: &str) -> bool {
         })
 }
 
-fn strip_command(
-    ids: &[ElementId],
-    action: &str,
-    gap: Option<f64>,
-    keep: Option<bool>,
-) -> Result<String, String> {
-    let who = target(ids);
+fn strip_command(ids: &[ElementId], action: &str, gap: Option<f64>) -> Result<String, String> {
+    let who = echo::target(ids);
     match action {
         "left" | "center" | "right" | "top" | "middle" | "bottom" => {
             Ok(format!("{who}.align({})", literal(action)))
@@ -713,13 +675,7 @@ fn strip_command(
             Some(gap) => Ok(format!("{who}.{action}({})", number(gap))),
             None => Ok(format!("{who}.{action}()")),
         },
-        "center_on_slide" => {
-            if keep.unwrap_or(false) {
-                Ok(format!("{who}.center_on_slide(keep=True)"))
-            } else {
-                Ok(format!("{who}.center_on_slide()"))
-            }
-        }
+        "center_on_slide" => Ok(format!("{who}.center_on_slide()")),
         _ => Err(format!("unknown action {action}")),
     }
 }
@@ -748,7 +704,7 @@ fn add_key_command(
             return Err(format!("{member} is set by an expression: unbind it first"));
         }
     }
-    let who = target(targets);
+    let who = echo::target(targets);
     if member == "stroke" {
         Ok(format!("{who}.key(\"stroke_color\", \"stroke_width\")"))
     } else {
@@ -788,7 +744,7 @@ fn remove_key_command(
         }
     }
     let at = f64::from(moment.unwrap_or(0)) / 1000.0;
-    let who = target(targets);
+    let who = echo::target(targets);
     let call = |name: &str| {
         format!(
             "{who}.clear_key({}, at={}, segment={})",
@@ -829,12 +785,11 @@ pub fn command(
         Change::RenameStyle { .. } | Change::DeleteStyle => {
             Err("choose a style in the Styles view".to_string())
         }
-        Change::Unit { member, unit } => unit_command(context, targets, member, unit),
         Change::ClearTrack { member } => {
             if !keyable_member(member) {
                 return Err(format!("{member} cannot be animated"));
             }
-            let who = target(targets);
+            let who = echo::target(targets);
             if member == "stroke" {
                 Ok(format!(
                     "{who}.clear_key(\"stroke_color\"); {who}.clear_key(\"stroke_width\")"
@@ -849,7 +804,7 @@ pub fn command(
             if !keyable_member(member) {
                 return Err(format!("{member} cannot be animated"));
             }
-            let who = target(targets);
+            let who = echo::target(targets);
             if member == "stroke" {
                 Ok(format!(
                     "{who}.key(\"stroke_color\", \"stroke_width\", hold=True)"
@@ -913,21 +868,29 @@ pub fn command(
             )
         }
         Change::Unbind { member } => {
-            if member.is_empty() || !member.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            if member.is_empty()
+                || !member
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
                 return Err(format!("{member} is not a property"));
             }
-            Ok(format!("{}.unbind({})", target(targets), literal(member)))
+            Ok(format!(
+                "{}.unbind({})",
+                echo::target(targets),
+                literal(member)
+            ))
         }
-        Change::Relation { .. } | Change::Bake { .. } => Err(
-            "relations are gone: bind the property to an expression instead, such as = box1.right + 10"
-                .to_string(),
-        ),
         Change::Expression { own, text } => {
             let text = text.trim();
             if text.is_empty() || text.contains('\n') {
                 return Err("type one expression, such as box1.right + 10".to_string());
             }
-            Ok(format!("{}.{own} = expr({})", target(targets), literal(text)))
+            Ok(format!(
+                "{}.{own} = expr({})",
+                echo::target(targets),
+                literal(text)
+            ))
         }
         Change::ChildAlign { choice, x, y, to } => {
             child_align_command(context, targets, choice.as_deref(), *x, *y, to.as_deref())
@@ -939,7 +902,7 @@ pub fn command(
             let child = ElementId::parse(child).map_err(|_| format!("unknown child {child}"))?;
             Ok(format!("{group}.move_child({child}, {index})"))
         }
-        Change::Strip { action, gap, keep } => strip_command(targets, action, *gap, *keep),
+        Change::Strip { action, gap } => strip_command(targets, action, *gap),
         Change::Fade { side, seconds } => {
             let member = match side.as_str() {
                 "in" => "fade_in",
@@ -951,7 +914,7 @@ pub fn command(
                 Some(_) => return Err(wrong(member, "a number of seconds")),
                 None => "None".to_string(),
             };
-            Ok(format!("{}.{member} = {value}", target(targets)))
+            Ok(format!("{}.{member} = {value}", echo::target(targets)))
         }
     }
 }

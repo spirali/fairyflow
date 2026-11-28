@@ -49,7 +49,7 @@ impl Session {
                 self.current_scene = self.document.scenes()[index].id().clone();
                 self.current_index = index;
                 self.selection.clear();
-                self.sent_swatches = None;
+                self.sent.swatches = None;
             }
         }
         let scene = self
@@ -71,7 +71,7 @@ impl Session {
                 .expect("the scene being opened exists");
             self.timeline = Timeline::at_start(scene);
             self.next_tick = None;
-            self.sent_swatches = None;
+            self.sent.swatches = None;
             self.thumbnails_reset();
             self.settle_current_scene();
             let opened = self.current_scene.clone();
@@ -152,7 +152,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn select(&mut self, ids: &[String]) {
+    pub(crate) fn select(&mut self, ids: &[ElementId]) {
         self.commit_editor();
         let scene = self
             .document
@@ -160,7 +160,7 @@ impl Session {
             .expect("the current scene exists");
         self.selection = ids
             .iter()
-            .filter_map(|text| ElementId::parse(text).ok())
+            .copied()
             .filter(|id| scene.element(id).is_some())
             .collect();
         self.publish_selection();
@@ -177,10 +177,7 @@ impl Session {
         self.publish_properties();
     }
 
-    pub(crate) fn rename_element(&mut self, id: &str, name: Option<String>) {
-        let Ok(id) = ElementId::parse(id) else {
-            return self.refuse("rename_element", "unknown element");
-        };
+    pub(crate) fn rename_element(&mut self, id: ElementId, name: Option<String>) {
         // An empty name takes the name away: the element is reached by its ID again.
         let name = name.filter(|n| !n.is_empty());
         if let Some(name) = &name

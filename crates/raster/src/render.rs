@@ -8,7 +8,7 @@ use crate::resources::RenderContext;
 use crate::text_decorations::{DecorationKind, DecorationRect, decoration_rects};
 use crate::text_layout::{build_span_text, collect_spans};
 use crate::transform::{
-    AffineTransform, gradient_line_endpoints, positional_transform as core_positional_transform,
+    AffineTransform, gradient_line_endpoints, positional_transform, transform_node_box,
 };
 use crate::{
     Color, ImageLayer, Node, NodeKind, Paint as RcPaint, PathCommand, Position, Scene, Size, Style,
@@ -235,7 +235,7 @@ impl RasterRenderer<'_> {
                     laid_out.height,
                     *keep_aspect,
                 );
-                let content_transform = positional_transform(
+                let content_transform = skia_from_affine(positional_transform(
                     Position {
                         x: off_x as f64,
                         y: off_y as f64,
@@ -247,8 +247,8 @@ impl RasterRenderer<'_> {
                     0.0,
                     0.0,
                     0.0,
-                    box_transform,
-                );
+                    affine_from_skia(box_transform),
+                ));
                 let sh = sh_language.as_ref().map(|lang| {
                     let theme = sh_theme
                         .as_ref()
@@ -712,37 +712,9 @@ pub fn render_scene_fitted_parallel(
     canvas
 }
 
+/// `transform_node_box` between tiny-skia transforms.
 fn transform_nodebox(node_box: &NodeBox, parent: Transform) -> Transform {
-    positional_transform(
-        node_box.position,
-        Size {
-            width: node_box.scale_x,
-            height: node_box.scale_y,
-        },
-        node_box.rotation,
-        node_box.pivot_x as f32,
-        node_box.pivot_y as f32,
-        parent,
-    )
-}
-
-fn positional_transform(
-    position: Position,
-    scale: Size,
-    rotation: f64,
-    pivot_x: f32,
-    pivot_y: f32,
-    parent: Transform,
-) -> Transform {
-    let t = core_positional_transform(
-        position,
-        scale,
-        rotation,
-        pivot_x,
-        pivot_y,
-        affine_from_skia(parent),
-    );
-    skia_from_affine(t)
+    skia_from_affine(transform_node_box(node_box, affine_from_skia(parent)))
 }
 
 fn affine_from_skia(t: Transform) -> AffineTransform {

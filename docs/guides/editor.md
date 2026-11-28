@@ -102,9 +102,9 @@ until the editor closes, and the tool's command is echoed with `style="…"`.
 `grid() · Arrange in grid…`; type to filter and press Enter. **Ctrl+G** opens the group menu at the
 selection: Group, Wrap in column, Wrap in row and Arrange in grid….
 
-- **Attaching path ends:** hold Ctrl while drawing an arrow or dragging an end of any line, arrow or
-  open path. Anchor dots appear on nearby elements and tags, and releasing on one attaches the end
-  there.
+- **Path ends:** with the select tool, drag the handle at either end of a selected open path and
+  release it over an element to attach it. A fixed end released on an empty part of the slide moves
+  there. To attach an end to a tag or line of code, see [Paths and arrows](paths-arrows.md).
 - **Node tool:** press N, or double-click a path, or press Enter with it selected. Drag nodes and
   handles, or a segment to bend it. S switches the selected nodes between smooth and corner, Delete
   removes them, a double-click on a segment adds a node, and Escape goes back to select.
@@ -235,8 +235,8 @@ box.select()
   lengths (spaces or commas between them; empty is solid), an **offset** row and an **Ends** row.
   The menu says **custom** when no preset gives exactly those lengths at the stroke's width. See
   [Dashes and line ends](shapes.md#dashes-and-line-ends).
-- **Sizes:** a width or height has a unit menu: pixels, `fill`, or a fraction of the parent with
-  an offset. Typing `fill` or `rel(0.5, -40)` works too.
+- **Sizes:** a width or height is in slide pixels. Typing `fill`, or `rel(0.5, -40)` for half of
+  the parent less 40 pixels, works too.
 - **Where a value comes from:** the first column of every row shows one glyph. Nothing means a
   plain value (dimmed when it comes from the style); a filled ◆ means the playhead is on a keyframe, and an edit changes that key; a
   hollow ◆ means it is between keyframes, and an edit shifts the whole track (the hint says by how

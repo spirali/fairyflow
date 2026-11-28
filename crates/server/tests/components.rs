@@ -12,6 +12,7 @@ use fairyflow_server::protocol::ClientMessage;
 use fairyflow_server::session::Session;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use support::eid;
 use support::*;
 
 /// `stack`: one rect per item of `items`, `gap` apart, each as wide as the box.
@@ -295,7 +296,7 @@ fn a_resize_drag_regenerates_as_it_goes_and_commits_once() {
     let mut s = session(&dir, generators);
     insert(&mut s, stack_component(vec![items(2), gap(10.0)]));
     s.handle(ClientMessage::Select {
-        ids: vec!["component1".to_string()],
+        ids: vec![eid("component1")],
     });
     // The bottom-right handle of the 300 x 400 box at (100, 100).
     let resolved = s.resolved_for_tests();
@@ -596,7 +597,7 @@ fn code_changed_while_closed_is_marked_and_never_applied() {
     );
     // The document and the history are as they were, and a notice offers the update.
     assert_eq!(heights(&s, &s.current_scene().clone()), vec![40.0, 40.0]);
-    assert!(!s.can_undo_for_tests());
+    assert!(!s.can_undo());
     let messages = s.take_outbound();
     assert!(messages.iter().any(|m| matches!(
         m,
@@ -607,7 +608,7 @@ fn code_changed_while_closed_is_marked_and_never_applied() {
     )));
     // The panel says why.
     s.handle(ClientMessage::Select {
-        ids: vec!["component1".to_string()],
+        ids: vec![eid("component1")],
     });
     let view = last_panel(&mut s).unwrap();
     let component = view.single.unwrap().component.unwrap();
@@ -615,7 +616,7 @@ fn code_changed_while_closed_is_marked_and_never_applied() {
 
     // Keeping leaves the file byte-identical (SC-008), and the mark goes.
     s.handle(ClientMessage::KeepStale {
-        id: "component1".to_string(),
+        id: eid("component1"),
     });
     assert_eq!(stale_of(&s), None);
     s.flush().unwrap();
@@ -641,7 +642,7 @@ fn updating_stale_components_is_one_undo_step() {
     assert_eq!(stale_of(&s), None);
     s.handle(ClientMessage::Undo);
     assert_eq!(heights(&s, &scene), vec![40.0, 40.0]);
-    assert!(!s.can_undo_for_tests());
+    assert!(!s.can_undo());
 }
 
 #[test]
@@ -690,9 +691,7 @@ fn the_inside_of_a_component_is_shown_read_only_and_the_component_itself_is_not(
     let select = |s: &mut Session, id: &str| {
         s.handle(ClientMessage::Select { ids: Vec::new() });
         s.take_outbound();
-        s.handle(ClientMessage::Select {
-            ids: vec![id.to_string()],
-        });
+        s.handle(ClientMessage::Select { ids: vec![eid(id)] });
         last_panel(s).expect("a properties message")
     };
     let child = select(&mut s, "rect1");
@@ -1037,7 +1036,7 @@ fn a_click_on_a_child_selects_the_component_and_editing_inside_is_refused_with_a
     assert_eq!(s.selection(), &[ElementId::new("component", 1)]);
     // Inside it (a double-click reaches a child), a drag or Delete changes nothing and says why.
     s.handle(ClientMessage::Select {
-        ids: vec!["rect1".to_string()],
+        ids: vec![eid("rect1")],
     });
     s.take_outbound();
     s.handle(ClientMessage::DeleteSelection);

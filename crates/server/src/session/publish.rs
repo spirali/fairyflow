@@ -1,6 +1,7 @@
 //! Publish of the console document.
 
 use super::*;
+use crate::sent::changed;
 
 impl Session {
     pub(crate) fn publish_state(&mut self) {
@@ -126,8 +127,7 @@ impl Session {
             self.style_rename = None;
         }
         let styles = crate::properties::style_summaries(settings, self.document.scenes());
-        if self.sent_styles.as_ref() != Some(&styles) {
-            self.sent_styles = Some(styles.clone());
+        if changed(&mut self.sent.styles, &styles) {
             self.send(ServerMessage::Styles { styles });
         }
         self.publish_style_rows();
@@ -145,8 +145,7 @@ impl Session {
             )
             .map(Box::new)
         });
-        if self.sent_style_rows.as_ref() != Some(&view) {
-            self.sent_style_rows = Some(view.clone());
+        if changed(&mut self.sent.style_rows, &view) {
             self.send(ServerMessage::StyleRows { view });
         }
     }
@@ -164,8 +163,7 @@ impl Session {
         let settings = self.document.settings();
         self.tool_styles
             .retain(|_, name| settings.style(name).is_some());
-        if self.sent_tool_styles.as_ref() != Some(&self.tool_styles) {
-            self.sent_tool_styles = Some(self.tool_styles.clone());
+        if changed(&mut self.sent.tool_styles, &self.tool_styles) {
             self.send(ServerMessage::ToolStyles {
                 styles: self.tool_styles.clone(),
             });
@@ -204,8 +202,7 @@ impl Session {
             return;
         }
         let swatches = crate::swatches::swatches(resolved, self.document.settings());
-        if self.sent_swatches.as_ref() != Some(&swatches) {
-            self.sent_swatches = Some(swatches.clone());
+        if changed(&mut self.sent.swatches, &swatches) {
             self.send(ServerMessage::Swatches { swatches });
         }
     }
@@ -258,8 +255,7 @@ impl Session {
             stale: self.stale_marks(),
             component_inputs: inputs.as_ref(),
         });
-        if self.sent_properties.as_ref() != Some(&view) {
-            self.sent_properties = Some(view.clone());
+        if changed(&mut self.sent.properties, &view) {
             self.send(ServerMessage::Properties {
                 view: Box::new(view),
             });
@@ -392,8 +388,7 @@ impl Session {
                 items.push(failure.clone());
             }
         }
-        if self.sent_problems.as_ref() != Some(&items) {
-            self.sent_problems = Some(items.clone());
+        if changed(&mut self.sent.problems, &items) {
             self.send(ServerMessage::Problems { items });
         }
     }

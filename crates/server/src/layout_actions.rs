@@ -10,13 +10,6 @@ use crate::protocol::{LayoutAction, LayoutActionState};
 use crate::python::literal;
 use fairyflow_core::{ElementId, PropKey, ResolvedScene, Scene};
 
-fn parse_ids(texts: &[String]) -> Result<Vec<ElementId>, String> {
-    texts
-        .iter()
-        .map(|text| ElementId::parse(text).map_err(|_| format!("unknown element {text}")))
-        .collect()
-}
-
 fn known(scene: &Scene, ids: &[ElementId]) -> Result<(), String> {
     match ids.iter().find(|id| scene.element(id).is_none()) {
         Some(id) => Err(format!("no element called {id}")),
@@ -155,8 +148,7 @@ pub fn command(
 ) -> Result<String, String> {
     match action {
         LayoutAction::Wrap { ids, direction } => {
-            let ids = parse_ids(ids)?;
-            known(scene, &ids)?;
+            known(scene, ids)?;
             if ids.is_empty() {
                 return Err("Select one or more elements.".to_string());
             }
@@ -165,7 +157,7 @@ pub fn command(
                 "column" => ("Column", false),
                 _ => return Err(format!("unknown direction {direction}")),
             };
-            let (ordered, gap) = wrap_order(resolved, &ids, row);
+            let (ordered, gap) = wrap_order(resolved, ids, row);
             let mut arguments: Vec<String> = ordered.iter().map(ToString::to_string).collect();
             if gap > 0.0 {
                 arguments.push(format!("gap={}", number(gap)));
@@ -173,18 +165,16 @@ pub fn command(
             Ok(format!("{constructor}({})", arguments.join(", ")))
         }
         LayoutAction::Group { ids } => {
-            let ids = parse_ids(ids)?;
-            known(scene, &ids)?;
+            known(scene, ids)?;
             let names: Vec<String> = ids.iter().map(ToString::to_string).collect();
             Ok(format!("Group({})", names.join(", ")))
         }
         LayoutAction::Expand { ids } => {
-            let ids = parse_ids(ids)?;
-            known(scene, &ids)?;
+            known(scene, ids)?;
             if ids.is_empty() {
                 return Err("Select one or more elements.".to_string());
             }
-            Ok(format!("{}.expand()", collection(&ids)))
+            Ok(format!("{}.expand()", collection(ids)))
         }
         LayoutAction::InsertRun { direction } => match direction.as_str() {
             "column" => Ok("Column()".to_string()),
@@ -195,12 +185,11 @@ pub fn command(
             Err("the Component command is built by the session".to_string())
         }
         LayoutAction::AddItem { group } => {
-            let group = ElementId::parse(group).map_err(|_| format!("unknown element {group}"))?;
-            known(scene, std::slice::from_ref(&group))?;
+            known(scene, std::slice::from_ref(group))?;
             Ok(format!("{group}.add_item()"))
         }
         LayoutAction::Grid {
-            targets,
+            targets: ids,
             source,
             cols,
             rows,
@@ -211,8 +200,7 @@ pub fn command(
             by,
             group,
         } => {
-            let ids = parse_ids(targets)?;
-            known(scene, &ids)?;
+            known(scene, ids)?;
             let first = match source.as_str() {
                 "copies" => match ids.as_slice() {
                     [one] => one.to_string(),
@@ -222,7 +210,7 @@ pub fn command(
                     if ids.is_empty() {
                         return Err("Select the elements to arrange.".to_string());
                     }
-                    collection(&ids)
+                    collection(ids)
                 }
                 _ => return Err(format!("unknown source {source}")),
             };
@@ -267,8 +255,7 @@ pub fn command(
             fade,
             cues,
         } => {
-            let ids = parse_ids(ids)?;
-            known(scene, &ids)?;
+            known(scene, ids)?;
             if ids.len() < 2 {
                 return Err("Select two or more elements.".to_string());
             }
@@ -287,7 +274,7 @@ pub fn command(
             }
             Ok(format!(
                 "{}.stagger_births({})",
-                collection(&ids),
+                collection(ids),
                 arguments.join(", ")
             ))
         }

@@ -37,12 +37,3 @@ export function stepped(value: number, step: number, count: number): number {
   const factor = 10 ** decimals;
   return Math.round((value + step * count) * factor) / factor;
 }
-
-/** A length typed into a field: which unit it is, so the unit menu follows the text. */
-export function lengthUnit(text: string): "px" | "fill" | "relative" | null {
-  const trimmed = text.trim();
-  if (trimmed === "fill") return "fill";
-  if (/^rel\(\s*-?[\d.]+\s*(,\s*-?[\d.]+\s*)?\)$/.test(trimmed)) return "relative";
-  if (parseNumber(trimmed) !== null) return "px";
-  return null;
-}

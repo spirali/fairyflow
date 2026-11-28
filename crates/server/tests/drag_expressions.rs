@@ -6,6 +6,7 @@ mod support;
 use fairyflow_core::expr::Expr;
 use fairyflow_core::{Coord, ElementId, Op, PropKey, Ratio, Value};
 use fairyflow_server::protocol::{ConsoleLineKind, ServerMessage, Tool};
+use support::eid;
 use support::*;
 
 fn bind(
@@ -164,7 +165,7 @@ fn a_key_can_be_added_to_a_variable_row_and_deleted_again() {
         .id()
         .to_string();
     session.handle(ClientMessage::KeyAddHere {
-        element: "group1".to_string(),
+        element: eid("group1"),
         property: "vars.hours".to_string(),
         segment: segment.clone(),
         ms: 500.0,
@@ -186,7 +187,7 @@ fn a_key_can_be_added_to_a_variable_row_and_deleted_again() {
     assert_eq!(count(&session), 3);
     session.handle(ClientMessage::KeyDelete {
         picks: vec![KeyPickRow {
-            element: "group1".to_string(),
+            element: eid("group1"),
             property: "vars.hours".to_string(),
             segment,
             at: 500,

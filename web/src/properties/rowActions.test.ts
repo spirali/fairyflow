@@ -15,7 +15,6 @@ function row(over: Partial<PropertyRow> = {}): PropertyRow {
     hint: null,
     editable: true,
     optional: false,
-    units: [],
     problem: null,
     binding: null,
     source: "static",
@@ -38,7 +37,7 @@ const ids = (items: MenuItem[]) => items.map((item) => item.id);
 describe("rowActions", () => {
   it("offers a first key, an expression and binding on a static x", () => {
     expect(ids(rowActions(row(), ctx))).toEqual(["add-key", "set-expression", "bind", "bind-pos"]);
-    expect(ids(rowActions(row({ member: "w", value: { type: "length", px: 5, rel: null, fill: false } }), ctx))).toEqual([
+    expect(ids(rowActions(row({ member: "w", value: { type: "length", px: 5 } }), ctx))).toEqual([
       "add-key",
       "set-expression",
     ]);
@@ -121,7 +120,7 @@ describe("rowActions", () => {
 
 describe("make automatic", () => {
   const size = (over: Partial<PropertyRow> = {}) =>
-    row({ member: "w", value: { type: "length", px: 300, rel: null, fill: false }, ...over });
+    row({ member: "w", value: { type: "length", px: 300 }, ...over });
   it("is offered where the row says the size may be automatic, unless it is already", () => {
     expect(ids(rowActions(size({ automatic: true }), ctx))).toContain("make-automatic");
     expect(ids(rowActions(size({ automatic: true, state: "automatic" }), ctx))).not.toContain("make-automatic");

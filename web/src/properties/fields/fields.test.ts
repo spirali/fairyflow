@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { joinColor, splitColor } from "./ColorField";
 import { boundCommit } from "./BoundField";
-import { displayValue, formatNumber, lengthUnit, parseNumber, stepped } from "./format";
+import { displayValue, formatNumber, parseNumber, stepped } from "./format";
 
 describe("number fields", () => {
   it("parse typed numbers and reject anything else", () => {
@@ -36,16 +36,6 @@ describe("color fields", () => {
   });
 });
 
-describe("length fields", () => {
-  it("switch the unit menu to match what is typed", () => {
-    expect(lengthUnit("300")).toBe("px");
-    expect(lengthUnit("fill")).toBe("fill");
-    expect(lengthUnit("rel(0.5)")).toBe("relative");
-    expect(lengthUnit("rel(1, -40)")).toBe("relative");
-    expect(lengthUnit("wide")).toBeNull();
-  });
-});
-
 describe("expression text in a field (feature 017)", () => {
   it("is text that starts with =", async () => {
     const { isExpressionText, expressionOf, describeError } = await import("./expression");
@@ -65,7 +55,7 @@ describe("expression text in a field (feature 017)", () => {
 describe("bound fields", () => {
   it("show the value as the panel formats it", () => {
     expect(displayValue({ type: "number", value: 100 })).toBe("100");
-    expect(displayValue({ type: "length", px: 12.345, rel: null, fill: false })).toBe("12.35");
+    expect(displayValue({ type: "length", px: 12.345 })).toBe("12.35");
     expect(displayValue({ type: "color", value: "#ff8800" })).toBe("#ff8800");
     expect(displayValue({ type: "pair", value: [1, 2.5] })).toBe("(1, 2.5)");
     expect(displayValue({ type: "mixed" })).toBe("");

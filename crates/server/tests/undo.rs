@@ -2,6 +2,7 @@ mod support;
 
 use fairyflow_core::Scene;
 use fairyflow_server::protocol::{ClientMessage, Tool};
+use support::eid;
 use support::*;
 
 #[test]
@@ -12,7 +13,7 @@ fn a_restored_element_returns_with_its_id_name_and_order() {
     draw(&mut session, 300.0, 100.0);
     draw(&mut session, 500.0, 100.0);
     session.handle(ClientMessage::RenameElement {
-        id: "rect2".into(),
+        id: eid("rect2"),
         name: Some("middle".into()),
     });
     let before: Scene = session
@@ -21,7 +22,7 @@ fn a_restored_element_returns_with_its_id_name_and_order() {
         .unwrap()
         .clone();
     session.handle(ClientMessage::Select {
-        ids: vec!["rect2".into()],
+        ids: vec![eid("rect2")],
     });
     session.handle(ClientMessage::DeleteSelection);
     session.handle(ClientMessage::Undo);

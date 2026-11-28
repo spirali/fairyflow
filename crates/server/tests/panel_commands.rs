@@ -10,6 +10,7 @@ use fairyflow_server::protocol::{
     Change, ClientMessage, ConsoleLineKind, EditValue, ServerMessage,
 };
 use fairyflow_server::session::Session;
+use support::eid;
 use support::*;
 
 fn setup() -> (tempfile::TempDir, Session) {
@@ -155,7 +156,6 @@ fn values_are_formatted_as_the_console_writes_them() {
             Change::Strip {
                 action: "top".into(),
                 gap: None,
-                keep: None,
             },
             "scene.pick(\"rect1\", \"rect2\").align(\"top\")",
         ),
@@ -164,7 +164,6 @@ fn values_are_formatted_as_the_console_writes_them() {
             Change::Strip {
                 action: "distribute_h".into(),
                 gap: Some(20.0),
-                keep: None,
             },
             "scene.pick(\"rect1\", \"rect2\").distribute_h(20)",
         ),
@@ -173,9 +172,8 @@ fn values_are_formatted_as_the_console_writes_them() {
             Change::Strip {
                 action: "center_on_slide".into(),
                 gap: None,
-                keep: Some(true),
             },
-            "scene.pick(\"rect1\", \"rect2\").center_on_slide(keep=True)",
+            "scene.pick(\"rect1\", \"rect2\").center_on_slide()",
         ),
         (
             vec!["rect1"],
@@ -219,21 +217,9 @@ fn bad_requests_are_refused_without_running_anything() {
         set("w", EditValue::Text("wide".into())),
         set("__class__", EditValue::Number(1.0)),
         set("x", EditValue::Bool(true)),
-        Change::Relation {
-            own: "left".into(),
-            anchor: None,
-            reference: Some("rect2; import os".into()),
-            offset: None,
-        },
         Change::Expression {
             own: "left".into(),
             text: "a\nb".into(),
-        },
-        Change::Relation {
-            own: "left".into(),
-            anchor: None,
-            reference: None,
-            offset: Some([1.0, 2.0]),
         },
     ] {
         assert!(command(&mut s, &["rect1"], change).is_err());
@@ -374,7 +360,7 @@ fn notices_after_setting_a_missing_font(from_panel: bool, selected: bool) -> Vec
     add_text(&mut s);
     if selected {
         s.handle(ClientMessage::Select {
-            ids: vec!["text1".to_string()],
+            ids: vec![eid("text1")],
         });
     }
     if from_panel {

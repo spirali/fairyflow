@@ -1,6 +1,7 @@
 mod support;
 
 use fairyflow_server::protocol::{ClientMessage, Tool};
+use support::eid;
 use support::*;
 
 fn project() -> (tempfile::TempDir, fairyflow_server::session::Session) {
@@ -186,7 +187,7 @@ fn delete_selection_is_one_undo_step() {
     draw(&mut session, 100.0, 100.0);
     draw(&mut session, 300.0, 100.0);
     session.handle(ClientMessage::Select {
-        ids: vec!["rect1".into(), "rect2".into()],
+        ids: vec![eid("rect1"), eid("rect2")],
     });
     session.handle(ClientMessage::DeleteSelection);
     assert!(element_ids(&session).is_empty());
@@ -272,12 +273,12 @@ fn alt_selects_only_what_the_box_encloses() {
 fn shift_adds_to_the_selection_and_combines_with_alt() {
     let (_dir, mut s) = three_rects();
     s.handle(ClientMessage::Select {
-        ids: vec!["rect3".to_string()],
+        ids: vec![eid("rect3")],
     });
     box_drag(&mut s, (50.0, 50.0), (350.0, 250.0), true, false);
     assert_eq!(selection(&s), ["rect1", "rect2", "rect3"]);
     s.handle(ClientMessage::Select {
-        ids: vec!["rect3".to_string()],
+        ids: vec![eid("rect3")],
     });
     box_drag(&mut s, (50.0, 50.0), (350.0, 250.0), true, true);
     assert_eq!(selection(&s), ["rect1", "rect3"]);
@@ -327,13 +328,13 @@ fn alt_can_change_during_the_drag_and_the_box_is_an_overlay() {
 fn a_click_on_empty_canvas_clears_and_escape_restores() {
     let (_dir, mut s) = three_rects();
     s.handle(ClientMessage::Select {
-        ids: vec!["rect1".to_string()],
+        ids: vec![eid("rect1")],
     });
     box_drag(&mut s, (50.0, 50.0), (51.0, 51.0), false, false);
     assert!(selection(&s).is_empty(), "a click clears the selection");
 
     s.handle(ClientMessage::Select {
-        ids: vec!["rect1".to_string()],
+        ids: vec![eid("rect1")],
     });
     down(&mut s, 50.0, 50.0, Tool::Select, false);
     s.handle(ClientMessage::PointerMove {
@@ -410,13 +411,13 @@ fn click_select(s: &mut fairyflow_server::session::Session, x: f64, y: f64, exte
 fn a_plain_click_on_a_sibling_selects_it_and_shift_adds_it_as_before() {
     let (_dir, mut s) = column_of_two();
     s.handle(ClientMessage::Select {
-        ids: vec!["code11".into()],
+        ids: vec![eid("code11")],
     });
     click_select(&mut s, 150.0, 180.0, false);
     let selected: Vec<_> = s.selection().iter().map(|i| i.to_string()).collect();
     assert_eq!(selected, ["code12"]);
     s.handle(ClientMessage::Select {
-        ids: vec!["code11".into()],
+        ids: vec![eid("code11")],
     });
     click_select(&mut s, 150.0, 180.0, true);
     assert_eq!(s.selection().len(), 2);
@@ -426,7 +427,7 @@ fn a_plain_click_on_a_sibling_selects_it_and_shift_adds_it_as_before() {
 fn a_drag_starting_on_a_sibling_moves_the_sibling_not_the_old_selection() {
     let (_dir, mut s) = column_of_two();
     s.handle(ClientMessage::Select {
-        ids: vec!["code11".into()],
+        ids: vec![eid("code11")],
     });
     drag(&mut s, (150.0, 180.0), (150.0, 300.0), Tool::Select);
     let scene = s.document().scene(s.current_scene()).unwrap();

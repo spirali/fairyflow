@@ -6,6 +6,7 @@ use fairyflow_core::Direction;
 use fairyflow_server::console::{ConsoleJob, ConsoleReply};
 use fairyflow_server::protocol::{ClientMessage, ServerMessage, Tool};
 use fairyflow_server::session::Session;
+use support::eid;
 use support::layout::run;
 use support::*;
 
@@ -21,7 +22,7 @@ fn project() -> (tempfile::TempDir, Session) {
 
 fn select(s: &mut Session, ids: &[&str]) {
     s.handle(ClientMessage::Select {
-        ids: ids.iter().map(|i| i.to_string()).collect(),
+        ids: ids.iter().map(|i| eid(i)).collect(),
     });
 }
 
@@ -119,7 +120,7 @@ fn the_innermost_row_or_column_gets_the_drop() {
     run(&mut s, "row2", Direction::Row, 10, true, &[None, None]);
     // Put the row into the column, as its last child.
     s.handle(ClientMessage::Select {
-        ids: vec!["row2".into()],
+        ids: vec![eid("row2")],
     });
     let scene = s.current_scene().clone();
     s.commit_for_tests(vec![fairyflow_core::Op::ReparentElement {

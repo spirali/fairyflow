@@ -152,11 +152,7 @@ impl WatchedFiles {
             .filter(|f| f.opened || f.reloaded_at.is_some() || f.problem().is_some())
             .map(WatchedFile::row)
             .collect();
-        if self.sent.as_ref() == Some(&rows) {
-            return None;
-        }
-        self.sent = Some(rows.clone());
-        Some(rows)
+        crate::sent::changed(&mut self.sent, &rows).then_some(rows)
     }
 
     /// Forces the next `changed_rows` to report, for a new window.

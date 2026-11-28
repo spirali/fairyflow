@@ -84,22 +84,19 @@ impl AffineTransform {
     }
 }
 
+/// The local-to-parent transform of a node's box, composed with `parent`.
 pub fn transform_node_box(node_box: &NodeBox, parent: AffineTransform) -> AffineTransform {
-    let pivot_x = node_box.pivot_x as f32;
-    let pivot_y = node_box.pivot_y as f32;
-    AffineTransform::from_translate(-pivot_x, -pivot_y)
-        .concat(AffineTransform::from_scale(
-            node_box.scale_x as f32,
-            node_box.scale_y as f32,
-        ))
-        .concat(AffineTransform::from_rotate_degrees(
-            node_box.rotation as f32,
-        ))
-        .concat(AffineTransform::from_translate(
-            node_box.position.x as f32 + pivot_x,
-            node_box.position.y as f32 + pivot_y,
-        ))
-        .concat(parent)
+    positional_transform(
+        node_box.position,
+        Size {
+            width: node_box.scale_x,
+            height: node_box.scale_y,
+        },
+        node_box.rotation,
+        node_box.pivot_x as f32,
+        node_box.pivot_y as f32,
+        parent,
+    )
 }
 
 /// Build the local-to-parent transform for a positioned node, then compose with `parent`.

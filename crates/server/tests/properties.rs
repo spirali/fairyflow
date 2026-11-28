@@ -6,6 +6,7 @@ use fairyflow_core::track::{Key, Property, Value};
 use fairyflow_core::{Coord, Ease, ElementId, Op, Ratio};
 use fairyflow_server::protocol::{ClientMessage, PanelView, RowState, RowValue, ServerMessage};
 use fairyflow_server::session::Session;
+use support::eid;
 use support::*;
 
 fn setup() -> (tempfile::TempDir, Session) {
@@ -19,7 +20,7 @@ fn select(session: &mut Session, ids: &[&str]) -> PanelView {
     session.handle(ClientMessage::Select { ids: Vec::new() });
     session.take_outbound();
     session.handle(ClientMessage::Select {
-        ids: ids.iter().map(|i| i.to_string()).collect(),
+        ids: ids.iter().map(|i| eid(i)).collect(),
     });
     latest_view(session).expect("a properties message after selecting")
 }
@@ -86,8 +87,6 @@ fn a_rectangle_shows_its_header_and_rows_in_order() {
     let x = &single.rows[1];
     assert_eq!(x.value, RowValue::Number { value: 100.0 });
     assert_eq!(x.state, RowState::Static);
-    let w = &single.rows[3];
-    assert!(w.units.is_empty());
     let stroke = single.rows.iter().find(|r| r.member == "stroke").unwrap();
     assert!(stroke.optional);
     assert_eq!(
@@ -413,7 +412,7 @@ fn going_to_a_key_can_run_backwards_and_wraps_round() {
     seek(&mut s, 1000.0);
     let go = |s: &mut Session, forward| {
         s.handle(ClientMessage::GoPropertyKey {
-            id: "rect1".to_string(),
+            id: eid("rect1"),
             member: "y".to_string(),
             forward,
         });

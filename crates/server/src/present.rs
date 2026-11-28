@@ -7,6 +7,7 @@
 use crate::playback::{Clock, Tick};
 use crate::present_protocol::{PresentClientMessage, PresentServerMessage, PresentStart};
 use crate::render_worker::RenderJob;
+use crate::sent::changed;
 use fairyflow_core::{Document, Moved, ResolvedScene, Scene, SceneId, TalkPosition};
 use fairyflow_raster::{RenderContext, frame_size};
 use std::sync::Arc;
@@ -18,6 +19,15 @@ struct LastFrame {
     scene: SceneId,
     width: u32,
     resolved: Arc<ResolvedScene>,
+}
+
+/// What the present window was last sent. The default is a new window's: nothing yet.
+#[derive(Default)]
+struct Sent {
+    /// The device width its frame size was worked out for.
+    size: Option<u32>,
+    /// The scene, segment and whether it plays.
+    state: Option<(SceneId, usize, bool)>,
 }
 
 /// The present window's state. Session-only: never saved, never an undo step.
@@ -32,10 +42,9 @@ pub struct PresentSession {
     in_flight: Option<u32>,
     needs_frame: bool,
     last_frame: Option<LastFrame>,
-    sent_size: Option<u32>,
     next_seq: u32,
     next_tick: Option<Instant>,
-    sent_state: Option<(SceneId, usize, bool)>,
+    sent: Sent,
     outbound: Vec<PresentServerMessage>,
 }
 
@@ -92,8 +101,7 @@ impl PresentSession {
     pub fn connected(&mut self) {
         self.connected = true;
         self.in_flight = None;
-        self.sent_size = None;
-        self.sent_state = None;
+        self.sent = Default::default();
         self.outbound.clear();
         self.force_full();
     }
@@ -258,7 +266,7 @@ impl PresentSession {
         {
             let timeline = &position.timeline;
             let state = (id.clone(), timeline.index(), timeline.is_playing());
-            if self.sent_state.as_ref() != Some(&state) {
+            if changed(&mut self.sent.state, &state) {
                 let (w, h) = document.settings().resolution;
                 self.outbound.push(PresentServerMessage::PresentState {
                     resolution: [w, h],
@@ -268,7 +276,6 @@ impl PresentSession {
                     segments: scene.segments().len() as u32,
                     playing: timeline.is_playing(),
                 });
-                self.sent_state = Some(state);
             }
         }
         std::mem::take(&mut self.outbound)
@@ -304,12 +311,11 @@ impl PresentSession {
         let seq = self.next_seq;
         self.in_flight = Some(seq);
         let (frame_width, frame_height) = frame_size(&settings, width);
-        if self.sent_size != Some(width) {
+        if changed(&mut self.sent.size, &width) {
             self.outbound.push(PresentServerMessage::FrameSize {
                 width: frame_width,
                 height: frame_height,
             });
-            self.sent_size = Some(width);
         }
         let scale = f64::from(width) / f64::from(settings.resolution.0);
         let regions = match &self.last_frame {

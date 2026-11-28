@@ -32,7 +32,6 @@ test("align top and distribute horizontally, one undo step each", async ({ page 
 test("center on slide moves the selection together", async ({ page }) => {
   const editor = await start(page);
   await three(page);
-  await strip(page).getByTestId("strip-keep").uncheck();
   await strip(page).getByTestId("strip-center_on_slide").click();
   await expectEcho(page, 'scene.pick("rect1", "rect2", "rect3").center_on_slide()');
   await editor.stop();

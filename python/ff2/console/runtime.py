@@ -5,15 +5,15 @@ import contextlib
 import json
 import re
 import rlcompleter
-import traceback
+import sys
 from pathlib import Path
 
-from ff2 import _native
-from ff2.console import api, components, functions, preview, prologue
+from ff2._live import Live
+from ff2.console import api, components, errors, functions, loader, preview, trust
 
 OUTPUT_LIMIT = 64 * 1024
 COMPLETION_LIMIT = 200
-CONSOLE_FILES = str(Path(__file__).parent)
+LOADING_MESSAGE = "reload_prologue() cannot be called while project code loads"
 TOKEN = re.compile(r"[^\W\d][\w.]*$")
 
 
@@ -42,23 +42,12 @@ class _Output:
         return "".join(self.parts) + note
 
 
-def _format_error(error: BaseException) -> str:
-    inside = api._inside_error(error)
-    if inside is not None:
-        error = inside
-    if isinstance(error, _native.ExportError):
-        # The message is the report: what is missing or failed. The command's frame adds nothing.
-        return f"ExportError: {error}"
-    details = traceback.TracebackException.from_exception(error)
-    raised_by_console = bool(details.stack) and details.stack[-1].filename.startswith(CONSOLE_FILES)
-    details.stack = traceback.StackSummary.from_list(
-        [f for f in details.stack if not f.filename.startswith(CONSOLE_FILES)]
-    )
-    # An error the console raised about its own arguments is one line: the
-    # author's command is what failed, so its frame adds nothing (FR-024).
-    if raised_by_console and all(f.filename == "<console>" for f in details.stack):
-        return "".join(details.format_exception_only()).rstrip()
-    return "".join(details.format()).rstrip()
+class _CodeFailed(Exception):
+    """`reload_prologue()` failed: the load's own report is the command's error."""
+
+    def __init__(self, text: str, locations: list):
+        super().__init__(text)
+        self.locations = locations
 
 
 def _from_input(type_: str, value):
@@ -74,15 +63,12 @@ def _from_input(type_: str, value):
     return value
 
 
-def _generation_error(error: BaseException) -> dict:
-    """The text of a failed generation, and the last frame of the author's own code."""
-    frames = [
-        f for f in traceback.extract_tb(error.__traceback__) if not f.filename.startswith(CONSOLE_FILES)
-    ]
-    found = {"error": _format_error(error)}
-    if frames:
-        found["file"] = Path(frames[-1].filename).name
-        found["line"] = frames[-1].lineno
+def _generation_error(error: BaseException, root=None) -> dict:
+    """The text of a failed generation, and the innermost line of the project's code."""
+    text, locations = errors.describe(error, root)
+    found = {"error": text}
+    if locations:
+        found["file"], found["line"] = locations[-1]
     return found
 
 
@@ -128,6 +114,10 @@ class Runtime:
         self.bound: dict = {}
         self.functions = functions.REGISTRY
         self.components = components.REGISTRY
+        self.functions.source_root = self.components.source_root = self.root
+        # What the last successful load put into the console's names (R-07).
+        self._exported: dict = {}
+        self._loading = False
 
     # ---- names ----------------------------------------------------------
 
@@ -142,6 +132,7 @@ class Runtime:
                 del self.namespace[name]
         self.namespace.update(names)
         self.bound = names
+        api.project._set_current(names)
         return names
 
     def _check_bindings(self) -> None:
@@ -162,10 +153,25 @@ class Runtime:
     def _reload_prologue(self) -> None:
         """Runs the project's prologue.py again, so your latest edits to it take effect.
 
-        Running it this way counts as approving the file's current version."""
-        data = self._prologue_path().read_bytes()
-        prologue.approve(self.root, data)
-        self._execute_prologue(data, self.ctx.doc)
+        Running it this way trusts the project's code."""
+        if self._loading:
+            raise RuntimeError(LOADING_MESSAGE)
+        if not (self.root / "prologue.py").is_file():
+            raise FileNotFoundError("this project has no prologue.py")
+        trust.trust(self.root)
+        result = self._load(self.ctx.doc)
+        for warning in result.warnings:
+            print(warning)
+        outcome = {"trusted": True, "error": None, "locations": []}
+        self.ctx.code_load = outcome
+        if result.error is None:
+            return
+        if isinstance(result.error, KeyboardInterrupt):
+            outcome["error"] = "prologue.py was interrupted"
+            raise result.error
+        text, locations = self._describe_load_error(result.error)
+        outcome["error"], outcome["locations"] = text, locations
+        raise _CodeFailed(text, locations)
 
     # ---- running --------------------------------------------------------
 
@@ -189,8 +195,13 @@ class Runtime:
             result = {"status": "interrupted"}
         except SystemExit:
             result = {"status": "error", "error": "exit() is not available in the console"}
+        except _CodeFailed as error:
+            result = {"status": "error", "error": str(error), "locations": error.locations}
         except BaseException as error:
-            result = {"status": "error", "error": _format_error(error)}
+            text, locations = errors.describe(error, self.root)
+            result = {"status": "error", "error": text, "locations": locations}
+        if self.ctx.code_load is not None:
+            result["code_load"] = self.ctx.code_load
         result["output"] = output.text()
         return result
 
@@ -203,12 +214,16 @@ class Runtime:
         namespace = ConsoleGlobals({"__builtins__": __builtins__, **api.bindings(ctx)})
         namespace.ctx = ctx
         try:
-            with contextlib.redirect_stdout(_Output()), contextlib.redirect_stderr(_Output()):
+            with (
+                contextlib.redirect_stdout(_Output()),
+                contextlib.redirect_stderr(_Output()),
+                api.project._using(api.bindings(ctx)),
+            ):
                 exec(compile(text, "<dry run>", "exec"), namespace)
         except KeyboardInterrupt:
             return "Interrupted"
         except BaseException as error:
-            return _format_error(error)
+            return errors.describe(error, self.root)[0]
         return None
 
     def run(self, text: str, doc) -> dict:
@@ -226,10 +241,6 @@ class Runtime:
     def complete(self, text: str, cursor: int, doc) -> tuple[int, list[str]]:
         with components.RUN_LOCK:
             return self._complete(text, cursor, doc)
-
-    def load_prologue(self, hashed: str, remember: bool, doc) -> tuple[str, str | None]:
-        with components.RUN_LOCK:
-            return self._load_prologue(hashed, remember, doc)
 
     # ---- generators -----------------------------------------------------
 
@@ -252,6 +263,8 @@ class Runtime:
             names["scene"] = api.SceneRef(ctx, doc.current_scene())
             self.namespace.update(names)
             self.bound = names
+            before = dict(api.project._CURRENT)
+            api.project._set_current(names)
             context = components.GenContext(ctx, doc.current_scene(), w, h)
             output = _Output()
             components.state.generating = True
@@ -267,10 +280,11 @@ class Runtime:
             except KeyboardInterrupt:
                 return {"error": "the generator was interrupted"}
             except BaseException as error:
-                return _generation_error(error)
+                return _generation_error(error, self.root)
             finally:
                 components.state.generating = False
                 context._close()
+                api.project._set_current(before)
 
     def generate_json(self, name: str, args_json: str, w: float, h: float, doc) -> str:
         """`generate` with its arguments and its result as JSON text, for the native host."""
@@ -282,7 +296,9 @@ class Runtime:
         ctx = api.Context()
         ctx.begin(doc)
         try:
-            values = preview.evaluate(text, {**api.bindings(ctx), **api.element_names(ctx)})
+            names = api.bindings(ctx)
+            with api.project._using(names):
+                values = preview.evaluate(text, {**names, **api.element_names(ctx)})
         except KeyboardInterrupt:
             raise
         except BaseException:
@@ -321,55 +337,81 @@ class Runtime:
                 items.append(item)
         return (match.start(), sorted(set(items)))
 
-    # ---- prologue.py ----------------------------------------------------
+    # ---- the project's code (feature 029) -------------------------------
 
-    def _prologue_path(self) -> Path:
-        return self.root / "prologue.py"
+    def check_trust(self) -> tuple[str, list[str], list[tuple[str, str]], bool]:
+        """`(kind, files, changes, known)` of `trust.check` for this project."""
+        with components.RUN_LOCK:
+            found = trust.check(self.root)
+        return (found.kind, found.files, found.changes, found.known)
 
-    def _execute_prologue(self, data: bytes, doc) -> None:
-        # Functions the prologue registered last time go, so a removed one is really gone.
-        self.functions.unregister_prologue()
-        self.components.unregister_prologue()
-        doc.set_read_only(True)
-        self.functions.running_prologue = True
-        self.components.running_prologue = True
+    def load_code(self, give_trust: bool, doc) -> dict:
+        """Loads the project's code, trusting it first when `give_trust` is set. The caller has
+        made sure it is trusted otherwise."""
+        with components.RUN_LOCK:
+            self.ctx.begin(doc)
+            self._bind(self.ctx)
+            output = _Output()
+            reply = {"error": None, "locations": [], "warnings": [], "no_code": False}
+            try:
+                if give_trust:
+                    trust.trust(self.root)
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                    result = self._load(doc)
+                reply["warnings"] = result.warnings
+                reply["no_code"] = result.no_code and result.error is None
+                if result.error is not None:
+                    reply["error"], reply["locations"] = self._describe_load_error(result.error)
+            except BaseException as error:
+                reply["error"], reply["locations"] = self._describe_load_error(error)
+            reply["output"] = output.text()
+            return reply
+
+    def withdraw_trust(self) -> None:
+        """Forgets the trust in this project. What is loaded stays; nothing more is imported."""
+        with components.RUN_LOCK:
+            trust.withdraw(self.root)
+            loader.deactivate()
+
+    def record_fingerprints(self) -> None:
+        with components.RUN_LOCK:
+            trust.record(self.root)
+
+    def _describe_load_error(self, error: BaseException) -> tuple[str, list]:
+        if isinstance(error, KeyboardInterrupt):
+            return "prologue.py was interrupted", []
+        if isinstance(error, SystemExit):
+            return "exit() is not available while project code loads", []
+        return errors.describe(error, self.root)
+
+    def _load(self, doc) -> loader.LoadResult:
+        self._loading = True
         try:
-            exec(compile(data, "prologue.py", "exec"), self.namespace)
+            result = loader.load(self.root, doc, (self.functions, self.components))
         finally:
-            self.functions.running_prologue = False
-            self.components.running_prologue = False
-            doc.set_read_only(False)
+            self._loading = False
+        if result.error is None:
+            self._export(result.exported)
+        return result
 
-    def check_prologue(self) -> tuple[str, str | None, str | None]:
-        path = self._prologue_path()
-        try:
-            data = path.read_bytes()
-        except FileNotFoundError:
-            return ("missing", None, None)
-        hashed = prologue.digest(data)
-        if prologue.is_approved(self.root, data):
-            return ("approved", hashed, None)
-        return ("ask", hashed, str(path))
-
-    def _load_prologue(self, hashed: str, remember: bool, doc) -> tuple[str, str | None]:
-        output = _Output()
-        self.ctx.begin(doc)
-        self._bind(self.ctx)
-        try:
-            # The same bytes are checked and run.
-            data = self._prologue_path().read_bytes()
-            # An empty hash: the editor's own save, run as it is on disk (feature 012, Q3).
-            if hashed and prologue.digest(data) != hashed:
-                raise RuntimeError(
-                    "prologue.py changed after it was checked. Run reload_prologue() to load it."
-                )
-            if remember:
-                prologue.approve(self.root, data)
-            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                self._execute_prologue(data, doc)
-            self._check_bindings()
-        except KeyboardInterrupt:
-            return (output.text(), "prologue.py was interrupted")
-        except BaseException as error:
-            return (output.text(), _format_error(error))
-        return (output.text(), None)
+    def _export(self, names: dict) -> None:
+        """Puts the prologue's names into the console, and takes out the ones it no longer has.
+        The console's own names, and names the author gave a value, are left alone."""
+        package = sys.modules["ff2"]
+        found = {
+            name: value
+            for name, value in names.items()
+            if name not in self.bound
+            and name not in api.project._CONSOLE_NAMES
+            and type(value) is not Live
+            and value is not package
+        }
+        for name, value in self._exported.items():
+            if name not in found and self.namespace.get(name) is value:
+                del self.namespace[name]
+        exported = {}
+        for name, value in found.items():
+            old = self._exported.get(name)
+            if name not in self.namespace or self.namespace[name] is old:
+                self.namespace[name] = exported[name] = value
+        self._exported = exported

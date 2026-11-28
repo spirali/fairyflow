@@ -1,8 +1,8 @@
 //! Editing `project.toml` and `prologue.py` inside the editor (feature 012, research R-14).
 //!
 //! Saving is a file save, not a console command: settings enter the document through the same
-//! reload path as an outside edit, so they are one undo step, and the prologue runs in the
-//! console, approved because the author wrote it here.
+//! reload path as an outside edit, so they are one undo step, and the project's code reloads as
+//! after any save, if the project is trusted (feature 029, FR-017).
 
 use crate::protocol::{ProjectFile, ServerMessage};
 use crate::session::Session;
@@ -91,7 +91,7 @@ impl Session {
         match file {
             // The same path as an edit made outside the editor: one undo step.
             ProjectFile::Settings => self.files_changed(&[path]),
-            ProjectFile::Prologue => self.run_saved_prologue(),
+            ProjectFile::Prologue => self.prologue_saved(path),
         }
     }
 }

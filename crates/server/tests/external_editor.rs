@@ -121,6 +121,7 @@ fn messages(session: &mut Session) -> Vec<String> {
             ServerMessage::ConsoleLine {
                 kind: ConsoleLineKind::Error,
                 text,
+                ..
             } => Some(text),
             _ => None,
         })
@@ -169,6 +170,7 @@ fn texts(sent: Vec<ServerMessage>) -> Vec<String> {
             ServerMessage::ConsoleLine {
                 kind: ConsoleLineKind::Error,
                 text,
+                ..
             } => Some(text),
             _ => None,
         })

@@ -12,8 +12,8 @@ pub fn setup() -> (tempfile::TempDir, Session) {
     let dir = tempfile::tempdir().unwrap();
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
-    session.console_reply(ConsoleReply::Prologue(
-        ff2_server::console::PrologueStatus::Missing,
+    session.console_reply(ConsoleReply::Trust(
+        ff2_server::console::TrustStatus::NoCode { known: false },
     ));
     session.take_outbound();
     (dir, session)
@@ -51,6 +51,8 @@ pub fn finish(session: &mut Session, status: CommandStatus, ops: Vec<Op>, error:
         clipboard: None,
         force: false,
         regenerate: Vec::new(),
+        locations: Vec::new(),
+        code_load: None,
     })));
 }
 

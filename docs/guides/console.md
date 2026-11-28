@@ -55,7 +55,7 @@ Every command starts with these names:
 | `cue()`, `grid()` | Add a cue, copy an element into a grid |
 | `Collection(…)` | Several elements as one, to set a member on all of them |
 | `undo()`, `redo()` | Step the undo history, as Ctrl+Z and Ctrl+Shift+Z do |
-| `reload_prologue()` | Run `prologue.py` again after editing it |
+| `reload_prologue()` | Load the project's code again, trusting it if needed |
 | `Rect`, `Text`, … | Element constructors |
 | `rect3`, `title`, … | Every element ID and name of the current scene |
 

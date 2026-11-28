@@ -1,3 +1,5 @@
+import { CodeIcon } from "@phosphor-icons/react";
+import { CodeLink } from "../app/codeLinks";
 import { send } from "../connection/client";
 import type { ComponentView } from "../connection/generated/ComponentView";
 
@@ -24,6 +26,13 @@ export function ComponentNotice({ id, view }: { id: string; view: ComponentView 
     >
       <p className="m-0 text-warning">{stale.text}</p>
       {stale.error && <pre className="m-0 whitespace-pre-wrap text-neutral-400">{stale.error}</pre>}
+      {stale.location && (
+        <div className="text-neutral-300">
+          <CodeLink location={stale.location}>
+            {stale.location.file}:{stale.location.line}
+          </CodeLink>
+        </div>
+      )}
       {stale.reason !== "failed" && (
         <div className="flex gap-2">
           <button
@@ -43,5 +52,23 @@ export function ComponentNotice({ id, view }: { id: string; view: ComponentView 
         </div>
       )}
     </div>
+  );
+}
+
+/** Opens the file that defines the component's generator, at its first line (feature 029). */
+export function EditCodeButton({ id, view }: { id: string; view: ComponentView }) {
+  return (
+    <button
+      type="button"
+      data-testid="edit-code"
+      className="btn btn-secondary flex items-center gap-1.5 self-start"
+      style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
+      disabled={!view.code}
+      title={view.code ? `${view.code.file}:${view.code.line}` : (view.code_unavailable ?? undefined)}
+      onClick={() => send({ type: "edit_component_code", id })}
+    >
+      <CodeIcon size={12} />
+      Edit code
+    </button>
   );
 }

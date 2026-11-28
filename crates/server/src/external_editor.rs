@@ -31,9 +31,50 @@ pub fn program_for(
         .or_else(|| default_program(extension))
 }
 
+const FILE: &str = "{file}";
+const LINE: &str = "{line}";
+
+/// The program and its arguments. A setting written as one text with placeholders, such as
+/// `code -g {file}:{line}`, is split at its spaces; any other is taken as written, as a path
+/// may hold spaces.
+pub fn command_line(program: &[String]) -> Vec<String> {
+    match program {
+        [one] if one.contains(FILE) || one.contains(LINE) => {
+            one.split_whitespace().map(str::to_string).collect()
+        }
+        _ => program.to_vec(),
+    }
+}
+
+/// The arguments to start `command` with for a file: its `{file}` and `{line}` replaced, or,
+/// without a `{file}`, the file added at the end.
+fn arguments(command: &[String], file: &Path, line: Option<u32>) -> Vec<OsString> {
+    let given = &command[1..];
+    if !given.iter().any(|argument| argument.contains(FILE)) {
+        let mut found: Vec<OsString> = given.iter().map(OsString::from).collect();
+        found.push(file.into());
+        return found;
+    }
+    let line = line.unwrap_or(1).max(1).to_string();
+    given
+        .iter()
+        .map(|argument| {
+            // The line first: a file name may hold the placeholder's text.
+            let argument = argument.replace(LINE, &line);
+            let mut parts = argument.split(FILE);
+            let mut whole = OsString::from(parts.next().unwrap_or_default());
+            for part in parts {
+                whole.push(file);
+                whole.push(part);
+            }
+            whole
+        })
+        .collect()
+}
+
 /// The program's name, as shown to the author.
 pub fn program_name(program: &[String]) -> String {
-    program
+    command_line(program)
         .first()
         .map(|p| {
             Path::new(p)
@@ -50,6 +91,9 @@ pub fn extension_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// The extension whose program opens the project's code. It has no default.
+const CODE_EXTENSION: &str = "py";
+
 /// Where an open attempt came from, which decides where its messages go.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Origin {
@@ -61,6 +105,11 @@ pub enum Origin {
     Console,
     /// The top bar's project settings button: problems become notices.
     Settings,
+    /// A place in the project's code, to open at this line (feature 029): problems become
+    /// notices.
+    Code {
+        line: u32,
+    },
 }
 
 /// An open attempt waiting for the author to allow its program.
@@ -154,12 +203,17 @@ impl Launcher {
         ))
     }
 
-    /// Starts `program` with `file` as its last argument, without waiting for
-    /// it. The program keeps running after the editor exits.
-    pub fn start(&self, resolved: &Path, program: &[String], file: &Path) -> std::io::Result<()> {
+    /// Starts `program` for `file`, at `line` if it takes one, without waiting for it. The
+    /// program keeps running after the editor exits.
+    pub fn start(
+        &self,
+        resolved: &Path,
+        program: &[String],
+        file: &Path,
+        line: Option<u32>,
+    ) -> std::io::Result<()> {
         let mut child = Command::new(resolved)
-            .args(&program[1..])
-            .arg(file)
+            .args(arguments(&command_line(program), file, line))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -283,7 +337,9 @@ fn confirm_target(
             crate::protocol::ConfirmOrigin::Element,
             bounds.clone(),
         ),
-        Origin::Console | Origin::Settings => (None, crate::protocol::ConfirmOrigin::Console, None),
+        Origin::Console | Origin::Settings | Origin::Code { .. } => {
+            (None, crate::protocol::ConfirmOrigin::Console, None)
+        }
     }
 }
 
@@ -320,11 +376,10 @@ impl Session {
                 text,
                 bounds: bounds.clone(),
             }),
-            Origin::Console => self.send(ServerMessage::ConsoleLine {
-                kind: ConsoleLineKind::Error,
-                text,
-            }),
-            Origin::Settings => self.notice(crate::protocol::NoticeLevel::Warning, &text, None),
+            Origin::Console => self.console_line(ConsoleLineKind::Error, text),
+            Origin::Settings | Origin::Code { .. } => {
+                self.notice(crate::protocol::NoticeLevel::Warning, &text, None)
+            }
         }
     }
 
@@ -473,7 +528,8 @@ impl Session {
         origin: Origin,
     ) {
         let label = program_name(&program);
-        let Some(resolved) = self.launcher.resolve(&program[0]) else {
+        let command = command_line(&program);
+        let Some(resolved) = self.launcher.resolve(&command[0]) else {
             return self.report_open(
                 &origin,
                 format!("Could not start {label}: it was not found"),
@@ -482,7 +538,11 @@ impl Session {
         if let Some(refusal) = self.launcher.snap_refusal(&resolved, &file, &label) {
             return self.report_open(&origin, refusal);
         }
-        if let Err(error) = self.launcher.start(&resolved, &program, &file) {
+        let line = match origin {
+            Origin::Code { line } => Some(line),
+            _ => None,
+        };
+        if let Err(error) = self.launcher.start(&resolved, &program, &file, line) {
             return self.report_open(&origin, format!("Could not start {label}: {error}"));
         }
         self.running_origins.insert(full.clone(), origin);
@@ -493,6 +553,61 @@ impl Session {
         self.publish_files();
     }
 
+    /// Opens a line of one of the project's code files in the program for Python files
+    /// (FR-028). The window asks, so the file is checked before anything starts.
+    pub(crate) fn open_code(&mut self, file: &str, line: u32) {
+        let origin = Origin::Code { line };
+        let root = self.project_folder();
+        let path = Path::new(file);
+        let full = root.join(path);
+        if path.is_absolute() || !ff2_project::code::is_project_code(&root, path) || !full.is_file()
+        {
+            return self.report_open(
+                &origin,
+                format!("{file} is not one of the project's code files."),
+            );
+        }
+        let Some(program) = self
+            .document
+            .settings()
+            .editors
+            .get(CODE_EXTENSION)
+            .cloned()
+        else {
+            return self.report_open(
+                &origin,
+                format!(
+                    "No program is set for Python files. Add py = \"…\" under [editors] in \
+                     project.toml. {file}:{line}"
+                ),
+            );
+        };
+        if !self.program_allowed(&program) {
+            return self.ask_to_allow(
+                full.clone(),
+                full,
+                CODE_EXTENSION.to_string(),
+                program,
+                origin,
+            );
+        }
+        self.launch(full.clone(), full, program, origin);
+    }
+
+    /// "Edit code": opens the file that defines a component's generator (FR-026).
+    pub(crate) fn edit_component_code(&mut self, id: &ElementId) {
+        let source = self
+            .current()
+            .element(id)
+            .and_then(|element| match element.kind() {
+                ElementKind::Component(component) => self.generators.source(&component.generator),
+                _ => None,
+            });
+        if let Some((file, line)) = source {
+            self.open_code(&file, line);
+        }
+    }
+
     /// Notes programs that have exited, and reports those that failed at once.
     pub fn poll_editor_exits(&mut self) {
         for exit in self.launcher.take_exits() {
@@ -500,12 +615,27 @@ impl Session {
                 .watched
                 .iter()
                 .find(|(full, _)| std::path::absolute(full).ok().as_ref() == Some(&exit.file))
-                .map(|(full, _)| full.clone());
+                .map(|(full, _)| full.clone())
+                // A code file is not one of the images in use.
+                .or_else(|| {
+                    self.running_origins
+                        .contains_key(&exit.file)
+                        .then(|| exit.file.clone())
+                });
             let origin = full.as_ref().and_then(|f| self.running_origins.remove(f));
             let label = full
                 .as_ref()
                 .and_then(|f| self.watched.get_mut(f))
-                .and_then(|watched| watched.running.take());
+                .and_then(|watched| watched.running.take())
+                .or_else(|| match origin {
+                    Some(Origin::Code { .. }) => self
+                        .document
+                        .settings()
+                        .editors
+                        .get(CODE_EXTENSION)
+                        .map(|program| program_name(program)),
+                    _ => None,
+                });
             if !exit.success
                 && exit.after < QUICK_EXIT
                 && let (Some(origin), Some(label)) = (origin, label)

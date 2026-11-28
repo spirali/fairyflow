@@ -64,7 +64,11 @@ struct ProjectFolders {
     root: PathBuf,
     /// Its real location, which is the form events arrive in.
     real: PathBuf,
+    /// The folders watched for code, as real locations.
+    code: CodeSet,
 }
+
+type CodeSet = std::sync::Arc<std::sync::Mutex<BTreeSet<PathBuf>>>;
 
 impl ProjectFolders {
     /// The project file an event path refers to, in the caller's form.
@@ -73,7 +77,15 @@ impl ProjectFolders {
         let in_folder = relative
             .parent()
             .is_some_and(|parent| parent.as_os_str().is_empty() || parent == Path::new(SCENES_DIR));
-        (in_folder && is_project_file(path)).then(|| self.root.join(relative))
+        (is_project_file(path) && (in_folder || self.is_code_change(path)))
+            .then(|| self.root.join(relative))
+    }
+
+    /// A Python file, or a folder, that appeared, changed or went in a watched code folder.
+    fn is_code_change(&self, path: &Path) -> bool {
+        let code = self.code.lock().unwrap();
+        path.parent().is_some_and(|parent| code.contains(parent))
+            && (path.extension().is_some_and(|e| e == "py") || path.is_dir() || code.contains(path))
     }
 }
 
@@ -88,6 +100,10 @@ pub struct ImageWatcher {
     folders: BTreeSet<PathBuf>,
     /// The project's folders, watched for as long as the watcher lives.
     permanent: BTreeSet<PathBuf>,
+    /// The folders watched for code, shared with the event handler.
+    code: CodeSet,
+    /// Which folder each code watch is on, to notice one replaced by another of its name.
+    code_watches: std::collections::BTreeMap<PathBuf, (u64, u64)>,
 }
 
 impl ImageWatcher {
@@ -109,6 +125,7 @@ impl ImageWatcher {
         let project = ProjectFolders {
             root: root.to_path_buf(),
             real: real.clone(),
+            code: Default::default(),
         };
         let mut watcher = Self::build(Some(project), on_project, on_images)?;
         for folder in [real.clone(), real.join(SCENES_DIR)] {
@@ -127,6 +144,10 @@ impl ImageWatcher {
     ) -> notify::Result<ImageWatcher> {
         let files: FileMap = Default::default();
         let lookup = files.clone();
+        let code = project
+            .as_ref()
+            .map(|project| project.code.clone())
+            .unwrap_or_default();
         let debouncer = new_debouncer(
             QUIET_WINDOW,
             None,
@@ -165,7 +186,53 @@ impl ImageWatcher {
             files,
             folders: BTreeSet::new(),
             permanent: BTreeSet::new(),
+            code,
+            code_watches: Default::default(),
         })
+    }
+
+    /// Watches these folders for code, and no earlier ones, with the same operating-system
+    /// watch as everything else. Returns whether any folder is newly watched.
+    pub fn set_code_folders(&mut self, folders: &BTreeSet<PathBuf>) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let identity = |folder: &Path| {
+            std::fs::metadata(folder)
+                .ok()
+                .map(|found| (found.dev(), found.ino()))
+        };
+        let gone: Vec<PathBuf> = self
+            .code_watches
+            .iter()
+            .filter(|(folder, was)| !folders.contains(*folder) || identity(folder) != Some(**was))
+            .map(|(folder, _)| folder.clone())
+            .collect();
+        for folder in gone {
+            self.code_watches.remove(&folder);
+            if !self.permanent.contains(&folder) && !self.folders.contains(&folder) {
+                // A folder that was removed has lost its watch already.
+                let _ = self.debouncer.unwatch(&folder);
+            }
+        }
+        // Known before they are watched, so no early event is dropped.
+        *self.code.lock().unwrap() = folders.clone();
+        let mut added = false;
+        for folder in folders {
+            if self.code_watches.contains_key(folder) {
+                continue;
+            }
+            let Some(found) = identity(folder) else {
+                continue;
+            };
+            if !self.permanent.contains(folder)
+                && let Err(error) = self.debouncer.watch(folder, RecursiveMode::NonRecursive)
+            {
+                tracing::warn!("cannot watch {}: {error}", folder.display());
+                continue;
+            }
+            self.code_watches.insert(folder.clone(), found);
+            added |= !self.permanent.contains(folder);
+        }
+        added
     }
 
     /// Watches these files from now on, and no others. A folder that does not
@@ -179,7 +246,7 @@ impl ImageWatcher {
             .collect();
         let gone: Vec<PathBuf> = self.folders.difference(&wanted).cloned().collect();
         for folder in gone {
-            if !self.permanent.contains(&folder) {
+            if !self.permanent.contains(&folder) && !self.code_watches.contains_key(&folder) {
                 let _ = self.debouncer.unwatch(&folder);
             }
             self.folders.remove(&folder);
@@ -200,5 +267,107 @@ impl ImageWatcher {
             }
         }
         *self.files.lock().unwrap() = map;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::code::code_folders;
+    use std::sync::mpsc::{Receiver, channel};
+
+    /// Long enough for a batch to arrive on a loaded machine; a passing test does not wait it.
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    fn watching() -> (tempfile::TempDir, ImageWatcher, Receiver<Vec<PathBuf>>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(SCENES_DIR)).unwrap();
+        let (sender, batches) = channel();
+        let watcher = ImageWatcher::with_project(
+            dir.path(),
+            move |paths| {
+                let _ = sender.send(paths);
+            },
+            |_| {},
+        )
+        .unwrap();
+        (dir, watcher, batches)
+    }
+
+    /// The batch that reports `path`.
+    fn batch_with(batches: &Receiver<Vec<PathBuf>>, path: &Path) -> Vec<PathBuf> {
+        loop {
+            let batch = batches.recv_timeout(PATIENCE).expect("a change batch");
+            if batch.iter().any(|p| p == path) {
+                return batch;
+            }
+        }
+    }
+
+    #[test]
+    fn a_python_save_in_a_subfolder_arrives_as_one_batch() {
+        let (dir, mut watcher, batches) = watching();
+        let folder = dir.path().join("parts");
+        std::fs::create_dir(&folder).unwrap();
+        batch_with(&batches, &folder);
+        assert!(watcher.set_code_folders(&code_folders(dir.path(), 500).0));
+        // As editors save: a temporary file renamed over the target, and other files with it.
+        std::fs::write(folder.join(".a.py.swp"), "x").unwrap();
+        std::fs::write(folder.join("notes.txt"), "x").unwrap();
+        std::fs::write(folder.join(".a.py.tmp"), "x = 1\n").unwrap();
+        std::fs::rename(folder.join(".a.py.tmp"), folder.join("a.py")).unwrap();
+        assert_eq!(
+            batch_with(&batches, &folder.join("a.py")),
+            [folder.join("a.py")]
+        );
+    }
+
+    #[test]
+    fn new_folders_are_reported_and_watched_once_given() {
+        let (dir, mut watcher, batches) = watching();
+        assert!(!watcher.set_code_folders(&code_folders(dir.path(), 500).0));
+        let outer = dir.path().join("components");
+        std::fs::create_dir(&outer).unwrap();
+        batch_with(&batches, &outer);
+        assert!(watcher.set_code_folders(&code_folders(dir.path(), 500).0));
+        std::fs::write(outer.join("stack.py"), "").unwrap();
+        batch_with(&batches, &outer.join("stack.py"));
+        // A folder inside a watched one is reported too, and so is its removal.
+        let inner = outer.join("deep");
+        std::fs::create_dir(&inner).unwrap();
+        batch_with(&batches, &inner);
+        assert!(watcher.set_code_folders(&code_folders(dir.path(), 500).0));
+        std::fs::write(inner.join("er.py"), "").unwrap();
+        batch_with(&batches, &inner.join("er.py"));
+        std::fs::remove_dir_all(&inner).unwrap();
+        batch_with(&batches, &inner);
+    }
+
+    #[test]
+    fn a_folder_replaced_by_another_of_its_name_is_watched_again() {
+        let (dir, mut watcher, batches) = watching();
+        let folder = dir.path().join("parts");
+        std::fs::create_dir(&folder).unwrap();
+        watcher.set_code_folders(&code_folders(dir.path(), 500).0);
+        // Moved aside rather than removed, so the new folder cannot take its place on disk.
+        std::fs::rename(&folder, dir.path().join(".old")).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        batch_with(&batches, &folder);
+        assert!(watcher.set_code_folders(&code_folders(dir.path(), 500).0));
+        std::fs::write(folder.join("a.py"), "").unwrap();
+        batch_with(&batches, &folder.join("a.py"));
+    }
+
+    #[test]
+    fn image_watching_leaves_code_folders_watched() {
+        let (dir, mut watcher, batches) = watching();
+        let folder = dir.path().join("assets");
+        std::fs::create_dir(&folder).unwrap();
+        batch_with(&batches, &folder);
+        watcher.set_files(&[folder.join("a.png")].into_iter().collect());
+        watcher.set_code_folders(&code_folders(dir.path(), 500).0);
+        watcher.set_files(&Default::default());
+        std::fs::write(folder.join("a.py"), "").unwrap();
+        batch_with(&batches, &folder.join("a.py"));
     }
 }

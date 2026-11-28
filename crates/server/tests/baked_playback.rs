@@ -237,6 +237,7 @@ fn a_bake_with_a_failure_refuses_playback_and_lists_it() {
             ServerMessage::ConsoleLine {
                 kind: ConsoleLineKind::Error,
                 text,
+                ..
             } => Some(text),
             _ => None,
         })

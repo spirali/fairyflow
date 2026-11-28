@@ -216,7 +216,7 @@ impl Session {
         let scene_id = done.scene.id().clone();
         self.stale.in_flight.remove(&scene_id);
         let Some(scene) = self.document.scene(&scene_id).cloned() else {
-            return;
+            return self.try_start_code_reload();
         };
         let mut found = 0;
         for result in done.results {
@@ -259,6 +259,12 @@ impl Session {
             self.notice(NoticeLevel::Warning, &text, Some(NoticeAction::UpdateStale));
         }
         self.publish_properties();
+        self.try_start_code_reload();
+    }
+
+    /// Whether a scene is being compared with its generators now.
+    pub(crate) fn stale_check_running(&self) -> bool {
+        !self.stale.in_flight.is_empty()
     }
 
     /// The components marked stale, in every scene.

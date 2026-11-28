@@ -126,6 +126,10 @@ pub struct ComponentView {
     pub stale: Option<StaleView>,
     /// The console name of the component, for the commands its notice runs.
     pub console_name: String,
+    /// Where the generator is defined, for "Edit code" (feature 029).
+    pub code: Option<crate::protocol::CodeLocation>,
+    /// Why "Edit code" is unavailable, when it is.
+    pub code_unavailable: Option<String>,
     /// One row per parameter, in declaration order (FR-021).
     pub params: Vec<ParamView>,
 }
@@ -163,6 +167,8 @@ pub struct StaleView {
     pub text: String,
     /// The generator's error, for `failed`.
     pub error: Option<String>,
+    /// The place in project code the error names.
+    pub location: Option<crate::protocol::CodeLocation>,
 }
 
 /// One variable of a group.
@@ -299,6 +305,8 @@ pub struct BindingView {
     pub text: String,
     /// What is wrong with it at the playhead; the field then shows the fallback value.
     pub error: Option<String>,
+    /// The place in project code the error names (feature 029).
+    pub location: Option<crate::protocol::CodeLocation>,
     /// The one element the expression reads, if it reads exactly one (feature 019).
     pub source: Option<String>,
     /// A remark about the binding, such as that its function exists only in the console

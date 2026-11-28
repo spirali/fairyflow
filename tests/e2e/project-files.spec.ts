@@ -62,17 +62,27 @@ test("a change made outside the editor is not overwritten without asking", async
   await editor.stop();
 });
 
-test("the prologue saves and runs without asking; closing with changes asks first", async ({ page }) => {
+test("a saved prologue runs once the project is trusted; closing with changes asks first", async ({ page }) => {
   const editor = await launch(tempProject());
   await open(page, editor);
   await page.getByTestId("edit-prologue").click();
   await expect(modal(page)).toHaveAttribute("data-file", "prologue");
   await text(page).click();
   await page.keyboard.insertText("def hi():\n    return 1\n");
+  // The project has no code yet, so nothing says it is trusted: the new file is asked about.
+  await modal(page).getByTestId("project-file-save").click();
+  await expect(modal(page)).toHaveCount(0);
+  await page.getByTestId("trust-question").getByRole("button", { name: "Trust and run" }).click();
+  await expect(await value(page, "hi()")).toHaveText("1");
+
+  // Trusted now: the next save runs by itself.
+  await run(page, "project.edit_prologue()");
+  await replaceAll(page, "return 1", "return 2");
   await page.getByRole("button", { name: "Save and run" }).click();
   await expect(modal(page)).toHaveCount(0);
-  await expect(await value(page, "hi()")).toHaveText("1");
-  await expect(page.getByTestId("prologue-question")).toHaveCount(0);
+  await expect(page.getByTestId("console-log")).toContainText("Reloaded prologue.py");
+  await expect(await value(page, "hi()")).toHaveText("2");
+  await expect(page.getByTestId("trust-question")).toHaveCount(0);
 
   await run(page, "project.edit_prologue()");
   await expect(text(page)).toContainText("def hi():");

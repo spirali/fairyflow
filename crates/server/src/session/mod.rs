@@ -70,6 +70,8 @@ pub struct Session {
     last_frame: Option<LastFrame>,
     pub(crate) autosave: Autosave,
     pub(crate) console: ConsoleControl,
+    /// The folders and files of the project's code (feature 029).
+    pub(crate) code_tree: crate::code_reload::CodeTree,
     /// The functions expressions may call: the console backend's, or none (feature 021).
     pub(crate) calls: Arc<dyn ff2_core::Calls + Send + Sync>,
     /// The generators of programmable components: the console backend's, or none (feature 023).
@@ -252,6 +254,7 @@ impl Session {
         let context_fonts = project.document.settings().fonts.clone();
         let (context, unresolved) = new_context(project.files.root(), &context_fonts);
         let timeline = Timeline::at_start(&project.document.scenes()[0]);
+        let code_root = project.files.root().to_path_buf();
         let session = Session {
             document: Arc::new(project.document),
             files: project.files,
@@ -270,6 +273,7 @@ impl Session {
             last_frame: None,
             autosave: Autosave::default(),
             console: ConsoleControl::default(),
+            code_tree: crate::code_reload::CodeTree::scan(&code_root),
             calls: Arc::new(ff2_core::NoCalls),
             generators: Arc::new(ff2_core::component::NoGenerators),
             generator_changes: 0,
@@ -509,7 +513,15 @@ impl Session {
                 self.console_complete(text, cursor as usize)
             }
             ClientMessage::ConsoleHistory => self.console_send_history(),
-            ClientMessage::PrologueAnswer { approve } => self.prologue_answer(approve),
+            ClientMessage::TrustAnswer { trust } => self.trust_answer(trust),
+            ClientMessage::TrustProject => self.trust_project(),
+            ClientMessage::WithdrawTrust => self.withdraw_trust(),
+            ClientMessage::OpenCode { file, line } => self.open_code(&file, line),
+            ClientMessage::EditComponentCode { id } => {
+                if let Ok(id) = ElementId::parse(&id) {
+                    self.edit_component_code(&id);
+                }
+            }
             ClientMessage::PanelEdit {
                 request,
                 targets,
@@ -668,6 +680,7 @@ impl Session {
         }
         // A reload that waited for this gesture or playback can show now.
         self.apply_pending_images();
+        self.try_start_code_reload();
     }
 
     fn set_viewport(&mut self, width: f64, _height: f64, dpr: f64) {
@@ -701,10 +714,7 @@ impl Session {
     }
 
     pub(crate) fn echo(&mut self, text: String) {
-        self.send(ServerMessage::ConsoleLine {
-            kind: ConsoleLineKind::Echo,
-            text,
-        });
+        self.console_line(ConsoleLineKind::Echo, text);
     }
 
     pub(crate) fn notice(&mut self, level: NoticeLevel, text: &str, action: Option<NoticeAction>) {
@@ -712,6 +722,7 @@ impl Session {
             level,
             text: text.to_string(),
             action,
+            location: crate::code_reload::location_in(text),
         });
     }
 
@@ -953,13 +964,29 @@ pub(crate) fn changed_regions(
 }
 
 impl Session {
-    /// Loads changes made to project files outside the editor as one undo
-    /// step. The files already hold this content, so nothing is written back.
+    /// Takes changes made to project files outside the editor: scenes and settings are loaded,
+    /// and changed code is loaded again.
     pub fn files_changed(&mut self, paths: &[std::path::PathBuf]) {
+        let mut paths = paths.to_vec();
+        let moved = self.refresh_code_folders(&paths);
+        paths.extend(moved);
         if self.console_busy() {
-            self.console.deferred_files.extend_from_slice(paths);
+            self.console.deferred_files.extend(paths);
             return;
         }
+        let (code, other) = self.split_code_paths(paths);
+        // Scenes and settings first: loading code makes the console busy.
+        if !other.is_empty() {
+            self.load_changed_files(&other);
+        }
+        if !code.is_empty() {
+            self.code_changed(code);
+        }
+    }
+
+    /// Loads changed scene and settings files as one undo step. The files already hold this
+    /// content, so nothing is written back.
+    fn load_changed_files(&mut self, paths: &[std::path::PathBuf]) {
         let reload = self.files.read_external(&self.document, paths);
         for (file, reason) in &reload.invalid {
             let name = file.file_name().unwrap_or_default().to_string_lossy();

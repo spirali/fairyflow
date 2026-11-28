@@ -124,6 +124,11 @@ impl std::error::Error for GenerateError {}
 
 /// The host that runs generators. Core only declares it, so it stays free of Python and threads.
 pub trait Generators {
+    /// Where `name` is defined: a project file and a line, when the host knows.
+    fn source(&self, _name: &str) -> Option<(String, u32)> {
+        None
+    }
+
     /// Whether `name` is registered and usable now.
     fn has(&self, name: &str) -> bool;
     /// The declared parameters of `name`.

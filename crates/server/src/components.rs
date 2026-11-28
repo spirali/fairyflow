@@ -689,6 +689,10 @@ impl Session {
     /// step, and marks the other scenes to be updated when they are opened (FR-018). A generator
     /// seen for the first time in this session starts the stale check instead.
     pub(crate) fn poll_generator_changes(&mut self) {
+        // As for functions: not while the console thread runs Python.
+        if self.console_stuck() {
+            return;
+        }
         let changes = self.generators.changes();
         if changes == self.generator_changes {
             return;

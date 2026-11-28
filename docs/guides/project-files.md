@@ -9,7 +9,8 @@ A project is a flat folder:
 ```text
 my_talk/
 ├── project.toml     # scene order, resolution, styles, constants, fonts, editors
-├── prologue.py      # optional console helpers
+├── prologue.py      # optional Python code: helpers, functions, generators
+├── components/      # optional modules the prologue imports
 ├── assets/          # images, including new drawings
 ├── .history/        # console history, per scene
 └── scenes/
@@ -69,6 +70,7 @@ stroke_width = "thick"
 
 [editors]
 svg = "inkscape"                    # opens .svg images from "Open in"
+py = "code -g {file}:{line}"        # opens the project's code
 ```
 
 `resolution` and `scenes` are required; the rest is optional. The gear button in the top bar, or
@@ -82,6 +84,24 @@ overwriting it. A `toml` entry under `[editors]` is no longer used; image editor
 From the console, `project.background = "white"` changes the default background, and
 `scene.background = "green"` gives one scene its own; set it to `None` to use the project's again.
 A scene's own background is stored in its scene file.
+
+## Programs for files
+
+`[editors]` names a program for each file extension: one text, or a list of the program and its
+arguments. The file is added as the last argument. Images use Krita (`.kra`, `.png`) and Inkscape
+(`.svg`) when nothing is set. The editor asks before it first starts a program a project names.
+
+`py` is the program for the [project's code](prologue.md), used by **Edit code** and the links in
+error messages. It has no default. In its arguments, `{file}` stands for the file and `{line}` for
+the line; without `{file}`, the file is added at the end and the line is not passed. One text with
+placeholders is split at its spaces; use a list if the program's path or an argument holds a space.
+
+```toml
+[editors]
+py = "code -g {file}:{line}"                   # VS Code
+# py = "subl {file}:{line}"                    # Sublime Text
+# py = ["kitty", "nvim", "+{line}", "{file}"]  # Neovim in a terminal
+```
 
 ## Styles
 
@@ -229,8 +249,10 @@ sans-serif = "Inter"
 
 ## What to commit
 
-Commit `project.toml`, `scenes/`, `assets/` and `prologue.py`. Whether to commit `.history/` is up to
-you: it is convenient across machines, and nothing ever runs from it.
+Commit `project.toml`, `scenes/`, `assets/`, `prologue.py` and the modules it imports. Whether to
+commit `.history/` is up to you: it is convenient across machines, and nothing ever runs from it.
+`pyrightconfig.json`, from [`project.setup_code_editor()`](prologue.md#your-code-editor), holds a
+path on your computer, so it is best left out.
 
 !!! todo "Export"
     Packaging a talk into a single file, with every asset and font embedded, comes with

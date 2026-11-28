@@ -9,10 +9,12 @@ impl Session {
 
     pub fn present_disconnected(&mut self) {
         self.present.disconnected();
+        self.try_start_code_reload();
     }
 
     pub fn handle_present(&mut self, message: crate::present_protocol::PresentClientMessage) {
         self.present.handle(&self.document, message, Instant::now());
+        self.try_start_code_reload();
     }
 
     pub fn present_deadline(&self) -> Option<Instant> {
@@ -21,6 +23,7 @@ impl Session {
 
     pub fn present_tick(&mut self, now: Instant) {
         self.present.tick(&self.document, now);
+        self.try_start_code_reload();
     }
 
     pub fn take_present_outbound(&mut self) -> Vec<crate::present_protocol::PresentServerMessage> {
@@ -69,7 +72,10 @@ impl Session {
                 self.next_tick = Some(planned.max(now));
                 self.request_frame();
             }
-            Tick::Finished => self.playback_ended(),
+            Tick::Finished => {
+                self.playback_ended();
+                self.try_start_code_reload();
+            }
         }
     }
 

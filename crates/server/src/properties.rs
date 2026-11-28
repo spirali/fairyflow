@@ -1025,10 +1025,12 @@ fn bind_rows(ctx: &Ctx<'_>, element: &Element, mut rows: Vec<PropertyRow>) -> Ve
         if let Some(key) = bound_key(element, &row.member)
             && let Some(expr) = element.expr(key)
         {
+            let error = expression_problem(ctx, element, key);
             row.binding = Some(crate::protocol::BindingView {
                 key: key.name().to_string(),
                 text: expr.text().to_string(),
-                error: expression_problem(ctx, element, key),
+                location: error.as_deref().and_then(crate::code_reload::location_in),
+                error,
                 source: single_source(ctx, element, key),
                 note: console_function_note(ctx, expr),
             });
@@ -1150,10 +1152,12 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
                 Some(error.clone()),
             ),
         };
+        let location = error.as_deref().and_then(crate::code_reload::location_in);
         crate::protocol::StaleView {
             reason: code.to_string(),
             text,
             error,
+            location,
         }
     });
     let signature = if available {
@@ -1221,7 +1225,23 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
             }
         })
         .collect();
+    let code = ctx
+        .input
+        .generators
+        .source(&component.generator)
+        .map(|(file, line)| crate::protocol::CodeLocation { file, line });
+    let code_unavailable = match (&code, available) {
+        (Some(_), _) => None,
+        // The same reason the parameters are locked.
+        (None, false) => note.clone(),
+        (None, true) => Some(format!(
+            "generator '{}' is not defined in one of the project's files",
+            component.generator
+        )),
+    };
     Some(crate::protocol::ComponentView {
+        code,
+        code_unavailable,
         generator: component.generator.clone(),
         available,
         note,
@@ -1419,6 +1439,7 @@ fn merge_sources(shared: &mut PropertyRow, first: &PropertyRow, others: &[&Prope
                 key: binding.key.clone(),
                 text: String::new(),
                 error: None,
+                location: None,
                 source: None,
                 note: None,
             });

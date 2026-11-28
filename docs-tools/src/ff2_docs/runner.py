@@ -172,9 +172,9 @@ class _Client:
             raise ExampleFailure("editor", f"timed out waiting for {what}") from None
 
 
-def _approve_prologue(client: _Client) -> list[dict]:
-    client.wait_for(lambda m: m["type"] == "prologue_question", 15, "the prologue question")
-    client.send(type="prologue_answer", approve=True)
+def _trust_project(client: _Client) -> list[dict]:
+    client.wait_for(lambda m: m["type"] == "trust_question", 15, "the trust question")
+    client.send(type="trust_answer", trust=True)
     lines: list[dict] = []
     running = False
     deadline = time.monotonic() + RUN_TIMEOUT
@@ -259,7 +259,7 @@ def start(source: str, prologue: str | None = None) -> Session:
         client = _Client(session)
         client.wait_for(lambda m: m["type"] == "console_state", 15, "the console")
         if prologue:
-            _approve_prologue(client)
+            _trust_project(client)
         session.lines = _run_cell(client, source)
         _settle(client)
         session.scene = client.state["current_scene"]

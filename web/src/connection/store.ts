@@ -1,6 +1,8 @@
 import { send } from "./client";
 import { create } from "zustand";
 import type { ExpressionError } from "./generated/ExpressionError";
+import type { CodeLocation } from "./generated/CodeLocation";
+import type { CodeStateName } from "./generated/CodeStateName";
 import type { ConsoleLineKind } from "./generated/ConsoleLineKind";
 import type { ConsoleStateName } from "./generated/ConsoleStateName";
 import type { ConfirmOrigin } from "./generated/ConfirmOrigin";
@@ -8,6 +10,7 @@ import type { EditorProblem } from "./generated/EditorProblem";
 import type { FileStatusRow } from "./generated/FileStatusRow";
 import type { Problem } from "./generated/Problem";
 import type { ElementBounds } from "./generated/ElementBounds";
+import type { FileChange } from "./generated/FileChange";
 import type { Overlay } from "./generated/Overlay";
 import type { PanelView } from "./generated/PanelView";
 import type { PaletteEntry } from "./generated/PaletteEntry";
@@ -31,6 +34,27 @@ export interface LogLine {
   id: number;
   kind: ConsoleLineKind;
   text: string;
+  /** The places in project code the line names, the innermost last (feature 029). */
+  locations: CodeLocation[];
+}
+
+/** Where the project's code stands. */
+export interface CodeStatus {
+  state: CodeStateName;
+  error: string | null;
+  location: CodeLocation | null;
+}
+
+/** The question whether to trust the project folder's code. */
+export interface TrustQuestionState {
+  folder: string;
+  files: string[];
+  changes: FileChange[];
+}
+
+/** Whether the project's code is trusted: it runs, or is about to. */
+export function codeTrusted(status: CodeStatus | null): boolean {
+  return status !== null && ["loading", "loaded", "failed"].includes(status.state);
 }
 
 export type FocusArea = "canvas" | "tree" | "scenes" | "timeline";
@@ -40,6 +64,8 @@ export interface Toast {
   level: NoticeLevel;
   text: string;
   action: NoticeAction | null;
+  /** The place in project code the text names (feature 029). */
+  location?: CodeLocation | null;
 }
 
 export interface FrameGeometry {
@@ -208,7 +234,8 @@ export interface EditorState {
   consoleLog: LogLine[];
   consoleState: ConsoleStateName;
   previewBounds: ElementBounds[];
-  prologueQuestion: string | null;
+  trustQuestion: TrustQuestionState | null;
+  codeStatus: CodeStatus | null;
   markup: MarkupSession | null;
   markupProblem: EditorProblem | null;
   segments: SegmentRow[];
@@ -275,7 +302,7 @@ export interface EditorState {
   pick: PickRequest | null;
   /** True while Ctrl is held and the console prompt has focus: a slide click inserts a name. */
   ctrlPick: boolean;
-  appendConsoleLine(kind: ConsoleLineKind, text: string): void;
+  appendConsoleLine(kind: ConsoleLineKind, text: string, locations?: CodeLocation[]): void;
   /** Chooses a tool. The active tool's key again, or `lock`, locks it; `select` never locks. */
   setTool(tool: Tool, options?: { lock?: boolean }): void;
   setFocusArea(area: FocusArea): void;
@@ -366,7 +393,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   consoleLog: [],
   consoleState: "idle",
   previewBounds: [],
-  prologueQuestion: null,
+  trustQuestion: null,
+  codeStatus: null,
   markup: null,
   markupProblem: null,
   segments: [],
@@ -405,8 +433,10 @@ export const useEditor = create<EditorState>((set, get) => ({
   panelOutcomes: {},
   pick: null,
   ctrlPick: false,
-  appendConsoleLine: (kind, text) =>
-    set({ consoleLog: [...get().consoleLog, { id: nextLine++, kind, text }].slice(-MAX_LOG) }),
+  appendConsoleLine: (kind, text, locations = []) =>
+    set({
+      consoleLog: [...get().consoleLog, { id: nextLine++, kind, text, locations }].slice(-MAX_LOG),
+    }),
   setTool: (tool, options) =>
     set((previous) => {
       const state = { ...previous, toolSession: previous.toolSession + 1 };

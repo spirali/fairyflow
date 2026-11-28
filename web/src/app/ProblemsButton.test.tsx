@@ -31,8 +31,8 @@ describe("problem count", () => {
     act(() =>
       useEditor.setState({
         problems: [
-          { text: "drawing1.kra: Reference layer visible", element: "img1", scene: "s1" },
-          { text: "The font \"X\" was not found.", element: null, scene: "s1" },
+          { text: "drawing1.kra: Reference layer visible", element: "img1", scene: "s1", location: null },
+          { text: "The font \"X\" was not found.", element: null, scene: "s1", location: null },
         ],
       }),
     );

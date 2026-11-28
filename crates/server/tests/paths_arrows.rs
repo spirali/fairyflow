@@ -66,6 +66,7 @@ fn echoes(session: &mut ff2_server::session::Session) -> Vec<String> {
             ServerMessage::ConsoleLine {
                 kind: ConsoleLineKind::Echo,
                 text,
+                ..
             } => Some(text),
             _ => None,
         })
@@ -660,10 +661,12 @@ fn the_node_tool_selects_a_rectangle_without_handles() {
 
 #[test]
 fn releasing_an_arrow_end_over_an_element_attaches_it_by_an_expression() {
-    use ff2_server::console::{ConsoleJob, ConsoleReply, PrologueStatus};
+    use ff2_server::console::{ConsoleJob, ConsoleReply};
     let (_dir, mut session) = project();
     session.take_console_jobs();
-    session.console_reply(ConsoleReply::Prologue(PrologueStatus::Missing));
+    session.console_reply(ConsoleReply::Trust(
+        ff2_server::console::TrustStatus::NoCode { known: false },
+    ));
     draw(&mut session, 600.0, 350.0); // rect1: 600..700, 350..450
     drag_with(
         &mut session,

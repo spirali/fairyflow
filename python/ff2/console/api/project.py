@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sys
 import typing
+from pathlib import Path as _Path
 
 from .. import checks
 from ..expr import Expr, expr, ff2, fill, rel
+from ff2._live import Live as _Live
 
 from ._common import _labelled
 from .export import _export_bindings
@@ -95,10 +99,43 @@ class Project:
         self._ctx.request = "edit_settings"
 
     def edit_prologue(self) -> None:
-        """Opens prologue.py in the editor once the command has finished. "Save and run" writes it
-        and runs it again in the console, without asking to trust it: you wrote it there.
+        """Opens prologue.py in the editor once the command has finished. Saving it there reloads
+        the project's code, as saving it anywhere does, once the project is trusted.
         """
         self._ctx.request = "edit_prologue"
+
+    def setup_code_editor(self) -> None:
+        """Writes `pyrightconfig.json` in the project, so that code editors that use Pyright (VS
+        Code, Neovim, Zed, Helix) find the `ff2` package and complete its names. Nothing else is
+        written, running it again changes nothing, and an existing file with other content is
+        left as it is.
+        """
+        if self._ctx.dry_run:
+            return
+        folder = _Path(self._ctx.doc.project_root())
+        # The folder that holds the `ff2` package.
+        package = _Path(__file__).resolve().parents[3]
+        wanted = {
+            "extraPaths": [str(package)],
+            "pythonVersion": f"{sys.version_info.major}.{sys.version_info.minor}",
+        }
+        text = json.dumps(wanted, indent=2, sort_keys=True) + "\n"
+        path = folder / "pyrightconfig.json"
+        try:
+            with path.open("x", encoding="utf-8") as file:
+                file.write(text)
+        except FileExistsError:
+            if path.read_bytes() != text.encode():
+                raise ValueError(
+                    "project.setup_code_editor(): pyrightconfig.json already exists with other "
+                    f"content, so it was left as it is. It would be written as:\n{text}"
+                ) from None
+            print("pyrightconfig.json is already set up.")
+            return
+        print(
+            "Wrote pyrightconfig.json: code editors that use Pyright (VS Code, Neovim, Zed, "
+            "Helix) now\nfind the ff2 package. Running this again changes nothing."
+        )
 
     @_labelled("project.add_scene()")
     def add_scene(self, name=None) -> SceneRef:
@@ -186,6 +223,40 @@ def bindings(ctx: Context) -> dict:
         names[constructor] = getattr(scene, constructor)
     names.update(_export_bindings(ctx))
     return names
+
+
+# Every name the console binds, which project code imports from `ff2` (feature 029, R-06).
+_CONSOLE_NAMES = frozenset({
+    "scene", "sel", "project", "slide", "playhead", "cue", "paste", "grid", "Node",
+    "Collection", "expr", "ff2", "fill", "rel", "Rect", "Ellipse", "Line", "Arrow", "Path",
+    "Text", "Code", "Image", "Drawing", "Group", "Row", "Column", "Col", "Component",
+    "export_package", "export_pdf", "ExportError", "undo", "redo", "reload_prologue",
+})
+
+# The names of the command, generator or load that is running, which the names imported from
+# `ff2` look up each time they are used.
+_CURRENT: dict = {}
+
+
+@contextlib.contextmanager
+def _using(names: dict):
+    """Makes `names` what imported console names refer to, and puts the earlier ones back."""
+    before = dict(_CURRENT)
+    _set_current(names)
+    try:
+        yield
+    finally:
+        _set_current(before)
+
+
+def _set_current(names: dict) -> None:
+    _CURRENT.clear()
+    _CURRENT.update(names)
+
+
+def _unwrap(value):
+    """The object behind a name imported from `ff2`; any other value as it is."""
+    return value._live_target() if type(value) is _Live else value
 
 
 def element_names(ctx: Context) -> dict:

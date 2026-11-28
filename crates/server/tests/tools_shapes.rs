@@ -179,6 +179,7 @@ fn echoes(out: &[ServerMessage]) -> Vec<String> {
             ServerMessage::ConsoleLine {
                 kind: ff2_server::protocol::ConsoleLineKind::Echo,
                 text,
+                ..
             } => Some(text.clone()),
             _ => None,
         })

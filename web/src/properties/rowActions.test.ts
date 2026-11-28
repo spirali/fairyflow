@@ -59,7 +59,7 @@ describe("rowActions", () => {
   });
 
   it("offers expression actions and never a key on a bound row", () => {
-    const binding = { key: "w", text: "a.w / 2", error: null, source: "rect1", note: null };
+    const binding = { key: "w", text: "a.w / 2", error: null, source: "rect1", note: null, location: null };
     const bound = row({ member: "w", source: "bound", sources: ["bound"], binding, any_bound: true });
     const items = rowActions(bound, ctx);
     expect(ids(items)).toEqual(["edit-expression", "unbind", "select-source"]);
@@ -73,7 +73,7 @@ describe("rowActions", () => {
   });
 
   it("explains the y of a bound pair and unbinds the pair", () => {
-    const binding = { key: "pos", text: "a.pos", error: null, source: null, note: null };
+    const binding = { key: "pos", text: "a.pos", error: null, source: null, note: null, location: null };
     const items = rowActions(
       row({ member: "y", source: "bound", sources: ["bound"], binding, any_bound: true }),
       { ...ctx, boundPairY: true },

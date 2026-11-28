@@ -47,7 +47,7 @@ def test_animate_records_frames_for_the_player(docs_root):
     assert [len(s["frames"]) for s in player["segments"]] == [1, 13]
 
 
-def test_prologue_examples_are_approved_without_a_prompt(docs_root):
+def test_prologue_examples_are_trusted_without_a_prompt(docs_root):
     outcome = prepare_one("slide", "box = Rect()\ncallout('hi', box)", {"prologue": "callout.py"})
     assert outcome.status == "run", outcome.message
 

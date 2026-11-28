@@ -65,6 +65,28 @@ fn init_project(folder: PathBuf, theme: &str) -> PyResult<()> {
         .map_err(|error| PyRuntimeError::new_err(error.to_string()))
 }
 
+/// The project's code files as `(relative path, absolute path)`, sorted (feature 029).
+#[pyfunction]
+fn project_code_files(root: PathBuf) -> Vec<(String, PathBuf)> {
+    ff2_project::code::project_code_files(&root)
+        .into_iter()
+        .map(|file| (file.path, file.absolute))
+        .collect()
+}
+
+/// The project-relative path of `path` when it is one of the project's code files.
+#[pyfunction]
+fn code_path(root: PathBuf, path: PathBuf) -> Option<String> {
+    ff2_project::code::code_path(&root, &path)
+}
+
+/// Whether `path` is one of the project's code files, which a file that no longer exists is if
+/// it would have been.
+#[pyfunction]
+fn is_project_code(root: PathBuf, path: PathBuf) -> bool {
+    ff2_project::code::is_project_code(&root, &path)
+}
+
 /// Whether the document accepts `text` as a color.
 #[pyfunction]
 /// Whether `text` is a CSS color. Project color names are checked against the project's colors
@@ -245,6 +267,9 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(shown_name, module)?)?;
     module.add_function(wrap_pyfunction!(members, module)?)?;
     module.add_function(wrap_pyfunction!(init_project, module)?)?;
+    module.add_function(wrap_pyfunction!(project_code_files, module)?)?;
+    module.add_function(wrap_pyfunction!(code_path, module)?)?;
+    module.add_function(wrap_pyfunction!(is_project_code, module)?)?;
     module.add_function(wrap_pyfunction!(play, module)?)?;
     module.add_function(wrap_pyfunction!(serve, module)?)
 }

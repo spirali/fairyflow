@@ -547,7 +547,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
 # Members that take no arguments, or only read. `SceneRef.Col()` is an alias of `Column()`,
 # which reports errors under that name, so its cases are those of Column().
 NO_ARGUMENTS = {
-    "Project.edit()", "Project.edit_prologue()", "SceneRef.Col()", "SceneRef.delete()", "SceneRef.open()", "SceneRef.elements", "SceneRef.all_elements", "SceneRef.id",
+    "Project.edit()", "Project.edit_prologue()", "Project.setup_code_editor()", "SceneRef.Col()", "SceneRef.delete()", "SceneRef.open()", "SceneRef.elements", "SceneRef.all_elements", "SceneRef.id",
     "SceneRef.segments",
     "Element.always()", "Element.alive", "Element.children", "Element.descendants", "Element.delete()",
     "Element.edit()", "Element.generator", "Element.params", "Element.ports", "Element.stale", "Element.regenerate()", "Element.id", "Element.kind", "Element.nodes", "Element.parent",

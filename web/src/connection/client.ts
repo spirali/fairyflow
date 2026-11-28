@@ -298,7 +298,12 @@ function handleMessage(message: ServerMessage): void {
       useEditor.setState({ markup: null, markupProblem: null });
       break;
     case "notice":
-      editor.addToast({ level: message.level, text: message.text, action: message.action });
+      editor.addToast({
+        level: message.level,
+        text: message.text,
+        action: message.action,
+        location: message.location,
+      });
       break;
     case "refused":
       // Only edits made in the interface arrive here. A console command reports in its log.
@@ -316,7 +321,7 @@ function handleMessage(message: ServerMessage): void {
       editor.addToast({ level: "warning", text: message.reason, action: null });
       break;
     case "console_line":
-      editor.appendConsoleLine(message.kind, message.text);
+      editor.appendConsoleLine(message.kind, message.text, message.locations);
       break;
     case "console_state":
       useEditor.setState({ consoleState: message.state });
@@ -336,8 +341,21 @@ function handleMessage(message: ServerMessage): void {
       pendingHistory?.(message.entries);
       pendingHistory = null;
       break;
-    case "prologue_question":
-      useEditor.setState({ prologueQuestion: message.path });
+    case "trust_question":
+      useEditor.setState({
+        trustQuestion: {
+          folder: message.folder,
+          files: message.files,
+          changes: message.changes,
+        },
+      });
+      break;
+    case "code_status":
+      useEditor.setState({
+        codeStatus: { state: message.state, error: message.error, location: message.location },
+        // A question that no longer applies goes away.
+        ...(message.state === "untrusted" ? {} : { trustQuestion: null }),
+      });
       break;
     case "hit_result":
       if (editor.pick) {

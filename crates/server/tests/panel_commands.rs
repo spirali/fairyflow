@@ -12,8 +12,8 @@ fn setup() -> (tempfile::TempDir, Session) {
     let dir = tempfile::tempdir().unwrap();
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
-    session.console_reply(ConsoleReply::Prologue(
-        ff2_server::console::PrologueStatus::Missing,
+    session.console_reply(ConsoleReply::Trust(
+        ff2_server::console::TrustStatus::NoCode { known: false },
     ));
     draw(&mut session, 100.0, 100.0);
     draw(&mut session, 500.0, 100.0);
@@ -65,6 +65,8 @@ fn finish(session: &mut Session, status: CommandStatus, ops: Vec<Op>, error: Opt
         clipboard: None,
         force: false,
         regenerate: Vec::new(),
+        locations: Vec::new(),
+        code_load: None,
     })));
 }
 
@@ -243,7 +245,7 @@ fn success_is_echoed_as_a_gui_action_and_failure_goes_to_the_field() {
     finish(&mut s, CommandStatus::Ok, Vec::new(), None);
     let out = s.take_outbound();
     assert!(out.iter().any(|m| matches!(m,
-        ServerMessage::ConsoleLine { kind: ConsoleLineKind::Echo, text } if text == "rect1.w = 300")));
+        ServerMessage::ConsoleLine { kind: ConsoleLineKind::Echo, text, .. } if text == "rect1.w = 300")));
     assert!(!out.iter().any(|m| matches!(
         m,
         ServerMessage::ConsoleLine {

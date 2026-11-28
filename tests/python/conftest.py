@@ -44,7 +44,7 @@ def start_editor(
     project: Path, data_home: Path | None = None, extra_environment: dict | None = None
 ) -> Editor:
     environment = dict(os.environ)
-    # Never the user's own data folder (prologue approvals live there).
+    # Never the user's own data folder (trusted projects are recorded there).
     environment["XDG_DATA_HOME"] = str(data_home or project.parent / "data")
     environment.update(extra_environment or {})
     process = subprocess.Popen(

@@ -47,6 +47,7 @@ fn echoes(session: &mut ff2_server::session::Session) -> Vec<String> {
             ServerMessage::ConsoleLine {
                 kind: ConsoleLineKind::Echo,
                 text,
+                ..
             } => Some(text),
             _ => None,
         })

@@ -375,7 +375,7 @@ test("clicking with an empty prompt selects as usual", async ({ page }) => {
   await editor.stop();
 });
 
-test("prologue.py asks first, then helpers work", async ({ page }) => {
+test("prologue.py asks for trust first, then helpers work", async ({ page }) => {
   const project = tempProject();
   mkdirSync(join(project, "scenes"), { recursive: true });
   writeFileSync(
@@ -389,9 +389,9 @@ test("prologue.py asks first, then helpers work", async ({ page }) => {
   writeFileSync(join(project, "prologue.py"), "def helper():\n    return 42\n");
   const editor = await launch(project, { XDG_DATA_HOME: join(project, "..", "data") });
   await open(page, editor);
-  const question = page.getByTestId("prologue-question");
-  await expect(question).toContainText("runs Python code");
-  await question.getByRole("button", { name: "Run", exact: true }).click();
+  const question = page.getByTestId("trust-question");
+  await expect(question).toContainText("Trust this folder");
+  await question.getByRole("button", { name: "Trust and run" }).click();
   await expect(question).toHaveCount(0);
   await run(page, "print(helper())");
   await expect(log(page)).toContainText("42");

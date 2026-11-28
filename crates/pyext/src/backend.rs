@@ -5,9 +5,10 @@ use crate::generators::PyGenerators;
 use crate::working::ConsoleDocument;
 use ff2_core::{ElementId, IdAllocator, Op, SceneId};
 use ff2_server::console::{
-    CommandRequest, CommandResult, CommandStatus, ConsoleBackend, ConsoleInput, ConsoleJob,
-    ConsoleReply, Interrupter, PrologueStatus,
+    CodeLoad, CodeLoaded, CommandRequest, CommandResult, CommandStatus, ConsoleBackend,
+    ConsoleInput, ConsoleJob, ConsoleReply, Interrupter, TrustStatus,
 };
+use ff2_server::protocol::{CodeLocation, FileChange, FileChangeKind};
 use pyo3::exceptions::PyKeyboardInterrupt;
 use pyo3::ffi;
 use pyo3::prelude::*;
@@ -207,43 +208,78 @@ impl PythonBackend {
         Ok(ops)
     }
 
-    fn check_prologue(&self, py: Python<'_>) -> PyResult<PrologueStatus> {
-        let (kind, hash, path): (String, Option<String>, Option<String>) =
-            self.call(py, "check_prologue", ())?.extract()?;
+    fn check_trust(&self, py: Python<'_>) -> PyResult<TrustStatus> {
+        type Checked = (String, Vec<String>, Vec<(String, String)>, bool);
+        let (kind, files, changes, known): Checked = self.call(py, "check_trust", ())?.extract()?;
         Ok(match kind.as_str() {
-            "approved" => PrologueStatus::Approved {
-                hash: hash.unwrap_or_default(),
+            "trusted" => TrustStatus::Trusted,
+            "ask" => TrustStatus::Ask {
+                files,
+                changes: changes
+                    .into_iter()
+                    .map(|(file, change)| FileChange {
+                        file,
+                        change: match change.as_str() {
+                            "added" => FileChangeKind::Added,
+                            "removed" => FileChangeKind::Removed,
+                            _ => FileChangeKind::Changed,
+                        },
+                    })
+                    .collect(),
             },
-            "ask" => PrologueStatus::Ask {
-                hash: hash.unwrap_or_default(),
-                path: path.unwrap_or_default(),
-            },
-            _ => PrologueStatus::Missing,
+            _ => TrustStatus::NoCode { known },
         })
     }
 
-    fn load_prologue(
-        &self,
-        py: Python<'_>,
-        hash: &str,
-        remember: bool,
-        input: ConsoleInput,
-    ) -> ConsoleReply {
-        let outcome = (|| -> PyResult<(String, Option<String>)> {
+    fn load_code(&self, py: Python<'_>, trust: bool, input: ConsoleInput) -> CodeLoaded {
+        let outcome = (|| -> PyResult<CodeLoaded> {
             let document = self.document(py, input)?;
             self.shared.running.store(true, Ordering::SeqCst);
-            let result = self.call(py, "load_prologue", (hash, remember, document));
+            let result = self.call(py, "load_code", (trust, document));
             self.clear_interrupt();
-            result?.extract()
+            let result = result?;
+            let dict = result.cast::<PyDict>()?;
+            Ok(CodeLoaded {
+                output: item(dict, "output")?.unwrap_or_default(),
+                error: item(dict, "error")?,
+                locations: locations(dict)?,
+                warnings: item(dict, "warnings")?.unwrap_or_default(),
+                no_code: item(dict, "no_code")?.unwrap_or_default(),
+            })
         })();
-        match outcome {
-            Ok((output, error)) => ConsoleReply::PrologueLoaded { output, error },
-            Err(error) => ConsoleReply::PrologueLoaded {
-                output: String::new(),
-                error: Some(error.to_string()),
-            },
-        }
+        outcome.unwrap_or_else(|error| CodeLoaded {
+            error: Some(error.to_string()),
+            ..CodeLoaded::default()
+        })
     }
+
+    /// Runs a method that changes only the trust store; a failure is printed.
+    fn trust_change(&self, py: Python<'_>, method: &str) -> ConsoleReply {
+        if let Err(error) = self.call(py, method, ()) {
+            error.print(py);
+        }
+        ConsoleReply::Done
+    }
+}
+
+/// An entry of a result, unless it is missing or `None`.
+fn item<'py, T>(dict: &Bound<'py, PyDict>, key: &str) -> PyResult<Option<T>>
+where
+    T: for<'a> FromPyObject<'a, 'py>,
+{
+    match dict.get_item(key)? {
+        Some(value) if !value.is_none() => value.extract().map(Some).map_err(Into::into),
+        _ => Ok(None),
+    }
+}
+
+/// The `(file, line)` pairs of a result's `locations`.
+fn locations(dict: &Bound<'_, PyDict>) -> PyResult<Vec<CodeLocation>> {
+    let found: Vec<(String, u32)> = item(dict, "locations")?.unwrap_or_default();
+    Ok(found
+        .into_iter()
+        .map(|(file, line)| CodeLocation { file, line })
+        .collect())
 }
 
 fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResult {
@@ -269,6 +305,8 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
         clipboard: None,
         force: false,
         regenerate: Vec::new(),
+        locations: Vec::new(),
+        code_load: None,
     }
 }
 
@@ -341,6 +379,18 @@ fn decode(result: &Bound<'_, PyAny>) -> PyResult<CommandResult> {
         clipboard: None,
         force: false,
         regenerate: Vec::new(),
+        locations: locations(dict)?,
+        code_load: match dict.get_item("code_load")?.filter(|v| !v.is_none()) {
+            Some(load) => {
+                let load = load.cast::<PyDict>()?;
+                Some(CodeLoad {
+                    trusted: item(load, "trusted")?.unwrap_or_default(),
+                    error: item(load, "error")?,
+                    locations: locations(load)?,
+                })
+            }
+            None => None,
+        },
     })
 }
 
@@ -390,14 +440,18 @@ impl ConsoleBackend for PythonBackend {
                 seq,
                 result: self.dry_run(py, &text, *input),
             },
-            ConsoleJob::CheckPrologue => {
-                ConsoleReply::Prologue(self.check_prologue(py).unwrap_or(PrologueStatus::Missing))
+            ConsoleJob::CheckTrust => {
+                ConsoleReply::Trust(self.check_trust(py).unwrap_or_else(|error| {
+                    // Nothing runs when it cannot be told whether it may.
+                    error.print(py);
+                    TrustStatus::NoCode { known: false }
+                }))
             }
-            ConsoleJob::LoadPrologue {
-                hash,
-                remember,
-                input,
-            } => self.load_prologue(py, &hash, remember, *input),
+            ConsoleJob::LoadCode { trust, input, .. } => {
+                ConsoleReply::CodeLoaded(self.load_code(py, trust, *input))
+            }
+            ConsoleJob::WithdrawTrust => self.trust_change(py, "withdraw_trust"),
+            ConsoleJob::RecordFingerprints => self.trust_change(py, "record_fingerprints"),
         })
     }
 

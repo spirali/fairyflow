@@ -187,6 +187,7 @@ impl Baking {
                 let text = format!("{at}, {place}: {}", f.problem);
                 (
                     ProblemRow {
+                        location: crate::code_reload::location_in(&text),
                         text: text.clone(),
                         element: None,
                         scene: Some(scene_id.clone()),
@@ -292,8 +293,9 @@ impl Session {
         if !failures.is_empty() {
             self.baking.take_intent();
             for (row, text) in failures {
+                let locations = row.location.clone().into_iter().collect();
                 self.baking.failures.push(row);
-                self.console_line(crate::protocol::ConsoleLineKind::Error, text);
+                self.console_line_at(crate::protocol::ConsoleLineKind::Error, text, locations);
             }
             self.notice(
                 NoticeLevel::Warning,
@@ -308,6 +310,7 @@ impl Session {
             self.run_intent(intent);
         }
         self.request_frame();
+        self.try_start_code_reload();
     }
 
     pub(crate) fn run_intent(&mut self, intent: Intent) {

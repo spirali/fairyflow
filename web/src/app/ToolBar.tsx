@@ -87,6 +87,37 @@ function LayoutButtons() {
   );
 }
 
+/** Opens prologue.py, with a mark when the project's code is not what is running (R-10). */
+function PrologueButton() {
+  const state = useEditor((s) => s.codeStatus?.state);
+  const mark =
+    state === "failed"
+      ? { color: "var(--color-danger)", text: "failed to load" }
+      : state === "untrusted"
+        ? { color: "var(--color-neutral-500)", text: "not trusted" }
+        : null;
+  return (
+    <button
+      type="button"
+      data-testid="edit-prologue"
+      title={mark ? `Prologue (prologue.py) · ${mark.text}` : "Prologue (prologue.py)"}
+      aria-label="Prologue"
+      onClick={() => openProjectFile("prologue")}
+      className="relative grid h-[28px] w-8 place-items-center rounded-sm text-neutral-300 hover:bg-neutral-800"
+    >
+      <FileCodeIcon size={14} />
+      {mark && (
+        <span
+          data-testid="code-mark"
+          data-state={state}
+          className="absolute right-[5px] bottom-[4px] h-[6px] w-[6px] rounded-full"
+          style={{ background: mark.color }}
+        />
+      )}
+    </button>
+  );
+}
+
 /** The generators of programmable components: picking one adds a component to the slide. */
 function ComponentMenu() {
   const generators = useEditor((s) => s.generators);
@@ -221,16 +252,7 @@ export function ToolBar() {
         >
           <GearSixIcon size={14} />
         </button>
-        <button
-          type="button"
-          data-testid="edit-prologue"
-          title="Prologue (prologue.py)"
-          aria-label="Prologue"
-          onClick={() => openProjectFile("prologue")}
-          className="grid h-[28px] w-8 place-items-center rounded-sm text-neutral-300 hover:bg-neutral-800"
-        >
-          <FileCodeIcon size={14} />
-        </button>
+        <PrologueButton />
         <button
           type="button"
           data-testid="edit-styles"

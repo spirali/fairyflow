@@ -376,6 +376,9 @@ const LOGO_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" h
 const PROLOGUE: &str = r##"import math
 from typing import Annotated
 
+import ff2
+from ff2 import Rect, Text
+
 
 @ff2.function
 def wave(phase, n):

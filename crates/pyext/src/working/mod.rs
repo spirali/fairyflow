@@ -880,6 +880,11 @@ impl ConsoleDocument {
         Ok((path, size.w, size.h, x, y))
     }
 
+    /// The project folder.
+    fn project_root(&self) -> std::path::PathBuf {
+        self.root.clone()
+    }
+
     /// Asks for an image element to be opened in its program after the command.
     fn request_edit(&mut self, scene: &str, id: &str) -> PyResult<()> {
         let element = self.find(scene, id)?;

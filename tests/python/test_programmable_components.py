@@ -257,6 +257,7 @@ def test_a_copy_keeps_the_children_without_the_generator(console):
 
 def generator_source(height):
     return (
+        "import ff2\nfrom ff2 import Rect\n"
         "@ff2.component\n"
         "def block(c, n: float = 2):\n"
         "    for i in range(int(n)):\n"
@@ -283,7 +284,7 @@ def test_reloading_the_prologue_updates_components_in_one_undo_step(console, edi
 
 def reopened_with_changed_code(tmp_path):
     """A project whose `block` generator changed while the editor was closed, opened again with
-    the prologue approved. Returns the editor and a console once the stale check has run."""
+    the project trusted again. Returns the editor and a console once the stale check has run."""
     project, data = tmp_path / "talk", tmp_path / "data"
     editor = start_editor(project, data)
     client = ConsoleClient(editor)
@@ -296,8 +297,8 @@ def reopened_with_changed_code(tmp_path):
     (project / "prologue.py").write_text(generator_source(60))
     editor = start_editor(project, data)
     client = ConsoleClient(editor)
-    client.wait_for("prologue_question")
-    client.send(type="prologue_answer", approve=True)
+    client.wait_for("trust_question")
+    client.send(type="trust_answer", trust=True)
     client.wait_for_notice("differs from its generator", timeout=10)
     return editor, client
 

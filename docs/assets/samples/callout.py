@@ -1,5 +1,7 @@
 """Helpers for the documentation's prologue examples."""
 
+from ff2 import Text
+
 
 def callout(text, target, gap=20):
     """Adds a yellow label to the right of `target` that follows it when it moves."""

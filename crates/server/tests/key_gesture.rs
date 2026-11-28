@@ -65,6 +65,7 @@ fn echoes(messages: &[ServerMessage]) -> Vec<String> {
             ServerMessage::ConsoleLine {
                 kind: ConsoleLineKind::Echo,
                 text,
+                ..
             } => Some(text.clone()),
             _ => None,
         })

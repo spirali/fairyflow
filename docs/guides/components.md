@@ -15,12 +15,16 @@ function is gone.
 
 ## Writing a generator
 
-A generator is a function registered with `@ff2.component` in `prologue.py`. Its first argument,
+A generator is a function registered with `@ff2.component` in `prologue.py`, or in a module it
+imports (see [Several files](prologue.md#several-files)). Its first argument,
 `c`, is the box and the place to hand elements over. The other arguments are the parameters, each
 with a type hint and a default:
 
 ```python title="prologue.py"
 from typing import Annotated
+
+import ff2
+from ff2 import Rect, Text
 
 @ff2.component
 def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff2.range(0, 80)] = 10.0):
@@ -90,17 +94,23 @@ slide, which follows the component) and bind to them with `s.ports.output.ref`.
 
 ## When the generator is missing
 
-If `prologue.py` no longer registers the generator, is not approved yet, or fails, the slides
-stay as they were saved. The component's parameters and size are locked, with a note saying why;
+If the project's code no longer registers the generator, or has not run because the project is not
+trusted or its first load failed, the slides stay as they were saved. The component's parameters and size are locked, with a note saying why;
 moving, fading and the lifetime still work. Registering the generator again unlocks it with no
 other change.
 
 ## When the code changes
 
-Reloading the prologue (`reload_prologue()`) rebuilds the components that use a changed generator
-in the open scene as one undo step; other scenes are updated when you open them. A generator that
-fails keeps its component's output as it was. `s.regenerate()` runs the current code for one
-component.
+Saving a Python file of a [trusted project](prologue.md#trusting-a-project) loads the code again,
+and rebuilds the components that use a changed generator in the open scene as one undo step; other
+scenes are updated when you open them. If the new code fails to load, the last version that loaded
+stays in use and nothing changes. A generator that fails keeps its component's output as it was,
+and the notice links to the failing line. `s.regenerate()` runs the current code for one component.
+
+**Edit code**, under the component's parameters in the panel, opens the file that defines its
+generator at the `def` line, in the [program for Python files](project-files.md#programs-for-files).
+It is unavailable, with the reason, while the generator is not registered or was defined in the
+console.
 
 If the code changed while the editor was closed, nothing changes by itself. When you open a scene,
 the editor compares each component with what its generator makes now, in the background. A

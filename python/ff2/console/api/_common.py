@@ -162,6 +162,8 @@ class Context:
         self.request: str | None = None
         self.open_scene: str | None = None
         self.selection: list[tuple[str, str]] | None = None
+        # How the code loaded, when the command ran `reload_prologue()` (feature 029).
+        self.code_load: dict | None = None
         # Set for a command that is only tried out, which must not act outside the document.
         self.dry_run = False
 
@@ -179,6 +181,7 @@ class Context:
         self.request = None
         self.open_scene = None
         self.selection = None
+        self.code_load = None
 
     def finished_selection(self) -> list[str] | None:
         """The IDs a successful command selects, or `None` if it did not select."""

@@ -1,12 +1,15 @@
-"""prologue.py runs only with approval, and can never get in the way."""
+"""Project code in a running editor: trust, loading, and saves picked up from disk (feature 029).
 
-import json
+The trust store itself is tested in `test_trust.py`, and loading in `test_code_load.py`.
+"""
+
+import contextlib
 import time
 
 import pytest
-from conftest import ConsoleClient, start_editor, stop_editor, wait_saved
+from conftest import ConsoleClient, start_editor, stop_editor
 
-HELPER = "def callout():\n    return Rect(x=1, y=2, w=30, h=40)\n"
+HELPER = "from ff2 import Rect\ndef callout():\n    return Rect(x=1, y=2, w=30, h=40)\n"
 
 
 @pytest.fixture
@@ -16,26 +19,20 @@ def project(tmp_path):
     return root
 
 
-def open_project(project, data):
-    editor = start_editor(project, data)
-    return editor, ConsoleClient(editor)
+@pytest.fixture
+def opened(project, tmp_path):
+    """Opens the project (or another folder) in an editor of its own; all are closed after."""
+    made = []
 
+    def open_project(folder=project):
+        editor = start_editor(folder, tmp_path / "data")
+        client = ConsoleClient(editor)
+        made.append((editor, client))
+        return editor, client
 
-def wait_idle(client, timeout=5):
-    deadline = time.monotonic() + timeout
-    while True:
-        message = client._next(deadline - time.monotonic())
-        if message and message["type"] == "console_state" and message["state"] == "idle":
-            return
-
-
-def approve(client):
-    client.wait_for("prologue_question")
-    client.send(type="prologue_answer", approve=True)
-    wait_idle(client)
-
-
-errors = ConsoleClient.error_texts
+    yield open_project
+    for editor, client in made:
+        close(editor, client)
 
 
 def close(editor, client):
@@ -43,196 +40,222 @@ def close(editor, client):
     stop_editor(editor)
 
 
-def test_an_approved_helper_can_be_called(project, tmp_path):
+def wait_code(client, state, timeout=10):
+    """Waits until the project's code is in `state` and the console is free."""
+    deadline = time.monotonic() + timeout
+
+    def reached():
+        codes = [m for m in client.messages if m["type"] == "code_status"]
+        consoles = [m for m in client.messages if m["type"] == "console_state"]
+        return bool(codes) and codes[-1]["state"] == state and consoles[-1]["state"] == "idle"
+
+    while not reached():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"the code never was {state}: {client.messages}")
+        with contextlib.suppress(TimeoutError):
+            client._next(remaining)
+
+
+def wait_line(client, words, timeout=10):
+    """The first log line holding `words`, whenever it arrived."""
+    deadline = time.monotonic() + timeout
+    while True:
+        for message in client.messages:
+            if message["type"] == "console_line" and words in message["text"]:
+                return message
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"no line about {words}: {client.messages}")
+        with contextlib.suppress(TimeoutError):
+            client._next(remaining)
+
+
+def trust(client):
+    client.wait_for("trust_question")
+    client.messages.clear()
+    client.send(type="trust_answer", trust=True)
+    wait_code(client, "loaded")
+
+
+errors = ConsoleClient.error_texts
+
+
+def test_a_trusted_helper_can_be_called(project, opened):
     (project / "prologue.py").write_text(HELPER)
-    editor, client = open_project(project, tmp_path / "data")
-    approve(client)
+    _, client = opened()
+    trust(client)
     client.ok("callout()")
     assert [row["id"] for row in client.state["tree"]] == ["rect1"]
     client.ok("undo()")
     assert client.state["tree"] == []
-    close(editor, client)
 
 
-def test_a_project_without_the_file_asks_nothing(tmp_path):
-    editor, client = open_project(tmp_path / "talk", tmp_path / "data")
-    assert client.value("1 + 1") == "2"
-    assert not [m for m in client.messages if m["type"] == "prologue_question"]
-    close(editor, client)
-
-
-def test_a_declined_file_does_not_run(project, tmp_path):
+def test_a_declined_project_does_not_run(project, opened, tmp_path):
     marker = tmp_path / "ran"
     (project / "prologue.py").write_text(f"open({str(marker)!r}, 'w')\n{HELPER}")
-    editor, client = open_project(project, tmp_path / "data")
-    client.wait_for("prologue_question")
-    client.send(type="prologue_answer", approve=False)
+    _, client = opened()
+    client.wait_for("trust_question")
+    client.send(type="trust_answer", trust=False)
+    client.wait_for_notice("was not run")
     assert "NameError" in errors(client.run("callout()"))[0]
     client.ok("Rect()")
     assert not marker.exists()
-    close(editor, client)
-
-
-def test_approval_is_remembered_and_lives_outside_the_project(project, tmp_path):
-    (project / "prologue.py").write_text(HELPER)
-    editor, client = open_project(project, tmp_path / "data")
-    approve(client)
-    close(editor, client)
-    assert (tmp_path / "data/ff2/approved-prologues.json").exists()
-    assert sorted(p.name for p in project.iterdir()) == ["project.toml", "prologue.py", "scenes"]
-
-    editor, client = open_project(project, tmp_path / "data")
-    wait_idle(client)
-    client.ok("callout()")
-    assert not [m for m in client.messages if m["type"] == "prologue_question"]
-    close(editor, client)
-
-
-def test_a_changed_file_asks_again(project, tmp_path):
-    (project / "prologue.py").write_text(HELPER)
-    editor, client = open_project(project, tmp_path / "data")
-    approve(client)
-    close(editor, client)
-    (project / "prologue.py").write_text(HELPER + "# changed\n")
-    editor, client = open_project(project, tmp_path / "data")
-    client.wait_for("prologue_question")
-    close(editor, client)
-
-
-def test_a_copied_project_asks_again(project, tmp_path):
-    import shutil
-
-    (project / "prologue.py").write_text(HELPER)
-    editor, client = open_project(project, tmp_path / "data")
-    approve(client)
-    close(editor, client)
-    copy = tmp_path / "copy"
-    shutil.copytree(project, copy)
-    editor, client = open_project(copy, tmp_path / "data")
-    client.wait_for("prologue_question")
-    close(editor, client)
-
-
-def test_a_project_cannot_approve_itself(project, tmp_path):
-    (project / "prologue.py").write_text(HELPER)
-    (project / "approved-prologues.json").write_text(json.dumps({str(project): "x"}))
-    editor, client = open_project(project, tmp_path / "data")
-    client.wait_for("prologue_question")
-    close(editor, client)
-
-
-def test_a_failing_file_shows_the_error_and_editing_works(project, tmp_path):
-    (project / "prologue.py").write_text("1 / 0\n")
-    editor, client = open_project(project, tmp_path / "data")
-    client.wait_for("prologue_question")
+    # Trusting later runs it.
     client.messages.clear()
-    client.send(type="prologue_answer", approve=True)
-    wait_idle(client)
-    assert "ZeroDivisionError" in errors([m for m in client.messages if m["type"] == "console_line"])[0]
-    client.ok("Rect()")
-    assert len(client.state["tree"]) == 1
+    client.send(type="trust_project")
+    wait_code(client, "loaded")
+    assert marker.exists()
+
+
+def test_trust_is_remembered_until_code_changes_while_closed(project, opened, tmp_path):
+    (project / "helpers.py").write_text("N = 1\n")
+    (project / "prologue.py").write_text("from helpers import N\n")
+    editor, client = opened()
+    trust(client)
+    close(editor, client)
+    assert (tmp_path / "data/ff2/trusted-projects.json").exists()
+    assert sorted(p.name for p in project.iterdir()) == [
+        "helpers.py", "project.toml", "prologue.py", "scenes",
+    ]
+
+    editor, client = opened()
+    wait_code(client, "loaded")
+    assert client.value("N") == "1"
+    assert not [m for m in client.messages if m["type"] == "trust_question"]
     close(editor, client)
 
-
-def test_edits_while_loading_are_refused_and_reported(project, tmp_path):
-    (project / "prologue.py").write_text("Rect(x=1, y=1, w=5, h=5)\n")
-    editor, client = open_project(project, tmp_path / "data")
-    client.wait_for("prologue_question")
-    client.messages.clear()
-    client.send(type="prologue_answer", approve=True)
-    wait_idle(client)
-    lines = [m for m in client.messages if m["type"] == "console_line"]
-    assert "while prologue.py loads" in errors(lines)[0]
-    assert client.state["tree"] == []
-    wait_saved()
-    close(editor, client)
-
-
-def test_reload_loads_changes_and_counts_as_approval(project, tmp_path):
-    (project / "prologue.py").write_text("def helper():\n    return 1\n")
-    editor, client = open_project(project, tmp_path / "data")
-    approve(client)
-    assert client.value("helper()") == "1"
-    (project / "prologue.py").write_text("def helper():\n    return 2\n")
-    client.ok("reload_prologue()")
-    assert client.value("helper()") == "2"
-    close(editor, client)
-
-    editor, client = open_project(project, tmp_path / "data")
-    wait_idle(client)
-    assert client.value("helper()") == "2"
-    close(editor, client)
-
-
-def test_reload_after_declining_loads_the_helpers(project, tmp_path):
-    (project / "prologue.py").write_text(HELPER)
-    editor, client = open_project(project, tmp_path / "data")
-    client.wait_for("prologue_question")
-    client.send(type="prologue_answer", approve=False)
-    client.ok("reload_prologue()")
-    client.ok("callout()")
-    close(editor, client)
-
-
-def test_a_file_that_never_finishes_can_be_interrupted(project, tmp_path):
-    (project / "prologue.py").write_text("while True: pass\n")
-    editor, client = open_project(project, tmp_path / "data")
-    client.wait_for("prologue_question")
-    client.send(type="prologue_answer", approve=True)
-    time.sleep(0.3)
-    client.send(type="console_interrupt")
-    wait_idle(client)
-    assert client.value("1 + 1") == "2"
-    close(editor, client)
-
-
-def test_the_question_is_asked_again_for_a_new_window(project, tmp_path):
-    (project / "prologue.py").write_text(HELPER)
-    editor, client = open_project(project, tmp_path / "data")
-    client.wait_for("prologue_question")
+    marker = tmp_path / "ran"
+    (project / "helpers.py").write_text(f"open({str(marker)!r}, 'w')\nN = 2\n")
+    editor, client = opened()
+    question = client.wait_for("trust_question")
+    assert question["changes"] == [{"file": "helpers.py", "change": "changed"}]
+    assert question["files"] == ["helpers.py", "prologue.py"]
+    assert not marker.exists()
     client.close()
     second = ConsoleClient(editor)
-    second.wait_for("prologue_question")
-    close(editor, second)
+    assert second.wait_for("trust_question") == question, "asked again of a new window"
+    assert not marker.exists()
+    second.close()
+
+
+def test_saves_reload_by_themselves_and_stay_trusted(project, opened):
+    (project / "prologue.py").write_text("from parts.size import N\n")
+    (project / "parts").mkdir()
+    (project / "parts/size.py").write_text("N = 1\n")
+    editor, client = opened()
+    trust(client)
+    for n in (2, 3):
+        client.messages.clear()
+        (project / "parts/size.py").write_text(f"N = {n}\n")
+        wait_line(client, "Reloaded parts/size.py")
+        wait_code(client, "loaded")
+        assert client.value("N") == str(n)
+    # A folder made while the editor is open is watched as well.
+    client.messages.clear()
+    (project / "late/deep").mkdir(parents=True)
+    (project / "late/deep/more.py").write_text("M = 1\n")
+    wait_line(client, "late/deep/more.py")
+    wait_code(client, "loaded")
+    (project / "prologue.py").write_text("from late.deep.more import M\n")
+    wait_line(client, "Reloaded prologue.py")
+    wait_code(client, "loaded")
+    client.messages.clear()
+    (project / "late/deep/more.py").write_text("M = 5\n")
+    wait_line(client, "Reloaded late/deep/more.py")
+    wait_code(client, "loaded")
+    assert client.value("M") == "5"
+    assert not [m for m in client.messages if m["type"] == "trust_question"]
+    close(editor, client)
+
+    _, client = opened()
+    wait_code(client, "loaded")
+    assert not [m for m in client.messages if m["type"] == "trust_question"]
+
+
+def test_a_withdrawn_project_is_asked_about_again(project, opened):
+    (project / "prologue.py").write_text("N = 1\n")
+    editor, client = opened()
+    trust(client)
+    client.send(type="withdraw_trust")
+    wait_code(client, "untrusted")
+    assert client.value("N") == "1", "what was loaded stays"
+    close(editor, client)
+    _, client = opened()
+    client.wait_for("trust_question")
+
+
+def test_a_failing_file_shows_where_and_editing_works(project, opened):
+    (project / "prologue.py").write_text("1 / 0\n")
+    _, client = opened()
+    client.wait_for("trust_question")
+    client.messages.clear()
+    client.send(type="trust_answer", trust=True)
+    wait_code(client, "failed")
+    line = wait_line(client, "ZeroDivisionError")
+    assert line["locations"] == [{"file": "prologue.py", "line": 1}]
+    status = [m for m in client.messages if m["type"] == "code_status"][-1]
+    assert status["error"] == "ZeroDivisionError: division by zero"
+    assert status["location"] == {"file": "prologue.py", "line": 1}
+    client.ok("Rect()")
+    assert len(client.state["tree"]) == 1
+
+
+def test_edits_while_loading_are_refused_and_reported(project, opened):
+    (project / "prologue.py").write_text("from ff2 import Rect\nRect(x=1, y=1, w=5, h=5)\n")
+    _, client = opened()
+    client.wait_for("trust_question")
+    client.messages.clear()
+    client.send(type="trust_answer", trust=True)
+    wait_code(client, "failed")
+    assert "while prologue.py loads" in wait_line(client, "Error")["text"]
+    assert client.state["tree"] == []
+
+
+def test_reload_prologue_trusts_the_project(project, opened):
+    (project / "prologue.py").write_text("N = 1\n")
+    editor, client = opened()
+    client.wait_for("trust_question")
+    client.send(type="trust_answer", trust=False)
+    client.messages.clear()
+    client.ok("reload_prologue()")
+    assert client.value("N") == "1"
+    client.messages.clear()
+    (project / "prologue.py").write_text("N = 2\n")
+    wait_line(client, "Reloaded prologue.py")
+    close(editor, client)
+
+    _, client = opened()
+    wait_code(client, "loaded")
+    assert client.value("N") == "2"
+
+
+def test_a_file_that_never_finishes_can_be_interrupted(project, opened, tmp_path):
+    looping = tmp_path / "looping"
+    (project / "prologue.py").write_text(f"open({str(looping)!r}, 'w')\nwhile True: pass\n")
+    _, client = opened()
+    client.wait_for("trust_question")
+    client.messages.clear()
+    client.send(type="trust_answer", trust=True)
+    deadline = time.monotonic() + 10
+    while not looping.exists():
+        assert time.monotonic() < deadline, "the load never started"
+        time.sleep(0.01)
+    client.send(type="console_interrupt")
+    wait_code(client, "failed")
+    assert client.value("1 + 1") == "2"
 
 
 # ---- Feature 012, User Story 4: the in-app prologue editor ------------------
 
 
-def save_in_editor(client, text):
-    client.send(type="open_project_file", file="prologue")
-    opened = client.wait_for("project_file")
-    client.send(type="save_project_file", file="prologue", text=text, base_digest=opened["digest"])
-    client.wait_for("project_file_saved")
-    wait_idle(client)
-
-
-def test_saving_in_the_editor_runs_the_prologue_without_asking(project, tmp_path):
-    editor, client = open_project(project, tmp_path / "data")
-    save_in_editor(client, "def hi():\n    return 1\n")
-    assert client.value("hi()") == "1"
-    assert not any(m["type"] == "prologue_question" for m in client.messages)
-    close(editor, client)
-
-    # The saved version counts as approved; a change made elsewhere still asks.
-    editor, client = open_project(project, tmp_path / "data")
-    wait_idle(client)
-    assert client.value("hi()") == "1"
-    close(editor, client)
-    (project / "prologue.py").write_text("def hi():\n    return 2\n")
-    editor, client = open_project(project, tmp_path / "data")
-    client.wait_for("prologue_question")
-    close(editor, client)
-
-
-def test_edit_prologue_asks_the_editor_to_open_it(project, tmp_path):
+def test_edit_prologue_asks_the_editor_to_open_it(project, opened):
     (project / "prologue.py").write_text(HELPER)
-    editor, client = open_project(project, tmp_path / "data")
-    approve(client)
+    _, client = opened()
+    trust(client)
     client.ok("project.edit_prologue()")
-    opened = next((m for m in client.messages if m["type"] == "project_file"), None)
-    if opened is None:
-        opened = client.wait_for("project_file")
-    assert opened["file"] == "prologue"
-    assert opened["text"] == HELPER
-    close(editor, client)
+    opened_file = next((m for m in client.messages if m["type"] == "project_file"), None)
+    if opened_file is None:
+        opened_file = client.wait_for("project_file")
+    assert opened_file["file"] == "prologue"
+    assert opened_file["text"] == HELPER

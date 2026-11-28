@@ -1,7 +1,9 @@
 //! Running console commands. The session stays free of Python: it issues jobs
 //! to a backend on another thread and applies the replies, in order.
 
-use crate::protocol::{ConsoleLineKind, ConsoleStateName, ElementBounds, ServerMessage};
+use crate::protocol::{
+    CodeLocation, ConsoleLineKind, ConsoleStateName, ElementBounds, FileChange, ServerMessage,
+};
 use crate::session::Session;
 use ff2_core::{Document, ElementId, IdAllocator, Op, SceneId, Transaction};
 use ff2_project::history;
@@ -55,12 +57,19 @@ pub enum ConsoleJob {
         text: String,
         input: Box<ConsoleInput>,
     },
-    CheckPrologue,
-    LoadPrologue {
-        hash: String,
-        remember: bool,
+    /// Whether the project's code may run now, replied with `Trust` (feature 029).
+    CheckTrust,
+    /// Loads the project's code, replied with `CodeLoaded`. `trust` records the author's
+    /// answer first; `changed` names the files whose saving asked for the load.
+    LoadCode {
+        trust: bool,
+        changed: Vec<String>,
         input: Box<ConsoleInput>,
     },
+    /// Forgets the trust in the project, replied with `Done`.
+    WithdrawTrust,
+    /// Notes the code of a trusted project as it is now, replied with `Done`.
+    RecordFingerprints,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,13 +123,45 @@ pub struct CommandResult {
     /// Components to generate again with the current code (`s.regenerate()`,
     /// `ff2.update_stale()`), in the same step as the command's other changes.
     pub regenerate: Vec<(SceneId, ElementId)>,
+    /// The places in project code `error` names, the innermost last.
+    pub locations: Vec<CodeLocation>,
+    /// How the code loaded, when the command ran `reload_prologue()`.
+    pub code_load: Option<CodeLoad>,
 }
 
+/// A load of the project's code that a console command made.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PrologueStatus {
-    Missing,
-    Approved { hash: String },
-    Ask { hash: String, path: String },
+pub struct CodeLoad {
+    /// The command trusted the project folder.
+    pub trusted: bool,
+    pub error: Option<String>,
+    pub locations: Vec<CodeLocation>,
+}
+
+/// The answer to `CheckTrust`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrustStatus {
+    /// No prologue.py. `known` means the folder is trusted and its code is as it was.
+    NoCode {
+        known: bool,
+    },
+    Trusted,
+    /// `changes` is empty for a folder that was never trusted.
+    Ask {
+        files: Vec<String>,
+        changes: Vec<FileChange>,
+    },
+}
+
+/// The reply to `LoadCode`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CodeLoaded {
+    pub output: String,
+    pub error: Option<String>,
+    pub locations: Vec<CodeLocation>,
+    pub warnings: Vec<String>,
+    /// There was no prologue.py to load.
+    pub no_code: bool,
 }
 
 pub enum ConsoleReply {
@@ -138,11 +179,9 @@ pub enum ConsoleReply {
         seq: u64,
         result: Result<Vec<Op>, String>,
     },
-    Prologue(PrologueStatus),
-    PrologueLoaded {
-        output: String,
-        error: Option<String>,
-    },
+    Trust(TrustStatus),
+    CodeLoaded(CodeLoaded),
+    Done,
 }
 
 /// Stops the running command. Safe to call from any thread.
@@ -184,19 +223,26 @@ pub(crate) enum ConsoleState {
     Abandoned,
 }
 
+/// Where the project's code stands (feature 029, data-model "Code state").
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) enum PrologueState {
+pub(crate) enum CodeState {
+    /// No window has connected yet.
     #[default]
     Unknown,
     Checking,
-    None,
-    AwaitingApproval {
-        hash: String,
-        path: String,
+    NoCode,
+    AwaitingTrust {
+        files: Vec<String>,
+        changes: Vec<FileChange>,
     },
-    Declined,
+    Untrusted,
+    /// A load is running, or waits for what it must not interrupt.
+    Loading,
     Loaded,
-    Failed,
+    Failed {
+        error: String,
+        location: Option<CodeLocation>,
+    },
 }
 
 /// What to do after a GUI-built command (research R-01, R-11).
@@ -222,11 +268,10 @@ pub(crate) struct ConsoleControl {
     jobs: Vec<ConsoleJob>,
     interrupt: bool,
     pub deferred_files: Vec<PathBuf>,
-    prologue: PrologueState,
-    pending_load: Option<(String, bool)>,
-    /// The prologue editor saved prologue.py, so a check still in flight must not ask about it:
-    /// the editor's load approves it (feature 012, clarification Q3).
-    saved_in_editor: bool,
+    pub(crate) code: CodeState,
+    /// The project folder is trusted, so changes to its code made now are accepted.
+    pub(crate) trusted: bool,
+    pub(crate) reload: crate::code_reload::CodeReload,
     /// The command being run and the scene current when it started.
     active: Option<(String, SceneId)>,
     /// Set while the running command came from the properties panel: the request to answer.
@@ -238,7 +283,6 @@ pub(crate) struct ConsoleControl {
     /// The dry run in flight, if any, and the latest one waiting behind it.
     dry_in_flight: bool,
     pending_dry: Option<(u64, String)>,
-    loading_prologue: bool,
     preview_seq: u64,
     preview_in_flight: bool,
     pending_preview: Option<String>,
@@ -287,10 +331,42 @@ impl Session {
     }
 
     pub(crate) fn console_line(&mut self, kind: ConsoleLineKind, text: impl Into<String>) {
+        self.console_line_at(kind, text, Vec::new());
+    }
+
+    /// A console line that names places in project code.
+    pub(crate) fn console_line_at(
+        &mut self,
+        kind: ConsoleLineKind,
+        text: impl Into<String>,
+        mut locations: Vec<CodeLocation>,
+    ) {
+        let text = text.into();
+        // An error the editor words itself names its places only in the text.
+        if locations.is_empty() && kind == ConsoleLineKind::Error {
+            locations = crate::code_reload::locations_in(&text);
+        }
         self.send(ServerMessage::ConsoleLine {
             kind,
-            text: text.into(),
+            text,
+            locations,
         });
+    }
+
+    pub(crate) fn queue_console_job(&mut self, job: ConsoleJob) {
+        self.console.jobs.push(job);
+    }
+
+    /// Makes the console busy with a load of the project's code.
+    pub(crate) fn start_code_load(&mut self, trust: bool, changed: Vec<String>) {
+        self.console.state = ConsoleState::Running;
+        self.publish_console_state();
+        let job = ConsoleJob::LoadCode {
+            trust,
+            changed,
+            input: self.console_input(),
+        };
+        self.console.jobs.push(job);
     }
 
     fn publish_console_state(&mut self) {
@@ -310,17 +386,7 @@ impl Session {
 
     pub(crate) fn console_client_connected(&mut self) {
         self.publish_console_state();
-        match &self.console.prologue {
-            PrologueState::Unknown => {
-                self.console.prologue = PrologueState::Checking;
-                self.console.jobs.push(ConsoleJob::CheckPrologue);
-            }
-            PrologueState::AwaitingApproval { path, .. } => {
-                let path = path.clone();
-                self.send(ServerMessage::PrologueQuestion { path });
-            }
-            _ => {}
-        }
+        self.code_client_connected();
     }
 
     pub fn take_console_jobs(&mut self) -> Vec<ConsoleJob> {
@@ -345,6 +411,7 @@ impl Session {
         {
             self.console.state = ConsoleState::Abandoned;
             self.console_line(ConsoleLineKind::Warning, ABANDONED_TEXT);
+            self.code_load_abandoned();
             self.publish_console_state();
             self.load_deferred_files();
         }
@@ -357,7 +424,7 @@ impl Session {
         }
     }
 
-    fn finish_console_activity(&mut self) {
+    pub(crate) fn finish_console_activity(&mut self) {
         self.console.state = ConsoleState::Idle;
         self.console.active = None;
         self.console.panel_request = None;
@@ -365,13 +432,14 @@ impl Session {
         if self.panel_pending.take().is_some() {
             self.request_frame();
         }
-        self.console.loading_prologue = false;
         self.publish_console_state();
+        // What the activity registered shows now, before another load can make the console
+        // busy again.
+        self.poll_function_changes();
+        self.poll_generator_changes();
         self.load_deferred_files();
         self.apply_pending_images();
-        if let Some((hash, remember)) = self.console.pending_load.take() {
-            self.start_prologue_load(hash, remember);
-        }
+        self.try_start_code_reload();
     }
 
     pub(crate) fn console_run(&mut self, text: String) {
@@ -498,44 +566,6 @@ impl Session {
         }
     }
 
-    pub(crate) fn prologue_answer(&mut self, approve: bool) {
-        let PrologueState::AwaitingApproval { hash, .. } = self.console.prologue.clone() else {
-            return;
-        };
-        if !approve {
-            self.console.prologue = PrologueState::Declined;
-            return;
-        }
-        if self.console.state == ConsoleState::Idle {
-            self.start_prologue_load(hash, true);
-        } else {
-            self.console.pending_load = Some((hash, true));
-        }
-    }
-
-    /// Runs prologue.py as the editor just saved it, approving it: the author wrote it there
-    /// (feature 012, clarification Q3). An empty hash tells the runtime to take the file as it is.
-    pub(crate) fn run_saved_prologue(&mut self) {
-        self.console.saved_in_editor = true;
-        if self.console.state == ConsoleState::Idle {
-            self.start_prologue_load(String::new(), true);
-        } else {
-            self.console.pending_load = Some((String::new(), true));
-        }
-    }
-
-    fn start_prologue_load(&mut self, hash: String, remember: bool) {
-        self.console.state = ConsoleState::Running;
-        self.console.loading_prologue = true;
-        self.publish_console_state();
-        let job = ConsoleJob::LoadPrologue {
-            hash,
-            remember,
-            input: self.console_input(),
-        };
-        self.console.jobs.push(job);
-    }
-
     /// Runs a dry run of `text` while the console is idle; only the latest one counts.
     pub(crate) fn console_dry_run(&mut self, seq: u64, text: String) {
         if self.console.state != ConsoleState::Idle {
@@ -576,8 +606,9 @@ impl Session {
                     });
                 }
             }
-            ConsoleReply::Prologue(status) => self.prologue_checked(status),
-            ConsoleReply::PrologueLoaded { output, error } => self.prologue_finished(output, error),
+            ConsoleReply::Trust(status) => self.trust_checked(status),
+            ConsoleReply::CodeLoaded(loaded) => self.code_loaded(loaded),
+            ConsoleReply::Done => {}
         }
     }
 
@@ -587,6 +618,9 @@ impl Session {
         }
         let active = self.console.active.clone();
         let created = result.created_files.clone();
+        if let Some(load) = &result.code_load {
+            self.command_loaded_code(load);
+        }
         if let Some(request) = self.console.panel_request {
             return self.panel_command_finished(result, active, request);
         }
@@ -602,7 +636,7 @@ impl Session {
             }
             CommandStatus::Error => {
                 let text = result.error.unwrap_or_else(|| "Error".to_string());
-                self.console_line(ConsoleLineKind::Error, text);
+                self.console_line_at(ConsoleLineKind::Error, text, result.locations);
                 false
             }
         };
@@ -850,45 +884,6 @@ impl Session {
         {
             self.dispatch_preview(text);
         }
-    }
-
-    fn prologue_checked(&mut self, status: PrologueStatus) {
-        match status {
-            PrologueStatus::Missing => self.console.prologue = PrologueState::None,
-            PrologueStatus::Approved { hash } => {
-                if self.console.state == ConsoleState::Idle {
-                    self.start_prologue_load(hash, false);
-                } else {
-                    self.console.pending_load = Some((hash, false));
-                }
-            }
-            PrologueStatus::Ask { .. } if self.console.saved_in_editor => {}
-            PrologueStatus::Ask { hash, path } => {
-                self.console.prologue = PrologueState::AwaitingApproval {
-                    hash,
-                    path: path.clone(),
-                };
-                self.send(ServerMessage::PrologueQuestion { path });
-            }
-        }
-    }
-
-    fn prologue_finished(&mut self, output: String, error: Option<String>) {
-        if self.console.state == ConsoleState::Abandoned {
-            self.console.prologue = PrologueState::Failed;
-            return self.finish_console_activity();
-        }
-        if !output.is_empty() {
-            self.console_line(ConsoleLineKind::Output, output.trim_end().to_string());
-        }
-        match error {
-            None => self.console.prologue = PrologueState::Loaded,
-            Some(error) => {
-                self.console.prologue = PrologueState::Failed;
-                self.console_line(ConsoleLineKind::Error, error);
-            }
-        }
-        self.finish_console_activity();
     }
 }
 

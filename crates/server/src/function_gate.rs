@@ -67,6 +67,11 @@ fn changed_entries(ops: &[Op]) -> BTreeMap<SceneId, Vec<SiteOwner>> {
 impl Session {
     /// Evaluates again when functions were registered, replaced or removed (FR-005, FR-021).
     pub(crate) fn poll_function_changes(&mut self) {
+        // While the console thread runs Python, what it registers is not complete, and
+        // regenerating would wait for it. Its finish asks again.
+        if self.console_stuck() {
+            return;
+        }
         let generation = self.calls.generation();
         if generation == self.calls_generation {
             return;

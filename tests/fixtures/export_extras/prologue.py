@@ -1,6 +1,9 @@
 import math
 from typing import Annotated
 
+import ff2
+from ff2 import Rect, Text
+
 
 @ff2.function
 def wave(phase, n):

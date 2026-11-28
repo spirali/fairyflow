@@ -103,7 +103,7 @@ otherwise not runnable on their own.
 - **Sample files.** Write `assets/<file>` for a file in `docs/assets/samples/`, and it is copied
   into the example's project.
 - **No external programs and no prompts.** Call `Drawing(..., open=False)`; a block that tries to
-  start Krita or another program fails. A `prologue=` file is approved automatically.
+  start Krita or another program fails. The project of a `prologue=` file is trusted automatically.
 - **Statements match the current release.** If something is not built yet, say so with a TODO
   marker rather than describing it as if it worked.
 

@@ -28,6 +28,8 @@ fn result(status: CommandStatus, ops: Vec<Op>) -> CommandResult {
         clipboard: None,
         force: false,
         regenerate: Vec::new(),
+        locations: Vec::new(),
+        code_load: None,
     }
 }
 
@@ -35,8 +37,8 @@ fn setup() -> (tempfile::TempDir, Session) {
     let dir = tempfile::tempdir().unwrap();
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
-    session.console_reply(ConsoleReply::Prologue(
-        ff2_server::console::PrologueStatus::Missing,
+    session.console_reply(ConsoleReply::Trust(
+        ff2_server::console::TrustStatus::NoCode { known: false },
     ));
     draw(&mut session, 100.0, 100.0);
     (dir, session)
@@ -73,7 +75,7 @@ fn lines(session: &mut Session, kind: ConsoleLineKind) -> Vec<String> {
         .take_outbound()
         .into_iter()
         .filter_map(|m| match m {
-            ServerMessage::ConsoleLine { kind: k, text } if k == kind => Some(text),
+            ServerMessage::ConsoleLine { kind: k, text, .. } if k == kind => Some(text),
             _ => None,
         })
         .collect()

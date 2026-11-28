@@ -8,10 +8,11 @@ Nothing here runs when a project is opened, played or exported: stored output is
 from __future__ import annotations
 
 import inspect
+import json
 import threading
 import typing
 
-from . import checks, functions
+from . import checks, errors, functions
 from .checks import NAME
 
 ORIGINS = ("prologue", "console")
@@ -152,12 +153,14 @@ def _check_value(label: str, type_: str, value):
 class Generator:
     """A registered generator and what the editor needs to know about it."""
 
-    __slots__ = ("fn", "name", "params")
+    __slots__ = ("fn", "name", "params", "source")
 
-    def __init__(self, name, fn, params):
+    def __init__(self, name, fn, params, source=None):
         self.name = name
         self.fn = fn
         self.params = params
+        # `{"file", "line"}` of its definition, when it is in the project's code.
+        self.source = source
 
 
 class Registry:
@@ -168,25 +171,71 @@ class Registry:
         self._origins: dict[str, str] = {}
         self._generations: dict[str, int] = {}
         self._counter = 0
-        self.running_prologue = False
+        # While project code loads, what it registers and the generators it removes.
+        self._staged: dict[str, Generator] | None = None
+        self._staged_removals: set[str] = set()
         # Called with the name after every change. The native side sets it to refresh.
         self.on_change = None
+        # The project folder, to say where in its code a generator is defined.
+        self.source_root = None
 
-    def register(self, name: str, fn, origin: str | None = None) -> None:
+    def begin_stage(self) -> None:
+        """Starts collecting what project code registers, leaving the live generators as they
+        are until `commit()` (feature 029, R-04)."""
+        self._staged = {}
+        self._staged_removals = set()
+
+    def commit(self) -> None:
+        """Replaces every generator project code registered before with what was staged, in one
+        step, then reports each name added, replaced or removed."""
+        staged, removals = self._staged or {}, self._staged_removals
+        self.abort()
+        gone = [n for n, o in self._origins.items() if o == "prologue" or n in removals]
+        for name in gone:
+            del self._generators[name]
+            del self._origins[name]
+        for name, generator in staged.items():
+            self._generators[name] = generator
+            self._origins[name] = "prologue"
+        changed = list(dict.fromkeys([*gone, *staged]))
+        for name in changed:
+            self._counter += 1
+            self._generations[name] = self._counter
+        # Reported once the tables are complete, so no one sees half of a load.
+        for name in changed:
+            self._changed(name)
+
+    def abort(self) -> None:
+        """Drops what was staged."""
+        self._staged = None
+        self._staged_removals = set()
+
+    def register(self, name: str, fn, origin: str | None = None) -> str:
+        """Registers `fn`, and returns where it came from: `"prologue"` or `"console"`."""
         if not isinstance(name, str) or not NAME.match(name):
             raise ValueError(f"{name!r} is not a valid generator name")
         if not callable(fn):
             raise TypeError(f"register_component(): {fn!r} is not callable")
-        params = signature_of(fn, name)
+        generator = Generator(name, fn, signature_of(fn, name), self._source_of(fn))
         if origin is None:
-            origin = "prologue" if self.running_prologue else "console"
+            origin = "console" if self._staged is None else "prologue"
+        if self._staged is not None and origin == "prologue":
+            self._staged[name] = generator
+            return origin
         self._counter += 1
-        self._generators[name] = Generator(name, fn, params)
+        self._generators[name] = generator
         self._origins[name] = origin
         self._generations[name] = self._counter
         self._changed(name)
+        return origin
 
     def unregister(self, name: str) -> None:
+        if self._staged is not None:
+            if self._staged.pop(name, None) is not None:
+                return
+            if name in self._generators:
+                self._staged_removals.add(name)
+                return
         if name not in self._generators:
             raise KeyError(f"no component generator named {name!r}")
         del self._generators[name]
@@ -194,11 +243,6 @@ class Registry:
         self._counter += 1
         self._generations[name] = self._counter
         self._changed(name)
-
-    def unregister_prologue(self) -> None:
-        """Removes every generator the prologue registered, before it runs again."""
-        for name in [n for n, o in self._origins.items() if o == "prologue"]:
-            self.unregister(name)
 
     def has(self, name: str) -> bool:
         return name in self._generators
@@ -219,15 +263,36 @@ class Registry:
         """Bumped on every registration and removal of `name`."""
         return self._generations.get(name, 0)
 
-    def signature_json(self, name: str):
-        """`signature(name)` as JSON: `[{"name", "type", "default", "range"}]`, or None."""
-        import json
+    def _source_of(self, fn) -> dict | None:
+        """Where `fn` is defined in the project's code: its file and the line of its `def`."""
+        try:
+            fn = inspect.unwrap(fn)
+            file = inspect.getsourcefile(fn)
+            lines, start = inspect.getsourcelines(fn)
+        except (OSError, TypeError, ValueError):
+            return None
+        relative = errors.project_path(self.source_root, file) if file else None
+        if relative is None:
+            return None
+        line = next(
+            (
+                start + at
+                for at, text in enumerate(lines)
+                if text.lstrip().startswith(("def ", "async def "))
+            ),
+            start,
+        )
+        return {"file": relative, "line": line}
 
+    def signature_json(self, name: str):
+        """What the editor copies about generator `name`, as JSON, or None:
+        `{"params": [{"name", "type", "default", "range"}], "source": {"file", "line"}}`, without
+        `source` for a generator that is not defined in the project's code."""
         generator = self._generators.get(name)
         if generator is None:
             return None
-        return json.dumps(
-            [
+        found = {
+            "params": [
                 {
                     "name": p.name,
                     "type": p.type,
@@ -236,7 +301,10 @@ class Registry:
                 }
                 for p in generator.params
             ]
-        )
+        }
+        if generator.source is not None:
+            found["source"] = generator.source
+        return json.dumps(found)
 
     def signature(self, name: str):
         """`[(name, type, default, low, high)]` of `name`, or None when it is not registered."""

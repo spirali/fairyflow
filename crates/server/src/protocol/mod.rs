@@ -147,8 +147,22 @@ pub enum ClientMessage {
         cursor: u32,
     },
     ConsoleHistory,
-    PrologueAnswer {
-        approve: bool,
+    /// Answers `TrustQuestion` (feature 029).
+    TrustAnswer {
+        trust: bool,
+    },
+    /// Trusts the project's code after all, from a notice or the palette.
+    TrustProject,
+    /// Stops trusting the project: its code is not reloaded, and the next open asks again.
+    WithdrawTrust,
+    /// Opens a place in the project's code in the program for Python files.
+    OpenCode {
+        file: String,
+        line: u32,
+    },
+    /// Opens the source of a component's generator.
+    EditComponentCode {
+        id: String,
     },
     HitTest {
         x: f64,
@@ -597,6 +611,47 @@ pub enum ConsoleLineKind {
     Warning,
 }
 
+/// A line of one of the project's code files.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct CodeLocation {
+    /// Relative to the project folder.
+    pub file: String,
+    /// Counted from 1.
+    pub line: u32,
+}
+
+/// Where the project's code stands, as the editor window shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum CodeStateName {
+    /// There is no prologue.py.
+    None,
+    Untrusted,
+    Loading,
+    Loaded,
+    /// The code on disk failed to load; the last version that loaded is still in use.
+    Failed,
+}
+
+/// How a code file differs from when the editor last had the project open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum FileChangeKind {
+    Added,
+    Changed,
+    Removed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct FileChange {
+    pub file: String,
+    pub change: FileChangeKind,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
@@ -690,6 +745,8 @@ pub struct Problem {
     pub text: String,
     pub element: Option<String>,
     pub scene: Option<String>,
+    /// The place in project code the text names, if it names one (feature 029).
+    pub location: Option<CodeLocation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -785,6 +842,8 @@ pub enum NoticeAction {
     Undo,
     /// Runs `ff2.update_stale()` in the console (feature 023).
     UpdateStale,
+    /// Trusts the project's code (feature 029).
+    TrustProject,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -889,6 +948,8 @@ pub enum ServerMessage {
         level: NoticeLevel,
         text: String,
         action: Option<NoticeAction>,
+        /// The place in project code the text names, if it names one (feature 029).
+        location: Option<CodeLocation>,
     },
     Refused {
         request: String,
@@ -908,6 +969,9 @@ pub enum ServerMessage {
     ConsoleLine {
         kind: ConsoleLineKind,
         text: String,
+        /// The places in project code the text names, the innermost last.
+        #[serde(default)]
+        locations: Vec<CodeLocation>,
     },
     ConsoleState {
         state: ConsoleStateName,
@@ -926,8 +990,18 @@ pub enum ServerMessage {
         scene: String,
         entries: Vec<String>,
     },
-    PrologueQuestion {
-        path: String,
+    /// Asks whether to trust the project folder's code. `changes` is empty when the folder
+    /// has never been trusted.
+    TrustQuestion {
+        folder: String,
+        files: Vec<String>,
+        changes: Vec<FileChange>,
+    },
+    /// Sent on connect and on every change. `error` and `location` come with `failed`.
+    CodeStatus {
+        state: CodeStateName,
+        error: Option<String>,
+        location: Option<CodeLocation>,
     },
     HitResult {
         id: Option<String>,

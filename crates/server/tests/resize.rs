@@ -100,6 +100,7 @@ fn echoes(s: &mut Session) -> Vec<String> {
             ServerMessage::ConsoleLine {
                 kind: ConsoleLineKind::Echo,
                 text,
+                ..
             } => Some(text),
             _ => None,
         })

@@ -1,6 +1,7 @@
 //! Project folders on disk: loading, atomic saves and the manifest.
 
 pub mod atomic;
+pub mod code;
 pub mod history;
 pub mod load;
 pub mod manifest;

@@ -152,11 +152,20 @@ fn problem_of(py: Python<'_>, error: &PyErr) -> Problem {
         .map(|s| s.to_string())
         .unwrap_or_default();
     let first = message.lines().next().unwrap_or("");
-    Problem::Function(if first.is_empty() {
+    let mut text = if first.is_empty() {
         name
     } else {
         format!("{name}: {first}")
-    })
+    };
+    // Where in the project's code it failed, as the registry found it.
+    let location = error
+        .value(py)
+        .getattr("_ff2_location")
+        .and_then(|found| found.extract::<(String, u32)>());
+    if let Ok((file, line)) = location {
+        text.push_str(&format!(" ({file}:{line})"));
+    }
+    Problem::Function(text)
 }
 
 impl PyCalls {

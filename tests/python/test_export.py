@@ -35,16 +35,16 @@ def wait_idle(console, timeout=10):
 class Opened:
     """An editor on a copy of a fixture project, with its console."""
 
-    def __init__(self, tmp_path: Path, name: str, approve: bool | None = None, prepare=None):
+    def __init__(self, tmp_path: Path, name: str, trust: bool | None = None, prepare=None):
         self.root = copy_fixture(tmp_path, name)
         if prepare:
             prepare(self.root)
         self.editor = start_editor(self.root, tmp_path / "data")
         self.console = ConsoleClient(self.editor)
-        if approve is not None:
-            self.console.wait_for("prologue_question")
-            self.console.send(type="prologue_answer", approve=approve)
-            if approve:
+        if trust is not None:
+            self.console.wait_for("trust_question")
+            self.console.send(type="trust_answer", trust=trust)
+            if trust:
                 wait_idle(self.console)
 
     def close(self):
@@ -56,8 +56,8 @@ class Opened:
 def opened(tmp_path):
     made = []
 
-    def open_fixture(name="export_talk", approve=None, prepare=None) -> Opened:
-        made.append(Opened(tmp_path, name, approve, prepare))
+    def open_fixture(name="export_talk", trust=None, prepare=None) -> Opened:
+        made.append(Opened(tmp_path, name, trust, prepare))
         return made[-1]
 
     yield open_fixture
@@ -128,7 +128,7 @@ def test_a_missing_image_lists_it_with_no_traceback(opened):
 
 
 def test_python_functions_are_baked_into_the_package(opened):
-    project = opened("export_extras", approve=True)
+    project = opened("export_extras", trust=True)
     lines = project.console.ok("export_package()")
     report = output(lines)[0]
     assert report.startswith("exported 2 scenes, 5 stops to ")
@@ -150,20 +150,23 @@ def raising_wave(root: Path) -> None:
 
 
 def test_a_function_that_raises_stops_the_export(opened):
-    project = opened("export_extras", approve=True, prepare=raising_wave)
+    project = opened("export_extras", trust=True, prepare=raising_wave)
     text = errors(project.console.run("export_package()"))[0]
     first, second = text.splitlines()[:2]
     assert first.startswith("ExportError: export_package: "), text
     assert first.endswith(", nothing was written:"), text
+    source = (project.root / "prologue.py").read_text().splitlines()
+    line = next(n for n, text in enumerate(source, 1) if "raise ValueError" in text)
     assert second == (
         '  scene "waves" at 0.967 s: g.dot.y: wave() raised ValueError: phase out of range'
+        f" (prologue.py:{line})"
     )
     assert "Traceback" not in text
     assert not (project.root / "export").exists()
 
 
-def test_an_unapproved_prologue_means_its_functions_are_missing(opened):
-    project = opened("export_extras", approve=False)
+def test_an_untrusted_prologue_means_its_functions_are_missing(opened):
+    project = opened("export_extras", trust=False)
     assert errors(project.console.run("export_package()")) == [
         "ExportError: export_package: 1 problem, nothing was written:\n"
         '  scene "waves": wave() is not registered (used by g.dot.y)'
@@ -171,14 +174,14 @@ def test_an_unapproved_prologue_means_its_functions_are_missing(opened):
 
 
 def test_a_function_registered_from_the_console_is_baked(opened):
-    project = opened("export_extras", approve=False)
+    project = opened("export_extras", trust=False)
     project.console.ok("@ff2.function\ndef wave(phase, n):\n    return phase + n\n")
     report = output(project.console.ok("export_package()"))[0]
     assert report.endswith(" function calls baked"), report
 
 
 def test_constant_inputs_run_a_function_once(opened):
-    project = opened("export_extras", approve=False)
+    project = opened("export_extras", trust=False)
     project.console.ok(
         "ran = []\n@ff2.function\ndef wave(phase, n):\n    ran.append(phase)\n    return 5\n"
     )
@@ -221,7 +224,7 @@ def test_typing_an_export_does_not_run_it(opened):
 
 
 def test_an_interrupted_export_writes_nothing(opened):
-    project = opened("export_extras", approve=False)
+    project = opened("export_extras", trust=False)
     project.console.ok(
         "import time\n@ff2.function\ndef wave(phase, n):\n    time.sleep(0.1)\n    return phase\n"
     )
@@ -282,7 +285,7 @@ def test_a_pdf_with_something_missing_is_not_written(opened):
 
 
 def test_a_function_that_raises_stops_the_pdf(opened):
-    project = opened("export_extras", approve=True, prepare=raising_wave)
+    project = opened("export_extras", trust=True, prepare=raising_wave)
     text = errors(project.console.run("export_pdf()"))[0]
     assert text.startswith("ExportError: export_pdf: "), text
     assert "g.dot.y: wave() raised ValueError: phase out of range" in text
@@ -290,7 +293,7 @@ def test_a_function_that_raises_stops_the_pdf(opened):
 
 
 def test_a_pdf_bakes_functions_and_makes_no_undo_step(opened):
-    project = opened("export_extras", approve=True)
+    project = opened("export_extras", trust=True)
     project.console.ok("r = Rect(x=1, y=1, w=5, h=5, name='added')")
     report = output(project.console.ok("export_pdf()"))[0]
     assert report.startswith("exported 5 pages to "), report
@@ -333,6 +336,7 @@ def test_a_stale_component_is_exported_as_stored_with_a_warning(tmp_path):
     package, and the report says so."""
     project, data = tmp_path / "talk", tmp_path / "data"
     source = (
+        "import ff2\nfrom ff2 import Rect\n"
         "@ff2.component\n"
         "def block(c, n: float = 2):\n"
         "    for i in range(int(n)):\n"
@@ -350,8 +354,8 @@ def test_a_stale_component_is_exported_as_stored_with_a_warning(tmp_path):
     editor = start_editor(project, data)
     console = ConsoleClient(editor)
     try:
-        console.wait_for("prologue_question")
-        console.send(type="prologue_answer", approve=True)
+        console.wait_for("trust_question")
+        console.send(type="trust_answer", trust=True)
         console.wait_for_notice("differs from its generator", timeout=10)
         lines = output(console.ok("path = export_package()"))
         assert any("component s is stale (code changed)" in line for line in lines), lines

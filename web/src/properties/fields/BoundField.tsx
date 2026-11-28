@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { CodeLink } from "../../app/codeLinks";
 import type { Change } from "../../connection/generated/Change";
 import type { PropertyRow } from "../../connection/generated/PropertyRow";
 import { FieldNote, INPUT, inputBorder, useTextCommit } from "./Field";
@@ -82,6 +83,13 @@ export function BoundField({
         }}
       />
       <FieldNote error={state.error} hint={hint} />
+      {row.binding?.error && row.binding.location && (
+        <div className="text-[11px] text-neutral-300">
+          <CodeLink location={row.binding.location}>
+            {row.binding.location.file}:{row.binding.location.line}
+          </CodeLink>
+        </div>
+      )}
     </div>
   );
 }

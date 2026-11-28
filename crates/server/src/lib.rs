@@ -6,6 +6,7 @@ pub mod baking;
 mod binding_overlay;
 mod clipboard;
 mod coalesce;
+pub mod code_reload;
 pub mod components;
 pub mod console;
 mod dash;
@@ -212,6 +213,7 @@ async fn run_session<B: ConsoleBackend>(
         let _ = loaded_events.send(Event::ImagesLoaded(loaded));
     });
     let mut watched_generation = None;
+    let mut code_generation = None;
     {
         let events = events.clone();
         session.launcher_mut().set_wake(move || {
@@ -360,11 +362,21 @@ async fn run_session<B: ConsoleBackend>(
         session.apply_pending_images();
         session.poll_function_changes();
         session.poll_generator_changes();
+        // Whatever ended with this event, a load of the project's code may have waited for it.
+        session.try_start_code_reload();
         if let Some(watcher) = &mut image_watcher
             && watched_generation != Some(session.watched_generation())
         {
             watched_generation = Some(session.watched_generation());
             watcher.set_files(&session.watched_paths());
+        }
+        if let Some(watcher) = &mut image_watcher
+            && code_generation != Some(session.code_folders_generation())
+        {
+            code_generation = Some(session.code_folders_generation());
+            if watcher.set_code_folders(session.code_folders()) {
+                session.code_folders_watched();
+            }
         }
         for job in session.take_thumbnail_jobs(Instant::now()) {
             let _ = thumbnails.send(job);

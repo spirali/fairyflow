@@ -59,7 +59,7 @@ export function launch(
     ["open", project, "--no-browser", "--yes"],
     {
       stdio: ["ignore", "pipe", "inherit"],
-      // Never the user's own data folder (prologue approvals live there).
+      // Never the user's own data folder (trusted projects are recorded there).
       env: { ...process.env, XDG_DATA_HOME: join(dirname(project), "data"), ...environment },
     },
   );

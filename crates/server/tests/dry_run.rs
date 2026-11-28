@@ -12,8 +12,8 @@ fn setup() -> (tempfile::TempDir, Session) {
     let dir = tempfile::tempdir().unwrap();
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
-    session.console_reply(ConsoleReply::Prologue(
-        ff2_server::console::PrologueStatus::Missing,
+    session.console_reply(ConsoleReply::Trust(
+        ff2_server::console::TrustStatus::NoCode { known: false },
     ));
     draw(&mut session, 100.0, 100.0);
     draw(&mut session, 400.0, 300.0);

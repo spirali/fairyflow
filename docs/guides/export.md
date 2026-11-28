@@ -68,7 +68,7 @@ the whole of every scene that uses it (it **bakes** them), as Play and Present d
 results in the package. The player plays from those results and never runs Python.
 
 If a function raises, returns the wrong kind of value, or is not registered, which includes a
-`prologue.py` you have not approved, nothing is written. The error names the scene, the time, the
+project you have not trusted, nothing is written. The error names the scene, the time, the
 element and property, together with any missing files:
 
 ```text

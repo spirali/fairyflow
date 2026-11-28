@@ -307,6 +307,11 @@ impl Session {
         self.publish_problems();
     }
 
+    /// Whether saved files go unnoticed.
+    pub(crate) fn cannot_watch(&self) -> bool {
+        self.watch_problem.is_some()
+    }
+
     pub(crate) fn publish_problems(&mut self) {
         use crate::protocol::Problem;
         let mut items = Vec::new();
@@ -315,6 +320,7 @@ impl Session {
                 text: problem.clone(),
                 element: None,
                 scene: None,
+                location: None,
             });
         }
         let mut file_paths = HashSet::new();
@@ -332,6 +338,7 @@ impl Session {
                 text,
                 element: using.as_ref().map(|(_, id)| id.to_string()),
                 scene: using.map(|(scene, _)| scene.to_string()),
+                location: None,
             });
             file_paths.insert(path);
         }
@@ -347,8 +354,10 @@ impl Session {
                 }
                 other => other.element().map(ToString::to_string),
             };
+            let text = diagnostic.to_string();
             let item = Problem {
-                text: diagnostic.to_string(),
+                location: crate::code_reload::location_in(&text),
+                text,
                 element,
                 scene: Some(self.current_scene.to_string()),
             };
@@ -361,6 +370,7 @@ impl Session {
                 text: format!("project.toml: {problem}"),
                 element: None,
                 scene: None,
+                location: None,
             });
         }
         for failure in &self.baking.failures {

@@ -68,7 +68,8 @@ pub struct PyGenerators {
     /// The generation of every name the registry has seen, copied on every change, for the
     /// same reason.
     generations: Arc<Mutex<HashMap<String, u64>>>,
-    /// Each registered generator's signature as the registry's JSON, copied on every change.
+    /// Each registered generator's signature and source as the registry's JSON, copied on every
+    /// change.
     signatures: Arc<Mutex<HashMap<String, String>>>,
 }
 
@@ -182,6 +183,13 @@ fn parse_anchor(text: &str) -> Option<ff2_core::Anchor> {
 }
 
 impl PyGenerators {
+    /// What the registry said of `name` at its last change. Read from the copy: the session
+    /// asks between events, without the interpreter lock.
+    fn copied(&self, name: &str) -> Option<serde_json::Value> {
+        let text: Option<String> = self.signatures.lock().unwrap().get(name).cloned();
+        serde_json::from_str(&text?).ok()
+    }
+
     fn run(&self, name: &str, inputs: &Inputs, env: &GenerateEnv) -> Result<Output, GenerateError> {
         let runtime = self
             .runtime
@@ -328,8 +336,8 @@ impl Generators for PyGenerators {
 
     fn signature(&self, name: &str) -> Option<Vec<ParamSpec>> {
         // From the copy: the panel asks between events, without the interpreter lock.
-        let text: Option<String> = self.signatures.lock().unwrap().get(name).cloned();
-        let list: Vec<serde_json::Value> = serde_json::from_str(&text?).ok()?;
+        let mut copied = self.copied(name)?;
+        let list: Vec<serde_json::Value> = serde_json::from_value(copied["params"].take()).ok()?;
         list.into_iter()
             .map(|entry| {
                 let param_name = entry["name"].as_str()?.to_string();
@@ -369,6 +377,14 @@ impl Generators for PyGenerators {
                 })
             })
             .collect()
+    }
+
+    fn source(&self, name: &str) -> Option<(String, u32)> {
+        let copied = self.copied(name)?;
+        let source = copied.get("source")?;
+        let file = source.get("file")?.as_str()?.to_string();
+        let line = u32::try_from(source.get("line")?.as_u64()?).ok()?;
+        Some((file, line))
     }
 
     fn generate(

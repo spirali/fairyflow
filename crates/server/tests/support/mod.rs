@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod code;
+pub mod generators;
 pub mod layout;
 
 use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};

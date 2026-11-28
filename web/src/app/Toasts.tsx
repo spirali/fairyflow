@@ -1,4 +1,5 @@
 import { send } from "../connection/client";
+import { CodeLink } from "./codeLinks";
 import { useEditor } from "../connection/store";
 
 export function Toasts() {
@@ -17,6 +18,11 @@ export function Toasts() {
           }}
         >
           <span>{toast.text}</span>
+          {toast.location && (
+            <CodeLink location={toast.location}>
+              {toast.location.file}:{toast.location.line}
+            </CodeLink>
+          )}
           {toast.action === "undo" && (
             <button
               className="btn btn-ghost"
@@ -26,6 +32,17 @@ export function Toasts() {
               }}
             >
               Undo
+            </button>
+          )}
+          {toast.action === "trust_project" && (
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                send({ type: "trust_project" });
+                remove(toast.id);
+              }}
+            >
+              Trust project code
             </button>
           )}
           {toast.action === "update_stale" && (

@@ -4,6 +4,7 @@ import { registerLayoutActions } from "./layoutActions";
 import { openProjectFile } from "./ProjectFileEditor";
 import {
   ArrowsClockwiseIcon,
+  CodeBlockIcon,
   FileCodeIcon,
   FilePdfIcon,
   GearSixIcon,
@@ -11,6 +12,8 @@ import {
   PackageIcon,
   PencilSimpleIcon,
   PlusIcon,
+  ShieldCheckIcon,
+  ShieldSlashIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
 import { send } from "../connection/client";
@@ -49,6 +52,35 @@ export function registerActions(): void {
     icon: FileCodeIcon,
     enabled: () => true,
     run: () => openProjectFile("prologue"),
+  });
+  register({
+    id: "project.setup_code_editor",
+    consoleName: "project.setup_code_editor",
+    label: "Set up code editor",
+    icon: CodeBlockIcon,
+    enabled: () => true,
+    run: () => send({ type: "console_run", text: "project.setup_code_editor()" }),
+  });
+  // Feature 029: trust is about this computer, not the document, so it has no console command.
+  register({
+    id: "project.trust",
+    consoleName: "",
+    label: "Trust project code",
+    icon: ShieldCheckIcon,
+    enabled: (state) =>
+      state.codeStatus?.state === "untrusted" || state.codeStatus?.state === "none"
+        ? true
+        : "The project's code is trusted.",
+    run: () => send({ type: "trust_project" }),
+  });
+  register({
+    id: "project.withdraw_trust",
+    consoleName: "",
+    label: "Stop trusting project code",
+    icon: ShieldSlashIcon,
+    enabled: (state) =>
+      state.codeStatus?.state === "untrusted" ? "The project's code is not trusted." : true,
+    run: () => send({ type: "withdraw_trust" }),
   });
   // Feature 014: the exports run in the console, so the command is echoed as typed.
   for (const [name, label, icon] of [

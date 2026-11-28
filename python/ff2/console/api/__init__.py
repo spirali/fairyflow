@@ -23,7 +23,7 @@ from .geometry import *  # noqa: F403
 from .params import *  # noqa: F403
 from .paths import *  # noqa: F403
 from .project import *  # noqa: F403
-from .project import _cue_function  # noqa: F401
+from .project import _cue_function, _unwrap  # noqa: F401
 from .scene import *  # noqa: F403
 from .styles import Style, Styles  # noqa: F401
 from .timeline import *  # noqa: F403

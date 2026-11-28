@@ -20,8 +20,8 @@ fn setup() -> (tempfile::TempDir, Session) {
     let dir = tempfile::tempdir().unwrap();
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
-    session.console_reply(ConsoleReply::Prologue(
-        ff2_server::console::PrologueStatus::Missing,
+    session.console_reply(ConsoleReply::Trust(
+        ff2_server::console::TrustStatus::NoCode { known: false },
     ));
     session.take_outbound();
     (dir, session)
@@ -77,6 +77,7 @@ fn echoes(messages: &[ServerMessage]) -> Vec<String> {
             ServerMessage::ConsoleLine {
                 kind: ConsoleLineKind::Echo,
                 text,
+                ..
             } => Some(text.clone()),
             _ => None,
         })
@@ -282,6 +283,8 @@ fn command(
             clipboard: None,
             force: false,
             regenerate: Vec::new(),
+            locations: Vec::new(),
+            code_load: None,
         })));
         return Ok(text);
     }

@@ -420,6 +420,9 @@ class _Namespace:
 
         return Point
 
+    # What a generator's first parameter is, for `c: ff2.GenContext`.
+    GenContext = _components.GenContext
+
     @staticmethod
     def range(low, high):
         """`Annotated[float, ff2.range(0, 80)]`: the values a number parameter accepts."""
@@ -434,8 +437,8 @@ class _Namespace:
         placed or its parameters or size change, and stores what it made."""
 
         def register(target):
-            _components.REGISTRY.register(name or target.__name__, target)
-            if _components.REGISTRY.origin(name or target.__name__) == "console":
+            origin = _components.REGISTRY.register(name or target.__name__, target)
+            if origin == "console":
                 print(
                     f"`{name or target.__name__}` is defined only in the console and is lost when "
                     "the editor restarts. Put it in prologue.py to keep it."
@@ -524,8 +527,7 @@ def _first_scene(arguments):
 
 def _register(name: str, fn):
     """Registers `fn`, and returns the wrapper that builds expressions from `.ref` arguments."""
-    _functions.REGISTRY.register(name, fn)
-    if _functions.REGISTRY.origin(name) == "console":
+    if _functions.REGISTRY.register(name, fn) == "console":
         print(
             f"`{name}` is defined only in the console and is lost when the editor restarts. "
             "Put it in prologue.py to keep it."

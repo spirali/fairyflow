@@ -9,7 +9,7 @@ import { XIcon } from "@phosphor-icons/react";
 import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
-import { useEditor } from "../connection/store";
+import { codeTrusted, useEditor } from "../connection/store";
 
 const highlight = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--color-accent-300)" },
@@ -52,6 +52,8 @@ export function ProjectFileEditor() {
   // A callback ref: the dialog's portal attaches its content after the first render.
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const view = useRef<EditorView | null>(null);
+  // A trusted project's code runs when it is saved.
+  const trusted = useEditor((s) => codeTrusted(s.codeStatus));
   const [dirty, setDirty] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
 
@@ -185,6 +187,17 @@ export function ProjectFileEditor() {
             </footer>
           ) : (
             <footer className="flex items-center justify-end gap-2">
+              {state.file === "prologue" && trusted && (
+                <button
+                  type="button"
+                  data-testid="withdraw-trust"
+                  className="btn btn-ghost mr-auto"
+                  style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
+                  onClick={() => send({ type: "withdraw_trust" })}
+                >
+                  Stop trusting project code
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -201,7 +214,7 @@ export function ProjectFileEditor() {
                 style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
                 onClick={() => save()}
               >
-                {state.file === "prologue" ? "Save and run" : "Save"}
+                {state.file === "prologue" && trusted ? "Save and run" : "Save"}
               </button>
             </footer>
           )}

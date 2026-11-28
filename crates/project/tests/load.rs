@@ -189,6 +189,17 @@ fn transition_settings_are_read_from_the_manifest() {
 }
 
 #[test]
+fn a_project_created_without_a_theme_is_light() {
+    let dir = tempfile::tempdir().unwrap();
+    let light = fairyflow_core::Settings::themed(fairyflow_core::Theme::Light);
+    let (plain, themed) = (dir.path().join("plain"), dir.path().join("light"));
+    open_or_create(&plain).unwrap();
+    fairyflow_project::load::create_project_with(&themed, &light).unwrap();
+    let manifest = |root: &Path| fs::read_to_string(root.join("project.toml")).unwrap();
+    assert_eq!(manifest(&plain), manifest(&themed));
+}
+
+#[test]
 fn a_themed_project_keeps_its_styles() {
     for theme in [fairyflow_core::Theme::Dark, fairyflow_core::Theme::Light] {
         let dir = tempfile::tempdir().unwrap();

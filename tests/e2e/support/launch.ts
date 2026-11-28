@@ -56,7 +56,8 @@ export function launch(
 ): Promise<Editor> {
   const child: ChildProcess = spawn(
     join(repoRoot, ".venv/bin/fairyflow"),
-    ["open", project, "--no-browser", "--yes"],
+    // A new project is dark here: the tests that look at colors are written for it.
+    ["open", project, "--no-browser", "--yes", "--theme", "dark"],
     {
       stdio: ["ignore", "pipe", "inherit"],
       // Never the user's own data folder (trusted projects are recorded there).

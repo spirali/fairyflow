@@ -5,7 +5,7 @@ use crate::manifest::{self, Manifest, ManifestData};
 use crate::random::new_scene_id;
 use crate::scene_files::ProjectFiles;
 use fairyflow_core::format::{SCHEMA_VERSION, scene_from_value, write_scene};
-use fairyflow_core::{Document, Scene, SceneId, Settings};
+use fairyflow_core::{Document, Scene, SceneId, Settings, Theme};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -96,8 +96,9 @@ pub fn parse_manifest_file(
     Ok((document, data))
 }
 
+/// Creates a project whose theme nobody chose: a light one.
 fn create_project(root: &Path) -> Result<(), ProjectError> {
-    create_project_with(root, &Settings::default())
+    create_project_with(root, &Settings::themed(Theme::Light))
 }
 
 /// Creates a new project in `root` with `settings`, such as a theme's defaults. The folder is

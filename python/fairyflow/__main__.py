@@ -9,7 +9,7 @@ from pathlib import Path
 from fairyflow._native import VERSION, EventFeed, init_project, play, serve
 from fairyflow._terminal import TerminalMode, header, key_line, run_terminal
 
-THEMES = ("dark", "light")
+THEMES = ("light", "dark")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -27,7 +27,7 @@ def parser() -> argparse.ArgumentParser:
         "--yes", "-y", action="store_true", help="create a missing project without asking"
     )
     open_command.add_argument(
-        "--theme", choices=THEMES, help="the look of a new project (default: dark)"
+        "--theme", choices=THEMES, help="the look of a new project (default: light)"
     )
     play_command = commands.add_parser(
         "play",
@@ -81,11 +81,11 @@ def create_if_missing(folder: Path, yes: bool, theme: str | None) -> bool:
         if ask(f"There is no project in {folder}. Create one? [Y/n] ") not in ("", "y", "yes"):
             return False
     if theme is None:
-        theme = "dark"
+        theme = "light"
         if not yes:
-            while (answer := ask("Theme, dark or light? [dark] ")) not in ("", *THEMES):
-                say("Please answer dark or light.")
-            theme = answer or "dark"
+            while (answer := ask("Theme, light or dark? [light] ")) not in ("", *THEMES):
+                say("Please answer light or dark.")
+            theme = answer or "light"
     try:
         init_project(folder, theme)
     except (RuntimeError, ValueError) as error:

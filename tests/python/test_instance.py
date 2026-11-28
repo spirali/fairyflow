@@ -146,14 +146,28 @@ def test_yes_and_a_theme_create_a_light_project(tmp_path):
     assert (tmp_path / "talk" / "scenes").is_dir()
 
 
-def test_the_prompt_asks_to_create_and_for_a_theme(tmp_path, monkeypatch):
+def test_yes_without_a_theme_creates_a_light_project(tmp_path):
+    from fairyflow._native import init_project
+    from fairyflow.__main__ import create_if_missing
+
+    assert create_if_missing(tmp_path / "talk", True, None)
+    init_project(tmp_path / "light", "light")
+    manifests = [tmp_path / name / "project.toml" for name in ("talk", "light")]
+    assert manifests[0].read_text() == manifests[1].read_text()
+
+
+def test_the_prompt_asks_to_create_and_for_a_theme(tmp_path, monkeypatch, capsys):
     from fairyflow import __main__ as cli
 
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
-    answers = iter(["", "blue", "light"])
+    answers = iter(["", "blue", ""])
     monkeypatch.setattr("builtins.input", lambda _question: next(answers))
     assert cli.create_if_missing(tmp_path / "talk", False, None)
     assert 'background = "#ffffffff"' in (tmp_path / "talk" / "project.toml").read_text()
+    asked = capsys.readouterr()
+    assert asked.out == ""
+    assert "Theme, light or dark? [light] " in asked.err
+    assert "Please answer light or dark." in asked.err
 
 
 def test_answering_no_creates_nothing(tmp_path, monkeypatch):

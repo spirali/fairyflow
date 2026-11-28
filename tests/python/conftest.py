@@ -52,8 +52,10 @@ def start_editor(
     stderr_path = project.parent / f"{project.name}-stderr.txt"
     stderr_path.parent.mkdir(parents=True, exist_ok=True)
     with stderr_path.open("w") as stderr:
+        command = [sys.executable, "-m", "fairyflow", "open", str(project), "--no-browser"]
         process = subprocess.Popen(
-            [sys.executable, "-m", "fairyflow", "open", str(project), "--no-browser", "--yes"],
+            # A new project is dark here: the tests that look at colors are written for it.
+            [*command, "--yes", "--theme", "dark"],
             stdout=subprocess.PIPE,
             stderr=stderr,
             text=True,

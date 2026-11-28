@@ -19,7 +19,7 @@ use resvg::usvg;
 use std::sync::Arc;
 use tiny_skia::{
     FillRule, FilterQuality, GradientStop, LinearGradient, Mask, Paint, PathBuilder, Pixmap,
-    PixmapPaint, PixmapRef, Point, Rect, Shader, SpreadMode, Stroke, Transform,
+    PixmapMut, PixmapPaint, PixmapRef, Point, Rect, Shader, SpreadMode, Stroke, Transform,
 };
 
 // ── Color conversion ──────────────────────────────────────────────────────────
@@ -39,9 +39,19 @@ fn raw_as_pixmap(raw: &RawPixmap) -> Option<PixmapRef<'_>> {
 
 /// Whether a `width` by `height` picture placed by `transform` can reach a pixel of `target`,
 /// which may be one band of a frame.
-fn reaches(target: &Pixmap, width: f32, height: f32, transform: Transform) -> bool {
-    let mut corners = [(0.0, 0.0), (width, 0.0), (0.0, height), (width, height)]
-        .map(|(x, y)| tiny_skia::Point::from_xy(x, y));
+fn reaches(target: &PixmapMut<'_>, width: f32, height: f32, transform: Transform) -> bool {
+    reaches_area(target, (0.0, 0.0), (width, height), transform)
+}
+
+/// `reaches` for the area from `(x0, y0)` to `(x1, y1)` in the coordinates `transform` places.
+fn reaches_area(
+    target: &PixmapMut<'_>,
+    (x0, y0): (f32, f32),
+    (x1, y1): (f32, f32),
+    transform: Transform,
+) -> bool {
+    let mut corners =
+        [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| tiny_skia::Point::from_xy(x, y));
     transform.map_points(&mut corners);
     // A pixel to spare, for the soft edge of a resampled picture.
     let spans = |values: [f32; 4], size: u32| {
@@ -84,9 +94,22 @@ impl RasterRenderer<'_> {
     /// Renders only `region` of the scene at `scale`. The result has the
     /// region's size and matches the same area of a full render.
     pub fn render_region(&self, scene: &Scene, scale: f32, region: Region) -> Pixmap {
-        let (width, height) = (region.width, region.height);
-        let mut pixmap =
-            Pixmap::new(width.max(1), height.max(1)).expect("invalid scene dimensions");
+        let mut pixmap = Pixmap::new(region.width.max(1), region.height.max(1))
+            .expect("invalid scene dimensions");
+        self.render_region_into(scene, scale, region, &mut pixmap.as_mut());
+        pixmap
+    }
+
+    /// `render_region` into pixels the caller holds, which have the region's size: a frame
+    /// is drawn straight into the message that carries it.
+    pub fn render_region_into(
+        &self,
+        scene: &Scene,
+        scale: f32,
+        region: Region,
+        pixmap: &mut PixmapMut<'_>,
+    ) {
+        let (width, height) = (pixmap.width(), pixmap.height());
         pixmap.fill(color_to_skia(&scene.fill_color));
         let box_center = Position::new(scene.width * 0.5, scene.height * 0.5);
         let content_transform =
@@ -115,19 +138,18 @@ impl RasterRenderer<'_> {
             };
             self.render_leaf(
                 item.node,
-                &mut pixmap,
+                pixmap,
                 skia_from_affine(item.transform),
                 item.alpha,
                 mask,
             );
         }
-        pixmap
     }
 
     fn render_leaf(
         &self,
         node: &Node,
-        pixmap: &mut Pixmap,
+        pixmap: &mut PixmapMut<'_>,
         parent_transform: Transform,
         parent_alpha: f32,
         mask: Option<&Mask>,
@@ -196,6 +218,14 @@ impl RasterRenderer<'_> {
                 uncommon,
                 ..
             } => {
+                let box_transform = transform_nodebox(node_box, parent_transform);
+                // The lines are fitted into the box. Glyphs, outlines and decorations may reach
+                // past it, but not by the box's height, so a text that far from this region (a
+                // band of a frame, say) is not laid out or drawn here.
+                let (w, h) = (node_box.size.width as f32, node_box.size.height as f32);
+                if !reaches_area(pixmap, (-h, -h), (w + h, 2.0 * h), box_transform) {
+                    return;
+                }
                 let laid_out =
                     crate::layout_text(self.context, lines, wrap.map(|w| w as f32), *text_align);
                 let (sx, sy, off_x, off_y) = text_fit_scale(
@@ -205,7 +235,6 @@ impl RasterRenderer<'_> {
                     laid_out.height,
                     *keep_aspect,
                 );
-                let box_transform = transform_nodebox(node_box, parent_transform);
                 let content_transform = positional_transform(
                     Position {
                         x: off_x as f64,
@@ -250,16 +279,14 @@ impl RasterRenderer<'_> {
                 ..
             } => {
                 let effective_alpha = parent_alpha * *alpha as f32;
-                let layers = layers.clone();
-                let hidden_layers = hidden_layers.clone();
                 render_image(
                     self.context,
                     &ImageSpec {
                         path,
                         size: node_box.size,
                         keep_aspect: *keep_aspect,
-                        layers: &layers,
-                        hidden_layers: &hidden_layers,
+                        layers,
+                        hidden_layers,
                     },
                     pixmap,
                     parent_transform,
@@ -276,7 +303,7 @@ impl RasterRenderer<'_> {
         &self,
         lines: &[TextChild],
         cached_lines: &[Arc<crate::glyph_cache::CachedLine>],
-        pixmap: &mut Pixmap,
+        pixmap: &mut PixmapMut<'_>,
         parent_transform: Transform,
         parent_alpha: f32,
         sh: Option<(&str, &str)>,
@@ -461,7 +488,7 @@ fn draw_decoration_rect(
     rect: &DecorationRect,
     local: &AffineTransform,
     alpha: f32,
-    pixmap: &mut Pixmap,
+    pixmap: &mut PixmapMut<'_>,
     parent_transform: Transform,
     mask: Option<&Mask>,
 ) {
@@ -590,6 +617,52 @@ pub fn copy_pixels(canvas: &mut Pixmap, image: &Pixmap, x: u32, y: u32) {
 #[cfg(feature = "native")]
 const MIN_BAND: u32 = 32;
 
+/// The fewest pixels worth splitting over the thread pool: below this, preparing the scene for
+/// each band and waking the pool costs more than the bands save, as a small dirty region of a
+/// drag shows.
+#[cfg(feature = "native")]
+pub const PARALLEL_PIXELS: u32 = 256 * 1024;
+
+/// `RasterRenderer::render_region_into` on every core: the region is drawn in horizontal bands
+/// on a thread pool, each straight into its rows of `target`. Each band is the same area of a
+/// full render, so the result is too. A region under `PARALLEL_PIXELS` is drawn on this thread.
+#[cfg(feature = "native")]
+pub fn render_region_parallel_into(
+    context: &RenderContext,
+    scene: &Scene,
+    scale: f32,
+    region: Region,
+    target: &mut PixmapMut<'_>,
+) {
+    use rayon::prelude::*;
+    let renderer = RasterRenderer { context };
+    let bands = (rayon::current_num_threads() as u32 * 3).max(1);
+    let height = target.height();
+    let width = target.width();
+    let band = height.div_ceil(bands).max(MIN_BAND);
+    if band >= height || width.saturating_mul(height) < PARALLEL_PIXELS {
+        renderer.render_region_into(scene, scale, region, target);
+        return;
+    }
+    let row = width as usize * 4;
+    target
+        .data_mut()
+        .par_chunks_mut(band as usize * row)
+        .enumerate()
+        .for_each(|(index, rows)| {
+            let rows_high = (rows.len() / row) as u32;
+            let part = Region {
+                x: region.x,
+                y: region.y + index as u32 * band,
+                width: region.width,
+                height: rows_high,
+            };
+            let mut target =
+                PixmapMut::from_bytes(rows, width, rows_high).expect("a band of the region");
+            renderer.render_region_into(scene, scale, part, &mut target);
+        });
+}
+
 /// `render_scene_fitted` on every core: the slide is drawn in horizontal bands on a thread
 /// pool, and `background` fills the area around it.
 #[cfg(feature = "native")]
@@ -704,7 +777,7 @@ fn image_layer_translate(override_: Option<&ImageLayer>, node_transform: Transfo
 fn fill_and_stroke(
     path: &tiny_skia::Path,
     style: &Style,
-    pixmap: &mut Pixmap,
+    pixmap: &mut PixmapMut<'_>,
     transform: Transform,
     parent_alpha: f32,
     mask: Option<&Mask>,
@@ -930,7 +1003,7 @@ fn render_raster_pixmap(
     src: &RawPixmap,
     placement: &ImagePlacement,
     node_transform: Transform,
-    pixmap: &mut Pixmap,
+    pixmap: &mut PixmapMut<'_>,
     effective_alpha: f32,
     mask: Option<&Mask>,
 ) {
@@ -955,7 +1028,7 @@ fn render_svg_tree(
     tree: &usvg::Tree,
     placement: &ImagePlacement,
     node_transform: Transform,
-    pixmap: &mut Pixmap,
+    pixmap: &mut PixmapMut<'_>,
     effective_alpha: f32,
     mask: Option<&Mask>,
 ) {
@@ -965,7 +1038,7 @@ fn render_svg_tree(
         let svg_transform = Transform::from_scale(placement.sx, placement.sy)
             .post_translate(placement.offset_x, placement.offset_y)
             .post_concat(node_transform);
-        resvg::render(tree, svg_transform, &mut pixmap.as_mut());
+        resvg::render(tree, svg_transform, pixmap);
     } else {
         let w_u32 = placement.dest_w.ceil() as u32;
         let h_u32 = placement.dest_h.ceil() as u32;
@@ -991,7 +1064,7 @@ fn render_svg_tree(
 pub(crate) fn render_image(
     context: &RenderContext,
     spec: &ImageSpec<'_>,
-    pixmap: &mut Pixmap,
+    pixmap: &mut PixmapMut<'_>,
     parent_transform: Transform,
     node_box: &NodeBox,
     effective_alpha: f32,
@@ -1216,7 +1289,7 @@ mod tests {
                     sh_language: None,
                     sh_theme: None,
                     uncommon,
-                    lines: vec![TextChild::Span(TextSpan {
+                    lines: Arc::new([TextChild::Span(TextSpan {
                         id: 1,
                         text: Arc::new("Hello fairyflow".to_string()),
                         text_style: text_style_for_test(),
@@ -1228,7 +1301,7 @@ mod tests {
                         strike_offset: None,
                         override_offset: None,
                         override_transform: None,
-                    })],
+                    })]),
                 },
             }],
         }

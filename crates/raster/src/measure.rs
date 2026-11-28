@@ -27,7 +27,7 @@ fn to_color(value: fairyflow_core::Color) -> Color {
 
 /// Text ready to paint, and what evaluation needs to know about it.
 pub struct PreparedText {
-    pub lines: Vec<TextChild>,
+    pub lines: Arc<[TextChild]>,
     pub metrics: Arc<TextMetrics>,
 }
 
@@ -327,7 +327,7 @@ impl RenderContext {
     ) -> PreparedText {
         if parsed.text.is_empty() {
             return PreparedText {
-                lines: Vec::new(),
+                lines: Arc::new([]),
                 metrics: Arc::new(TextMetrics {
                     diagnostics,
                     ..TextMetrics::default()
@@ -397,7 +397,7 @@ impl RenderContext {
             top += height;
         }
         PreparedText {
-            lines,
+            lines: lines.into(),
             metrics: Arc::new(TextMetrics {
                 w: f64::from(laid_out.width),
                 h: f64::from(laid_out.height),

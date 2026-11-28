@@ -1,4 +1,4 @@
-import { type PointerEvent, useRef } from "react";
+import { type PointerEvent, useRef, memo } from "react";
 import type { BirthBadge } from "../connection/generated/BirthBadge";
 import type { Overlay } from "../connection/generated/Overlay";
 import { useEditor } from "../connection/store";
@@ -71,7 +71,7 @@ const NO_BIRTHS: BirthBadge[] = [];
  * Stagger births' "seg N" badges at each element's top right (wireframe 7b), placed where the
  * server says: elements not alive at the playhead have no outline in the frame.
  */
-export function BirthBadges({ width, height }: { width: number; height: number }) {
+function BirthBadgesView({ width, height }: { width: number; height: number }) {
   const births = useEditor((s) =>
     s.popover?.kind === "stagger" ? (s.dryRun?.births ?? NO_BIRTHS) : NO_BIRTHS,
   );
@@ -90,3 +90,6 @@ export function BirthBadges({ width, height }: { width: number; height: number }
     </>
   );
 }
+
+/** Drawn again only when its props change: the overlay is resent with every frame. */
+export const BirthBadges = memo(BirthBadgesView);

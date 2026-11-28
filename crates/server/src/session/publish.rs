@@ -222,16 +222,25 @@ impl Session {
                 .element(id)
                 .is_some_and(|e| matches!(e.kind(), fairyflow_core::ElementKind::Component(_))) =>
             {
-                fairyflow_core::eval::component_inputs(
-                    scene,
-                    self.document.settings(),
-                    self.timeline.index(),
-                    self.timeline.ms(),
-                    &*self.context,
-                    &*self.calls,
-                    &self.document.place_for(scene),
-                    id,
-                )
+                let at = (self.timeline.index(), self.timeline.ms());
+                let key = (
+                    self.eval_cache.scene_revision(0, scene.id()),
+                    at,
+                    self.outside_inputs(),
+                    *id,
+                );
+                self.component_inputs.get(key, || {
+                    fairyflow_core::eval::component_inputs(
+                        scene,
+                        self.document.settings(),
+                        at.0,
+                        at.1,
+                        &*self.context,
+                        &*self.calls,
+                        &self.document.place_for(scene),
+                        id,
+                    )
+                })
             }
             _ => None,
         };

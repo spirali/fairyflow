@@ -363,6 +363,24 @@ impl Element {
         self.tracks.contains_key(&Property::X) || self.tracks.contains_key(&Property::Y)
     }
 
+    /// This element with `children` in place of its own, which are not copied.
+    pub(crate) fn with_children_replaced(&self, children: Vec<Element>) -> Element {
+        Element {
+            id: self.id,
+            name: self.name.clone(),
+            placement: self.placement.clone(),
+            kind: self.kind.clone(),
+            style: self.style.clone(),
+            own: self.own.clone(),
+            transform: self.transform,
+            lifetime: self.lifetime.clone(),
+            tracks: self.tracks.clone(),
+            exprs: self.exprs.clone(),
+            vars: self.vars.clone(),
+            children,
+        }
+    }
+
     /// This element and everything inside it, parents before children.
     pub fn walk(&self, visit: &mut impl FnMut(&Element)) {
         visit(self);

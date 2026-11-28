@@ -9,7 +9,8 @@ use fairyflow_core::eval::ResolvedStroke as Stroke;
 use fairyflow_core::eval::{Bounds, ResolvedElement};
 use fairyflow_core::path_end::HeadShape;
 use fairyflow_core::{ResolvedKind, ResolvedScene, Settings};
-use tiny_skia::Pixmap;
+use std::sync::Arc;
+use tiny_skia::{Pixmap, PixmapMut};
 
 fn transparent() -> Color {
     Color::from_rgba8(0, 0, 0, 0)
@@ -302,7 +303,7 @@ impl Builder<'_> {
         id: u64,
         element: &ResolvedElement,
         origin: (f64, f64),
-        lines: Vec<crate::TextChild>,
+        lines: Arc<[crate::TextChild]>,
     ) -> Node {
         let size = element.local_bounds;
         let text_style = match lines.first() {
@@ -556,20 +557,85 @@ pub fn render_regions(
     target_width: u32,
     regions: &[Option<Region>],
 ) -> Vec<Pixmap> {
-    let scene = display_scene(context, resolved, settings);
-    let scale = target_width as f32 / settings.resolution.0 as f32;
-    let (width, height) = frame_size(settings, target_width);
-    let renderer = RasterRenderer { context };
-    regions
+    let mut pixmaps: Vec<Pixmap> = regions
         .iter()
         .map(|region| {
-            let region = region.unwrap_or(Region {
-                x: 0,
-                y: 0,
-                width,
-                height,
-            });
-            renderer.render_region(&scene, scale, region)
+            let r = region_or_frame(settings, target_width, *region);
+            Pixmap::new(r.width.max(1), r.height.max(1)).expect("invalid region size")
         })
-        .collect()
+        .collect();
+    let mut targets: Vec<&mut [u8]> = pixmaps.iter_mut().map(|p| p.data_mut()).collect();
+    render_regions_into(
+        context,
+        resolved,
+        settings,
+        target_width,
+        regions,
+        &mut targets,
+    );
+    pixmaps
+}
+
+/// The area `region` stands for: itself, or the whole frame for `None`.
+pub fn region_or_frame(settings: &Settings, target_width: u32, region: Option<Region>) -> Region {
+    let (width, height) = frame_size(settings, target_width);
+    region.unwrap_or(Region {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    })
+}
+
+/// `render_regions` into pixels the caller holds: `targets[i]` is RGBA for `regions[i]`,
+/// `width * height * 4` bytes of `region_or_frame`, so a frame is drawn straight into the
+/// messages that carry it.
+pub fn render_regions_into(
+    context: &RenderContext,
+    resolved: &ResolvedScene,
+    settings: &Settings,
+    target_width: u32,
+    regions: &[Option<Region>],
+    targets: &mut [&mut [u8]],
+) {
+    assert_eq!(regions.len(), targets.len(), "one target for each region");
+    let scene = display_scene(context, resolved, settings);
+    let scale = target_width as f32 / settings.resolution.0 as f32;
+    let jobs = regions
+        .iter()
+        .zip(targets.iter_mut())
+        .map(|(region, bytes)| {
+            let region = region_or_frame(settings, target_width, *region);
+            let target = PixmapMut::from_bytes(bytes, region.width.max(1), region.height.max(1))
+                .expect("a target of the region's size");
+            (region, target)
+        });
+    // On every core: the regions side by side, and each in bands, when there are enough pixels
+    // to be worth it.
+    #[cfg(feature = "native")]
+    {
+        use rayon::prelude::*;
+        let mut jobs: Vec<(Region, PixmapMut<'_>)> = jobs.collect();
+        let pixels: u32 = jobs
+            .iter()
+            .map(|(r, _)| r.width.saturating_mul(r.height))
+            .fold(0, u32::saturating_add);
+        if pixels < crate::render::PARALLEL_PIXELS {
+            let renderer = RasterRenderer { context };
+            for (region, target) in &mut jobs {
+                renderer.render_region_into(&scene, scale, *region, target);
+            }
+            return;
+        }
+        jobs.par_iter_mut().for_each(|(region, target)| {
+            crate::render::render_region_parallel_into(context, &scene, scale, *region, target)
+        });
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        let renderer = RasterRenderer { context };
+        for (region, mut target) in jobs {
+            renderer.render_region_into(&scene, scale, region, &mut target);
+        }
+    }
 }

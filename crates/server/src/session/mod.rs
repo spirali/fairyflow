@@ -50,6 +50,15 @@ struct LastFrame {
     resolved: Arc<ResolvedScene>,
 }
 
+/// What a component's inputs at the playhead depend on: the document, the moment, what lies
+/// outside the scene (images loaded, functions) and the component.
+pub(crate) type InputsKey = (
+    crate::eval_cache::SceneRevision,
+    (usize, f64),
+    (u64, u64),
+    fairyflow_core::ElementId,
+);
+
 pub struct Session {
     /// Shared with a running console command, which copies it only when it first edits
     /// (feature 024, FR-009b).
@@ -141,6 +150,14 @@ pub struct Session {
     pub(crate) dry: crate::layout::DryRunView,
     /// Evaluations shared until something they read changes (feature 024).
     pub(crate) eval_cache: crate::eval_cache::EvalCache,
+    /// What the shown scene's expressions read, for the binding lines (feature 024).
+    pub(crate) references: crate::eval_cache::Memo<
+        crate::eval_cache::SceneRevision,
+        std::sync::Arc<Vec<crate::binding_overlay::Reference>>,
+    >,
+    /// The selected component's inputs at the playhead, for the panel (feature 023).
+    pub(crate) component_inputs:
+        crate::eval_cache::Memo<InputsKey, Option<fairyflow_core::component::Inputs>>,
     project_name: std::cell::OnceCell<String>,
     events: Option<EventSink>,
     pub(crate) next_server_request: u32,
@@ -325,6 +342,8 @@ impl Session {
             panel_pending: None,
             dry: Default::default(),
             eval_cache: Default::default(),
+            references: Default::default(),
+            component_inputs: Default::default(),
             project_name: Default::default(),
             events: None,
             next_server_request: 0,

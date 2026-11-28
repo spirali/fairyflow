@@ -141,8 +141,16 @@ impl Session {
         let ghost = self.gesture.as_ref().and_then(|g| g.ghost.clone());
         let grid = self.dry_run_grid();
         let hover = self.node_hover_overlay(resolved);
-        let relations =
-            crate::binding_overlay::bindings(self.displayed_scene(), resolved, &self.selection);
+        let relations = if self.selection.is_empty() {
+            Vec::new()
+        } else {
+            let (source, scene) = self.displayed();
+            let revision = self.eval_cache.scene_revision(source, scene.id());
+            let references = self.references.get(revision, || {
+                std::sync::Arc::new(crate::binding_overlay::scene_references(scene))
+            });
+            crate::binding_overlay::relations(&references, resolved, &self.selection)
+        };
         let moving = self.gesture.as_ref().is_some_and(|g| g.moves());
         let placeholders = crate::layout_overlay::placeholders(self.displayed_scene(), resolved);
         let resize = self.resize_overlay(resolved);
@@ -211,7 +219,8 @@ impl Session {
             .iter()
             .filter(|id| resolved.get(id).is_some_and(|e| e.alive))
             .filter_map(|id| {
-                crate::layout_overlay::placeholder_box(self.displayed_scene(), &resolved, id)
+                (self.displayed_scene().element(id))
+                    .and_then(|e| crate::layout_overlay::placeholder_box(e, &resolved))
                     .or_else(|| resolved.bounds_of(id))
                     .map(|b| ElementBounds {
                         id: id.to_string(),

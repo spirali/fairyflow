@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { Overlay } from "../connection/generated/Overlay";
 import type { TreeRow } from "../connection/generated/TreeRow";
 import { useEditor } from "../connection/store";
@@ -16,7 +17,7 @@ function kindOf(tree: TreeRow[], id: string): string {
  * A dashed box for each empty row and column, so that it can be seen and clicked (feature 018).
  * Editor only: the present window does not mount the selection overlay.
  */
-export function PlaceholderOverlay({
+function PlaceholderOverlayView({
   overlay,
   width,
   height,
@@ -47,3 +48,6 @@ export function PlaceholderOverlay({
     </>
   );
 }
+
+/** Drawn again only when its props change: the overlay is resent with every frame. */
+export const PlaceholderOverlay = memo(PlaceholderOverlayView);

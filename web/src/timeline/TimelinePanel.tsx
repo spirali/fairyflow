@@ -112,12 +112,56 @@ function TimeControls() {
   );
 }
 
+/** The playhead's frame and seconds. On its own, so only it draws again on every frame. */
+function Readout({ duration }: { duration: number }) {
+  const ms = useEditor((s) => s.geometry?.ms ?? 0);
+  return (
+    <>
+      <span data-testid="timeline-readout" className="ml-2 font-mono text-[11px] whitespace-nowrap text-neutral-200 @max-[500px]:hidden">
+        f {pad(frameOf(ms))} / {pad(frameOf(duration))}
+      </span>
+      <span data-testid="timeline-seconds" className="font-mono text-[11px] whitespace-nowrap text-neutral-500 @max-[560px]:hidden">
+        {formatSeconds(ms)}s
+      </span>
+    </>
+  );
+}
+
+/** The playhead line. On its own, so only it draws again on every frame. */
+function Playhead({
+  view,
+  length,
+  color,
+  record,
+}: {
+  view: TimelineView;
+  length: number;
+  color: string;
+  record: boolean;
+}) {
+  const ms = useEditor((s) => s.geometry?.ms ?? 0);
+  return (
+    <div
+      data-testid="playhead"
+      data-recording={record || undefined}
+      className="absolute top-0 bottom-0"
+      style={{
+        width: PLAYHEAD_WIDTH,
+        left: `${((ms - view.fromMs) / length) * 100}%`,
+        background: color,
+        display: ms < view.fromMs - 1 || ms > view.toMs + 1 ? "none" : undefined,
+      }}
+    >
+      <div className="absolute top-0 left-[-4px] h-[9px] w-[9px]" style={{ background: color }} />
+    </div>
+  );
+}
+
 export function TimelinePanel() {
   const segment = useEditor((s) => s.segments[s.currentSegment]);
   const current = useEditor((s) => s.currentSegment);
   const record = useEditor((s) => s.record);
   const hint = useEditor((s) => s.editHint);
-  const ms = useEditor((s) => s.geometry?.ms ?? 0);
   const playing = useEditor((s) => s.geometry?.playing ?? false);
   const preparing = useEditor((s) => s.geometry?.preparing ?? false);
   const ruler = useRef<HTMLDivElement>(null);
@@ -135,9 +179,13 @@ export function TimelinePanel() {
     setView((current) => (current.fitted ? fit(duration) : pan(current, 0, duration)));
   }, [duration]);
   // While playing, a zoomed view pages to follow the playhead (FR-017).
-  useEffect(() => {
-    if (playing) setView((current) => follow(current, ms, duration));
-  }, [playing, ms, duration]);
+  useEffect(
+    () =>
+      useEditor.subscribe((s) => {
+        if (s.geometry?.playing) setView((current) => follow(current, s.geometry?.ms ?? 0, duration));
+      }),
+    [duration],
+  );
 
   // Ctrl+wheel zooms about the pointer; a horizontal or Shift+wheel pans (research R-12).
   useEffect(() => {
@@ -274,12 +322,7 @@ export function TimelinePanel() {
           <TransportButton label="Segment end" onClick={() => send({ type: "go_edge", end: true })}>
             <ArrowLineRightIcon size={13} />
           </TransportButton>
-          <span data-testid="timeline-readout" className="ml-2 font-mono text-[11px] whitespace-nowrap text-neutral-200 @max-[500px]:hidden">
-            f {pad(frameOf(ms))} / {pad(frameOf(duration))}
-          </span>
-          <span data-testid="timeline-seconds" className="font-mono text-[11px] whitespace-nowrap text-neutral-500 @max-[560px]:hidden">
-            {formatSeconds(ms)}s
-          </span>
+          <Readout duration={duration} />
         </div>
       </header>
       <div ref={scroller} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
@@ -379,19 +422,7 @@ export function TimelinePanel() {
             className="pointer-events-none absolute top-0 bottom-0"
             style={{ left: LABEL_WIDTH, right: TRACK_END_MARGIN }}
           >
-            <div
-              data-testid="playhead"
-              data-recording={record || undefined}
-              className="absolute top-0 bottom-0"
-              style={{
-                width: PLAYHEAD_WIDTH,
-                left: `${((ms - view.fromMs) / length) * 100}%`,
-                background: playheadColor,
-                display: ms < view.fromMs - 1 || ms > view.toMs + 1 ? "none" : undefined,
-              }}
-            >
-              <div className="absolute top-0 left-[-4px] h-[9px] w-[9px]" style={{ background: playheadColor }} />
-            </div>
+            <Playhead view={view} length={length} color={playheadColor} record={record} />
           </div>
         </div>
       </div>

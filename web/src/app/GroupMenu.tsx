@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { DropdownMenu } from "radix-ui";
 import { useEditor } from "../connection/store";
 import { actions } from "./actions";
@@ -9,7 +10,7 @@ const MENU = ["group", "wrap.column", "wrap.row", "grid"];
  * The Ctrl+G menu at the selection's top-right corner (design addendum "Ctrl+G menu"). Placed
  * by the overlay, in slide percentages.
  */
-export function GroupMenu({ width, height }: { width: number; height: number }) {
+function GroupMenuView({ width, height }: { width: number; height: number }) {
   // The menu reads the whole store, which changes on every frame, so it is mounted only while
   // open (feature 024, FR-009a).
   const open = useEditor((s) => s.groupMenuOpen);
@@ -72,3 +73,6 @@ function GroupMenuBody({ width, height }: { width: number; height: number }) {
     </DropdownMenu.Root>
   );
 }
+
+/** Drawn again only when its props change: the overlay is resent with every frame. */
+export const GroupMenu = memo(GroupMenuView);

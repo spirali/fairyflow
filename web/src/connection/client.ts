@@ -1,5 +1,5 @@
 import { parseFrame } from "../canvas/frameDecoder";
-import { changedFields, keepEntries } from "./mergeState";
+import { changedFields, keepEntries, keepShared } from "./mergeState";
 import type { ClientMessage } from "./generated/ClientMessage";
 import type { ServerMessage } from "./generated/ServerMessage";
 import { shortestReference } from "../elements/reference";
@@ -375,7 +375,8 @@ function handleMessage(message: ServerMessage): void {
       useEditor.setState({ swatches: keepEntries(editor.swatches, message.swatches) });
       break;
     case "properties":
-      useEditor.setState({ panel: message.view });
+      // Resent on every frame while dragging or playing: unchanged parts keep their objects.
+      useEditor.setState({ panel: keepShared(editor.panel, message.view) });
       break;
     case "styles":
       useEditor.setState({ styles: message.styles });

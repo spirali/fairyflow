@@ -6,58 +6,78 @@ use crate::session::Session;
 use fairyflow_core::expr::scope::{check_with_functions, references};
 use fairyflow_core::{ElementId, PropKey, ResolvedScene, Scene};
 
+/// One reference an expression makes: the element that reads, the property, the element read
+/// and the expression's text.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Reference {
+    reader: ElementId,
+    key: PropKey,
+    target: ElementId,
+    text: String,
+}
+
+/// Every reference the expressions of `scene` make. It depends on the scene alone, so the
+/// session keeps it until the scene changes.
+pub(crate) fn scene_references(scene: &Scene) -> Vec<Reference> {
+    let mut found = Vec::new();
+    scene.walk(&mut |e| {
+        if e.exprs().is_empty() {
+            return;
+        }
+        for (key, target) in references(scene, e.id()) {
+            if let Some(expr) = e.expr(key) {
+                found.push(Reference {
+                    reader: *e.id(),
+                    key,
+                    target,
+                    text: expr.text().to_string(),
+                });
+            }
+        }
+    });
+    found
+}
+
 /// The lines for what the selection reads, and for what reads the selection: from the middle of
 /// the element read to the middle of the element that reads it, labelled with the expression.
-pub fn bindings(
-    scene: &Scene,
+pub(crate) fn relations(
+    references: &[Reference],
     resolved: &ResolvedScene,
     selection: &[ElementId],
 ) -> Vec<OverlayRelation> {
-    if selection.is_empty() {
-        return Vec::new();
-    }
     let mut lines = Vec::new();
-    let mut elements: Vec<ElementId> = Vec::new();
-    scene.walk(&mut |e| {
-        if !e.exprs().is_empty() {
-            elements.push(*e.id());
+    for Reference {
+        reader: id,
+        key,
+        target,
+        text,
+    } in references
+    {
+        let selected = selection.contains(id);
+        let reads_selection = selection.contains(target);
+        if !selected && !reads_selection {
+            continue;
         }
-    });
-    for id in elements {
-        let selected = selection.contains(&id);
-        for (key, target) in references(scene, &id) {
-            let reads_selection = selection.contains(&target);
-            if !selected && !reads_selection {
-                continue;
-            }
-            let (Some(reader), Some(read)) = (resolved.bounds_of(&id), resolved.bounds_of(&target))
-            else {
-                continue;
-            };
-            let Some(text) = scene
-                .element(&id)
-                .and_then(|e| e.expr(key))
-                .map(|e| e.text().to_string())
-            else {
-                continue;
-            };
-            let center = |b: fairyflow_core::Bounds| [b.x + b.w / 2.0, b.y + b.h / 2.0];
-            lines.push(OverlayRelation {
-                id: id.to_string(),
-                end: None,
-                from: center(read),
-                to: center(reader),
-                target: Some(crate::protocol::ElementBounds {
-                    id: target.to_string(),
-                    x: read.x,
-                    y: read.y,
-                    w: read.w,
-                    h: read.h,
-                }),
-                label: format!("{}: {text}", key.name()),
-                follower: !selected,
-            });
-        }
+        let (Some(reader), Some(read)) = (resolved.bounds_of(id), resolved.bounds_of(target))
+        else {
+            continue;
+        };
+        let center = |b: fairyflow_core::Bounds| [b.x + b.w / 2.0, b.y + b.h / 2.0];
+        lines.push(OverlayRelation {
+            id: id.to_string(),
+            end: None,
+            from: center(read),
+            to: center(reader),
+            target: Some(crate::protocol::ElementBounds {
+                id: target.to_string(),
+                x: read.x,
+                y: read.y,
+                w: read.w,
+                h: read.h,
+            }),
+            label: format!("{}: {text}", key.name()),
+            follower: !selected,
+        });
     }
     lines
 }

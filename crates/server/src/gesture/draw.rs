@@ -16,7 +16,7 @@ impl Session {
         let (left, top, right, bottom) = (area.x, area.y, area.x + area.w, area.y + area.h);
         let mut selection = base.to_vec();
         for element in scene.elements() {
-            let Some(b) = crate::layout_overlay::placeholder_box(scene, &resolved, element.id())
+            let Some(b) = crate::layout_overlay::placeholder_box(element, &resolved)
                 .or_else(|| resolved.bounds_of(element.id()))
             else {
                 continue;

@@ -9,6 +9,10 @@
 //! `--player [--twin]` plays the feature 005 playback slide through the native player's drawing,
 //! without windows (feature 014).
 //!
+//! `--encode` times drawing a 1920-pixel frame against encoding it as the browser's messages.
+//!
+//! `--substitutions` times evaluating and preparing 300 texts with `{expression}` groups.
+//!
 //! `--export` times the package and PDF export of a 30-scene talk, and the player's start on
 //! the package (feature 014).
 //!
@@ -20,6 +24,7 @@
 
 mod arrows;
 mod components;
+mod encode;
 mod export;
 mod expressions;
 mod layout;
@@ -29,6 +34,7 @@ mod present;
 mod reload;
 mod slide;
 mod slide500;
+mod substitutions;
 
 use anyhow::{Context, Result};
 use axum::Router;
@@ -248,6 +254,30 @@ async fn main() -> Result<()> {
     }
     if args.iter().any(|a| a == "--components") {
         let report = components::run();
+        println!("{report:#}");
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--out")
+            .and_then(|i| args.get(i + 1))
+        {
+            std::fs::write(path, format!("{report:#}\n"))?;
+        }
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--encode") {
+        let report = encode::run(&fixtures().canonicalize()?);
+        println!("{report:#}");
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--out")
+            .and_then(|i| args.get(i + 1))
+        {
+            std::fs::write(path, format!("{report:#}\n"))?;
+        }
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--substitutions") {
+        let report = substitutions::run();
         println!("{report:#}");
         if let Some(path) = args
             .iter()

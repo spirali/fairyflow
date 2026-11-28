@@ -9,6 +9,7 @@ use fairyflow_core::{
 };
 use fairyflow_package::{Package, PackageError};
 use fairyflow_raster::{RenderContext, display_scene, image_cache};
+use std::sync::{Arc, Mutex};
 use tiny_skia::Pixmap;
 
 pub struct LoadedTalk {
@@ -19,6 +20,9 @@ pub struct LoadedTalk {
     /// Each scene's baked results, if it calls functions.
     baked: Vec<Option<BakedScene>>,
     stops: Vec<Stop>,
+    /// The last moment prepared for drawing. The audience and presenter windows draw the same
+    /// moment on each tick, and a talk never changes, so it is evaluated once for both.
+    last_display: Mutex<Option<(Stop, Arc<fairyflow_raster::Scene>)>>,
 }
 
 fn damaged(reason: impl Into<String>) -> PlayerError {
@@ -99,6 +103,7 @@ impl LoadedTalk {
             places,
             baked: package.baked,
             stops,
+            last_display: Mutex::new(None),
         })
     }
 
@@ -146,9 +151,17 @@ impl LoadedTalk {
         )
     }
 
-    fn display(&self, at: Stop) -> fairyflow_raster::Scene {
+    fn display(&self, at: Stop) -> Arc<fairyflow_raster::Scene> {
+        let mut last = self.last_display.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((stop, scene)) = &*last
+            && *stop == at
+        {
+            return scene.clone();
+        }
         let resolved = self.evaluate(at.scene, at.segment, at.ms);
-        display_scene(&self.context, &resolved, self.settings())
+        let scene = Arc::new(display_scene(&self.context, &resolved, self.settings()));
+        *last = Some((at, scene.clone()));
+        scene
     }
 
     /// A moment fitted into `width` x `height` pixels on black, exactly as the editor draws it.

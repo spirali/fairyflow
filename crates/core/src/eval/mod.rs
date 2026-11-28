@@ -210,9 +210,6 @@ impl Animated {
     }
 }
 
-/// Each laid-out child of a stack, and its position in the stack.
-type ChildPositions = Vec<(usize, (f64, f64))>;
-
 struct Resolver<'a, M: Measurer> {
     scene: &'a Scene,
     nodes: Vec<Node<'a>>,
@@ -229,7 +226,8 @@ struct Resolver<'a, M: Measurer> {
     /// Lazily evaluated bound properties, one slot per (element, property).
     values: HashMap<(usize, PropKey), Slot<EvalValue>>,
     /// Lazily evaluated variables, per owning group (`None` for the slide) and name.
-    var_values: HashMap<(Option<usize>, String), Slot<EvalValue>>,
+    /// By owner, then name, so a value already worked out is found without copying its name.
+    var_values: HashMap<Option<usize>, HashMap<String, Slot<EvalValue>>>,
     /// Children by name per group (`None` for the top level), built when first needed.
     names: HashMap<Option<usize>, Arc<HashMap<&'a str, usize>>>,
     /// How many times an element's size, position or transform was asked for while it was
@@ -253,13 +251,16 @@ struct Resolver<'a, M: Measurer> {
     dashes: Vec<Option<Arc<[Coord]>>>,
     arrows: Vec<Option<Arc<ArrowGeometry>>>,
     alive: Vec<bool>,
+    /// Whether each image measured so far loaded, so drawing it does not look it up again.
+    image_found: HashMap<usize, bool>,
     size: Vec<Slot<Bounds>>,
     /// A row's or column's extent across, measured without the children that read its room.
     cross_extent: Vec<Slot<f64>>,
     local: Vec<Slot<(f64, f64)>>,
     world: Vec<Slot<Affine>>,
     metrics: Vec<Option<Arc<TextMetrics>>>,
-    stack_positions: HashMap<usize, ChildPositions>,
+    /// Where its row or column placed each child that the run lays out, by node.
+    stack_positions: Vec<Option<(f64, f64)>>,
     /// Each free group's content box: what its automatically placed children align in.
     content: HashMap<usize, Bounds>,
     diagnostics: Vec<Diagnostic>,
@@ -362,12 +363,13 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             dashes,
             arrows: vec![None; count],
             alive,
+            image_found: HashMap::new(),
             size: (0..count).map(|_| Slot::Empty).collect(),
             cross_extent: (0..count).map(|_| Slot::Empty).collect(),
             local: (0..count).map(|_| Slot::Empty).collect(),
             world: (0..count).map(|_| Slot::Empty).collect(),
             metrics: vec![None; count],
-            stack_positions: HashMap::new(),
+            stack_positions: vec![None; count],
             absent: HashSet::new(),
             content: HashMap::new(),
             diagnostics: Vec::new(),
@@ -459,6 +461,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         image: &crate::model::Image,
     ) -> (f64, f64, Option<String>) {
         let native = self.measurer.image_size(image.path());
+        self.image_found.insert(node, native.is_ok());
         let (nw, nh) = *native.as_ref().unwrap_or(&MISSING_IMAGE_SIZE);
         let aspect = nh / nw;
         let stored_w = image.w().map(Coord::to_f64);
@@ -718,8 +721,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             });
             cursor += main(visual) + gap;
         }
-        let positions: Vec<(usize, (f64, f64))> = laid_out.into_iter().zip(positions).collect();
-        self.stack_positions.insert(node, positions);
+        for (child, position) in laid_out.into_iter().zip(positions) {
+            self.stack_positions[child] = Some(position);
+        }
         let along = main_size.unwrap_or(length + 2.0 * padding);
         let across = cross_size.unwrap_or(extent + 2.0 * padding);
         if row {
@@ -762,11 +766,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             && self.nodes[p].element.kind().lays_out()
         {
             self.size(p);
-            return self
-                .stack_positions
-                .get(&p)
-                .and_then(|l| l.iter().find(|(child, _)| *child == node))
-                .map_or((0.0, 0.0), |(_, position)| *position);
+            return self.stack_positions[node].unwrap_or((0.0, 0.0));
         }
         // What keys or expressions say about the origin's position, per axis.
         let (set_x, set_y) = self.position_override(node);
@@ -1021,7 +1021,10 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             },
             ElementKind::Image(image) => ResolvedKind::Image {
                 path: image.path().to_string(),
-                found: self.image_size(node, image).2.is_none(),
+                found: match self.image_found.get(&node) {
+                    Some(found) => *found,
+                    None => self.image_size(node, image).2.is_none(),
+                },
                 stretch: image.stretch(),
             },
             ElementKind::Group(_) | ElementKind::Component(_) => ResolvedKind::Group,

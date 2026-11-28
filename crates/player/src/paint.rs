@@ -221,6 +221,22 @@ impl Painter {
         );
     }
 
+    /// The slide on black filling a window of `size`.
+    fn whole_window(
+        &mut self,
+        talk: &LoadedTalk,
+        at: Stop,
+        size: (u32, u32),
+        background: Rgba,
+        animating: bool,
+    ) -> Pixmap {
+        if animating {
+            talk.frame(at, size.0, size.1, &color(background))
+        } else {
+            (*self.still(talk, at, size)).clone()
+        }
+    }
+
     /// Draws `items` into a window of `size` pixels. `at` is the current moment; while
     /// `animating` it is drawn on every core and not kept.
     pub fn paint(
@@ -232,23 +248,31 @@ impl Painter {
         animating: bool,
     ) -> Pixmap {
         let (width, height) = (size.0.max(1), size.1.max(1));
-        let mut canvas = Pixmap::new(width, height).expect("a window size");
         let whole_window = Rect {
             x: 0,
             y: 0,
             w: width,
             h: height,
         };
-        // A window with a ground of its own starts with it; the others start black.
-        let (ground, items) = match items.split_first() {
-            Some((Item::Fill { area, color }, rest)) if *area == whole_window => (*color, rest),
-            Some((Item::Current { area, .. }, _)) if *area == whole_window => ([0; 4], items),
-            _ => ([0, 0, 0, 255], items),
+        let ground = |[r, g, b, a]: [u8; 4]| {
+            let mut canvas = Pixmap::new(width, height).expect("a window size");
+            if a > 0 {
+                canvas.fill(tiny_skia::Color::from_rgba8(r, g, b, a));
+            }
+            canvas
         };
-        if ground[3] > 0 {
-            let [r, g, b, a] = ground;
-            canvas.fill(tiny_skia::Color::from_rgba8(r, g, b, a));
-        }
+        // A window with a ground of its own starts with it, one filled by the slide with the
+        // slide, and the others black.
+        let (mut canvas, items) = match items.split_first() {
+            Some((Item::Fill { area, color }, rest)) if *area == whole_window => {
+                (ground(*color), rest)
+            }
+            Some((Item::Current { area, background }, rest)) if *area == whole_window => (
+                self.whole_window(talk, at, (width, height), *background, animating),
+                rest,
+            ),
+            _ => (ground([0, 0, 0, 255]), items),
+        };
         for item in items {
             match item {
                 Item::Current { area, background } => {
@@ -256,12 +280,8 @@ impl Painter {
                         continue;
                     }
                     if *area == whole_window {
-                        // The slide on black fills the window.
-                        canvas = if animating {
-                            talk.frame(at, width, height, &color(*background))
-                        } else {
-                            (*self.still(talk, at, (width, height))).clone()
-                        };
+                        canvas =
+                            self.whole_window(talk, at, (width, height), *background, animating);
                         continue;
                     }
                     // Only the slide itself, so the presenter's ground shows around it.

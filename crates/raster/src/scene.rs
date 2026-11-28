@@ -318,7 +318,8 @@ pub enum NodeKind {
         sh_language: Option<Arc<String>>,
         sh_theme: Option<Arc<String>>,
         uncommon: Option<Box<TextNodeUncommon>>,
-        lines: Vec<TextChild>,
+        /// Shared with the prepared text it comes from, so a frame does not copy it.
+        lines: Arc<[TextChild]>,
     },
     /// An image node (SVG for now).
     Image {

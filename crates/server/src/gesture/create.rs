@@ -92,7 +92,7 @@ impl Session {
         if !element.children().is_empty() {
             return self.drop_target_at(point, &[], Some(id));
         }
-        let b = crate::layout_overlay::placeholder_box(scene, &self.resolved(), id)?;
+        let b = crate::layout_overlay::placeholder_box(element, &self.resolved())?;
         let inside =
             point.0 >= b.x && point.0 <= b.x + b.w && point.1 >= b.y && point.1 <= b.y + b.h;
         inside.then_some(DropTarget {

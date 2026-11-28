@@ -36,6 +36,10 @@ struct Key {
     outside: (u64, u64),
 }
 
+/// See `EvalCache::scene_revision`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SceneRevision((u64, u64), u8, SceneId);
+
 #[derive(Default)]
 pub(crate) struct EvalCache {
     revision: Cell<u64>,
@@ -53,6 +57,17 @@ impl EvalCache {
     /// Forgets the result for the displayed scene: a preview changed, the document did not.
     pub(crate) fn preview_changed(&self) {
         self.preview_revision.set(self.preview_revision.get() + 1);
+    }
+
+    /// What a result derived from the shown scene alone, not the moment, is valid for: it
+    /// changes whenever the document, the shown preview or which scene is shown does.
+    pub(crate) fn scene_revision(&self, source: u8, scene: &SceneId) -> SceneRevision {
+        let preview = if source == 0 {
+            0
+        } else {
+            self.preview_revision.get()
+        };
+        SceneRevision((self.revision.get(), preview), source, scene.clone())
     }
 
     /// The evaluation for this slot and key, from the cache or from `evaluate`.
@@ -94,6 +109,35 @@ impl EvalCache {
         }
         let fresh = Arc::new(evaluate());
         *cell.borrow_mut() = Some((key, fresh.clone()));
+        fresh
+    }
+}
+
+/// One result derived from what `key` stands for, kept until the key changes. In debug builds
+/// every reuse is checked against `compute`, as evaluations are.
+pub(crate) struct Memo<K, V>(RefCell<Option<(K, V)>>);
+
+impl<K, V> Default for Memo<K, V> {
+    fn default() -> Self {
+        Memo(RefCell::new(None))
+    }
+}
+
+impl<K: PartialEq, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
+    pub(crate) fn get(&self, key: K, compute: impl FnOnce() -> V) -> V {
+        if let Some((cached_key, cached)) = &*self.0.borrow()
+            && *cached_key == key
+        {
+            #[cfg(all(debug_assertions, not(feature = "test-counters")))]
+            assert_eq!(
+                *cached,
+                compute(),
+                "a cached result is stale: what it reads changed without changing its key"
+            );
+            return cached.clone();
+        }
+        let fresh = compute();
+        *self.0.borrow_mut() = Some((key, fresh.clone()));
         fresh
     }
 }

@@ -55,25 +55,38 @@ pub fn materialize_scene(scene: &Scene, segment: usize, t: f64) -> std::borrow::
                 || animated(e.children())
         })
     }
-    fn replace(elements: &mut [Element], segment: usize, t: f64) {
-        for element in elements {
-            let output = materialize_output(element, segment, t).map(|o| o.into_owned());
-            if let Some(output) = output {
-                element.children = output.children;
-                if let ElementKind::Component(component) = &mut element.kind {
-                    component.ports = output.ports;
+    // Copies the elements with each animated component's output in place of its children,
+    // without copying the children it replaces.
+    fn materialized(elements: &[Element], segment: usize, t: f64) -> Vec<Element> {
+        elements
+            .iter()
+            .map(|element| {
+                if let Some(output) = materialize_output(element, segment, t) {
+                    let output = output.into_owned();
+                    let mut copy = element.with_children_replaced(output.children);
+                    if let ElementKind::Component(component) = &mut copy.kind {
+                        component.ports = output.ports;
+                    }
+                    copy
+                } else if animated(element.children()) {
+                    element.with_children_replaced(materialized(element.children(), segment, t))
+                } else {
+                    element.clone()
                 }
-            } else {
-                replace(&mut element.children, segment, t);
-            }
-        }
+            })
+            .collect()
     }
     if !animated(scene.elements()) {
         return Cow::Borrowed(scene);
     }
-    let mut copy = scene.clone();
-    replace(&mut copy.elements, segment, t);
-    Cow::Owned(copy)
+    Cow::Owned(Scene {
+        id: scene.id.clone(),
+        name: scene.name.clone(),
+        elements: materialized(scene.elements(), segment, t),
+        segments: scene.segments.clone(),
+        background: scene.background.clone(),
+        vars: scene.vars.clone(),
+    })
 }
 
 /// One parameter's value at the moment being generated.

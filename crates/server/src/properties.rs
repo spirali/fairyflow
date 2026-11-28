@@ -1272,7 +1272,9 @@ fn variable_views(
                     element,
                     property,
                     problem,
-                } if element.as_ref() == owner && property == &format!("vars.{name}") => {
+                } if element.as_ref() == owner
+                    && property.strip_prefix("vars.") == Some(name.as_str()) =>
+                {
                     Some(problem.to_string())
                 }
                 _ => None,

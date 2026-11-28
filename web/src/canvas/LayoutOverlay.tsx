@@ -1,5 +1,5 @@
 import { PlusIcon } from "@phosphor-icons/react";
-import { type PointerEvent, useRef } from "react";
+import { type PointerEvent, useRef, memo } from "react";
 import { send } from "../connection/client";
 import type { OverlayLayout } from "../connection/generated/OverlayLayout";
 import { newRequest } from "../properties/usePanelEdit";
@@ -14,7 +14,7 @@ function at(x: number, y: number, width: number, height: number) {
  * from the server's geometry. Dragging a gap bar changes the gap through a panel gesture
  * (research R-10).
  */
-export function LayoutShapes({ layout, px }: { layout: OverlayLayout; px: number }) {
+function LayoutShapesView({ layout, px }: { layout: OverlayLayout; px: number }) {
   const drag = useRef<{ start: number; gap: number; pointer: number } | null>(null);
   const row = layout.direction === "row";
 
@@ -118,7 +118,7 @@ export function LayoutShapes({ layout, px }: { layout: OverlayLayout; px: number
 }
 
 /** The label, slot labels and "+ item" button, as HTML over the slide. */
-export function LayoutLabels({
+function LayoutLabelsView({
   layout,
   width,
   height,
@@ -165,3 +165,9 @@ export function LayoutLabels({
     </>
   );
 }
+
+/** Drawn again only when its props change: the overlay is resent with every frame. */
+export const LayoutShapes = memo(LayoutShapesView);
+
+/** Drawn again only when its props change: the overlay is resent with every frame. */
+export const LayoutLabels = memo(LayoutLabelsView);

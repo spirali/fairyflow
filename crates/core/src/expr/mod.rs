@@ -67,6 +67,32 @@ pub fn parse_ast(text: &str) -> Result<Ast, ParseError> {
     parser::parse(text)
 }
 
+/// `parse_ast` for text evaluated again and again, such as the `{expression}` groups of a text,
+/// which are parsed on every evaluation: each thread keeps the trees of the texts it parsed
+/// last, and `None` for text that is not an expression.
+pub fn parse_ast_cached(text: &str) -> Option<std::sync::Arc<Ast>> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    /// Past this many texts the cache starts over, so it cannot grow without bound.
+    const LIMIT: usize = 4096;
+    thread_local! {
+        static PARSED: RefCell<HashMap<String, Option<Arc<Ast>>>> = RefCell::new(HashMap::new());
+    }
+    PARSED.with(|parsed| {
+        if let Some(found) = parsed.borrow().get(text) {
+            return found.clone();
+        }
+        let ast = parse_ast(text).ok().map(Arc::new);
+        let mut parsed = parsed.borrow_mut();
+        if parsed.len() >= LIMIT {
+            parsed.clear();
+        }
+        parsed.insert(text.to_string(), ast.clone());
+        ast
+    })
+}
+
 /// Evaluates an expression that uses no names, such as `sin(1.5) * 2`.
 pub fn eval_const(text: &str) -> Result<EvalValue, String> {
     let ast = parse_ast(text).map_err(|e| e.to_string())?;

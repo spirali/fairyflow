@@ -1,6 +1,7 @@
 import { type DragEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { importFile, onFrame, send } from "../connection/client";
 import { useEditor } from "../connection/store";
+import { keepShared } from "../connection/mergeState";
 import { drawFramePart } from "./frameDecoder";
 import { fitSlide, handleAt, resizeCursor, toSlide } from "./geometry";
 import { SelectionOverlay } from "./SelectionOverlay";
@@ -165,7 +166,8 @@ export function FrameView() {
           canvas.width = frame.geometry.frameWidth;
           canvas.height = frame.geometry.frameHeight;
         }
-        useEditor.setState({ geometry: frame.geometry });
+        // Every frame brings the whole overlay: unchanged parts keep their objects.
+        useEditor.setState({ geometry: keepShared(useEditor.getState().geometry, frame.geometry) });
       }
       drawFramePart(canvas, frame);
     });

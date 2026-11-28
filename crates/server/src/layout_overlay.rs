@@ -147,15 +147,17 @@ pub const PLACEHOLDER_H: f64 = 90.0;
 
 /// The placeholder box of an empty row or column that is visible now, centered on the run's
 /// resolved bounds (feature 018, R-08).
-pub fn placeholder_box(scene: &Scene, resolved: &ResolvedScene, id: &ElementId) -> Option<Bounds> {
-    let element = scene.element(id)?;
+pub fn placeholder_box(
+    element: &fairyflow_core::Element,
+    resolved: &ResolvedScene,
+) -> Option<Bounds> {
     let ElementKind::Group(group) = element.kind() else {
         return None;
     };
     if group.direction().is_none() || !element.children().is_empty() {
         return None;
     }
-    let b = resolved.bounds_of(id)?;
+    let b = resolved.bounds_of(element.id())?;
     let (cx, cy) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
     Some(Bounds::new(
         cx - PLACEHOLDER_W / 2.0,
@@ -168,24 +170,12 @@ pub fn placeholder_box(scene: &Scene, resolved: &ResolvedScene, id: &ElementId) 
 /// The editor-only boxes of every empty row and column visible now, in tree order.
 pub fn placeholders(scene: &Scene, resolved: &ResolvedScene) -> Vec<ElementBounds> {
     let mut boxes = Vec::new();
-    for element in scene.elements() {
-        collect_placeholders(scene, resolved, element, &mut boxes);
-    }
+    scene.walk(&mut |element| {
+        if let Some(b) = placeholder_box(element, resolved) {
+            boxes.push(element_bounds(element.id(), b));
+        }
+    });
     boxes
-}
-
-fn collect_placeholders(
-    scene: &Scene,
-    resolved: &ResolvedScene,
-    element: &fairyflow_core::Element,
-    boxes: &mut Vec<ElementBounds>,
-) {
-    if let Some(b) = placeholder_box(scene, resolved, element.id()) {
-        boxes.push(element_bounds(element.id(), b));
-    }
-    for child in element.children() {
-        collect_placeholders(scene, resolved, child, boxes);
-    }
 }
 
 /// A plain click inside the parent of a selected child reaches that parent's child, one level at

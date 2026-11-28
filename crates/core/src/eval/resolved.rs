@@ -323,18 +323,9 @@ impl ResolvedScene {
 
     pub(super) fn changed_rects(&self, previous: &ResolvedScene) -> Vec<Bounds> {
         let paints = |e: &&ResolvedElement| !e.kind.is_container();
-        let index = |scene: &'_ ResolvedScene| -> HashMap<ElementId, usize> {
-            scene
-                .elements
-                .iter()
-                .enumerate()
-                .map(|(i, e)| (e.id, i))
-                .collect()
-        };
-        let (now, before) = (index(self), index(previous));
         let mut rects = Vec::new();
         for element in self.elements.iter().filter(paints) {
-            match before.get(&element.id).map(|i| &previous.elements[*i]) {
+            match previous.get(&element.id) {
                 Some(old) if same_appearance(old, element) => {}
                 Some(old) if let Some(parts) = changed_segments(old, element) => {
                     rects.extend(parts)
@@ -355,22 +346,22 @@ impl ResolvedScene {
             }
         }
         for old in previous.elements.iter().filter(paints) {
-            if old.alive && !now.contains_key(&old.id) {
+            if old.alive && self.get(&old.id).is_none() {
                 rects.push(old.painted);
             }
         }
         // Elements in a different relative order paint differently where they
         // overlap, so include all of them.
-        let order = |scene: &ResolvedScene, other: &HashMap<ElementId, usize>| -> Vec<ElementId> {
+        let order = |scene: &ResolvedScene, other: &ResolvedScene| -> Vec<ElementId> {
             scene
                 .elements
                 .iter()
                 .filter(paints)
-                .filter(|e| other.contains_key(&e.id))
+                .filter(|e| other.get(&e.id).is_some())
                 .map(|e| e.id)
                 .collect()
         };
-        if order(self, &before) != order(previous, &now) {
+        if order(self, previous) != order(previous, self) {
             rects.extend(
                 self.elements
                     .iter()

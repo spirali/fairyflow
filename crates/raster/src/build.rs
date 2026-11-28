@@ -172,7 +172,7 @@ pub fn text(
             sh_language: None,
             sh_theme: None,
             uncommon: None,
-            lines,
+            lines: lines.into(),
         },
     }
 }

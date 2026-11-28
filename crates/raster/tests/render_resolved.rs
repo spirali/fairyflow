@@ -940,7 +940,7 @@ fn code_spans(code: &Code) -> Vec<(String, String, f64, bool)> {
         Inheritable::Own(v) | Inheritable::Inherited(v) => *v,
     };
     let mut out = Vec::new();
-    for line in &prepared.lines {
+    for line in prepared.lines.iter() {
         let TextChild::Group(group) = line else {
             continue;
         };

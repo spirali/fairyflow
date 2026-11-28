@@ -46,4 +46,6 @@ pub use render::{
 #[cfg(feature = "native")]
 pub use render::render_scene_fitted_parallel;
 
-pub use from_resolved::{display_scene, frame_size, render, render_regions};
+pub use from_resolved::{
+    display_scene, frame_size, region_or_frame, render, render_regions, render_regions_into,
+};

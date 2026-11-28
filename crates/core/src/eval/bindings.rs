@@ -355,11 +355,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             key: None,
         };
         let replaced = crate::markup::substitute(source, is_text, &mut |expression, format| {
-            let ast = match crate::expr::parse_ast(expression) {
-                Ok(ast) => ast,
-                // Braces that are not an expression are just text, as in code.
-                Err(_) => return None,
-            };
+            // Braces that are not an expression are just text, as in code.
+            let ast = crate::expr::parse_ast_cached(expression)?;
             let outcome = {
                 let mut env = ResolverEnv {
                     resolver: &mut *self,
@@ -426,8 +423,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
 
     /// The value of a variable at this moment. The variable must exist.
     pub(super) fn var_value(&mut self, owner: Option<usize>, name: &str) -> EvalValue {
-        let key = (owner, name.to_string());
-        match self.var_values.get(&key) {
+        match self.var_values.get(&owner).and_then(|vars| vars.get(name)) {
             Some(Slot::Done(value)) => return value.clone(),
             Some(Slot::InProgress) => {
                 self.mark_cycle(&Entry::Var(owner, name.to_string()));
@@ -438,7 +434,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let Some((var_ty, var_value)) = self.var_def(owner, name) else {
             return EvalValue::Number(0.0);
         };
-        self.var_values.insert(key.clone(), Slot::InProgress);
+        let slots = self.var_values.entry(owner).or_default();
+        slots.insert(name.to_string(), Slot::InProgress);
         let entry = Entry::Var(owner, name.to_string());
         self.eval_stack.push(entry.clone());
         let value = match var_value {
@@ -508,7 +505,10 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             }
         };
         self.eval_stack.pop();
-        self.var_values.insert(key, Slot::Done(value.clone()));
+        self.var_values
+            .entry(owner)
+            .or_default()
+            .insert(name.to_string(), Slot::Done(value.clone()));
         value
     }
 

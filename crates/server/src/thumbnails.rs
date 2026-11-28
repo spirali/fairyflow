@@ -54,7 +54,7 @@ pub(crate) struct Thumbnails {
 /// The worker's side: what each segment's and image's thumbnail last showed.
 #[derive(Default)]
 pub struct ThumbnailWorker {
-    shown: HashMap<(SceneId, SegmentId), ResolvedScene>,
+    shown: HashMap<(SceneId, SegmentId), Arc<ResolvedScene>>,
     images_shown: HashMap<String, ImageState>,
 }
 
@@ -84,7 +84,7 @@ impl ThumbnailWorker {
     }
 
     /// Evaluates each segment's closing state and returns those that differ from what was sent.
-    pub fn changed(&mut self, job: &ThumbnailJob) -> Vec<(SegmentId, ResolvedScene)> {
+    pub fn changed(&mut self, job: &ThumbnailJob) -> Vec<(SegmentId, Arc<ResolvedScene>)> {
         if job.reset {
             self.shown.clear();
         }
@@ -92,7 +92,7 @@ impl ThumbnailWorker {
         let durations = scene.durations();
         let mut changed = Vec::new();
         for (index, segment) in scene.segments().iter().enumerate() {
-            let resolved = fairyflow_core::evaluate_with(
+            let resolved = Arc::new(fairyflow_core::evaluate_with(
                 scene,
                 &job.settings,
                 index,
@@ -100,7 +100,7 @@ impl ThumbnailWorker {
                 &*job.context,
                 &*job.calls,
                 &job.place,
-            );
+            ));
             let key = (scene.id().clone(), *segment.id());
             if self.shown.get(&key) == Some(&resolved) {
                 continue;

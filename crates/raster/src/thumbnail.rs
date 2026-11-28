@@ -95,7 +95,7 @@ fn image_square(context: &RenderContext, path: &str, size: u32) -> Option<Pixmap
     render_image(
         context,
         &spec,
-        &mut pixmap,
+        &mut pixmap.as_mut(),
         Transform::identity(),
         &node_box,
         1.0,

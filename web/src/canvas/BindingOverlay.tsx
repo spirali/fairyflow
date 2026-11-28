@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { Overlay } from "../connection/generated/Overlay";
 
 /**
@@ -5,7 +6,7 @@ import type { Overlay } from "../connection/generated/Overlay";
  * its middle and a dashed line to the element that reads it. What reads the selection is drawn
  * fainter.
  */
-export function BindingShapes({ overlay, px }: { overlay: Overlay; px: number }) {
+function BindingShapesView({ overlay, px }: { overlay: Overlay; px: number }) {
   const targets = new Map<string, NonNullable<(typeof overlay.relations)[number]["target"]>>();
   for (const line of overlay.relations) {
     if (line.target && !line.follower) targets.set(line.target.id, line.target);
@@ -53,7 +54,7 @@ export function BindingShapes({ overlay, px }: { overlay: Overlay; px: number })
 }
 
 /** The expression beside each line: `y: title.y + 50`. */
-export function BindingLabels({
+function BindingLabelsView({
   overlay,
   width,
   height,
@@ -86,3 +87,9 @@ export function BindingLabels({
     </>
   );
 }
+
+/** Drawn again only when its props change: the overlay is resent with every frame. */
+export const BindingShapes = memo(BindingShapesView);
+
+/** Drawn again only when its props change: the overlay is resent with every frame. */
+export const BindingLabels = memo(BindingLabelsView);

@@ -1,5 +1,5 @@
 import { ContextMenu, Tooltip } from "radix-ui";
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { send } from "../connection/client";
 import type { KeyPickRow } from "../connection/generated/KeyPickRow";
 import type { TrackRow } from "../connection/generated/TrackRow";
@@ -22,6 +22,9 @@ const itemClass =
   "flex cursor-default items-center justify-between gap-6 rounded-sm px-2 h-[28px] text-neutral-200 outline-none data-[highlighted]:bg-neutral-800 data-[disabled]:text-neutral-500";
 
 export { LABEL_WIDTH, ROW_HEIGHT, TRACK_END_MARGIN };
+
+/** One key as text, for looking it up in a set. */
+const pickKey = (p: KeyPickRow) => `${p.element}\u0000${p.property}\u0000${p.segment}\u0000${p.at}`;
 
 const samePick = (a: KeyPickRow, b: KeyPickRow) =>
   a.element === b.element && a.property === b.property && a.segment === b.segment && a.at === b.at;
@@ -64,6 +67,15 @@ function TracksView({ fromMs, toMs }: { fromMs: number; toMs: number }) {
     return length > 0 ? width / length : 0;
   }, [length, trackWidth]);
   const drag = useKeyDrag(pxPerMs);
+  // A key drag draws again on every pointer move; the rows only change with the tracks.
+  const timelineRows = useMemo(
+    () => buildRows(rows, tree, treeCollapsed, tracksFolded),
+    [rows, tree, treeCollapsed, tracksFolded],
+  );
+  // While a drag runs, the server sends the keys at their previewed times.
+  const picked = drag.view?.moved ?? keySelection;
+  const selectedKeys = useMemo(() => new Set(picked.map(pickKey)), [picked]);
+  const selectedElements = useMemo(() => new Set(selection), [selection]);
 
   if (rows.length === 0 || !segment) {
     // In the track area, clear of the segment's end line.
@@ -74,13 +86,8 @@ function TracksView({ fromMs, toMs }: { fromMs: number; toMs: number }) {
     );
   }
 
-  const timelineRows = buildRows(rows, tree, treeCollapsed, tracksFolded);
-
-  // While a drag runs, the server sends the keys at their previewed times.
-  const isSelected = (row: TrackRow, at: number) => {
-    const pick = { element: row.element, property: row.property, segment: segment.id, at };
-    return (drag.view?.moved ?? keySelection).some((p) => samePick(p, pick));
-  };
+  const isSelected = (row: TrackRow, at: number) =>
+    selectedKeys.has(pickKey({ element: row.element, property: row.property, segment: segment.id, at }));
 
   // A band drags every key under it (FR-014).
   const pressBand = (event: React.PointerEvent, row: HeaderRow) => {
@@ -294,7 +301,7 @@ function TracksView({ fromMs, toMs }: { fromMs: number; toMs: number }) {
                     info={info}
                     left={pct(info.at)}
                     selected={isSelected(row, info.at)}
-                    elementSelected={selection.includes(row.element)}
+                    elementSelected={selectedElements.has(row.element)}
                     alive={row.alive}
                     first={info.at === first}
                     onPointerDown={(event) => pressKey(event, row, info.at)}

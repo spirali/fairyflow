@@ -27,7 +27,8 @@ impl Session {
     }
 
     pub fn take_present_outbound(&mut self) -> Vec<crate::present_protocol::PresentServerMessage> {
-        self.present.take_outbound(&self.document)
+        let project_name = self.project_name().to_string();
+        self.present.take_outbound(&self.document, &project_name)
     }
 
     pub fn next_present_render(&mut self) -> Option<RenderJob> {

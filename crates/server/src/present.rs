@@ -247,7 +247,11 @@ impl PresentSession {
     }
 
     /// Messages for the present window, including where the talk now is.
-    pub fn take_outbound(&mut self, document: &Document) -> Vec<PresentServerMessage> {
+    pub fn take_outbound(
+        &mut self,
+        document: &Document,
+        project_name: &str,
+    ) -> Vec<PresentServerMessage> {
         if self.connected
             && let Some((id, position)) = &self.place
             && let Some(scene) = document.scene(id)
@@ -258,6 +262,7 @@ impl PresentSession {
                 let (w, h) = document.settings().resolution;
                 self.outbound.push(PresentServerMessage::PresentState {
                     resolution: [w, h],
+                    project_name: project_name.to_string(),
                     scene: scene.name().to_string(),
                     segment: timeline.index() as u32 + 1,
                     segments: scene.segments().len() as u32,

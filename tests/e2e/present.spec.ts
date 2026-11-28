@@ -33,17 +33,19 @@ async function openPresent(page: Page, click: () => Promise<void>) {
 }
 
 const title = (present: Page) => expect.poll(() => present.title());
+/** The window's title at a place in the talk, whose project folder is `talk`. */
+const at = (place: string) => `talk · ${place} — FairyFlow Present`;
 
 test("Present opens a window at the playhead's segment, and the menu changes the start", async ({ page }) => {
   await talk(page);
   // The playhead is in segment 2 of timing.
   await run(page, 'scene_ref = project.scenes["timing"]; scene_ref.open(); playhead.segment = 2');
   const present = await openPresent(page, () => page.getByTestId("present-button").getByRole("button").first().click());
-  await title(present).toBe("timing · seg 2/3 — Present");
+  await title(present).toBe(at("timing · seg 2/3"));
 
   await page.getByLabel("Present options").click();
   await page.getByRole("menuitemradio", { name: "Start from current scene" }).click();
-  await title(present).toBe("timing · seg 1/3 — Present");
+  await title(present).toBe(at("timing · seg 1/3"));
   await expect(page.getByTestId("present-button").getByRole("button").first()).toHaveText("Present scene");
 
   await page.getByLabel("Present options").click();
@@ -51,7 +53,7 @@ test("Present opens a window at the playhead's segment, and the menu changes the
   await expect(page.getByTestId("present-button").getByRole("button").first()).toHaveText("Present all");
   // The main button repeats the last start, in the same window.
   await page.getByTestId("present-button").getByRole("button").first().click();
-  await title(present).toBe("timing · seg 1/3 — Present");
+  await title(present).toBe(at("timing · seg 1/3"));
   expect(page.context().pages()).toHaveLength(2);
 });
 
@@ -62,23 +64,23 @@ test("keys play through the talk and across scenes", async ({ page }) => {
   const present = await openPresent(page, () =>
     page.getByRole("menuitemradio", { name: "Start from current scene" }).click(),
   );
-  await title(present).toBe("timing · seg 1/3 — Present");
+  await title(present).toBe(at("timing · seg 1/3"));
   await present.keyboard.press("ArrowRight");
   await present.waitForTimeout(700);
   await present.keyboard.press("PageDown");
-  await title(present).toBe("timing · seg 2/3 — Present");
+  await title(present).toBe(at("timing · seg 2/3"));
   await present.waitForTimeout(700);
   await present.keyboard.press("Space");
-  await title(present).toBe("timing · seg 3/3 — Present");
+  await title(present).toBe(at("timing · seg 3/3"));
   // The last segment is empty: the next press opens the next scene.
   await present.keyboard.press("Enter");
-  await title(present).toBe("after · seg 1/1 — Present");
+  await title(present).toBe(at("after · seg 1/1"));
   await present.keyboard.press("ArrowLeft");
-  await title(present).toBe("timing · seg 3/3 — Present");
+  await title(present).toBe(at("timing · seg 3/3"));
   await present.keyboard.press("Home");
-  await title(present).toBe("timing · seg 1/3 — Present");
+  await title(present).toBe(at("timing · seg 1/3"));
   await present.keyboard.press("End");
-  await title(present).toBe("timing · seg 3/3 — Present");
+  await title(present).toBe(at("timing · seg 3/3"));
 });
 
 test("F5 toggles full screen instead of reloading, and Escape closes the window", async ({ page }) => {
@@ -151,5 +153,5 @@ test("Present reloads a window left without a connection, instead of leaving it 
   // Presenting again must load the present page afresh in the same window, with its key.
   await button.click();
   await expect(present.getByTestId("present-canvas")).toBeVisible();
-  await title(present).toMatch(/^timing · seg \d\/3 — Present$/);
+  await title(present).toMatch(/^talk · timing · seg \d\/3 — FairyFlow Present$/);
 });

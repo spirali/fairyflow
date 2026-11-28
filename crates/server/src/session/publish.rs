@@ -30,18 +30,7 @@ impl Session {
             .collect();
         let rows = self.track_rows();
         let (width, height) = self.document.settings().resolution;
-        // The folder doesn't change while the editor runs, so it is looked up once.
-        let project_name = self
-            .project_name
-            .get_or_init(|| {
-                self.files
-                    .root()
-                    .canonicalize()
-                    .ok()
-                    .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                    .unwrap_or_default()
-            })
-            .clone();
+        let project_name = self.project_name().to_string();
         let message = ServerMessage::State {
             project_name,
             scenes: self
@@ -313,6 +302,19 @@ impl Session {
     /// Whether saved files go unnoticed.
     pub(crate) fn cannot_watch(&self) -> bool {
         self.watch_problem.is_some()
+    }
+
+    /// The project folder's name, empty for a root folder.
+    pub(crate) fn project_name(&self) -> &str {
+        // The folder doesn't change while the editor runs, so it is looked up once.
+        self.project_name.get_or_init(|| {
+            self.files
+                .root()
+                .canonicalize()
+                .ok()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_default()
+        })
     }
 
     pub(crate) fn publish_problems(&mut self) {

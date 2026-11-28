@@ -195,6 +195,9 @@ function handleMessage(message: ServerMessage): void {
       ) {
         useEditor.setState({ keySelection: [] });
       }
+      document.title = message.project_name
+        ? `${message.project_name} — FairyFlow`
+        : "FairyFlow";
       // Only what changed is set, so unchanged trees and lists keep their objects (FR-009a).
       useEditor.setState(
         changedFields(useEditor.getState(), {

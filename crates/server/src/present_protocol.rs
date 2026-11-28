@@ -32,6 +32,8 @@ pub enum PresentServerMessage {
     /// Where the talk is, for the window's title.
     PresentState {
         resolution: [u32; 2],
+        /// The project folder's name, empty for a root folder.
+        project_name: String,
         scene: String,
         /// The current segment, from 1.
         segment: u32,

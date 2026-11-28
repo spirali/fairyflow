@@ -35,7 +35,8 @@ export function PresentApp({ secret }: { secret: string }) {
     const onMessage = (message: PresentServerMessage) => {
       if (message.type === "present_state") {
         setResolution([message.resolution[0], message.resolution[1]]);
-        document.title = `${message.scene} · seg ${message.segment}/${message.segments} — Present`;
+        const project = message.project_name ? `${message.project_name} · ` : "";
+        document.title = `${project}${message.scene} · seg ${message.segment}/${message.segments} — FairyFlow Present`;
       } else if (message.type === "session_replaced") {
         closeWindow();
       }

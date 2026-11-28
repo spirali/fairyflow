@@ -3,8 +3,8 @@
 
 use crate::protocol::{NoticeLevel, ServerMessage};
 use crate::session::Session;
-use ff2_core::markup::{self, MarkupError};
-use ff2_core::{Code, ElementId, ElementKind, Op, Scene, Text};
+use fairyflow_core::markup::{self, MarkupError};
+use fairyflow_core::{Code, ElementId, ElementKind, Op, Scene, Text};
 
 /// How many UTF-16 code units come before a byte offset, which is how the
 /// browser counts positions in text.
@@ -35,7 +35,7 @@ pub(crate) enum PendingCommit {
 
 #[derive(Debug, Clone)]
 pub(crate) struct PendingElement {
-    pub placement: ff2_core::Placement,
+    pub placement: fairyflow_core::Placement,
     pub parent: Option<ElementId>,
     pub index: usize,
     pub commit: PendingCommit,
@@ -123,7 +123,7 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .and_then(|scene| scene.element(&id))
-            .is_some_and(|e| matches!(e.kind(), ff2_core::model::ElementKind::Path(_)));
+            .is_some_and(|e| matches!(e.kind(), fairyflow_core::model::ElementKind::Path(_)));
         if has_nodes {
             return self.set_node_edit(Some(id));
         }
@@ -150,7 +150,7 @@ impl Session {
         self.document
             .scene(&self.current_scene)
             .and_then(|scene| scene.element(id))
-            .is_some_and(|e| matches!(e.kind(), ff2_core::model::ElementKind::Image(_)))
+            .is_some_and(|e| matches!(e.kind(), fairyflow_core::model::ElementKind::Image(_)))
     }
 
     /// Opens an image from the canvas or Properties, echoing the command.
@@ -272,7 +272,7 @@ impl Session {
                 scene: scene_id.clone(),
                 parent: pending.parent,
                 index: pending.index,
-                element: ff2_core::edit::new_element(
+                element: fairyflow_core::edit::new_element(
                     self.document.settings(),
                     session.element,
                     pending.placement.clone(),
@@ -417,8 +417,8 @@ impl Session {
             }
             PendingCommit::Ops { tool } => {
                 let (x, y) = match &pending.placement {
-                    ff2_core::Placement::Absolute { x, y } => (*x, *y),
-                    _ => (ff2_core::Coord::ZERO, ff2_core::Coord::ZERO),
+                    fairyflow_core::Placement::Absolute { x, y } => (*x, *y),
+                    _ => (fairyflow_core::Coord::ZERO, fairyflow_core::Coord::ZERO),
                 };
                 let style = self.tool_style(tool).map(str::to_string);
                 let style = style.as_deref();
@@ -434,7 +434,7 @@ impl Session {
                     scene: self.current_scene.clone(),
                     parent: pending.parent,
                     index: pending.index,
-                    element: ff2_core::edit::new_element(
+                    element: fairyflow_core::edit::new_element(
                         self.document.settings(),
                         id,
                         pending.placement,
@@ -494,7 +494,7 @@ impl Session {
             Ok(preview) => preview,
             Err(error) => return self.refuse("arrow_to_token", error),
         };
-        let resolved = ff2_core::evaluate_with(
+        let resolved = fairyflow_core::evaluate_with(
             &preview,
             self.document.settings(),
             self.timeline.index(),
@@ -503,14 +503,17 @@ impl Session {
             &self.calls_for(&self.current_scene),
             &self.document.place_for(&preview),
         );
-        let part = ff2_core::Part::Tag(tag.to_string());
+        let part = fairyflow_core::Part::Tag(tag.to_string());
         let (Some(element_box), Some(tag_box)) = (
             resolved.bounds_of(&session.element),
             resolved.part_bounds(&session.element, &part),
         ) else {
             return self.refuse(
                 "arrow_to_token",
-                ff2_core::OpError::InvalidBinding(format!("{} has no tag {tag}", session.element)),
+                fairyflow_core::OpError::InvalidBinding(format!(
+                    "{} has no tag {tag}",
+                    session.element
+                )),
             );
         };
         let start = crate::path_ends::EndChoice::Point((
@@ -527,13 +530,13 @@ impl Session {
         };
         // The end follows the tag: it is bound to the tag's left edge.
         let arrow = {
-            use ff2_core::{PropKey, Value};
+            use fairyflow_core::{PropKey, Value};
             let text = format!("{reference}.tag(\"{tag}\").left_center");
             let fallback = Value::Point(
-                ff2_core::Coord::from_f64(end_point.0).unwrap_or_default(),
-                ff2_core::Coord::from_f64(end_point.1).unwrap_or_default(),
+                fairyflow_core::Coord::from_f64(end_point.0).unwrap_or_default(),
+                fairyflow_core::Coord::from_f64(end_point.1).unwrap_or_default(),
             );
-            match ff2_core::Expr::parse(&text, PropKey::End) {
+            match fairyflow_core::Expr::parse(&text, PropKey::End) {
                 Ok(expr) => arrow.with_expr(PropKey::End, expr.with_fallback(fallback)),
                 Err(_) => arrow,
             }

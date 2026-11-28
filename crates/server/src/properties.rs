@@ -14,11 +14,13 @@ use crate::protocol::{
     RelationView, RowOffer, RowPart, RowSource, RowState, RowValue, SegmentRef, SingleView,
     SizeModeView, StripState,
 };
-use ff2_core::eval::{Diagnostic, ResolvedKind};
-use ff2_core::model::{ElementKind, Placement};
-use ff2_core::timeline::value_at;
-use ff2_core::track::{Property, Value};
-use ff2_core::{Coord, Direction, Element, ElementId, PropKey, ResolvedScene, Scene, Settings};
+use fairyflow_core::eval::{Diagnostic, ResolvedKind};
+use fairyflow_core::model::{ElementKind, Placement};
+use fairyflow_core::timeline::value_at;
+use fairyflow_core::track::{Property, Value};
+use fairyflow_core::{
+    Coord, Direction, Element, ElementId, PropKey, ResolvedScene, Scene, Settings, VarValue,
+};
 
 /// Everything the projection reads.
 pub struct PanelInput<'a> {
@@ -34,13 +36,13 @@ pub struct PanelInput<'a> {
     /// sampled between in transitions.
     pub settings: &'a Settings,
     /// The registered functions, to say where a bound function was defined.
-    pub calls: &'a dyn ff2_core::Calls,
+    pub calls: &'a dyn fairyflow_core::Calls,
     /// The registered generators of programmable components (feature 023).
-    pub generators: &'a dyn ff2_core::component::Generators,
+    pub generators: &'a dyn fairyflow_core::component::Generators,
     /// The components marked stale (feature 023).
     pub stale: &'a crate::stale::StaleMarks,
     /// The selected component's inputs at the playhead, for its parameter rows.
-    pub component_inputs: Option<&'a ff2_core::component::Inputs>,
+    pub component_inputs: Option<&'a fairyflow_core::component::Inputs>,
 }
 
 /// Two decimals, as files store values.
@@ -223,7 +225,7 @@ fn fill_row(ctx: &Ctx<'_>, element: &Element, present: bool, optional: bool) -> 
     result
 }
 
-fn head_row(member: &str, label: &str, head: ff2_core::Head) -> PropertyRow {
+fn head_row(member: &str, label: &str, head: fairyflow_core::Head) -> PropertyRow {
     row(
         member,
         label,
@@ -231,7 +233,7 @@ fn head_row(member: &str, label: &str, head: ff2_core::Head) -> PropertyRow {
         RowValue::Head {
             style: head.style.name().to_string(),
             size: round2(head.size.to_f64()),
-            options: ff2_core::HeadStyle::ALL
+            options: fairyflow_core::HeadStyle::ALL
                 .iter()
                 .map(|style| style.name().to_string())
                 .collect(),
@@ -240,7 +242,11 @@ fn head_row(member: &str, label: &str, head: ff2_core::Head) -> PropertyRow {
 }
 
 /// The style rows of a text or code element: every value concrete (feature 015, FR-001).
-fn style_rows(ctx: &Ctx<'_>, element: &Element, style: &ff2_core::TextStyle) -> Vec<PropertyRow> {
+fn style_rows(
+    ctx: &Ctx<'_>,
+    element: &Element,
+    style: &fairyflow_core::TextStyle,
+) -> Vec<PropertyRow> {
     // A font that was not found is shown at the font field (feature 015, FR-016).
     let mut font = text_row("font", Some(&style.font), "");
     font.problem = ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
@@ -312,7 +318,7 @@ fn close(a: f64, b: f64) -> bool {
 
 /// Fades read back from opacity keys (research R-07), with the console's rules.
 pub fn fades(scene: &Scene, element: &Element) -> (Fade, Fade) {
-    use ff2_core::timeline::{FadeSide, FadeState, fade_state};
+    use fairyflow_core::timeline::{FadeSide, FadeState, fade_state};
     let convert = |state| match state {
         FadeState::None => Fade::None,
         FadeState::Ms(ms) => Fade::Seconds {
@@ -334,7 +340,7 @@ fn lifetime_view(ctx: &Ctx<'_>, element: &Element) -> LifetimeView {
             .get(index)
             .and_then(|s| s.cue().map(str::to_string))
     };
-    let index_of = |id: &Option<ff2_core::SegmentId>| {
+    let index_of = |id: &Option<fairyflow_core::SegmentId>| {
         id.as_ref()
             .and_then(|id| scene.segment_index(id))
             .map(|i| SegmentRef {
@@ -362,7 +368,7 @@ fn lifetime_view(ctx: &Ctx<'_>, element: &Element) -> LifetimeView {
 fn group_view(
     ctx: &Ctx<'_>,
     element: &Element,
-    group: &ff2_core::model::Group,
+    group: &fairyflow_core::model::Group,
     px: (f64, f64),
 ) -> GroupView {
     let direction = match group.direction() {
@@ -763,11 +769,11 @@ fn element_rows(ctx: &Ctx<'_>, element: &Element) -> (Vec<PropertyRow>, Position
         "origin",
         "position",
         match element.transform().origin() {
-            Some(ff2_core::Origin::Fraction(fx, fy)) => RowValue::Pair {
+            Some(fairyflow_core::Origin::Fraction(fx, fy)) => RowValue::Pair {
                 value: [round2(fx.to_f64()), round2(fy.to_f64())],
             },
             None => RowValue::Pair { value: [0.0, 0.0] },
-            Some(ff2_core::Origin::Start) => RowValue::Off,
+            Some(fairyflow_core::Origin::Start) => RowValue::Off,
         },
     );
     rows.push(origin_row);
@@ -846,7 +852,7 @@ fn describe(row: &mut PropertyRow, kind: &ElementKind) {
         "align" => "align_x",
         other => other,
     };
-    let spec = ff2_core::member::by_name(name);
+    let spec = fairyflow_core::member::by_name(name);
     row.step = match (spec, row.member.as_str()) {
         (Some(spec), _) => spec.step,
         (None, "weight") => 100.0,
@@ -867,18 +873,17 @@ fn describe(row: &mut PropertyRow, kind: &ElementKind) {
     row.automatic = spec.is_some_and(|s| s.automatic.contains(kind)) && row.parts.is_empty();
     if matches!(row.member.as_str(), "w" | "h") {
         row.size_mode = kind.size_mode().map(|mode| match mode {
-            ff2_core::SizeMode::Fixed => SizeModeView::Fixed,
-            ff2_core::SizeMode::Optional => SizeModeView::Optional,
-            ff2_core::SizeMode::FromContent => SizeModeView::FromContent,
+            fairyflow_core::SizeMode::Fixed => SizeModeView::Fixed,
+            fairyflow_core::SizeMode::Optional => SizeModeView::Optional,
+            fairyflow_core::SizeMode::FromContent => SizeModeView::FromContent,
         });
     }
 }
 
 /// The expression key a row's member is bound through, if the element binds it. `x` and `y` show
 /// the pair's expression when `pos` is bound, `scale` shows either axis's.
-fn bound_key(element: &Element, member: &str) -> Option<ff2_core::PropKey> {
-    use ff2_core::PropKey;
-    let key_of = |name: &str| ff2_core::member::by_name(name).and_then(|m| m.key);
+fn bound_key(element: &Element, member: &str) -> Option<PropKey> {
+    let key_of = |name: &str| fairyflow_core::member::by_name(name).and_then(|m| m.key);
     let candidates: Vec<PropKey> = match member {
         // `x` and `y` also show the pair's expression when `pos` is bound.
         "x" | "y" => key_of(member).into_iter().chain([PropKey::Pos]).collect(),
@@ -891,7 +896,7 @@ fn bound_key(element: &Element, member: &str) -> Option<ff2_core::PropKey> {
 }
 
 /// Why an expression fails at the playhead, if it does.
-fn expression_problem(ctx: &Ctx<'_>, element: &Element, key: ff2_core::PropKey) -> Option<String> {
+fn expression_problem(ctx: &Ctx<'_>, element: &Element, key: PropKey) -> Option<String> {
     ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
         Diagnostic::Expression {
             element: Some(id),
@@ -903,11 +908,11 @@ fn expression_problem(ctx: &Ctx<'_>, element: &Element, key: ff2_core::PropKey) 
 }
 
 /// A note for a binding whose function exists only in the console (feature 021, FR-007).
-fn console_function_note(ctx: &Ctx<'_>, expr: &ff2_core::Expr) -> Option<String> {
+fn console_function_note(ctx: &Ctx<'_>, expr: &fairyflow_core::Expr) -> Option<String> {
     let mut names: Vec<String> = Vec::new();
     expr.ast().walk(&mut |node| {
-        if let ff2_core::expr::Node::Call(callee, _) = &node.node
-            && let Some(name) = ff2_core::expr::interp::is_external_call(callee)
+        if let fairyflow_core::expr::Node::Call(callee, _) = &node.node
+            && let Some(name) = fairyflow_core::expr::interp::is_external_call(callee)
             && ctx.input.calls.origin(name).as_deref() == Some("console")
             && !names.iter().any(|n| n == name)
         {
@@ -932,16 +937,11 @@ fn source_of(state: RowState, binding: Option<&crate::protocol::BindingView>) ->
 }
 
 /// The values of a combined row: member, label, tracks and the expression key, if any.
-type PartSpec = (
-    &'static str,
-    &'static str,
-    Vec<Property>,
-    Option<ff2_core::PropKey>,
-);
+type PartSpec = (&'static str, &'static str, Vec<Property>, Option<PropKey>);
 
 /// A part of a combined row, with the tracks and expression key of the member `name`.
 fn part_of(part: &'static str, label: &'static str, name: &str) -> PartSpec {
-    let member = ff2_core::member::by_name(name).expect("a part names a member");
+    let member = fairyflow_core::member::by_name(name).expect("a part names a member");
     (
         part,
         label,
@@ -1003,12 +1003,13 @@ fn parts_of(ctx: &Ctx<'_>, element: &Element, member: &str) -> Vec<RowPart> {
 }
 
 /// The one element an expression reads, if it reads exactly one.
-fn single_source(ctx: &Ctx<'_>, element: &Element, key: ff2_core::PropKey) -> Option<String> {
-    let mut ids: Vec<ElementId> = ff2_core::expr::scope::references(ctx.scene(), element.id())
-        .into_iter()
-        .filter(|(k, _)| *k == key)
-        .map(|(_, id)| id)
-        .collect();
+fn single_source(ctx: &Ctx<'_>, element: &Element, key: PropKey) -> Option<String> {
+    let mut ids: Vec<ElementId> =
+        fairyflow_core::expr::scope::references(ctx.scene(), element.id())
+            .into_iter()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, id)| id)
+            .collect();
     ids.sort();
     ids.dedup();
     match ids.as_slice() {
@@ -1169,7 +1170,7 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
         .params
         .iter()
         .map(|param| {
-            use ff2_core::model::{ParamType, ParamValue};
+            use fairyflow_core::model::{ParamType, ParamValue};
             let ty = match param.ty {
                 ParamType::List(item) => format!("list:{}", item.name()),
                 other => other
@@ -1178,13 +1179,9 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
                     .unwrap_or_default(),
             };
             let (kind, text, keys) = match &param.value {
-                ParamValue::List(_) | ParamValue::Scalar(ff2_core::VarValue::Const(_)) => {
-                    ("const", None, 0)
-                }
-                ParamValue::Scalar(ff2_core::VarValue::Keys(keys)) => {
-                    ("keys", None, keys.len() as u32)
-                }
-                ParamValue::Scalar(ff2_core::VarValue::Expr(expr)) => {
+                ParamValue::List(_) | ParamValue::Scalar(VarValue::Const(_)) => ("const", None, 0),
+                ParamValue::Scalar(VarValue::Keys(keys)) => ("keys", None, keys.len() as u32),
+                ParamValue::Scalar(VarValue::Expr(expr)) => {
                     ("expr", Some(expr.text().to_string()), 0)
                 }
             };
@@ -1194,16 +1191,18 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
                 .and_then(|inputs| inputs.params.iter().find(|(n, _)| n == &param.name))
                 .map(|(_, arg)| arg.clone());
             let value = match (now, &param.value) {
-                (Some(ff2_core::component::ParamArg::Scalar(v)), _) => serde_json::to_string(&v),
-                (Some(ff2_core::component::ParamArg::List(v)), _) => serde_json::to_string(&v),
-                (None, ParamValue::List(v)) => serde_json::to_string(v),
-                (None, ParamValue::Scalar(ff2_core::VarValue::Const(v))) => {
-                    serde_json::to_string(v)
+                (Some(fairyflow_core::component::ParamArg::Scalar(v)), _) => {
+                    serde_json::to_string(&v)
                 }
-                (None, ParamValue::Scalar(ff2_core::VarValue::Keys(k))) => {
+                (Some(fairyflow_core::component::ParamArg::List(v)), _) => {
+                    serde_json::to_string(&v)
+                }
+                (None, ParamValue::List(v)) => serde_json::to_string(v),
+                (None, ParamValue::Scalar(VarValue::Const(v))) => serde_json::to_string(v),
+                (None, ParamValue::Scalar(VarValue::Keys(k))) => {
                     serde_json::to_string(&k.first().map(|k| k.v.clone()))
                 }
-                (None, ParamValue::Scalar(ff2_core::VarValue::Expr(e))) => {
+                (None, ParamValue::Scalar(VarValue::Expr(e))) => {
                     serde_json::to_string(e.fallback())
                 }
             }
@@ -1255,7 +1254,7 @@ fn component_view(ctx: &Ctx<'_>, element: &Element) -> Option<crate::protocol::C
 fn variable_views(
     ctx: &Ctx<'_>,
     owner: Option<&ElementId>,
-    vars: &std::collections::BTreeMap<String, ff2_core::Variable>,
+    vars: &std::collections::BTreeMap<String, fairyflow_core::Variable>,
 ) -> Vec<crate::protocol::VariableView> {
     vars.iter()
         .map(|(name, var)| {
@@ -1268,9 +1267,9 @@ fn variable_views(
                 .map(|(_, _, v)| crate::session::key_value_label(v))
                 .unwrap_or_default();
             let (kind, text, keys) = match &var.value {
-                ff2_core::VarValue::Const(_) => ("const", None, 0),
-                ff2_core::VarValue::Keys(keys) => ("keys", None, keys.len() as u32),
-                ff2_core::VarValue::Expr(expr) => ("expr", Some(expr.text().to_string()), 0),
+                VarValue::Const(_) => ("const", None, 0),
+                VarValue::Keys(keys) => ("keys", None, keys.len() as u32),
+                VarValue::Expr(expr) => ("expr", Some(expr.text().to_string()), 0),
             };
             let error = ctx.input.resolved.diagnostics.iter().find_map(|d| match d {
                 Diagnostic::Expression {
@@ -1283,10 +1282,10 @@ fn variable_views(
                 _ => None,
             });
             let source = match &var.value {
-                ff2_core::VarValue::Const(_) => RowSource::Static,
-                ff2_core::VarValue::Expr(_) if error.is_some() => RowSource::BoundError,
-                ff2_core::VarValue::Expr(_) => RowSource::Bound,
-                ff2_core::VarValue::Keys(track) => {
+                VarValue::Const(_) => RowSource::Static,
+                VarValue::Expr(_) if error.is_some() => RowSource::BoundError,
+                VarValue::Expr(_) => RowSource::Bound,
+                VarValue::Keys(track) => {
                     let (index, ms) = ctx.at();
                     let segment = ctx.scene().segments().get(index).map(|s| *s.id());
                     let on_key = track.iter().any(|k| {
@@ -1470,7 +1469,7 @@ pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
     let locked_by = input
         .selection
         .iter()
-        .find_map(|id| ff2_core::op::component_above(input.scene, id, false));
+        .find_map(|id| fairyflow_core::op::component_above(input.scene, id, false));
     PanelView {
         single,
         multi,

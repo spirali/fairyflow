@@ -1,8 +1,8 @@
 //! The representative slide for the drag benchmark: 200 rectangles, three text
 //! blocks and a full-slide image, with one rectangle moved per frame.
 
-use ff2_raster::build::{self, RectStyle, StrokeStyle, TextOptions};
-use ff2_raster::{Color, Region, RenderContext, Scene};
+use fairyflow_raster::build::{self, RectStyle, StrokeStyle, TextOptions};
+use fairyflow_raster::{Color, Region, RenderContext, Scene};
 use std::path::PathBuf;
 
 pub const SLIDE_WIDTH: f64 = 1920.0;

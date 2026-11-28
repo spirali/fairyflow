@@ -7,11 +7,11 @@
 #[allow(dead_code)]
 mod golden;
 
-use ff2_core::{
+use fairyflow_core::{
     Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Image, Placement, Ratio, Rect,
     Scene, SceneId, Settings, Stroke, Text, Transform, evaluate,
 };
-use ff2_raster::{display_scene, render_scene_fitted, render_scene_fitted_parallel};
+use fairyflow_raster::{display_scene, render_scene_fitted, render_scene_fitted_parallel};
 use golden::test_context;
 use tiny_skia::Pixmap;
 
@@ -51,7 +51,7 @@ fn upright() -> Vec<Element> {
                     .map(|i| format!("let value{i} = {i};\n"))
                     .collect::<String>(),
                 "rust",
-                ff2_core::model::BUILTIN_THEME,
+                fairyflow_core::model::BUILTIN_THEME,
                 golden::code_style(),
             )),
         ),
@@ -124,7 +124,7 @@ fn frames(elements: Vec<Element>, width: u32, height: u32) -> (Pixmap, Pixmap) {
     let scene = Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), elements);
     let resolved = evaluate(&scene, &settings, 0, 0.0, &context);
     let display = display_scene(&context, &resolved, &settings);
-    let black = ff2_raster::Color::from_rgba8(0, 0, 0, 255);
+    let black = fairyflow_raster::Color::from_rgba8(0, 0, 0, 255);
     (
         render_scene_fitted(&context, &display, width, height),
         render_scene_fitted_parallel(&context, &display, width, height, &black),
@@ -184,7 +184,7 @@ fn the_area_around_the_slide_has_the_background() {
     let scene = Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), Vec::new());
     let resolved = evaluate(&scene, &settings, 0, 0.0, &context);
     let display = display_scene(&context, &resolved, &settings);
-    let red = ff2_raster::Color::from_rgba8(255, 0, 0, 255);
+    let red = fairyflow_raster::Color::from_rgba8(255, 0, 0, 255);
     let frame = render_scene_fitted_parallel(&context, &display, 400, 400, &red);
     let at = |x, y| {
         let p = frame.pixel(x, y).unwrap();

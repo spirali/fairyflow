@@ -2,10 +2,14 @@
 
 mod support;
 
-use ff2_core::{Coord, ElementId, IdAllocator, Op};
-use ff2_server::console::{CommandRequest, CommandResult, CommandStatus, ConsoleJob, ConsoleReply};
-use ff2_server::protocol::{ClientMessage, ConsoleLineKind, ConsoleStateName, ServerMessage, Tool};
-use ff2_server::session::Session;
+use fairyflow_core::{Coord, ElementId, IdAllocator, Op};
+use fairyflow_server::console::{
+    CommandRequest, CommandResult, CommandStatus, ConsoleJob, ConsoleReply,
+};
+use fairyflow_server::protocol::{
+    ClientMessage, ConsoleLineKind, ConsoleStateName, ServerMessage, Tool,
+};
+use fairyflow_server::session::Session;
 use std::fs;
 use std::time::{Duration, Instant};
 use support::*;
@@ -38,7 +42,7 @@ fn setup() -> (tempfile::TempDir, Session) {
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
     session.console_reply(ConsoleReply::Trust(
-        ff2_server::console::TrustStatus::NoCode { known: false },
+        fairyflow_server::console::TrustStatus::NoCode { known: false },
     ));
     draw(&mut session, 100.0, 100.0);
     (dir, session)
@@ -59,7 +63,7 @@ fn move_op(session: &Session) -> Op {
     Op::SetPlacement {
         scene: session.current_scene().clone(),
         id: ElementId::parse("rect1").unwrap(),
-        placement: ff2_core::Placement::at(Coord::from_pixels(500), Coord::from_pixels(500)),
+        placement: fairyflow_core::Placement::at(Coord::from_pixels(500), Coord::from_pixels(500)),
     }
 }
 
@@ -332,7 +336,7 @@ fn undo_notices(session: &mut Session) -> usize {
             matches!(
                 m,
                 ServerMessage::Notice {
-                    action: Some(ff2_server::protocol::NoticeAction::Undo),
+                    action: Some(fairyflow_server::protocol::NoticeAction::Undo),
                     ..
                 }
             )
@@ -353,7 +357,7 @@ fn the_undo_notice_is_shown_exactly_when_a_command_dropped_something_unnamed() {
 
     start(&mut session, "row.direction = 'row'");
     let mut dropped = result(CommandStatus::Ok, vec![move_op(&session)]);
-    dropped.side_effects = vec![ff2_core::SideEffect::BindingDropped {
+    dropped.side_effects = vec![fairyflow_core::SideEffect::BindingDropped {
         element: ElementId::parse("rect1").unwrap(),
         member: "x".to_string(),
     }];

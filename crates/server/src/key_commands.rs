@@ -5,8 +5,8 @@
 use crate::echo;
 use crate::protocol::{KeyPickRow, ServerMessage};
 use crate::session::Session;
-use ff2_core::key_edit::{KeyEdit, KeyPick, apply};
-use ff2_core::{Ease, ElementId, Property, SegmentId};
+use fairyflow_core::key_edit::{KeyEdit, KeyPick, apply};
+use fairyflow_core::{Ease, ElementId, Property, SegmentId};
 
 /// The variable a timeline row names: `vars.hours` is `hours`.
 pub(crate) fn variable_row(property: &str) -> Option<&str> {
@@ -120,7 +120,7 @@ impl Session {
             element,
             name: name.to_string(),
             segment,
-            at: ff2_core::timeline::round_to_frame(ms),
+            at: fairyflow_core::timeline::round_to_frame(ms),
             ease: self.document.settings().transition_ease,
             hold,
         };
@@ -138,7 +138,7 @@ impl Session {
         ) else {
             return self.refuse("key_add_here", "unknown element, property or segment");
         };
-        let at = ff2_core::timeline::round_to_frame(ms);
+        let at = fairyflow_core::timeline::round_to_frame(ms);
         let edit = KeyEdit::AddHere {
             element,
             property,
@@ -174,7 +174,7 @@ impl Session {
             element,
             property,
             segment,
-            at: ff2_core::timeline::round_to_frame(ms),
+            at: fairyflow_core::timeline::round_to_frame(ms),
             ease: self.document.settings().transition_ease,
         };
         self.run_key_edit("key_hold_here", &[], &edit, None);
@@ -191,7 +191,7 @@ impl Session {
         let index = self.timeline.index();
         let at = self.timeline.ms();
         let result = if insert {
-            ff2_core::timeline::insert_time(
+            fairyflow_core::timeline::insert_time(
                 &scene,
                 &self.document.settings().constants,
                 index,
@@ -199,7 +199,7 @@ impl Session {
                 ms,
             )
         } else {
-            ff2_core::timeline::remove_time(&scene, index, at, ms)
+            fairyflow_core::timeline::remove_time(&scene, index, at, ms)
         };
         let ops = match result {
             Ok(ops) => ops,
@@ -208,12 +208,14 @@ impl Session {
         if ops.is_empty() {
             return;
         }
-        let at = ff2_core::timeline::round_to_frame(at);
+        let at = fairyflow_core::timeline::round_to_frame(at);
         match self.commit(ops) {
             Ok(()) => {
                 // Wait leaves the playhead where the inserted time ends.
                 if insert {
-                    self.move_playhead_within_segment(at + ff2_core::timeline::round_to_frame(ms));
+                    self.move_playhead_within_segment(
+                        at + fairyflow_core::timeline::round_to_frame(ms),
+                    );
                 }
                 self.echo(echo::change_time(insert, ms, at));
             }

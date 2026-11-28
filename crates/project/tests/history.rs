@@ -1,6 +1,6 @@
-use ff2_core::SceneId;
-use ff2_project::history::{append, copy, read};
-use ff2_project::open_or_create;
+use fairyflow_core::SceneId;
+use fairyflow_project::history::{append, copy, read};
+use fairyflow_project::open_or_create;
 use std::fs;
 
 fn scene(id: &str) -> SceneId {

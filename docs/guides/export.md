@@ -95,7 +95,7 @@ ff2 play export/my_talk.ff2pkg --scene 3    # start at the third scene
 ```
 
 `ff2 play` comes with the editor. For a computer without Python, build the player on its own with
-`cargo build -p ff2-player --release` and run `ff2-player` with the same arguments.
+`cargo build -p fairyflow-player --release` and run `fairyflow-player` with the same arguments.
 
 The player opens in a window: move it to the screen you want and press F5 for full screen. It
 shows the slide fitted on black, drawn sharp at the screen's own resolution, and plays it as the
@@ -125,7 +125,7 @@ With `--twin` there are two windows that always show the same moment, and the ke
   quit" hint appears only here.
 
 Until the first release, a package plays only in a player of the same version. Export it again
-after updating ff2.
+after updating ff.
 
 ## Export a PDF
 

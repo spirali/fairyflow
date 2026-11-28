@@ -114,11 +114,11 @@ export function registerActions(): void {
   });
   register({
     id: "component.update_stale",
-    consoleName: "ff2.update_stale()",
+    consoleName: "ff.update_stale()",
     label: "Update stale components",
     icon: ArrowsClockwiseIcon,
     enabled: () => true,
-    run: () => send({ type: "console_run", text: "ff2.update_stale()" }),
+    run: () => send({ type: "console_run", text: "ff.update_stale()" }),
   });
   // Feature 017: replaces every expression of the selected element by the value it gives now.
   register({

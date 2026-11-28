@@ -1,16 +1,16 @@
 //! Exporting a 30-scene talk and starting the player on it (feature 014; SC-002, SC-003).
 
 use anyhow::{Context, Result};
-use ff2_core::bake::{bake_scene, has_calls};
-use ff2_core::expr::{EvalValue, Problem};
-use ff2_core::{
+use fairyflow_core::bake::{bake_scene, has_calls};
+use fairyflow_core::expr::{EvalValue, Problem};
+use fairyflow_core::{
     CallSite, Calls, Code, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Expr,
     Image, Key, Moment, Placement, PropKey, Property, Ratio, Reader, Rect, Scene, SceneId, Segment,
     SegmentId, Settings, Text, TextStyle, Value,
 };
-use ff2_export::{Request, export_package, export_pdf};
-use ff2_player::{LoadedTalk, Player};
-use ff2_raster::RenderContext;
+use fairyflow_export::{Request, export_package, export_pdf};
+use fairyflow_player::{LoadedTalk, Player};
+use fairyflow_raster::RenderContext;
 use serde_json::{Value as Json, json};
 use std::path::Path;
 use std::time::Instant;
@@ -128,7 +128,7 @@ fn finish(index: u64, mut elements: Vec<Element>, style: TextStyle, code: String
             ElementKind::Code(Code::new(
                 code,
                 "rust",
-                ff2_core::model::BUILTIN_THEME,
+                fairyflow_core::model::BUILTIN_THEME,
                 TextStyle {
                     font: "DejaVu Sans Mono".to_string(),
                     size: px(18),

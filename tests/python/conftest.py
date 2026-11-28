@@ -48,7 +48,7 @@ def start_editor(
     environment["XDG_DATA_HOME"] = str(data_home or project.parent / "data")
     environment.update(extra_environment or {})
     process = subprocess.Popen(
-        [sys.executable, "-m", "ff2", "open", str(project), "--no-browser", "--yes"],
+        [sys.executable, "-m", "fairyflow", "open", str(project), "--no-browser", "--yes"],
         stdout=subprocess.PIPE,
         text=True,
         env=environment,

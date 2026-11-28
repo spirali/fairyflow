@@ -1,6 +1,6 @@
 //! Ops that would make a document invalid are refused, and leave the document as it was.
 
-use ff2_core::{
+use fairyflow_core::{
     Color, Component, Coord, Document, Ease, Element, ElementId, ElementKind, Group, Key, Lifetime,
     Op, OpError, Placement, Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings,
     Value,
@@ -139,7 +139,10 @@ fn the_last_segment_has_no_cue() {
 #[test]
 fn a_text_substitution_cannot_call_a_function() {
     let text = |markup: &str| {
-        ElementKind::Text(ff2_core::Text::new(markup, ff2_core::TextStyle::default()))
+        ElementKind::Text(fairyflow_core::Text::new(
+            markup,
+            fairyflow_core::TextStyle::default(),
+        ))
     };
     let set = |kind| Op::SetElementKind {
         scene: scene_id(),
@@ -232,7 +235,7 @@ fn ops_aimed_at_a_child_of_a_component_are_refused() {
     locked(Op::SetTransform {
         scene: scene.clone(),
         id: child(),
-        transform: ff2_core::Transform::identity(),
+        transform: fairyflow_core::Transform::identity(),
     });
     locked(Op::SetLifetime {
         scene: scene.clone(),
@@ -248,7 +251,7 @@ fn ops_aimed_at_a_child_of_a_component_are_refused() {
     locked(Op::SetExpression {
         scene: scene.clone(),
         element: child(),
-        key: ff2_core::PropKey::X,
+        key: fairyflow_core::PropKey::X,
         expr: None,
     });
     locked(Op::SetVariable {
@@ -325,7 +328,7 @@ fn the_component_itself_can_be_changed_and_its_output_replaced() {
 /// rectangle by its ID until the path takes that name.
 #[test]
 fn a_rename_that_closes_a_cycle_is_refused() {
-    use ff2_core::{Expr, PropKey};
+    use fairyflow_core::{Expr, PropKey};
     let rect = Element::new(
         ElementId::new("rect", 1),
         Placement::at(Coord::from_pixels(100), Coord::from_pixels(100)),
@@ -335,11 +338,14 @@ fn a_rename_that_closes_a_cycle_is_refused() {
         ElementId::new("path", 1),
         Placement::at(Coord::ZERO, Coord::ZERO),
         ElementKind::Path(
-            ff2_core::Path::line(
+            fairyflow_core::Path::line(
                 (Coord::from_pixels(10), Coord::from_pixels(0)),
-                ff2_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), Coord::from_pixels(2)),
+                fairyflow_core::Stroke::solid(
+                    Color::from_rgba8(0, 0, 0, 255),
+                    Coord::from_pixels(2),
+                ),
             )
-            .with_end(Some(ff2_core::path_end::PathEnd::at(
+            .with_end(Some(fairyflow_core::path_end::PathEnd::at(
                 Coord::from_pixels(10),
                 Coord::ZERO,
             ))),
@@ -372,9 +378,9 @@ fn a_rename_that_closes_a_cycle_is_refused() {
 fn negative_dash_lengths_are_refused_in_strokes_and_keys() {
     let mut document = document();
     let before = document.clone();
-    let stroke = ff2_core::Stroke {
+    let stroke = fairyflow_core::Stroke {
         dash: vec![Coord::from_pixels(4), Coord::from_pixels(-2)],
-        ..ff2_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), Coord::from_pixels(2))
+        ..fairyflow_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), Coord::from_pixels(2))
     };
     let id = ElementId::new("rect", 2);
     let error = document

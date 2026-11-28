@@ -4,17 +4,17 @@ import sys
 
 import pytest
 from code_support import READ_ONLY, Project, modules_under, reset
-from ff2.console import components, functions
+from fairyflow.console import components, functions
 
 PROLOGUE = """
-import ff2
+import fairyflow as ff
 from helper import SIZE
 
-@ff2.function
+@ff.function
 def wave(t):
     return t * SIZE
 
-@ff2.component
+@ff.component
 def badge(c, label: str = "new"):
     pass
 """
@@ -70,8 +70,8 @@ def test_a_load_registers_functions_and_generators(project):
     [
         ("def broken(:\n", "SyntaxError"),
         ("raise RuntimeError('halfway')\n", "RuntimeError: halfway"),
-        ("from ff2 import project\nproject.background = 'red'\n", READ_ONLY),
-        ("import ff2\n@ff2.function\ndef sin(x):\n    return x\n", "built-in"),
+        ("from fairyflow import project\nproject.background = 'red'\n", READ_ONLY),
+        ("import fairyflow as ff\n@ff.function\ndef sin(x):\n    return x\n", "built-in"),
     ],
 )
 def test_a_failed_load_changes_nothing(project, added, words):
@@ -87,8 +87,8 @@ def test_a_failed_load_changes_nothing(project, added, words):
         project.write("extra.py", "")
         project.write(
             "prologue.py",
-            "import ff2\nimport extra\nfrom helper import SIZE\n"
-            "@ff2.function\ndef added(t):\n    return t\n" + added,
+            "import fairyflow as ff\nimport extra\nfrom helper import SIZE\n"
+            "@ff.function\ndef added(t):\n    return t\n" + added,
         )
         result = project.load()
     finally:
@@ -157,7 +157,7 @@ def test_console_names_survive_a_load(project):
 def test_the_prologues_public_names_reach_the_console(project):
     project.write(
         "prologue.py",
-        "import ff2\nfrom ff2 import Rect, scene\n"
+        "import fairyflow as ff\nfrom fairyflow import Rect, scene\n"
         "GAP = 8\n_hidden = 1\n"
         "def helper():\n    return GAP\n"
         "def other():\n    pass\n",
@@ -167,7 +167,7 @@ def test_the_prologues_public_names_reach_the_console(project):
     names = project.runtime.namespace
     assert project.value("helper()") == 8
     assert "_hidden" not in names
-    assert names["ff2"] is not sys.modules["ff2"]
+    assert names["ff"] is not sys.modules["fairyflow"]
     assert type(project.value("Rect")) is type(console_rect), "the console keeps its own name"
     assert type(names["scene"]).__name__ == "SceneRef"
 
@@ -183,12 +183,12 @@ def test_a_console_name_must_be_imported(project):
     project.write("prologue.py", "box = Rect(w=1, h=1)\n")
     error = project.load()["error"]
     assert error.splitlines()[-1] == (
-        "NameError: name 'Rect' is not defined. Add: from ff2 import Rect"
+        "NameError: name 'Rect' is not defined. Add: from fairyflow import Rect"
     )
 
 
 def test_an_imported_name_follows_the_current_scene(project):
-    project.write("prologue.py", "from ff2 import scene\ndef where():\n    return scene._id\n")
+    project.write("prologue.py", "from fairyflow import scene\ndef where():\n    return scene._id\n")
     project.ok()
     assert project.value("where()") == "scene1"
     project.doc.scene = "scene2"
@@ -200,10 +200,10 @@ def test_imported_names_refuse_inside_a_generator(project, name):
     use = "scene.elements" if name == "scene" else "project.resolution"
     project.write(
         "prologue.py",
-        f"import ff2\nfrom ff2 import {name}\n"
-        "@ff2.component\ndef peek(c):\n"
+        f"import fairyflow as ff\nfrom fairyflow import {name}\n"
+        "@ff.component\ndef peek(c):\n"
         f"    print({use if name == 'project' else 'slide_or_scene()'})\n"
-        "def slide_or_scene():\n    from ff2 import project\n    return project.resolution\n",
+        "def slide_or_scene():\n    from fairyflow import project\n    return project.resolution\n",
     )
     project.ok()
     result = project.runtime.generate("peek", {}, 10, 10, project.doc)
@@ -214,7 +214,7 @@ def test_a_deleted_prologue_removes_what_it_registered(project):
     project.write("helper.py", "SIZE = 3\n")
     project.write("prologue.py", PROLOGUE)
     project.ok()
-    project.run("@ff2.function\ndef typed(t):\n    return t")
+    project.run("@ff.function\ndef typed(t):\n    return t")
     (project.root / "prologue.py").unlink()
     result = project.ok()
     assert result["no_code"]
@@ -223,8 +223,8 @@ def test_a_deleted_prologue_removes_what_it_registered(project):
 
 
 def test_an_error_in_a_module_names_both_files(project):
-    project.write("components/stack.py", "import ff2\n\ngap = 10 +\n")
-    project.write("prologue.py", "import ff2\n\nfrom components.stack import stack\n")
+    project.write("components/stack.py", "import fairyflow as ff\n\ngap = 10 +\n")
+    project.write("prologue.py", "import fairyflow as ff\n\nfrom components.stack import stack\n")
     result = project.load()
     assert result["locations"] == [("prologue.py", 3), ("components/stack.py", 3)]
     text = result["error"]
@@ -290,26 +290,26 @@ def test_reload_prologue_loads_through_the_same_path(project):
 
 
 def test_reload_prologue_cannot_run_while_code_loads(project):
-    project.write("prologue.py", "from ff2 import reload_prologue\nreload_prologue()\n")
+    project.write("prologue.py", "from fairyflow import reload_prologue\nreload_prologue()\n")
     assert "while project code loads" in project.load()["error"]
 
 
 def test_every_console_name_can_be_imported(project):
-    from ff2.console import api
+    from fairyflow.console import api
 
     project.write("prologue.py", "")
     project.ok()
     project.run("pass")
     assert set(project.runtime.bound) == set(api.project._CONSOLE_NAMES)
-    names = ", ".join(sorted(api.project._CONSOLE_NAMES - {"ff2"}))
-    project.write("prologue.py", f"from ff2 import {names}, component, function, range, Color\n")
+    names = ", ".join(sorted(api.project._CONSOLE_NAMES - {"ff"}))
+    project.write("prologue.py", f"from fairyflow import {names}, component, function, range, Color\n")
     project.ok()
 
 
 def test_proxies_pass_for_the_objects_they_stand_for(project):
     """The console API's type checks accept an imported `scene`, `sel`, `slide` or class."""
-    import ff2
-    from ff2.console import api
+    import fairyflow as ff
+    from fairyflow.console import api
 
     project.write("prologue.py", "")
     project.ok()
@@ -321,26 +321,26 @@ def test_proxies_pass_for_the_objects_they_stand_for(project):
         ("slide", api.Slide),
         ("project", api.Project),
     ):
-        proxy = getattr(ff2, name)
+        proxy = getattr(ff, name)
         assert isinstance(proxy, kind), name
         assert api._unwrap(proxy) is bound[name], name
-    assert isinstance(bound["sel"], ff2.Collection)
-    assert api._unwrap(ff2.fill) is bound["fill"]
-    assert str(ff2.fill) == "fill"
-    assert str(ff2.fill - 10) == "fill - 10" and str(10 - ff2.fill) == "10 - fill"
-    assert ff2.scene == bound["scene"] and bound["scene"] == ff2.scene
-    assert len(ff2.sel) == 0 and list(ff2.sel) == []
-    assert ff2.slide.ref.w._text == "slide.w"
+    assert isinstance(bound["sel"], ff.Collection)
+    assert api._unwrap(ff.fill) is bound["fill"]
+    assert str(ff.fill) == "fill"
+    assert str(ff.fill - 10) == "fill - 10" and str(10 - ff.fill) == "10 - fill"
+    assert ff.scene == bound["scene"] and bound["scene"] == ff.scene
+    assert len(ff.sel) == 0 and list(ff.sel) == []
+    assert ff.slide.ref.w._text == "slide.w"
 
 
 def test_outside_the_editor_an_imported_name_says_so():
-    import ff2
+    import fairyflow as ff
 
     reset()
     with pytest.raises(RuntimeError, match="only inside the editor"):
-        ff2.scene.elements
+        ff.scene.elements
     with pytest.raises(AttributeError):
-        ff2.nothing_of_the_kind
+        ff.nothing_of_the_kind
 
 
 def test_generators_say_where_they_are_defined_and_errors_where_they_failed(project):
@@ -348,13 +348,13 @@ def test_generators_say_where_they_are_defined_and_errors_where_they_failed(proj
 
     project.write(
         "parts/stack.py",
-        "import ff2\n\n@ff2.component\ndef stack(c, n: int = 1):\n    check(n)\n\n"
+        "import fairyflow as ff\n\n@ff.component\ndef stack(c, n: int = 1):\n    check(n)\n\n"
         "def check(n):\n    raise ValueError('too big')\n",
     )
     project.write(
         "prologue.py",
-        "import ff2\nfrom parts.stack import stack\n"
-        "@ff2.function\ndef wave(t):\n    raise ValueError('no wave')\n",
+        "import fairyflow as ff\nfrom parts.stack import stack\n"
+        "@ff.function\ndef wave(t):\n    raise ValueError('no wave')\n",
     )
     project.ok()
     copied = json.loads(components.REGISTRY.signature_json("stack"))
@@ -367,16 +367,16 @@ def test_generators_say_where_they_are_defined_and_errors_where_they_failed(proj
 
     with pytest.raises(ValueError) as raised:
         functions.REGISTRY.invoke(functions.REGISTRY.get("wave"), (1,))
-    assert raised.value._ff2_location == ("prologue.py", 5)
+    assert raised.value._fairyflow_location == ("prologue.py", 5)
 
-    project.run("@ff2.component\ndef typed(c):\n    raise ValueError('typed')")
+    project.run("@ff.component\ndef typed(c):\n    raise ValueError('typed')")
     assert "source" not in json.loads(components.REGISTRY.signature_json("typed"))
     failed = project.runtime.generate("typed", {}, 10, 10, project.doc)
     assert "file" not in failed and "ValueError: typed" in failed["error"]
 
 
 def test_a_traceback_shows_none_of_the_editors_frames(project):
-    project.write("prologue.py", "from ff2 import expr\nexpr(text=1, more=2)\n")
+    project.write("prologue.py", "from fairyflow import expr\nexpr(text=1, more=2)\n")
     result = project.load()
     assert result["locations"] == [("prologue.py", 2)]
     frames = [line for line in result["error"].splitlines() if line.startswith('  File "')]

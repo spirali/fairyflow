@@ -8,10 +8,10 @@ import { log, run, selectInTree, value } from "./support/panel";
 // Feature 029: save in your own editor and see the slide update.
 
 /** A generator whose one rectangle is `height` high, in a module of its own. */
-const stack = (height: number | string) => `import ff2
-from ff2 import Rect
+const stack = (height: number | string) => `import fairyflow as ff
+from fairyflow import Rect
 
-@ff2.component
+@ff.component
 def stack(c, n: int = 1):
     c.add(Rect(w=c.w, h=${height}), at=(0, 0))
 `;
@@ -112,7 +112,7 @@ test("an error links to its line, and Edit code needs the generator", async ({ p
   await log(page).getByTestId("code-link").filter({ hasText: 'File "components/stack.py", line 6' }).click();
   await expect(noProgram.filter({ hasText: "components/stack.py:6" })).toBeVisible();
 
-  await run(page, 'ff2.unregister_component("stack")');
+  await run(page, 'ff.unregister_component("stack")');
   await selectInTree(page, "component1");
   await expect(editCode).toBeDisabled();
   await expect(editCode).toHaveAttribute("title", /'stack' is not registered/);

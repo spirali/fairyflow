@@ -14,11 +14,11 @@ site is built.
 Run from the repository root after `scripts/dev_install.sh`:
 
 ```bash
-uv run ff2-docs serve          # preview with live reload
-uv run ff2-docs build          # build the site into site/
-uv run ff2-docs check          # run every example and check the API docstrings
-uv run ff2-docs check docs/guides/shapes.md   # only some pages
-uv run ff2-docs check --no-cache              # run everything again
+uv run fairyflow-docs serve          # preview with live reload
+uv run fairyflow-docs build          # build the site into site/
+uv run fairyflow-docs check          # run every example and check the API docstrings
+uv run fairyflow-docs check docs/guides/shapes.md   # only some pages
+uv run fairyflow-docs check --no-cache              # run everything again
 ```
 
 `check` is part of `scripts/check.sh`. It reports each failing example as
@@ -67,10 +67,10 @@ An `animate` example renders every frame of its segments at 24 frames per second
 player with Back, Play and Next that behave like the editor's playback, and shows the pictures at
 each cue to readers without JavaScript.
 
-### Editor screenshots: `ff2-shot`
+### Editor screenshots: `fairyflow-shot`
 
 ````markdown
-```ff2-shot typed="sel.x = 10" crop="console"
+```fairyflow-shot typed="sel.x = 10" crop="console"
 box = Rect(x=200, y=200)
 box.select()
 ```
@@ -117,7 +117,7 @@ Unfinished or unsettled parts use one form, an admonition of type `todo`:
 ```
 
 Pages for features that are not built yet open with `!!! todo "Planned for M<n>"`. To list every
-marker, run `grep -rn '!!! todo' docs`, or look at the summary `ff2-docs check` prints.
+marker, run `grep -rn '!!! todo' docs`, or look at the summary `fairyflow-docs check` prints.
 
 ## Generated files
 
@@ -125,9 +125,9 @@ marker, run `grep -rn '!!! todo' docs`, or look at the summary `ff2-docs check` 
   example, its options, the sample files it uses, the docs tooling and the installed editor. When
   any of these changes, the example runs again; otherwise its pictures are reused.
 - `docs/reference/` holds the API reference, generated from the console's docstrings on every
-  build. To change it, edit the docstrings in `python/ff2/console/api.py`.
+  build. To change it, edit the docstrings in `python/fairyflow/console/api.py`.
 - Both, and `site/`, are ignored by git and never committed.
 
 !!! todo "Publishing"
-    A CI job will build the site and publish it on GitHub Pages. It will set `FF2_DOCS_BASE_URL` to
+    A CI job will build the site and publish it on GitHub Pages. It will set `FAIRYFLOW_DOCS_BASE_URL` to
     the site's path (such as `/ff2`) so generated pictures load under that prefix.

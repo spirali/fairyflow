@@ -1,11 +1,11 @@
 #[path = "support/golden.rs"]
 mod golden;
 
-use ff2_core::{
+use fairyflow_core::{
     Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Image, Path, Placement,
     Ratio, Rect, ResolvedScene, Scene, SceneId, Settings, Stroke, Text, Transform, evaluate,
 };
-use ff2_raster::{Region, frame_size, render};
+use fairyflow_raster::{Region, frame_size, render};
 use golden::{assert_golden, test_context};
 
 fn resolved(scene: &Scene) -> ResolvedScene {
@@ -144,7 +144,7 @@ fn code(number: u64, x: i32, y: i32, source: &str, language: &str) -> Element {
         ElementKind::Code(Code::new(
             source,
             language,
-            ff2_core::model::BUILTIN_THEME,
+            fairyflow_core::model::BUILTIN_THEME,
             golden::code_style(),
         )),
     )
@@ -204,7 +204,7 @@ fn runs_in_rich_code_override_the_highlighting() {
             Code::new(
                 "fn <text weight='800' color='#ff6b6b'>main</text>() {}",
                 "rust",
-                ff2_core::model::BUILTIN_THEME,
+                fairyflow_core::model::BUILTIN_THEME,
                 golden::code_style(),
             )
             .with_rich(true),
@@ -256,7 +256,7 @@ fn ellipses_and_lines() {
             at(x, 100),
             ElementKind::Ellipse(Ellipse::new(
                 (px(300), px(200)),
-                fill.map(|f| ff2_core::ColorRef::from(Color::parse(f).unwrap())),
+                fill.map(|f| fairyflow_core::ColorRef::from(Color::parse(f).unwrap())),
                 line,
             )),
         )
@@ -395,11 +395,11 @@ fn timed_settings() -> Settings {
     text_settings()
 }
 
-fn two_cues() -> Vec<ff2_core::Segment> {
+fn two_cues() -> Vec<fairyflow_core::Segment> {
     vec![
-        ff2_core::Segment::new(ff2_core::SegmentId::new(1), Some("a".to_string())),
-        ff2_core::Segment::new(ff2_core::SegmentId::new(2), Some("b".to_string())),
-        ff2_core::Segment::new(ff2_core::SegmentId::new(3), None),
+        fairyflow_core::Segment::new(fairyflow_core::SegmentId::new(1), Some("a".to_string())),
+        fairyflow_core::Segment::new(fairyflow_core::SegmentId::new(2), Some("b".to_string())),
+        fairyflow_core::Segment::new(fairyflow_core::SegmentId::new(3), None),
     ]
 }
 
@@ -413,8 +413,8 @@ fn at_moment(name: &str, elements: Vec<Element>, segment: usize, t: f64) {
 
 fn bullets() -> Vec<Element> {
     let item = |n: u64, from: u64| {
-        text(n, 0, 0, &format!("Bullet line {n}")).with_lifetime(ff2_core::Lifetime {
-            from: Some(ff2_core::SegmentId::new(from)),
+        text(n, 0, 0, &format!("Bullet line {n}")).with_lifetime(fairyflow_core::Lifetime {
+            from: Some(fairyflow_core::SegmentId::new(from)),
             to: None,
         })
     };
@@ -422,9 +422,9 @@ fn bullets() -> Vec<Element> {
         Element::new(
             ElementId::new("column", 1),
             at(200, 200),
-            ElementKind::Group(ff2_core::Group::run(
-                ff2_core::Direction::Column,
-                ff2_core::Ratio::from_ten_thousandths(0),
+            ElementKind::Group(fairyflow_core::Group::run(
+                fairyflow_core::Direction::Column,
+                fairyflow_core::Ratio::from_ten_thousandths(0),
                 px(16),
                 true,
             )),
@@ -440,18 +440,18 @@ fn a_revealed_column_at_each_cue() {
     at_moment("reveal_cue3", bullets(), 2, 0.0);
 }
 
-fn number_key(segment: u64, ms: u32, value: f64) -> ff2_core::Key {
-    ff2_core::Key {
-        seg: ff2_core::SegmentId::new(segment),
+fn number_key(segment: u64, ms: u32, value: f64) -> fairyflow_core::Key {
+    fairyflow_core::Key {
+        seg: fairyflow_core::SegmentId::new(segment),
         at: ms,
-        v: ff2_core::Value::Number(Ratio::from_f64(value).unwrap()),
-        ease: ff2_core::Ease::Linear,
+        v: fairyflow_core::Value::Number(Ratio::from_f64(value).unwrap()),
+        ease: fairyflow_core::Ease::Linear,
     }
 }
 
 #[test]
 fn a_transition_midway_on_elements_that_are_not_groups() {
-    use ff2_core::Property;
+    use fairyflow_core::Property;
     let turned = shape(1, 300, 300, "#968ae0").with_track(
         Property::Rotation,
         vec![number_key(1, 0, 0.0), number_key(1, 1000, 60.0)],
@@ -469,9 +469,9 @@ fn a_transition_midway_on_elements_that_are_not_groups() {
 
 mod paths_and_arrows {
     use super::*;
-    use ff2_core::expr::Expr;
-    use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
-    use ff2_core::{Node, PropKey, Shape};
+    use fairyflow_core::expr::Expr;
+    use fairyflow_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
+    use fairyflow_core::{Node, PropKey, Shape};
 
     fn arrow(
         n: u64,
@@ -526,7 +526,7 @@ mod paths_and_arrows {
             PropKey::End,
             Expr::parse("ids.rect1.edge_toward((200, 200), 8)", PropKey::End)
                 .unwrap()
-                .with_fallback(ff2_core::Value::Point(px(1300), px(475))),
+                .with_fallback(fairyflow_core::Value::Point(px(1300), px(475))),
         );
         assert_scene_golden("arrow_clipped", vec![target, clipped]);
     }
@@ -604,7 +604,7 @@ mod paths_and_arrows {
     }
 }
 
-fn render_one(kind: Text) -> (ff2_core::Bounds, Vec<u8>) {
+fn render_one(kind: Text) -> (fairyflow_core::Bounds, Vec<u8>) {
     let context = test_context();
     let settings = text_settings();
     let scene = scene_of(vec![Element::new(
@@ -624,7 +624,7 @@ fn render_one(kind: Text) -> (ff2_core::Bounds, Vec<u8>) {
 fn a_base_style_matches_the_same_span() {
     let base = Text::new(
         "Hello <text color='#88ccff'>there</text>",
-        ff2_core::TextStyle {
+        fairyflow_core::TextStyle {
             color: Color::parse("#ee9933").unwrap().into(),
             font: "DejaVu Sans Mono".to_string(),
             size: px(72),
@@ -675,12 +675,12 @@ fn auto() -> Placement {
 
 #[test]
 fn centered_column_and_row() {
-    let half = ff2_core::Ratio::from_ten_thousandths(5000);
+    let half = fairyflow_core::Ratio::from_ten_thousandths(5000);
     let column = Element::new(
         ElementId::new("column", 1),
         auto(),
-        ElementKind::Group(ff2_core::Group::run(
-            ff2_core::Direction::Column,
+        ElementKind::Group(fairyflow_core::Group::run(
+            fairyflow_core::Direction::Column,
             half,
             px(16),
             true,
@@ -707,10 +707,10 @@ fn centered_column_and_row() {
     let row = Element::new(
         ElementId::new("row", 1),
         Placement::Auto {
-            align: Some((half, ff2_core::Ratio::from_ten_thousandths(9000))),
+            align: Some((half, fairyflow_core::Ratio::from_ten_thousandths(9000))),
         },
-        ElementKind::Group(ff2_core::Group::run(
-            ff2_core::Direction::Row,
+        ElementKind::Group(fairyflow_core::Group::run(
+            fairyflow_core::Direction::Row,
             half,
             px(40),
             true,
@@ -725,8 +725,8 @@ fn centered_column_and_row() {
         ElementId::new("text", 3),
         Placement::Auto {
             align: Some((
-                ff2_core::Ratio::from_ten_thousandths(10000),
-                ff2_core::Ratio::from_ten_thousandths(0),
+                fairyflow_core::Ratio::from_ten_thousandths(10000),
+                fairyflow_core::Ratio::from_ten_thousandths(0),
             )),
         },
         ElementKind::Text(Text::new("top right", golden::text_style())),
@@ -734,12 +734,12 @@ fn centered_column_and_row() {
     assert_scene_golden("auto_centered", vec![column, row, corner]);
 }
 
-fn fraction(value: f64) -> ff2_core::Ratio {
-    ff2_core::Ratio::from_f64(value).unwrap()
+fn fraction(value: f64) -> fairyflow_core::Ratio {
+    fairyflow_core::Ratio::from_f64(value).unwrap()
 }
 
 fn card(children: Vec<Element>, align: (f64, f64)) -> Element {
-    let group = ff2_core::Group::default()
+    let group = fairyflow_core::Group::default()
         .with_size(Some(px(800).into()), Some(px(440).into()))
         .with_padding(px(40))
         .with_align((fraction(align.0), fraction(align.1)));
@@ -799,10 +799,15 @@ fn sized_card_with_padding_and_aligned_children() {
 
 #[test]
 fn sized_column_aligned_to_the_top() {
-    let column = ff2_core::Group::run(ff2_core::Direction::Column, fraction(0.5), px(16), true)
-        .with_align((fraction(0.5), fraction(0.0)))
-        .with_size(Some(px(600).into()), Some(px(900).into()))
-        .with_padding(px(30));
+    let column = fairyflow_core::Group::run(
+        fairyflow_core::Direction::Column,
+        fraction(0.5),
+        px(16),
+        true,
+    )
+    .with_align((fraction(0.5), fraction(0.0)))
+    .with_size(Some(px(600).into()), Some(px(900).into()))
+    .with_padding(px(30));
     let frame = Element::new(
         ElementId::new("rect", 9),
         at(660, 90),
@@ -826,21 +831,22 @@ fn sized_column_aligned_to_the_top() {
 fn a_group_halfway_through_growing_and_realigning() {
     let keys = |from: f64, to: f64| {
         vec![
-            ff2_core::Key {
-                seg: ff2_core::SegmentId::new(2),
+            fairyflow_core::Key {
+                seg: fairyflow_core::SegmentId::new(2),
                 at: 0,
-                v: ff2_core::Value::Number(fraction(from)),
-                ease: ff2_core::Ease::Linear,
+                v: fairyflow_core::Value::Number(fraction(from)),
+                ease: fairyflow_core::Ease::Linear,
             },
-            ff2_core::Key {
-                seg: ff2_core::SegmentId::new(2),
+            fairyflow_core::Key {
+                seg: fairyflow_core::SegmentId::new(2),
                 at: 1000,
-                v: ff2_core::Value::Number(fraction(to)),
-                ease: ff2_core::Ease::Linear,
+                v: fairyflow_core::Value::Number(fraction(to)),
+                ease: fairyflow_core::Ease::Linear,
             },
         ]
     };
-    let group = ff2_core::Group::default().with_size(Some(px(300).into()), Some(px(200).into()));
+    let group =
+        fairyflow_core::Group::default().with_size(Some(px(300).into()), Some(px(200).into()));
     let element = Element::new(
         ElementId::new("group", 1),
         at(100, 400),
@@ -851,14 +857,14 @@ fn a_group_halfway_through_growing_and_realigning() {
         auto(),
         shape(1, 0, 0, "#50a0e0").kind().clone(),
     )])
-    .with_track(ff2_core::Property::W, keys(300.0, 1500.0))
-    .with_track(ff2_core::Property::AlignX, keys(0.0, 1.0));
+    .with_track(fairyflow_core::Property::W, keys(300.0, 1500.0))
+    .with_track(fairyflow_core::Property::AlignX, keys(0.0, 1.0));
     at_moment("group_growing_halfway", vec![element], 1, 500.0);
 }
 
 #[test]
 fn relative_widths_in_a_sized_group() {
-    let group = ff2_core::Group::default()
+    let group = fairyflow_core::Group::default()
         .with_size(Some(px(1200)), Some(px(600)))
         .with_padding(px(40))
         .with_align((fraction(0.0), fraction(0.0)));
@@ -878,11 +884,11 @@ fn relative_widths_in_a_sized_group() {
             )),
         )
         .with_expr(
-            ff2_core::PropKey::W,
-            ff2_core::expr::Expr::parse(text, ff2_core::PropKey::W)
+            fairyflow_core::PropKey::W,
+            fairyflow_core::expr::Expr::parse(text, fairyflow_core::PropKey::W)
                 .unwrap()
-                .with_fallback(ff2_core::Value::Number(
-                    ff2_core::Ratio::from_f64(f64::from(width)).unwrap(),
+                .with_fallback(fairyflow_core::Value::Number(
+                    fairyflow_core::Ratio::from_f64(f64::from(width)).unwrap(),
                 )),
         )
     };
@@ -917,7 +923,7 @@ fn a_rectangle_without_fill_draws_only_its_outline() {
         at(300, 200),
         ElementKind::Rect(Rect::new(
             (px(600), px(300)),
-            None::<ff2_core::ColorRef>,
+            None::<fairyflow_core::ColorRef>,
             Some(stroke(8, "#e7e5fe")),
             px(24),
         )),
@@ -927,7 +933,7 @@ fn a_rectangle_without_fill_draws_only_its_outline() {
 
 /// The spans of prepared code as (text, css color, weight, italic).
 fn code_spans(code: &Code) -> Vec<(String, String, f64, bool)> {
-    use ff2_raster::{Inheritable, Paint, TextChild};
+    use fairyflow_raster::{Inheritable, Paint, TextChild};
     let context = test_context();
     let prepared = context.prepared_code(code, &Settings::default());
     let own = |v: &Inheritable<f64>| match v {
@@ -970,7 +976,7 @@ fn code_with(source: &str, language: &str, theme: &str, color: &str) -> Code {
         source,
         language,
         theme,
-        ff2_core::TextStyle {
+        fairyflow_core::TextStyle {
             color: Color::parse(color).unwrap().into(),
             ..golden::code_style()
         },
@@ -1026,7 +1032,7 @@ fn the_theme_bold_and_italic_apply_on_top_of_the_code_style() {
         italic.source(),
         italic.language(),
         italic.theme(),
-        ff2_core::TextStyle {
+        fairyflow_core::TextStyle {
             italic: true,
             weight: 300,
             ..italic.style()
@@ -1047,7 +1053,7 @@ fn the_theme_bold_and_italic_apply_on_top_of_the_code_style() {
 /// 200 pixels it is drawn 150 wide, also inside a row.
 #[test]
 fn keyed_size() {
-    use ff2_core::{Component, Direction, Ease, Key, Property, SegmentId, Value};
+    use fairyflow_core::{Component, Direction, Ease, Key, Property, SegmentId, Value};
     let root =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/content");
     let context = test_context();

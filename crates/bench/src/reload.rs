@@ -2,11 +2,11 @@
 //! the file is completely written, through the watcher, the reload worker, the
 //! session and the renderer, as the editor runs them.
 
-use ff2_assets::kra_write::write_drawing;
-use ff2_server::image_reload::{self, Request};
-use ff2_server::protocol::ClientMessage;
-use ff2_server::render_worker::render_frame;
-use ff2_server::session::Session;
+use fairyflow_assets::kra_write::write_drawing;
+use fairyflow_server::image_reload::{self, Request};
+use fairyflow_server::protocol::ClientMessage;
+use fairyflow_server::render_worker::render_frame;
+use fairyflow_server::session::Session;
 use image::{Rgba, RgbaImage};
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
@@ -66,7 +66,7 @@ fn save_like_krita(path: &Path, bytes: &[u8]) {
 pub fn run() -> serde_json::Value {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("talk");
-    let project = ff2_project::open_or_create(&root).unwrap();
+    let project = fairyflow_project::open_or_create(&root).unwrap();
     let mut session = Session::new(project);
     session.client_connected();
     session.handle(ClientMessage::Viewport {
@@ -82,10 +82,11 @@ pub fn run() -> serde_json::Value {
         h: 1080.0,
     });
     let file = root.join("assets/bench.kra");
-    let full = ff2_raster::image_cache::image_file(&session.render_context(), "assets/bench.kra");
+    let full =
+        fairyflow_raster::image_cache::image_file(&session.render_context(), "assets/bench.kra");
 
     let (changed_tx, changed) = mpsc::channel();
-    let mut watcher = ff2_project::watcher::ImageWatcher::new(move |paths| {
+    let mut watcher = fairyflow_project::watcher::ImageWatcher::new(move |paths| {
         let _ = changed_tx.send(paths);
     })
     .unwrap();

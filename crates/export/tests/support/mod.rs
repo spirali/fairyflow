@@ -3,9 +3,9 @@
 
 #![allow(dead_code)]
 
-use ff2_core::expr::{EvalValue, Problem};
-use ff2_core::{CallSite, Calls, Document, Moment, NoCalls, Reader, Scene};
-use ff2_export::{ExportError, ExportReport, Request, StaleComponent, export_package};
+use fairyflow_core::expr::{EvalValue, Problem};
+use fairyflow_core::{CallSite, Calls, Document, Moment, NoCalls, Reader, Scene};
+use fairyflow_export::{ExportError, ExportReport, Request, StaleComponent, export_package};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -51,7 +51,9 @@ impl Project {
     }
 
     pub fn document(&self) -> Document {
-        ff2_project::open_or_create(&self.root).unwrap().document
+        fairyflow_project::open_or_create(&self.root)
+            .unwrap()
+            .document
     }
 
     /// Replaces text in a project file.
@@ -152,11 +154,11 @@ pub fn flattened(document: &Document) -> Vec<Scene> {
     document
         .scenes()
         .iter()
-        .map(|scene| ff2_core::style::flattened(document.settings(), scene.clone()))
+        .map(|scene| fairyflow_core::style::flattened(document.settings(), scene.clone()))
         .collect()
 }
 
 /// The exported package, read back.
-pub fn read(report: &ExportReport) -> ff2_package::Package {
-    ff2_package::read(&std::fs::read(&report.path).unwrap()).unwrap()
+pub fn read(report: &ExportReport) -> fairyflow_package::Package {
+    fairyflow_package::read(&std::fs::read(&report.path).unwrap()).unwrap()
 }

@@ -10,7 +10,7 @@ mod view;
 mod working;
 
 use backend::PythonBackend;
-use ff2_server::{RunOptions, logging, run};
+use fairyflow_server::{RunOptions, logging, run};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use std::path::PathBuf;
@@ -42,7 +42,7 @@ fn serve(py: Python<'_>, project: PathBuf, web_dist: PathBuf, on_ready: Py<PyAny
 #[pyo3(signature = (path, twin = false, scene = None))]
 fn play(py: Python<'_>, path: PathBuf, twin: bool, scene: Option<i64>) -> PyResult<()> {
     logging::init();
-    py.detach(|| ff2_player::run(&path, twin, scene))
+    py.detach(|| fairyflow_player::run(&path, twin, scene))
         .map_err(|error| match error.exit_code() {
             2 => pyo3::exceptions::PyValueError::new_err(error.to_string()),
             _ => PyRuntimeError::new_err(error.to_string()),
@@ -53,22 +53,22 @@ fn play(py: Python<'_>, path: PathBuf, twin: bool, scene: Option<i64>) -> PyResu
 #[pyfunction]
 fn init_project(folder: PathBuf, theme: &str) -> PyResult<()> {
     let theme = match theme {
-        "dark" => ff2_core::Theme::Dark,
-        "light" => ff2_core::Theme::Light,
+        "dark" => fairyflow_core::Theme::Dark,
+        "light" => fairyflow_core::Theme::Light,
         other => {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "unknown theme {other:?}: use dark or light"
             )));
         }
     };
-    ff2_project::load::create_project_with(&folder, &ff2_core::Settings::themed(theme))
+    fairyflow_project::load::create_project_with(&folder, &fairyflow_core::Settings::themed(theme))
         .map_err(|error| PyRuntimeError::new_err(error.to_string()))
 }
 
 /// The project's code files as `(relative path, absolute path)`, sorted (feature 029).
 #[pyfunction]
 fn project_code_files(root: PathBuf) -> Vec<(String, PathBuf)> {
-    ff2_project::code::project_code_files(&root)
+    fairyflow_project::code::project_code_files(&root)
         .into_iter()
         .map(|file| (file.path, file.absolute))
         .collect()
@@ -77,14 +77,14 @@ fn project_code_files(root: PathBuf) -> Vec<(String, PathBuf)> {
 /// The project-relative path of `path` when it is one of the project's code files.
 #[pyfunction]
 fn code_path(root: PathBuf, path: PathBuf) -> Option<String> {
-    ff2_project::code::code_path(&root, &path)
+    fairyflow_project::code::code_path(&root, &path)
 }
 
 /// Whether `path` is one of the project's code files, which a file that no longer exists is if
 /// it would have been.
 #[pyfunction]
 fn is_project_code(root: PathBuf, path: PathBuf) -> bool {
-    ff2_project::code::is_project_code(&root, &path)
+    fairyflow_project::code::is_project_code(&root, &path)
 }
 
 /// Whether the document accepts `text` as a color.
@@ -92,10 +92,10 @@ fn is_project_code(root: PathBuf, path: PathBuf) -> bool {
 /// Whether `text` is a CSS color. Project color names are checked against the project's colors
 /// by the console (feature 015).
 fn is_css_color(text: &str) -> bool {
-    ff2_core::Color::parse(text).is_ok()
+    fairyflow_core::Color::parse(text).is_ok()
 }
 
-fn refusal(error: ff2_core::OpError) -> PyErr {
+fn refusal(error: fairyflow_core::OpError) -> PyErr {
     pyo3::exceptions::PyValueError::new_err(error.to_string())
 }
 
@@ -122,29 +122,29 @@ fn member_name(member: &str) -> PyResult<&'static str> {
 /// Checks a font weight; raises the core's message (feature 024, FR-011).
 #[pyfunction]
 fn check_weight(weight: f64) -> PyResult<u16> {
-    ff2_core::check_weight(weight).map_err(refusal)
+    fairyflow_core::check_weight(weight).map_err(refusal)
 }
 
 /// Checks a head style name for the member `start_head` or `end_head`.
 #[pyfunction]
 fn parse_head_style(member: &str, name: &str) -> PyResult<&'static str> {
-    ff2_core::HeadStyle::parse(member_name(member)?, name)
-        .map(ff2_core::HeadStyle::name)
+    fairyflow_core::HeadStyle::parse(member_name(member)?, name)
+        .map(fairyflow_core::HeadStyle::name)
         .map_err(refusal)
 }
 
 /// Raises the core's refusal of a missing value for a text or code style member.
 #[pyfunction]
 fn missing_value(member: &str) -> PyResult<()> {
-    Err(refusal(ff2_core::OpError::missing_value(member_name(
-        member,
-    )?)))
+    Err(refusal(fairyflow_core::OpError::missing_value(
+        member_name(member)?,
+    )))
 }
 
 /// Raises the core's refusal of an automatic size for `member` (`w` or `h`) of a kind.
 #[pyfunction]
 fn automatic_size(member: &str, kind: &str) -> PyResult<()> {
-    Err(refusal(ff2_core::OpError::automatic_size(
+    Err(refusal(fairyflow_core::OpError::automatic_size(
         member_name(member)?,
         kind,
     )))
@@ -155,7 +155,7 @@ fn automatic_size(member: &str, kind: &str) -> PyResult<()> {
 #[pyfunction]
 fn members(py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
     use pyo3::types::PyDict;
-    ff2_core::member::MEMBERS
+    fairyflow_core::member::MEMBERS
         .iter()
         .map(|member| {
             let item = PyDict::new(py);
@@ -174,7 +174,7 @@ fn members(py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
 /// column (feature 024).
 #[pyfunction]
 fn shown_name(element_json: &str) -> PyResult<&'static str> {
-    let kind: ff2_core::ElementKind = serde_json::from_str(element_json)
+    let kind: fairyflow_core::ElementKind = serde_json::from_str(element_json)
         .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
     Ok(kind.shown_name())
 }
@@ -183,7 +183,7 @@ fn shown_name(element_json: &str) -> PyResult<&'static str> {
 /// numbers, `(x, y)` points, colors as text, and text. Errors are the expression's own.
 #[pyfunction]
 fn call_builtin(py: Python<'_>, name: &str, args: Vec<Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
-    use ff2_core::expr::EvalValue;
+    use fairyflow_core::expr::EvalValue;
     use pyo3::types::{PyBool, PyFloat, PyInt, PyString};
     let value = |arg: &Bound<'_, PyAny>| -> PyResult<EvalValue> {
         if arg.is_instance_of::<PyBool>() {
@@ -194,7 +194,7 @@ fn call_builtin(py: Python<'_>, name: &str, args: Vec<Bound<'_, PyAny>>) -> PyRe
         }
         if arg.is_instance_of::<PyString>() {
             let text: String = arg.extract()?;
-            return Ok(match ff2_core::Color::parse(&text) {
+            return Ok(match fairyflow_core::Color::parse(&text) {
                 Ok(color) => EvalValue::Color(color),
                 Err(_) => EvalValue::Str(text),
             });
@@ -216,7 +216,7 @@ fn call_builtin(py: Python<'_>, name: &str, args: Vec<Bound<'_, PyAny>>) -> PyRe
         Ok(EvalValue::Point(x, y))
     };
     let args = args.iter().map(value).collect::<PyResult<Vec<_>>>()?;
-    let result = ff2_core::expr::interp::call_builtin(name, &args)
+    let result = fairyflow_core::expr::interp::call_builtin(name, &args)
         .map_err(|problem| pyo3::exceptions::PyValueError::new_err(problem.to_string()))?;
     Ok(match result {
         EvalValue::Number(n) => n.into_pyobject(py)?.into_any().unbind(),
@@ -240,17 +240,17 @@ fn call_builtin(py: Python<'_>, name: &str, args: Vec<Bound<'_, PyAny>>) -> PyRe
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add(
         "BUILTIN_FUNCTIONS",
-        ff2_core::expr::parser::FUNCTIONS.to_vec(),
+        fairyflow_core::expr::parser::FUNCTIONS.to_vec(),
     )?;
     module.add(
         "HEAD_STYLES",
-        ff2_core::HeadStyle::ALL
-            .map(ff2_core::HeadStyle::name)
+        fairyflow_core::HeadStyle::ALL
+            .map(fairyflow_core::HeadStyle::name)
             .to_vec(),
     )?;
     module.add(
         "DEFAULT_HEAD_SIZE",
-        ff2_core::path_end::DEFAULT_HEAD_SIZE.to_f64(),
+        fairyflow_core::path_end::DEFAULT_HEAD_SIZE.to_f64(),
     )?;
     module.add_class::<working::ConsoleDocument>()?;
     module.add(

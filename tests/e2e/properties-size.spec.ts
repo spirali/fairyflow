@@ -5,7 +5,7 @@ import { panelRow, run, selectInTree, start, typeInRow, value } from "./support/
 // Feature 024, FR-010a: every kind with a size offers the same size actions, and keys its width
 // and height from the canvas handles and from the Properties panel alike.
 
-const STACK = `@ff2.component
+const STACK = `@ff.component
 def stack(c):
     c.add(Rect(w=c.w, h=40, name="cell"), at=(0, 0))
 `;

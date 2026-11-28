@@ -56,8 +56,8 @@ def test_renaming_checks_reserved_names_and_siblings(console):
 
 
 def test_every_public_element_member_is_reserved():
-    from ff2 import _native
-    from ff2.console import api
+    from fairyflow import _native
+    from fairyflow.console import api
 
     reserved = set(_native.ConsoleDocument.reserved_names())
     missing = sorted(

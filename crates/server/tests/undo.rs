@@ -1,7 +1,7 @@
 mod support;
 
-use ff2_core::Scene;
-use ff2_server::protocol::{ClientMessage, Tool};
+use fairyflow_core::Scene;
+use fairyflow_server::protocol::{ClientMessage, Tool};
 use support::*;
 
 #[test]

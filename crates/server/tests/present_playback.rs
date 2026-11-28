@@ -3,13 +3,13 @@
 
 mod support;
 
-use ff2_core::{
+use fairyflow_core::{
     Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Op, Placement, Property,
     Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Value,
 };
-use ff2_server::playback::BACK_AGAIN;
-use ff2_server::present::PresentSession;
-use ff2_server::present_protocol::PresentStart;
+use fairyflow_server::playback::BACK_AGAIN;
+use fairyflow_server::present::PresentSession;
+use fairyflow_server::present_protocol::PresentStart;
 use std::time::{Duration, Instant};
 
 /// A scene with `segments` segments of 1 s each.
@@ -234,16 +234,16 @@ fn presenting_changes_nothing_in_the_editor() {
     let undo_before = session.can_undo();
     let playhead = session.playhead_ms();
     let selection = session.selection().to_vec();
-    session.handle(ff2_server::protocol::ClientMessage::Present {
+    session.handle(fairyflow_server::protocol::ClientMessage::Present {
         from: PresentStart::Scene,
     });
     session.present_connected();
-    session.handle_present(ff2_server::present_protocol::PresentClientMessage::Next);
+    session.handle_present(fairyflow_server::present_protocol::PresentClientMessage::Next);
     let messages = session.take_outbound();
     assert!(messages.iter().all(|m| !matches!(
         m,
-        ff2_server::protocol::ServerMessage::ConsoleLine { .. }
-            | ff2_server::protocol::ServerMessage::State { .. }
+        fairyflow_server::protocol::ServerMessage::ConsoleLine { .. }
+            | fairyflow_server::protocol::ServerMessage::State { .. }
     )));
     assert_eq!(session.can_undo(), undo_before);
     assert_eq!(session.playhead_ms(), playhead);

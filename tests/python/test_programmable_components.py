@@ -8,8 +8,8 @@ from test_console_api import errors
 STACK = '''
 from typing import Annotated
 
-@ff2.component
-def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff2.range(0, 80)] = 10.0):
+@ff.component
+def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff.range(0, 80)] = 10.0):
     y = 0
     for i, item in enumerate(items):
         cell = c.add(Rect(w=c.w, h=40, name=f"cell{i}"), at=(0, y))
@@ -24,13 +24,13 @@ def children(console, name="s"):
 
 def test_a_generator_registers_with_its_signature(console):
     console.ok(STACK)
-    assert console.value("ff2.components()") == "{'stack': 'console'}"
+    assert console.value("ff.components()") == "{'stack': 'console'}"
 
 
 def test_a_parameter_without_a_hint_or_default_is_refused_by_name(console):
-    text = errors(console.run("@ff2.component\ndef bad(c, x):\n    pass"))[0]
+    text = errors(console.run("@ff.component\ndef bad(c, x):\n    pass"))[0]
     assert "TypeError" in text and "'x'" in text
-    text = errors(console.run("@ff2.component\ndef bad(c, x: float):\n    pass"))[0]
+    text = errors(console.run("@ff.component\ndef bad(c, x: float):\n    pass"))[0]
     assert "TypeError" in text and "'x'" in text
 
 
@@ -46,7 +46,7 @@ def test_a_component_is_created_with_the_generators_output(console):
 
 def test_unnamed_children_are_named_by_kind_and_creation_order(console):
     console.ok(
-        "@ff2.component\ndef plain(c):\n    c.add(Rect(w=10, h=10), at=(0, 0))\n"
+        "@ff.component\ndef plain(c):\n    c.add(Rect(w=10, h=10), at=(0, 0))\n"
         "    c.add(Rect(w=10, h=10), at=(20, 0))\n    c.add(Ellipse(w=10, h=10), at=(40, 0))\n"
     )
     console.ok("s = Component(plain, x=0, y=0, w=100, h=50, name='s')")
@@ -55,7 +55,7 @@ def test_unnamed_children_are_named_by_kind_and_creation_order(console):
 
 def test_elements_not_added_are_discarded(console):
     console.ok(
-        "@ff2.component\ndef few(c):\n    Rect(w=10, h=10, name='ignored')\n"
+        "@ff.component\ndef few(c):\n    Rect(w=10, h=10, name='ignored')\n"
         "    c.add(Rect(w=10, h=10, name='kept'), at=(0, 0))\n"
     )
     console.ok("s = Component(few, x=0, y=0, w=100, h=50, name='s')")
@@ -64,11 +64,11 @@ def test_elements_not_added_are_discarded(console):
 
 def test_generators_that_break_the_rules_change_nothing(console):
     console.ok(
-        "@ff2.component\ndef twins(c):\n    c.add(Rect(w=1, h=1, name='a'))\n"
+        "@ff.component\ndef twins(c):\n    c.add(Rect(w=1, h=1, name='a'))\n"
         "    c.add(Rect(w=1, h=1, name='a'))\n"
-        "@ff2.component\ndef nest(c):\n    Component(twins, w=10, h=10)\n"
-        "@ff2.component\ndef peek(c):\n    print(project.defaults)\n"
-        "@ff2.component\ndef other(c):\n    print(rect1.x)\n"
+        "@ff.component\ndef nest(c):\n    Component(twins, w=10, h=10)\n"
+        "@ff.component\ndef peek(c):\n    print(project.defaults)\n"
+        "@ff.component\ndef other(c):\n    print(rect1.x)\n"
     )
     console.ok("before = Rect(x=1, y=1, w=5, h=5, name='before')")
     for generator, words in (
@@ -119,7 +119,7 @@ def test_wrong_types_and_ranges_are_refused_and_change_nothing(console):
 
 
 def test_a_generator_that_raises_shows_where_and_changes_nothing(console):
-    prologue = "@ff2.component\ndef broken(c, n: float = 1):\n    if n > 1:\n        raise RuntimeError('too big')\n    c.add(Rect(w=10, h=10), at=(0, 0))\n"
+    prologue = "@ff.component\ndef broken(c, n: float = 1):\n    if n > 1:\n        raise RuntimeError('too big')\n    c.add(Rect(w=10, h=10), at=(0, 0))\n"
     console.ok(prologue)
     console.ok("s = Component(broken, w=100, h=100, name='s')")
     text = "\n".join(errors(console.run("s.params.n = 2")))
@@ -130,7 +130,7 @@ def test_a_generator_that_raises_shows_where_and_changes_nothing(console):
 
 def test_resizing_regenerates_and_moving_does_not(console):
     console.ok(
-        "calls = []\n@ff2.component\ndef counted(c):\n    calls.append(1)\n"
+        "calls = []\n@ff.component\ndef counted(c):\n    calls.append(1)\n"
         "    c.add(Rect(w=c.w, h=c.h, name='backdrop'), at=(0, 0))\n"
     )
     console.ok("s = Component(counted, x=0, y=0, w=100, h=50, name='s')")
@@ -227,7 +227,7 @@ LOCKED = "generator 'stack' is not registered; the parameters and size of s are 
 def test_without_the_generator_parameters_and_size_are_locked_and_moving_works(console):
     stack(console)
     before = console.value("[(c.name, c.y) for c in s.children]")
-    console.ok("ff2.unregister_component('stack')")
+    console.ok("ff.unregister_component('stack')")
     assert LOCKED in "\n".join(errors(console.run("s.params.gap = 1")))
     assert LOCKED in "\n".join(errors(console.run("s.size = (100, 100)")))
     assert console.value("[(c.name, c.y) for c in s.children]") == before
@@ -243,7 +243,7 @@ def test_without_the_generator_parameters_and_size_are_locked_and_moving_works(c
 def test_a_copy_keeps_the_children_without_the_generator(console):
     stack(console)
     console.ok("s.copy()")
-    console.ok("ff2.unregister_component('stack')")
+    console.ok("ff.unregister_component('stack')")
     console.ok("t = paste()[0]")
     assert console.value("sorted(c.name for c in t.children)") == console.value(
         "sorted(c.name for c in s.children)"
@@ -257,8 +257,8 @@ def test_a_copy_keeps_the_children_without_the_generator(console):
 
 def generator_source(height):
     return (
-        "import ff2\nfrom ff2 import Rect\n"
-        "@ff2.component\n"
+        "import fairyflow as ff\nfrom fairyflow import Rect\n"
+        "@ff.component\n"
         "def block(c, n: float = 2):\n"
         "    for i in range(int(n)):\n"
         f"        c.add(Rect(w=c.w, h={height}, name=f'cell{{i}}'), at=(0, i * 100))\n"
@@ -308,11 +308,11 @@ def test_code_changed_while_closed_is_offered_and_updated_in_one_undo_step(tmp_p
     try:
         assert console.value("[c.h for c in s.children]") == "[40, 40]"
         assert console.value("s.stale") == "'code changed'"
-        assert console.value("[e.name for e in ff2.stale()]") == "['s']"
-        console.ok("ff2.update_stale()")
+        assert console.value("[e.name for e in ff.stale()]") == "['s']"
+        console.ok("ff.update_stale()")
         assert console.value("[c.h for c in s.children]") == "[60, 60]"
         assert console.value("s.stale") == "None"
-        assert console.value("ff2.stale()") == "[]"
+        assert console.value("ff.stale()") == "[]"
         console.ok("undo()")
         assert console.value("[c.h for c in s.children]") == "[40, 40]"
     finally:
@@ -329,7 +329,7 @@ def test_regenerate_with_unchanged_code_makes_no_undo_step(console, editor):
     console.ok("undo()")
     assert errors(console.run("scene['s']"))
     console.ok("redo()")
-    console.ok("ff2.unregister_component('block')")
+    console.ok("ff.unregister_component('block')")
     assert "is not registered" in " ".join(errors(console.run("s.regenerate()")))
 
 
@@ -337,7 +337,7 @@ def test_regenerate_with_unchanged_code_makes_no_undo_step(console, editor):
 
 
 PORTED = '''
-@ff2.component
+@ff.component
 def ported(c, n: float = 1):
     box = c.add(Rect(w=100, h=50, name="body"), at=(0, 0))
     c.port("input", at=(0, 25))
@@ -449,7 +449,7 @@ def test_a_panel_edit_that_breaks_references_asks_and_the_answer_runs_with_force
 
 
 RENAMING = '''
-@ff2.component
+@ff.component
 def ends(c, prefix: str = "cell", n: float = 2):
     for i in range(int(n)):
         c.add(Rect(w=c.w, h=40, name=f"{prefix}{i}"), at=(0, i * 60))
@@ -489,7 +489,7 @@ def test_a_port_named_like_a_python_keyword_is_refused_by_name(console):
     # Port and parameter names are identifiers that are not Python keywords (recorded in
     # programmable-components-validation.md), so `s.ports.input` always works.
     console.ok(
-        "@ff2.component\ndef kw(c):\n    c.add(Rect(w=10, h=10, name='body'), at=(0, 0))\n"
+        "@ff.component\ndef kw(c):\n    c.add(Rect(w=10, h=10, name='body'), at=(0, 0))\n"
         "    c.port('in', at=(0, 0))\n"
     )
     text = " ".join(errors(console.run("s = Component(kw, x=0, y=0, w=10, h=10, name='s')")))

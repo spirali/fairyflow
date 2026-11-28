@@ -3,8 +3,8 @@
 #[path = "../../raster/tests/support/dashes.rs"]
 mod dashes;
 
-use ff2_core::evaluate;
-use ff2_raster::{RenderContext, display_scene, render};
+use fairyflow_core::evaluate;
+use fairyflow_raster::{RenderContext, display_scene, render};
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
@@ -16,7 +16,7 @@ fn a_page_has_the_editors_dashes() {
     let resolved = evaluate(&dashes::scene(), &settings, 0, 0.0, &context);
     let editor = render(&context, &resolved, &settings, 960, None);
     let scene = display_scene(&context, &resolved, &settings);
-    let bytes = ff2_pdf::render_pdf(&[scene], &context, (960.0, 540.0)).unwrap();
+    let bytes = fairyflow_pdf::render_pdf(&[scene], &context, (960.0, 540.0)).unwrap();
     let pdf = Pdf::new(Arc::new(bytes)).unwrap();
     let page = hayro::render(
         &pdf.pages()[0],
@@ -39,7 +39,7 @@ fn a_page_has_the_editors_dashes() {
         .zip(&theirs)
         .filter(|(a, b)| (**a > 200 && **b < 70) || (**b > 200 && **a < 70))
         .count();
-    if let Some(folder) = std::env::var_os("FF2_SHOW") {
+    if let Some(folder) = std::env::var_os("FAIRYFLOW_SHOW") {
         let folder = std::path::Path::new(&folder);
         editor.save_png(folder.join("dashes_editor.png")).unwrap();
         let size = tiny_skia::IntSize::from_wh(960, 540).unwrap();

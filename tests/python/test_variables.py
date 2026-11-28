@@ -14,7 +14,7 @@ def test_assigning_creates_typed_variables(console):
     console.ok("clock.vars.on = True")
     console.ok('clock.vars.label = "red"')
     console.ok("clock.vars.spot = (10, 20)")
-    console.ok('clock.vars.tint = ff2.color("#f80")')
+    console.ok('clock.vars.tint = ff.color("#f80")')
     assert console.value("clock.vars.hours") == "3"
     assert console.value("clock.vars.on") == "True"
     assert console.value("clock.vars.label") == "'red'"

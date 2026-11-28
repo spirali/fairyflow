@@ -1,10 +1,10 @@
 //! Formats GUI edits as equivalent console commands.
 
 use crate::python::literal;
-use ff2_core::edit::{CallArg, CallTarget, CallValue, ConsoleCall};
-use ff2_core::key_edit::{KeyEdit, KeyPick};
-use ff2_core::number::seconds;
-use ff2_core::{Coord, Ease, ElementId, Lifetime, Property, Scene};
+use fairyflow_core::edit::{CallArg, CallTarget, CallValue, ConsoleCall};
+use fairyflow_core::key_edit::{KeyEdit, KeyPick};
+use fairyflow_core::number::seconds;
+use fairyflow_core::{Coord, Ease, ElementId, Lifetime, Property, Scene};
 
 /// A console call as Python text. Total: every target and argument has a rendering, and text goes
 /// through `literal`, so what is echoed runs and gives back the same values (feature 024).
@@ -87,7 +87,7 @@ pub fn move_elements(ids: &[ElementId], dx: Coord, dy: Coord) -> String {
 }
 
 pub fn image(path: &str, x: Coord, y: Coord, w: Option<Coord>, h: Option<Coord>) -> String {
-    render(&ff2_core::edit::image_call(path, x, y, w, h))
+    render(&fairyflow_core::edit::image_call(path, x, y, w, h))
 }
 
 /// `column1.add(Text("Hello"), 1)` for a text or code the tool made inside a row or column.
@@ -113,12 +113,14 @@ pub fn text_in(
 
 /// `Text("Hello", x=120, y=80)` for the text tool, with `style=` for a chosen style.
 pub fn text(markup: &str, x: Coord, y: Coord, style: Option<&str>) -> String {
-    render(&ff2_core::edit::text_call(markup, x, y, style))
+    render(&fairyflow_core::edit::text_call(markup, x, y, style))
 }
 
 /// `Code("x = 1", x=…, y=…)`, with `language=` unless it is `text`.
 pub fn code(source: &str, language: &str, x: Coord, y: Coord, style: Option<&str>) -> String {
-    render(&ff2_core::edit::code_call(source, language, x, y, style))
+    render(&fairyflow_core::edit::code_call(
+        source, language, x, y, style,
+    ))
 }
 
 pub fn rename_element(id: &ElementId, name: Option<&str>) -> String {
@@ -362,7 +364,9 @@ pub fn change_time(insert: bool, amount_ms: f64, at_ms: u32) -> String {
     let method = if insert { "insert_time" } else { "remove_time" };
     format!(
         "scene.{method}({}, at={})",
-        seconds(f64::from(ff2_core::timeline::round_to_frame(amount_ms))),
+        seconds(f64::from(fairyflow_core::timeline::round_to_frame(
+            amount_ms
+        ))),
         seconds(f64::from(at_ms))
     )
 }
@@ -379,7 +383,7 @@ pub fn key_here(id: &ElementId, property: Property, at: u32) -> String {
 #[cfg(test)]
 mod key_edit_tests {
     use super::*;
-    use ff2_core::{
+    use fairyflow_core::{
         Color, Coord, Element, ElementKind, Key, Placement, Ratio, Rect, SceneId, Segment,
         SegmentId, Value,
     };
@@ -654,7 +658,7 @@ fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String
 #[cfg(test)]
 mod render_tests {
     use super::*;
-    use ff2_core::edit::{CallArg, CallTarget, CallValue, ConsoleCall};
+    use fairyflow_core::edit::{CallArg, CallTarget, CallValue, ConsoleCall};
 
     fn arg(value: CallValue) -> CallArg {
         CallArg::Positional(value)
@@ -712,9 +716,9 @@ mod render_tests {
 
     #[test]
     fn a_shape_in_a_run_names_the_run_and_the_slot() {
-        let call = ff2_core::edit::add_call(
+        let call = fairyflow_core::edit::add_call(
             "column1",
-            ff2_core::edit::rect_call(
+            fairyflow_core::edit::rect_call(
                 Coord::ZERO,
                 Coord::ZERO,
                 Coord::from_pixels(5),

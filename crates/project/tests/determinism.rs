@@ -1,5 +1,5 @@
-use ff2_core::Op;
-use ff2_project::open_or_create;
+use fairyflow_core::Op;
+use fairyflow_project::open_or_create;
 use std::collections::HashSet;
 use std::fs;
 
@@ -95,10 +95,10 @@ fn moving_one_element_changes_only_its_entry_in_one_file() {
         .document
         .apply(Op::SetPlacement {
             scene: scene.clone(),
-            id: ff2_core::ElementId::parse("rect2").unwrap(),
-            placement: ff2_core::Placement::at(
-                ff2_core::Coord::from_pixels(50),
-                ff2_core::Coord::from_pixels(6),
+            id: fairyflow_core::ElementId::parse("rect2").unwrap(),
+            placement: fairyflow_core::Placement::at(
+                fairyflow_core::Coord::from_pixels(50),
+                fairyflow_core::Coord::from_pixels(6),
             ),
         })
         .unwrap();

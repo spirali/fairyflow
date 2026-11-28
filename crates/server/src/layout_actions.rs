@@ -8,7 +8,7 @@ use crate::echo;
 use crate::panel::number;
 use crate::protocol::{LayoutAction, LayoutActionState};
 use crate::python::literal;
-use ff2_core::{ElementId, PropKey, ResolvedScene, Scene};
+use fairyflow_core::{ElementId, PropKey, ResolvedScene, Scene};
 
 fn parse_ids(texts: &[String]) -> Result<Vec<ElementId>, String> {
     texts
@@ -37,12 +37,12 @@ fn pair(a: f64, b: f64) -> String {
 /// The elements in order along a run, and the gap that keeps their current spacing:
 /// the median of the gaps between neighbours, rounded, never below 0 (research R-13).
 pub fn wrap_order(resolved: &ResolvedScene, ids: &[ElementId], row: bool) -> (Vec<ElementId>, f64) {
-    let mut boxes: Vec<(ElementId, ff2_core::Bounds)> = ids
+    let mut boxes: Vec<(ElementId, fairyflow_core::Bounds)> = ids
         .iter()
         .filter_map(|id| resolved.bounds_of(id).map(|b| (*id, b)))
         .collect();
     boxes.sort_by(|(_, a), (_, b)| {
-        let key = |r: &ff2_core::Bounds| if row { (r.x, r.y) } else { (r.y, r.x) };
+        let key = |r: &fairyflow_core::Bounds| if row { (r.x, r.y) } else { (r.y, r.x) };
         key(a)
             .partial_cmp(&key(b))
             .unwrap_or(std::cmp::Ordering::Equal)
@@ -98,7 +98,7 @@ pub fn states(scene: &Scene, selection: &[ElementId]) -> Vec<LayoutActionState> 
     let group = if selection.is_empty() {
         Err("A group needs at least one element — select some first.".to_string())
     } else {
-        ff2_core::layout::group_ops(scene, selection, ElementId::new("group", 0), None)
+        fairyflow_core::layout::group_ops(scene, selection, ElementId::new("group", 0), None)
             .map(|_| ())
             .map_err(|error| error.to_string())
     };
@@ -115,16 +115,16 @@ pub fn states(scene: &Scene, selection: &[ElementId]) -> Vec<LayoutActionState> 
             let all = selection.iter().all(|id| {
                 scene
                     .element(id)
-                    .is_some_and(|e| ff2_core::layout::can_expand(e.kind()))
+                    .is_some_and(|e| fairyflow_core::layout::can_expand(e.kind()))
             });
             if !all {
                 return Err("Only rectangles, ellipses, images and groups can expand.".to_string());
             }
             if let Some(name) = selection
                 .iter()
-                .find_map(|id| ff2_core::op::component_above(scene, id, false))
+                .find_map(|id| fairyflow_core::op::component_above(scene, id, false))
             {
-                return Err(ff2_core::OpError::InsideComponent(name).to_string());
+                return Err(fairyflow_core::OpError::InsideComponent(name).to_string());
             }
             // A row or column sets its children's positions, so they cannot be placed.
             let in_run = selection.iter().any(|id| {
@@ -319,8 +319,8 @@ pub fn target(id: &ElementId) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ff2_core::expr::Expr;
-    use ff2_core::{Color, Coord, Element, ElementKind, Placement, Rect, SceneId, Value};
+    use fairyflow_core::expr::Expr;
+    use fairyflow_core::{Color, Coord, Element, ElementKind, Placement, Rect, SceneId, Value};
 
     #[test]
     fn a_position_binding_is_what_joining_a_row_removes() {

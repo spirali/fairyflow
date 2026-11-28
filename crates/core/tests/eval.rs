@@ -1,7 +1,7 @@
 //! The evaluator's geometry, measured with a fake `Measurer`.
 
-use ff2_core::eval::{Measurer, fit_rect};
-use ff2_core::{
+use fairyflow_core::eval::{Measurer, fit_rect};
+use fairyflow_core::{
     Anchor, Bounds, Code, Color, Coord, Diagnostic, Document, Element, ElementId, ElementKind,
     Ellipse, Group, Image, Op, OpError, Path, Placement, Ratio, Rect, Scene, SceneId, Settings,
     Stroke, TagMetrics, Text, TextMetrics, Transform, evaluate,
@@ -14,7 +14,11 @@ use support::px;
 struct Fake;
 
 impl Measurer for Fake {
-    fn text(&self, _markup: &ff2_core::Text, _defaults: &ff2_core::Settings) -> Arc<TextMetrics> {
+    fn text(
+        &self,
+        _markup: &fairyflow_core::Text,
+        _defaults: &fairyflow_core::Settings,
+    ) -> Arc<TextMetrics> {
         Arc::new(TextMetrics {
             w: 200.0,
             h: 80.0,
@@ -35,7 +39,7 @@ impl Measurer for Fake {
             }],
         })
     }
-    fn code(&self, _code: &Code, _defaults: &ff2_core::Settings) -> Arc<TextMetrics> {
+    fn code(&self, _code: &Code, _defaults: &fairyflow_core::Settings) -> Arc<TextMetrics> {
         Arc::new(TextMetrics::default())
     }
     fn image_size(&self, path: &str) -> Result<(f64, f64), String> {
@@ -109,7 +113,7 @@ fn scene(elements: Vec<Element>) -> Scene {
     Scene::new(SceneId::parse("abc").unwrap(), "demo".to_string(), elements)
 }
 
-fn resolve(elements: Vec<Element>) -> ff2_core::ResolvedScene {
+fn resolve(elements: Vec<Element>) -> fairyflow_core::ResolvedScene {
     let scene = scene(elements);
     scene.validate().unwrap();
     evaluate(&scene, &Settings::default(), 0, 0.0, &Fake)
@@ -139,7 +143,7 @@ fn diagnostics_are_reported_once() {
         Element::new(
             ElementId::new("text", n),
             at(0, 0),
-            ElementKind::Text(Text::new("x", ff2_core::TextStyle::default())),
+            ElementKind::Text(Text::new("x", fairyflow_core::TextStyle::default())),
         )
     };
     let out = resolve(vec![text(1), text(2)]);
@@ -255,11 +259,15 @@ fn painting_order_is_depth_first() {
     assert_eq!(out.get(&rect_id(1)).unwrap().outermost, group_id(1));
 }
 
-fn run(direction: ff2_core::Direction, align: ff2_core::Ratio, children: Vec<Element>) -> Element {
+fn run(
+    direction: fairyflow_core::Direction,
+    align: fairyflow_core::Ratio,
+    children: Vec<Element>,
+) -> Element {
     Element::new(
         ElementId::new("column", 1),
         at(100, 100),
-        ElementKind::Group(ff2_core::Group::run(direction, align, px(10), true)),
+        ElementKind::Group(fairyflow_core::Group::run(direction, align, px(10), true)),
     )
     .with_children(children)
 }
@@ -267,8 +275,8 @@ fn run(direction: ff2_core::Direction, align: ff2_core::Ratio, children: Vec<Ele
 #[test]
 fn a_column_lays_out_its_children() {
     let out = resolve(vec![run(
-        ff2_core::Direction::Column,
-        ff2_core::Ratio::from_ten_thousandths(5000),
+        fairyflow_core::Direction::Column,
+        fairyflow_core::Ratio::from_ten_thousandths(5000),
         vec![rect(1, at(999, 999), 100, 20), rect(2, at(0, 0), 40, 30)],
     )]);
     assert_close(
@@ -288,8 +296,8 @@ fn a_column_lays_out_its_children() {
 #[test]
 fn a_row_aligns_to_the_end() {
     let out = resolve(vec![run(
-        ff2_core::Direction::Row,
-        ff2_core::Ratio::from_ten_thousandths(10000),
+        fairyflow_core::Direction::Row,
+        fairyflow_core::Ratio::from_ten_thousandths(10000),
         vec![rect(1, at(0, 0), 10, 50), rect(2, at(0, 0), 10, 20)],
     )]);
     assert_close(
@@ -409,7 +417,7 @@ fn painted_bounds_include_the_text_margin_and_rotation() {
     let text = Element::new(
         ElementId::new("text", 1),
         at(100, 100),
-        ElementKind::Text(Text::new("x", ff2_core::TextStyle::default())),
+        ElementKind::Text(Text::new("x", fairyflow_core::TextStyle::default())),
     );
     let out = resolve(vec![text]);
     assert_close(
@@ -458,8 +466,8 @@ fn delta_conversion_undoes_the_parent_transform() {
 #[test]
 fn a_column_aligns_to_start() {
     let out = resolve(vec![run(
-        ff2_core::Direction::Column,
-        ff2_core::Ratio::from_ten_thousandths(0),
+        fairyflow_core::Direction::Column,
+        fairyflow_core::Ratio::from_ten_thousandths(0),
         vec![rect(1, at(0, 0), 100, 20), rect(2, at(0, 0), 40, 30)],
     )]);
     assert_close(
@@ -471,8 +479,8 @@ fn a_column_aligns_to_start() {
 #[test]
 fn a_row_centers_across_its_axis() {
     let out = resolve(vec![run(
-        ff2_core::Direction::Row,
-        ff2_core::Ratio::from_ten_thousandths(5000),
+        fairyflow_core::Direction::Row,
+        fairyflow_core::Ratio::from_ten_thousandths(5000),
         vec![rect(1, at(0, 0), 10, 50), rect(2, at(0, 0), 10, 20)],
     )]);
     assert_close(
@@ -484,8 +492,8 @@ fn a_row_centers_across_its_axis() {
 #[test]
 fn a_run_without_children_has_no_size() {
     let out = resolve(vec![run(
-        ff2_core::Direction::Row,
-        ff2_core::Ratio::from_ten_thousandths(0),
+        fairyflow_core::Direction::Row,
+        fairyflow_core::Ratio::from_ten_thousandths(0),
         vec![],
     )]);
     assert_close(
@@ -499,17 +507,17 @@ fn rows_and_columns_nest() {
     let inner = Element::new(
         ElementId::new("column", 2),
         at(0, 0),
-        ElementKind::Group(ff2_core::Group::run(
-            ff2_core::Direction::Row,
-            ff2_core::Ratio::from_ten_thousandths(0),
+        ElementKind::Group(fairyflow_core::Group::run(
+            fairyflow_core::Direction::Row,
+            fairyflow_core::Ratio::from_ten_thousandths(0),
             px(5),
             true,
         )),
     )
     .with_children(vec![rect(1, at(0, 0), 10, 10), rect(2, at(0, 0), 10, 10)]);
     let out = resolve(vec![run(
-        ff2_core::Direction::Column,
-        ff2_core::Ratio::from_ten_thousandths(0),
+        fairyflow_core::Direction::Column,
+        fairyflow_core::Ratio::from_ten_thousandths(0),
         vec![inner, rect(3, at(0, 0), 10, 10)],
     )]);
     assert_close(
@@ -555,7 +563,7 @@ fn far_apart_changes_stay_separate() {
 #[test]
 fn changed_rectangles_are_limited() {
     let pairs: Vec<(u64, i32, i32)> = (1..=30).map(|n| (n, n as i32 * 60, 500)).collect();
-    assert!(moved_rects(&pairs).len() <= ff2_core::eval::MAX_CHANGED_RECTS);
+    assert!(moved_rects(&pairs).len() <= fairyflow_core::eval::MAX_CHANGED_RECTS);
 }
 
 #[test]
@@ -570,7 +578,7 @@ fn image(n: u64, path: &str, placement: Placement, size: Option<(i32, i32)>) -> 
     Element::new(
         ElementId::new("img", n),
         placement,
-        ElementKind::Image(ff2_core::model::Image::new(
+        ElementKind::Image(fairyflow_core::model::Image::new(
             path,
             size.map(|(w, _)| px(w)),
             size.map(|(_, h)| px(h)),
@@ -689,7 +697,7 @@ fn column(n: u64, placement: Placement, gap: i32, children: Vec<Element>) -> Ele
         ElementId::new("column", n),
         placement,
         ElementKind::Group(Group::run(
-            ff2_core::Direction::Column,
+            fairyflow_core::Direction::Column,
             Ratio::from_ten_thousandths(5000),
             px(gap),
             true,
@@ -857,7 +865,7 @@ fn an_unsized_group_overlays_its_automatic_children() {
 #[test]
 fn a_sized_column_starts_at_the_top_and_centers_across() {
     let column = Group::run(
-        ff2_core::Direction::Column,
+        fairyflow_core::Direction::Column,
         Ratio::from_ten_thousandths(5000),
         px(10),
         true,
@@ -882,7 +890,7 @@ fn a_sized_column_starts_at_the_top_and_centers_across() {
         out.bounds_of(&rect_id(2)).unwrap(),
         (250.0, 110.0, 100.0, 100.0),
     );
-    let bottom = Group::run(ff2_core::Direction::Column, Ratio::ZERO, px(10), true)
+    let bottom = Group::run(fairyflow_core::Direction::Column, Ratio::ZERO, px(10), true)
         .with_align((Ratio::ZERO, Ratio::ONE))
         .with_size(None, Some(px(900)));
     let element = Element::new(
@@ -949,7 +957,7 @@ fn named_settings() -> Settings {
         constants: [("accent", (200, 100, 0)), ("muted", (10, 20, 30))]
             .map(|(name, (r, g, b))| {
                 let color = Color::from_rgba8(r, g, b, 255);
-                (name.to_string(), ff2_core::ConstValue::Color(color))
+                (name.to_string(), fairyflow_core::ConstValue::Color(color))
             })
             .into(),
         ..Settings::default()
@@ -958,7 +966,7 @@ fn named_settings() -> Settings {
 
 #[test]
 fn named_colors_resolve_and_animate_between_current_values() {
-    let scene = ff2_core::format::parse_scene("named", NAMED_SCENE)
+    let scene = fairyflow_core::format::parse_scene("named", NAMED_SCENE)
         .unwrap()
         .with_appearance(&named_settings());
     let resolved = evaluate(&scene, &named_settings(), 0, 500.0, &Fake);
@@ -966,7 +974,7 @@ fn named_colors_resolve_and_animate_between_current_values() {
         resolved.background,
         Some(Color::from_rgba8(10, 20, 30, 255))
     );
-    let ff2_core::ResolvedKind::Rect { fill, stroke, .. } = &resolved.elements[0].kind else {
+    let fairyflow_core::ResolvedKind::Rect { fill, stroke, .. } = &resolved.elements[0].kind else {
         panic!("a rect")
     };
     assert_eq!(*fill, Some(Color::from_rgba8(200, 100, 0, 255)));
@@ -980,15 +988,15 @@ fn named_colors_resolve_and_animate_between_current_values() {
 
 #[test]
 fn an_undefined_color_name_is_drawn_magenta() {
-    let scene = ff2_core::format::parse_scene("named", NAMED_SCENE)
+    let scene = fairyflow_core::format::parse_scene("named", NAMED_SCENE)
         .unwrap()
         .with_appearance(&named_settings());
     let resolved = evaluate(&scene, &named_settings(), 0, 0.0, &Fake);
-    let ff2_core::ResolvedKind::Rect { fill, .. } = &resolved.elements[1].kind else {
+    let fairyflow_core::ResolvedKind::Rect { fill, .. } = &resolved.elements[1].kind else {
         panic!("a rect")
     };
     // Ops refuse undefined names, so this only happens with hand-edited files (R-08).
-    assert_eq!(*fill, Some(ff2_core::model::UNKNOWN_COLOR));
+    assert_eq!(*fill, Some(fairyflow_core::model::UNKNOWN_COLOR));
 }
 
 #[test]
@@ -1004,7 +1012,7 @@ fn ops_refuse_an_undefined_color_name() {
             at(0, 0),
             ElementKind::Rect(Rect::new(
                 (px(5), px(5)),
-                ff2_core::ColorRef::parse(fill).unwrap(),
+                fairyflow_core::ColorRef::parse(fill).unwrap(),
                 None,
                 Coord::ZERO,
             )),
@@ -1035,7 +1043,7 @@ fn component_and_group(transform: Transform) -> (Element, Element) {
     let component = Element::new(
         ElementId::new("component", 1),
         at(100, 50),
-        ElementKind::Component(ff2_core::Component::new("stack", px(200), px(100))),
+        ElementKind::Component(fairyflow_core::Component::new("stack", px(200), px(100))),
     )
     .with_transform(transform)
     .with_children(children());

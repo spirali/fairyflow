@@ -2,9 +2,9 @@
 
 mod support;
 
-use ff2_core::Direction;
-use ff2_server::protocol::{ClientMessage, OverlayLayout, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_core::Direction;
+use fairyflow_server::protocol::{ClientMessage, OverlayLayout, ServerMessage};
+use fairyflow_server::session::Session;
 use support::layout::{run, segments};
 use support::*;
 
@@ -135,8 +135,8 @@ fn nothing_shows_without_a_row_or_column_in_focus() {
 
 // ---- Empty row and column placeholders (feature 018) -----------------------------------------
 
-use ff2_core::{Coord, Element, ElementId, ElementKind, Group, Op, Placement, Ratio};
-use ff2_server::protocol::ElementBounds;
+use fairyflow_core::{Coord, Element, ElementId, ElementKind, Group, Op, Placement, Ratio};
+use fairyflow_server::protocol::ElementBounds;
 
 fn empty_column(s: &mut Session, id: &str, at: (i32, i32)) {
     let scene = s.current_scene().clone();
@@ -208,9 +208,9 @@ fn an_empty_column_gets_a_placeholder_until_it_has_an_item() {
         element: Element::new(
             ElementId::parse("code11").unwrap(),
             Placement::Auto { align: None },
-            ElementKind::Rect(ff2_core::Rect::new(
+            ElementKind::Rect(fairyflow_core::Rect::new(
                 (Coord::from_pixels(100), Coord::from_pixels(40)),
-                ff2_core::Color::from_rgba8(1, 2, 3, 255),
+                fairyflow_core::Color::from_rgba8(1, 2, 3, 255),
                 None,
                 Coord::ZERO,
             )),
@@ -235,7 +235,13 @@ fn a_click_inside_a_placeholder_selects_the_run_even_over_other_content() {
     // handle resizes (feature 022). Start from nothing selected, as a click on empty slide does.
     s.handle(ClientMessage::Select { ids: Vec::new() });
     // A press with the select tool selects the run, and its bounds are the placeholder box.
-    down(&mut s, cx, cy, ff2_server::protocol::Tool::Select, false);
+    down(
+        &mut s,
+        cx,
+        cy,
+        fairyflow_server::protocol::Tool::Select,
+        false,
+    );
     s.handle(ClientMessage::PointerUp {
         x: cx,
         y: cy,

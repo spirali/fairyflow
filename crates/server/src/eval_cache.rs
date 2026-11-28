@@ -8,7 +8,7 @@
 //! tests instead of showing a stale frame (constitution III: caches must not change what is
 //! shown).
 
-use ff2_core::{ResolvedScene, SceneId};
+use fairyflow_core::{ResolvedScene, SceneId};
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 

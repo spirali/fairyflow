@@ -30,12 +30,12 @@ wheels = [
 ]
 
 [[package]]
-name = "ff2"
+name = "fairyflow"
 source = { editable = "." }
 
 [package.dev-dependencies]
 dev = [
-    { name = "ff2-docs" },
+    { name = "fairyflow-docs" },
     { name = "maturin" },
     { name = "pytest" },
     { name = "pytest-xdist" },
@@ -46,7 +46,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "ff2-docs", editable = "docs-tools" },
+    { name = "fairyflow-docs", editable = "docs-tools" },
     { name = "maturin", specifier = ">=1.9,<2.0" },
     { name = "pytest", specifier = ">=9" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
@@ -54,7 +54,7 @@ dev = [
 ]
 
 [[package]]
-name = "ff2-docs"
+name = "fairyflow-docs"
 version = "0.1.0"
 source = { editable = "docs-tools" }
 dependencies = [

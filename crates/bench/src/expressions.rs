@@ -4,12 +4,12 @@
 //! in that column and evaluates again with real font measuring. Both use only plain elements, so
 //! the same scenarios give the baseline on `main` and the comparison after the change.
 
-use ff2_core::eval::NullMeasurer;
-use ff2_core::{
+use fairyflow_core::eval::NullMeasurer;
+use fairyflow_core::{
     Color, Coord, Direction, Element, ElementId, ElementKind, Group, Placement, Ratio, Rect, Scene,
     SceneId, Settings, Text, TextStyle, evaluate,
 };
-use ff2_raster::RenderContext;
+use fairyflow_raster::RenderContext;
 use std::time::Instant;
 
 use crate::slide::fixtures;
@@ -73,7 +73,7 @@ fn median(mut values: Vec<f64>) -> f64 {
 }
 
 /// Median milliseconds of evaluating the scene once, over `TIME_POINTS` time points.
-fn evaluate_ms<M: ff2_core::eval::Measurer>(
+fn evaluate_ms<M: fairyflow_core::eval::Measurer>(
     scene: &Scene,
     settings: &Settings,
     measurer: &M,
@@ -108,8 +108,8 @@ fn text_edit_ms(settings: &Settings, context: &RenderContext) -> f64 {
 /// 200 rects whose `y` follows one leader (`leader.y + i`): the cost of one frame of dragging
 /// the leader, with real evaluation of every dependent (SC-004, budget 30 ms).
 fn drag_dependents_ms() -> f64 {
-    use ff2_core::expr::Expr;
-    use ff2_core::{PropKey, Value};
+    use fairyflow_core::expr::Expr;
+    use fairyflow_core::{PropKey, Value};
     let leader = Element::new(
         ElementId::new("rect", 1000),
         Placement::at(px(0), px(0)),
@@ -148,25 +148,25 @@ fn drag_dependents_ms() -> f64 {
 /// A host standing in for a 0.1 ms Python function with a cache that remembers each site's last
 /// argument, as the editor's newest-first cache does.
 struct SlowHost {
-    last: std::cell::RefCell<std::collections::HashMap<ff2_core::CallSite, (u64, f64)>>,
+    last: std::cell::RefCell<std::collections::HashMap<fairyflow_core::CallSite, (u64, f64)>>,
 }
 
-impl ff2_core::Calls for SlowHost {
+impl fairyflow_core::Calls for SlowHost {
     fn call(
         &self,
-        site: &ff2_core::CallSite,
+        site: &fairyflow_core::CallSite,
         _: &str,
-        args: &[ff2_core::expr::EvalValue],
-        _: ff2_core::Moment,
-        _: &mut dyn ff2_core::Reader,
-    ) -> Result<ff2_core::expr::EvalValue, ff2_core::expr::Problem> {
-        let [ff2_core::expr::EvalValue::Number(n)] = args else {
-            return Err(ff2_core::expr::Problem::Function("one number".into()));
+        args: &[fairyflow_core::expr::EvalValue],
+        _: fairyflow_core::Moment,
+        _: &mut dyn fairyflow_core::Reader,
+    ) -> Result<fairyflow_core::expr::EvalValue, fairyflow_core::expr::Problem> {
+        let [fairyflow_core::expr::EvalValue::Number(n)] = args else {
+            return Err(fairyflow_core::expr::Problem::Function("one number".into()));
         };
         if let Some((bits, result)) = self.last.borrow().get(site)
             && *bits == n.to_bits()
         {
-            return Ok(ff2_core::expr::EvalValue::Number(*result));
+            return Ok(fairyflow_core::expr::EvalValue::Number(*result));
         }
         let started = Instant::now();
         while started.elapsed().as_micros() < 100 {}
@@ -174,7 +174,7 @@ impl ff2_core::Calls for SlowHost {
         self.last
             .borrow_mut()
             .insert(site.clone(), (n.to_bits(), result));
-        Ok(ff2_core::expr::EvalValue::Number(result))
+        Ok(fairyflow_core::expr::EvalValue::Number(result))
     }
     fn has(&self, _: &str) -> bool {
         true
@@ -184,7 +184,7 @@ impl ff2_core::Calls for SlowHost {
 /// Median milliseconds to bake a 30 s scene with 20 call sites whose argument holds for 28 s and
 /// moves for 2 s (plan.md: under 1 s).
 fn bake_30s_ms() -> f64 {
-    use ff2_core::{Ease, Key, PropKey, Property, SegmentId, Value};
+    use fairyflow_core::{Ease, Key, PropKey, Property, SegmentId, Value};
     let key = |at: u32, v: f64| Key {
         seg: SegmentId::new(1),
         at,
@@ -197,9 +197,9 @@ fn bake_30s_ms() -> f64 {
     );
     let mut elements: Vec<Element> = (1..=20)
         .map(|n| {
-            let expr = ff2_core::Expr::parse(&format!("f(clock.x + {n})"), PropKey::Y)
+            let expr = fairyflow_core::Expr::parse(&format!("f(clock.x + {n})"), PropKey::Y)
                 .unwrap()
-                .with_fallback(ff2_core::Value::Number(Ratio::ZERO));
+                .with_fallback(fairyflow_core::Value::Number(Ratio::ZERO));
             rect(n)
                 .with_name(format!("r{n}"))
                 .with_expr(PropKey::Y, expr)
@@ -213,12 +213,12 @@ fn bake_30s_ms() -> f64 {
                 last: Default::default(),
             };
             let started = Instant::now();
-            let (baked, report) = ff2_core::bake::bake_scene(
+            let (baked, report) = fairyflow_core::bake::bake_scene(
                 &scene,
                 &Settings::default(),
                 &NullMeasurer,
                 &host,
-                &ff2_core::Place::alone(&scene),
+                &fairyflow_core::Place::alone(&scene),
                 &mut |_, _| {},
             );
             assert!(report.failures.is_empty());

@@ -93,7 +93,7 @@ def test_an_error_is_shown_and_changes_nothing(editor, console):
     before = (editor.project / "scenes/scene-1.json").read_bytes()
     lines = console.run("rect1.x = 5; 1 / 0")
     assert "ZeroDivisionError" in errors(lines)[0]
-    assert "ff2/console" not in errors(lines)[0]
+    assert "fairyflow/console" not in errors(lines)[0]
     assert console.value("rect1.x") == "100"
     wait_saved()
     assert (editor.project / "scenes/scene-1.json").read_bytes() == before
@@ -381,13 +381,13 @@ def test_reading_a_big_group_and_editing_many_elements(console):
     assert console.value("big.rect1000.fill") != "'#ff0000ff'"
 
 
-# The names `ff2.console.api` offers, captured before the module became a package (feature 024,
+# The names `fairyflow.console.api` offers, captured before the module became a package (feature 024,
 # FR-024): the split must not take one away or add one.
 PUBLIC_NAMES = [
     "Bound", "CONTAINERS", "Collection", "ColorValue", "Const", "Constants", "Context", "Element",
     "Expr", "GROUPS", "HEAD_STYLES", "Keys", "Node", "NodeList", "NodeRef", "Param", "Params", "Part",
     "Playhead", "Point", "PortPoint", "Ports", "Project", "RUNS", "SLIDE", "SceneRef", "Scenes",
-    "Segment", "Segments", "Slide", "Style", "Styles", "Var", "Vars", "bindings", "element_names", "expr", "ff2", "fill",
+    "Segment", "Segments", "Slide", "Style", "Styles", "Var", "Vars", "bindings", "element_names", "expr", "ff", "fill",
     "rel",
 ]
 
@@ -395,7 +395,7 @@ PUBLIC_NAMES = [
 def test_the_console_api_offers_the_same_public_names_as_before_the_split():
     import inspect
 
-    import ff2.console.api as api
+    import fairyflow.console.api as api
 
     names = sorted(
         name

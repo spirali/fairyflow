@@ -119,7 +119,7 @@ impl ConsoleDocument {
         member: &str,
         value: &str,
     ) -> PyResult<Vec<String>> {
-        use ff2_core::edit::{MemberValue, SetContext, set_member};
+        use fairyflow_core::edit::{MemberValue, SetContext, set_member};
         let scene_value = scene_id(scene)?;
         let ids = ids
             .iter()
@@ -139,7 +139,7 @@ impl ConsoleDocument {
         ]
         .into_iter()
         .find(|m| *m == member)
-        .or_else(|| ff2_core::member::by_name(member).map(|m| m.name))
+        .or_else(|| fairyflow_core::member::by_name(member).map(|m| m.name))
         .ok_or_else(|| value_error(format!("{member} has no preview")))?;
         let json: Value = serde_json::from_str(value).map_err(value_error)?;
         let value = match &json {
@@ -196,7 +196,7 @@ impl ConsoleDocument {
             .working
             .next_element_id(&scene_value, "group")
             .map_err(py_error)?;
-        let ops = ff2_core::layout::group_ops(self.scene(&scene_value)?, &ids, group, name)
+        let ops = fairyflow_core::layout::group_ops(self.scene(&scene_value)?, &ids, group, name)
             .map_err(py_error)?;
         self.apply_all(ops)?;
         Ok(group.to_string())
@@ -212,7 +212,7 @@ impl ConsoleDocument {
             .element(&id)
             .map(|e| e.children().iter().map(|c| c.id().to_string()).collect())
             .unwrap_or_default();
-        let ops = ff2_core::layout::ungroup_ops(target, &resolved, &id).map_err(py_error)?;
+        let ops = fairyflow_core::layout::ungroup_ops(target, &resolved, &id).map_err(py_error)?;
         self.apply_all(ops)?;
         Ok(children)
     }
@@ -233,7 +233,7 @@ impl ConsoleDocument {
             .map(|id| element_id(id))
             .collect::<PyResult<Vec<_>>>()?;
         let resolved = self.resolved(&scene_value)?;
-        let clip = ff2_core::copy::snapshot(self.scene(&scene_value)?, &ids, &*resolved)
+        let clip = fairyflow_core::copy::snapshot(self.scene(&scene_value)?, &ids, &*resolved)
             .map_err(py_error)?;
         serde_json::to_string(&clip).map_err(value_error)
     }
@@ -255,8 +255,8 @@ impl ConsoleDocument {
         keep_names: bool,
         after_source: bool,
     ) -> PyResult<(Vec<String>, String)> {
-        use ff2_core::copy::{CopyOptions, DrawingsChoice};
-        let clip: ff2_core::copy::Clip = serde_json::from_str(clip).map_err(value_error)?;
+        use fairyflow_core::copy::{CopyOptions, DrawingsChoice};
+        let clip: fairyflow_core::copy::Clip = serde_json::from_str(clip).map_err(value_error)?;
         let scene_value = scene_id(scene)?;
         let parent = parent.as_deref().map(element_id).transpose()?;
         let drawings = match drawings {
@@ -290,14 +290,14 @@ impl ConsoleDocument {
         }
         let working = &mut self.working;
         let mut next = |prefix: &str| working.next_element_id(&scene_value, prefix);
-        let mut made =
-            ff2_core::copy::instantiate(&clip, &target, &mut next, &options).map_err(py_error)?;
+        let mut made = fairyflow_core::copy::instantiate(&clip, &target, &mut next, &options)
+            .map_err(py_error)?;
         if !made.drawing_paths.is_empty() {
             let mut copies = Vec::new();
             for path in &made.drawing_paths {
                 copies.push(self.copy_drawing_file(path)?);
             }
-            ff2_core::copy::rewrite_drawing_paths(&mut made.roots, &copies);
+            fairyflow_core::copy::rewrite_drawing_paths(&mut made.roots, &copies);
         }
         let ids: Vec<String> = made.roots.iter().map(|r| r.id().to_string()).collect();
         for (offset, element) in made.roots.into_iter().enumerate() {
@@ -324,7 +324,7 @@ impl ConsoleDocument {
     pub(super) fn copy_drawing_file(&mut self, path: &str) -> PyResult<String> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        let source = ff2_raster::image_cache::image_file(&self.context, path);
+        let source = fairyflow_raster::image_cache::image_file(&self.context, path);
         if !source.is_file() {
             return Err(PyValueError::new_err(format!("{path} does not exist")));
         }
@@ -342,7 +342,7 @@ impl ConsoleDocument {
         std::fs::copy(&source, &temporary).map_err(|e| {
             pyo3::exceptions::PyOSError::new_err(format!("could not copy {path}: {e}"))
         })?;
-        let claimed = ff2_server::assets::claim_first_free(
+        let claimed = fairyflow_server::assets::claim_first_free(
             &self.context,
             |n| {
                 let file = format!("{base}{}.{extension}", n + 1);
@@ -356,8 +356,10 @@ impl ConsoleDocument {
         );
         let _ = std::fs::remove_file(&temporary);
         let created = claimed.map_err(pyo3::exceptions::PyOSError::new_err)?;
-        self.created
-            .push(ff2_raster::image_cache::image_file(&self.context, &created));
+        self.created.push(fairyflow_raster::image_cache::image_file(
+            &self.context,
+            &created,
+        ));
         Ok(created)
     }
 
@@ -416,7 +418,7 @@ impl ConsoleDocument {
 
     /// Where a component's port is on the slide, now.
     pub(super) fn port_point(&self, scene: &str, id: &str, name: &str) -> PyResult<(f64, f64)> {
-        use ff2_core::{Anchor, PortAt};
+        use fairyflow_core::{Anchor, PortAt};
         let scene_value = scene_id(scene)?;
         let id_value = element_id(id)?;
         let found = self.scene(&scene_value)?;
@@ -505,7 +507,7 @@ impl ConsoleDocument {
     /// A shape given on the slide, in an element's shape frame, as JSON.
     pub(super) fn shape_from_slide(&self, scene: &str, id: &str, shape: &str) -> PyResult<String> {
         let (scene_value, id_value) = (scene_id(scene)?, element_id(id)?);
-        let shape: ff2_core::Shape = serde_json::from_str(shape).map_err(value_error)?;
+        let shape: fairyflow_core::Shape = serde_json::from_str(shape).map_err(value_error)?;
         let frame = self.shape_frame(&scene_value, &id_value)?;
         let local = mapped_shape(&shape, frame.inverse())?;
         serde_json::to_string(&local).map_err(value_error)
@@ -516,13 +518,14 @@ impl ConsoleDocument {
     pub(super) fn set_shape(&mut self, scene: &str, id: &str, shape: &str) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
         let element = self.find(scene, id)?.clone();
-        if let ff2_core::ElementKind::Path(path) = element.kind()
+        if let fairyflow_core::ElementKind::Path(path) = element.kind()
             && path.is_pinned()
         {
-            let on_slide: ff2_core::Shape = serde_json::from_str(shape).map_err(value_error)?;
-            let current: ff2_core::Shape =
+            let on_slide: fairyflow_core::Shape =
+                serde_json::from_str(shape).map_err(value_error)?;
+            let current: fairyflow_core::Shape =
                 serde_json::from_str(&self.shape_on_slide(scene, id)?).map_err(value_error)?;
-            let point = |s: &ff2_core::Shape, i: usize| {
+            let point = |s: &fairyflow_core::Shape, i: usize| {
                 let n = &s.nodes()[i];
                 (n.x().to_f64(), n.y().to_f64())
             };
@@ -534,7 +537,7 @@ impl ConsoleDocument {
                 });
             if moved {
                 let resolved = self.resolved(&scene_value)?;
-                let ops = ff2_core::timeline::move_pinned_nodes(
+                let ops = fairyflow_core::timeline::move_pinned_nodes(
                     self.scene(&scene_value)?,
                     &element,
                     &resolved,
@@ -545,7 +548,7 @@ impl ConsoleDocument {
             }
         }
         let local = self.shape_from_slide(scene, id, shape)?;
-        let local: ff2_core::Shape = serde_json::from_str(&local).map_err(value_error)?;
+        let local: fairyflow_core::Shape = serde_json::from_str(&local).map_err(value_error)?;
         self.edit_values(
             &scene_id(scene)?,
             vec![(
@@ -565,17 +568,22 @@ impl ConsoleDocument {
         t: f64,
     ) -> PyResult<()> {
         let element = self.find(scene, id)?.clone();
-        let ops =
-            ff2_core::timeline::insert_node(self.scene(&scene_id(scene)?)?, &element, segment, t)
-                .map_err(py_error)?;
+        let ops = fairyflow_core::timeline::insert_node(
+            self.scene(&scene_id(scene)?)?,
+            &element,
+            segment,
+            t,
+        )
+        .map_err(py_error)?;
         self.apply_all(ops)
     }
 
     /// Removes node `index` from the shape and every shape key.
     pub(super) fn delete_node(&mut self, scene: &str, id: &str, index: usize) -> PyResult<()> {
         let element = self.find(scene, id)?.clone();
-        let ops = ff2_core::timeline::delete_node(self.scene(&scene_id(scene)?)?, &element, index)
-            .map_err(py_error)?;
+        let ops =
+            fairyflow_core::timeline::delete_node(self.scene(&scene_id(scene)?)?, &element, index)
+                .map_err(py_error)?;
         self.apply_all(ops)
     }
 
@@ -584,7 +592,7 @@ impl ConsoleDocument {
         let element = self.find(scene, id)?.clone();
         let scene_value = scene_id(scene)?;
         let resolved = self.resolved(&scene_value)?;
-        let ops = ff2_core::timeline::unpin(self.scene(&scene_value)?, &element, &resolved)
+        let ops = fairyflow_core::timeline::unpin(self.scene(&scene_value)?, &element, &resolved)
             .map_err(py_error)?;
         self.apply_all(ops)
     }
@@ -596,7 +604,7 @@ impl ConsoleDocument {
         let element = resolved
             .get(&id_value)
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
-        let ff2_core::ResolvedKind::Path {
+        let fairyflow_core::ResolvedKind::Path {
             ends: Some(ends), ..
         } = &element.kind
         else {

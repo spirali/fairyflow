@@ -21,15 +21,15 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-ff2-core = { path = "crates/core" }
-ff2-raster = { path = "crates/raster", default-features = false }
-ff2-assets = { path = "crates/assets" }
-ff2-project = { path = "crates/project" }
-ff2-server = { path = "crates/server" }
-ff2-package = { path = "crates/package" }
-ff2-export = { path = "crates/export" }
-ff2-pdf = { path = "crates/pdf" }
-ff2-player = { path = "crates/player" }
+fairyflow-core = { path = "crates/core" }
+fairyflow-raster = { path = "crates/raster", default-features = false }
+fairyflow-assets = { path = "crates/assets" }
+fairyflow-project = { path = "crates/project" }
+fairyflow-server = { path = "crates/server" }
+fairyflow-package = { path = "crates/package" }
+fairyflow-export = { path = "crates/export" }
+fairyflow-pdf = { path = "crates/pdf" }
+fairyflow-player = { path = "crates/player" }
 libm = "0.2"
 
 # One usvg version across the workspace: krilla-svg 0.8 requires 0.47.
@@ -77,13 +77,13 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
-[profile.dev.package.ff2-core]
+[profile.dev.package.fairyflow-core]
 opt-level = 2
 
-[profile.dev.package.ff2-raster]
+[profile.dev.package.fairyflow-raster]
 opt-level = 2
 
-[profile.dev.package.ff2-server]
+[profile.dev.package.fairyflow-server]
 opt-level = 2
 
 [profile.release]

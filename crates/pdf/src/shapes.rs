@@ -2,7 +2,7 @@
 //! renderer gives them.
 
 use crate::{opacity, paint, transform, visible};
-use ff2_raster::{
+use fairyflow_raster::{
     AffineTransform, NodeBox, Paint, PathCommand, PathVerb, Style, build_cropped_path_verbs,
     build_ellipse_verbs, build_rounded_rect_verbs, gradient_line_endpoints, transform_node_box,
     verbs_bounds,
@@ -127,9 +127,9 @@ fn look_of(style: &Style, bounds: (f32, f32, f32, f32), parent_alpha: f32) -> Lo
             miter_limit: MITER_LIMIT,
             opacity,
             line_cap: match style.line_cap {
-                ff2_core::LineCap::Flat => LineCap::Butt,
-                ff2_core::LineCap::Round => LineCap::Round,
-                ff2_core::LineCap::Square => LineCap::Square,
+                fairyflow_core::LineCap::Flat => LineCap::Butt,
+                fairyflow_core::LineCap::Round => LineCap::Round,
+                fairyflow_core::LineCap::Square => LineCap::Square,
             },
             dash: dash_of(style),
             ..Stroke::default()

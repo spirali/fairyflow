@@ -4,8 +4,8 @@
 use crate::panel::{self, CommandContext};
 use crate::protocol::{Change, EditValue, PanelTarget, ServerMessage};
 use crate::session::Session;
-use ff2_core::edit::{MemberValue, SetContext, set_member};
-use ff2_core::{ElementId, ResolvedScene, Scene};
+use fairyflow_core::edit::{MemberValue, SetContext, set_member};
+use fairyflow_core::{ElementId, ResolvedScene, Scene};
 
 /// A live preview of one property from the panel.
 pub struct PanelGesture {
@@ -17,7 +17,7 @@ pub struct PanelGesture {
     /// The scene as it would be, shown instead of the document's.
     pub preview: Option<Scene>,
     /// The ops of the latest value, before components show their generated output.
-    pub ops: Vec<ff2_core::Op>,
+    pub ops: Vec<fairyflow_core::Op>,
 }
 
 fn ids(targets: &[String]) -> Result<Vec<ElementId>, String> {
@@ -45,7 +45,7 @@ fn static_member(member: &str) -> Option<&'static str> {
         .iter()
         .copied()
         .find(|m| *m == member)
-        .or_else(|| ff2_core::member::by_name(member).map(|m| m.name))
+        .or_else(|| fairyflow_core::member::by_name(member).map(|m| m.name))
 }
 
 fn member_value(value: &EditValue) -> MemberValue {
@@ -180,7 +180,7 @@ impl Session {
         member: &str,
         value: &EditValue,
         resolved: &ResolvedScene,
-    ) -> Option<(Scene, Option<String>, Vec<ff2_core::Op>)> {
+    ) -> Option<(Scene, Option<String>, Vec<fairyflow_core::Op>)> {
         let scene = self.current();
         let member = static_member(member)?;
         let context = SetContext {

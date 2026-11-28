@@ -1,10 +1,10 @@
-//! `ff2-player <package> [--twin] [--scene N]`: the player on its own, for a computer without
+//! `fairyflow-player <package> [--twin] [--scene N]`: the player on its own, for a computer without
 //! Python.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: ff2-player <package> [--twin] [--scene N]";
+const USAGE: &str = "usage: fairyflow-player <package> [--twin] [--scene N]";
 
 struct Arguments {
     package: PathBuf,
@@ -59,14 +59,14 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Err(message) => {
-            eprintln!("ff2-player: {message}\n{USAGE}");
+            eprintln!("fairyflow-player: {message}\n{USAGE}");
             return ExitCode::from(2);
         }
     };
-    match ff2_player::run(&arguments.package, arguments.twin, arguments.scene) {
+    match fairyflow_player::run(&arguments.package, arguments.twin, arguments.scene) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("ff2-player: {error}");
+            eprintln!("fairyflow-player: {error}");
             ExitCode::from(error.exit_code() as u8)
         }
     }

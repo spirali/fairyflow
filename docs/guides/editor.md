@@ -12,7 +12,7 @@ opens the editor in a browser window, served by the `ff2` process. Stop it with 
 terminal. Closing the window leaves it running, and running the command again reopens the window.
 A project opened in a second window takes over, and the first window says so.
 
-```ff2-shot show_code="false"
+```fairyflow-shot show_code="false"
 Text("<text size='88' weight='bold'>The editor</text>", x=160, y=140)
 box = Rect(x=160, y=420, w=420, h=260, corner_radius=20, name="box")
 Ellipse(x=700, y=420, w=260, h=260, fill="#f5c542")
@@ -210,7 +210,7 @@ The panel on the right shows everything about the selection, and every change ma
 console command: it is checked as the console checks it, echoed in the console as `# …`, and undone
 in one step.
 
-```ff2-shot show_code="false"
+```fairyflow-shot show_code="false"
 box = Rect(x=160, y=200, w=420, h=260, corner_radius=20, name="box")
 label = Text("<text size='64'>Hello</text>")
 label.left = box.ref.right + 40

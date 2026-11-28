@@ -3,7 +3,7 @@
 use crate::load::{MANIFEST_FILE, SCENES_DIR, parse_manifest_file, parse_scene_file, scene_path};
 use crate::manifest::{Manifest, ManifestData};
 use crate::scene_files::ProjectFiles;
-use ff2_core::{Document, Op, Scene, SceneId, Transaction};
+use fairyflow_core::{Document, Op, Scene, SceneId, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ pub struct Reload {
     pub invalid: Vec<(PathBuf, String)>,
     /// Constants removed or retyped while in use: the name, how many uses now hold its last
     /// value, and that value (feature 015, R-10; feature 028, R-12).
-    pub replaced_constants: Vec<(String, usize, ff2_core::ConstValue)>,
+    pub replaced_constants: Vec<(String, usize, fairyflow_core::ConstValue)>,
     /// Styles removed while elements used them, with how many elements kept their look.
     pub removed_styles: Vec<(String, usize)>,
     /// What the editor changed of its own so that nothing looks different, which the files do
@@ -255,14 +255,15 @@ impl ProjectFiles {
         // The manifest as read: what the editor writes back is the difference from it.
         let read = data.clone();
         // Nothing changes how it looks when a style or a constant it used is removed.
-        let kept = ff2_core::palette::keep_looks(&target, document.settings(), &mut data.settings);
+        let kept =
+            fairyflow_core::palette::keep_looks(&target, document.settings(), &mut data.settings);
         if changed.contains_key(&manifest_path) {
             // Problems of styles and constants are those left after that.
-            let before = ff2_core::style::problems(&read.settings);
+            let before = fairyflow_core::style::problems(&read.settings);
             reload.problems.retain(|problem| !before.contains(problem));
             reload
                 .problems
-                .extend(ff2_core::style::problems(&data.settings));
+                .extend(fairyflow_core::style::problems(&data.settings));
         }
         let rewritten = !kept.ops.is_empty() || data.settings != read.settings;
         let mut ops = diff(document, &target, &data);

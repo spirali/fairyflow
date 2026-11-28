@@ -3,10 +3,10 @@
 
 mod support;
 
-use ff2_core::bake::bake_scene;
-use ff2_core::{Calls, NoCalls, SceneId};
-use ff2_export::{BakeProblem, ExportError};
-use ff2_raster::RenderContext;
+use fairyflow_core::bake::bake_scene;
+use fairyflow_core::{Calls, NoCalls, SceneId};
+use fairyflow_export::{BakeProblem, ExportError};
+use fairyflow_raster::RenderContext;
 use support::{Project, Wave, read};
 
 fn waves() -> SceneId {

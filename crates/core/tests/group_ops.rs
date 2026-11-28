@@ -1,7 +1,7 @@
 //! Group and ungroup in the core (feature 024, FR-012): the rules every entry point shares.
 
-use ff2_core::layout::{group_ops, ungroup_ops};
-use ff2_core::{
+use fairyflow_core::layout::{group_ops, ungroup_ops};
+use fairyflow_core::{
     Color, Coord, Direction, Document, Element, ElementId, ElementKind, Group, Placement, Property,
     Ratio, Rect, Scene, SceneId, Settings, Transaction, Value, evaluate,
 };
@@ -31,7 +31,7 @@ fn document(elements: Vec<Element>) -> Document {
     Document::new(Settings::default(), vec![scene]).unwrap()
 }
 
-fn apply(doc: &mut Document, ops: Vec<ff2_core::Op>) {
+fn apply(doc: &mut Document, ops: Vec<fairyflow_core::Op>) {
     doc.apply_transaction(Transaction::new(ops)).unwrap();
 }
 
@@ -90,13 +90,19 @@ fn ungrouping_puts_the_children_in_the_groups_place_and_position() {
         doc.settings(),
         0,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     let ops = ungroup_ops(&scene, &resolved, &id("group1")).unwrap();
     apply(&mut doc, ops);
     let scene = &doc.scenes()[0];
     assert!(scene.element(&id("group1")).is_none());
-    let resolved = evaluate(scene, doc.settings(), 0, 0.0, &ff2_core::eval::NullMeasurer);
+    let resolved = evaluate(
+        scene,
+        doc.settings(),
+        0,
+        0.0,
+        &fairyflow_core::eval::NullMeasurer,
+    );
     assert_eq!(resolved.bounds_of(&id("rect1")).unwrap().x, 110.0);
     assert_eq!(resolved.bounds_of(&id("rect2")).unwrap().x, 170.0);
 }
@@ -113,10 +119,10 @@ fn a_scaled_or_animated_group_cannot_be_ungrouped() {
     let scene_id = doc.scenes()[0].id().clone();
     apply(
         &mut doc,
-        vec![ff2_core::Op::SetTransform {
+        vec![fairyflow_core::Op::SetTransform {
             scene: scene_id,
             id: id("group1"),
-            transform: ff2_core::Transform::new(
+            transform: fairyflow_core::Transform::new(
                 Ratio::from_f64(2.0).unwrap(),
                 Ratio::ONE,
                 Coord::ZERO,
@@ -130,7 +136,7 @@ fn a_scaled_or_animated_group_cannot_be_ungrouped() {
         doc.settings(),
         0,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     let error = ungroup_ops(&scene, &resolved, &id("group1")).unwrap_err();
     assert!(error.to_string().contains("scaled or rotated"), "{error}");
@@ -147,15 +153,15 @@ fn a_scaled_or_animated_group_cannot_be_ungrouped() {
     let scene_id = animated.scenes()[0].id().clone();
     apply(
         &mut animated,
-        vec![ff2_core::Op::SetTrack {
+        vec![fairyflow_core::Op::SetTrack {
             scene: scene_id,
             id: id("group1"),
             property: Property::Rotation,
-            track: vec![ff2_core::Key {
+            track: vec![fairyflow_core::Key {
                 seg: segment,
                 at: 0,
                 v: Value::Number(Ratio::ZERO),
-                ease: ff2_core::Ease::Linear,
+                ease: fairyflow_core::Ease::Linear,
             }],
         }],
     );
@@ -165,7 +171,7 @@ fn a_scaled_or_animated_group_cannot_be_ungrouped() {
         animated.settings(),
         0,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     let error = ungroup_ops(&scene, &resolved, &id("group1")).unwrap_err();
     assert!(error.to_string().contains("animated group"), "{error}");

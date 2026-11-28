@@ -4,8 +4,8 @@
 use crate::atomic::{WriteStep, write_atomic_with};
 use crate::load::{MANIFEST_FILE, scene_path};
 use crate::manifest::Manifest;
-use ff2_core::format::write_scene;
-use ff2_core::{Document, SceneId};
+use fairyflow_core::format::write_scene;
+use fairyflow_core::{Document, SceneId};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;

@@ -1,17 +1,17 @@
 //! Any sequence of ops, followed by its inverses, restores the document exactly.
 //! Set `PROPTEST_CASES=10000` for the full SC-002 run.
 
-use ff2_core::expr::Expr;
-use ff2_core::format::write_scene;
-use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
-use ff2_core::{
+use fairyflow_core::expr::Expr;
+use fairyflow_core::format::write_scene;
+use fairyflow_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
+use fairyflow_core::{
     Code, Color, Component, Coord, Document, Ease, Element, ElementId, ElementKind, Ellipse, Group,
     History, Image, Key, Lifetime, Op, Param, Placement, Port, PortAt, PropKey, Property, Ratio,
     Rect, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Text, Transaction, Transform,
     Value, ValueType, VarType, VarValue, Variable,
 };
-use ff2_core::{ConstValue, NumberRef, Style, StyleProps, Theme};
-use ff2_core::{Node, Path, Shape};
+use fairyflow_core::{ConstValue, NumberRef, Style, StyleProps, Theme};
+use fairyflow_core::{Node, Path, Shape};
 use proptest::prelude::*;
 use serde_json::json;
 use std::sync::Arc;
@@ -126,9 +126,9 @@ fn group_kind() -> ElementKind {
 }
 
 fn column_kind() -> ElementKind {
-    ElementKind::Group(ff2_core::Group::run(
-        ff2_core::Direction::Row,
-        ff2_core::Ratio::from_ten_thousandths(5000),
+    ElementKind::Group(fairyflow_core::Group::run(
+        fairyflow_core::Direction::Row,
+        fairyflow_core::Ratio::from_ten_thousandths(5000),
         Coord::from_pixels(4),
         true,
     ))
@@ -202,7 +202,7 @@ fn any_component_output() -> impl Strategy<Value = (Vec<Element>, Vec<Port>)> {
                 name: "input".to_string(),
                 at: PortAt::Anchor {
                     child: vec!["cell0".to_string()],
-                    anchor: ff2_core::Anchor::Left,
+                    anchor: fairyflow_core::Anchor::Left,
                 },
             }]
         } else {
@@ -306,24 +306,24 @@ fn any_styles() -> impl Strategy<Value = Vec<(String, Style)>> {
             Style { base, props }
         });
     (any_own(), prop::collection::vec(extra, 0..3)).prop_map(|(shape, extra)| {
-        let mut styles = ff2_core::style::theme_styles(Theme::Dark);
+        let mut styles = fairyflow_core::style::theme_styles(Theme::Dark);
         styles[0].1.props = shape.merge_over(&styles[0].1.props);
         styles.extend(["hot", "cool"].map(str::to_string).into_iter().zip(extra));
         styles
     })
 }
 
-fn any_color_ref() -> impl Strategy<Value = ff2_core::ColorRef> + Clone {
+fn any_color_ref() -> impl Strategy<Value = fairyflow_core::ColorRef> + Clone {
     prop_oneof![
-        any::<u8>().prop_map(|v| ff2_core::ColorRef::from(Color::from_rgba8(v, 0, 0, 255))),
-        Just(ff2_core::ColorRef::Named("accent".to_string())),
-        Just(ff2_core::ColorRef::Named("muted".to_string())),
-        Just(ff2_core::ColorRef::Named("nosuch".to_string())),
+        any::<u8>().prop_map(|v| fairyflow_core::ColorRef::from(Color::from_rgba8(v, 0, 0, 255))),
+        Just(fairyflow_core::ColorRef::Named("accent".to_string())),
+        Just(fairyflow_core::ColorRef::Named("muted".to_string())),
+        Just(fairyflow_core::ColorRef::Named("nosuch".to_string())),
     ]
 }
 
 /// Complete text styles, valid or not (feature 015).
-fn any_text_style() -> impl Strategy<Value = ff2_core::TextStyle> {
+fn any_text_style() -> impl Strategy<Value = fairyflow_core::TextStyle> {
     (
         prop_oneof![Just("sans-serif"), Just("DejaVu Sans"), Just(" ")],
         prop_oneof![Just(-100i32), Just(50), Just(4800)],
@@ -331,13 +331,15 @@ fn any_text_style() -> impl Strategy<Value = ff2_core::TextStyle> {
         any::<bool>(),
         any_color_ref(),
     )
-        .prop_map(|(font, size, weight, italic, color)| ff2_core::TextStyle {
-            font: font.to_string(),
-            size: Coord::from_hundredths(size),
-            weight,
-            italic,
-            color,
-        })
+        .prop_map(
+            |(font, size, weight, italic, color)| fairyflow_core::TextStyle {
+                font: font.to_string(),
+                size: Coord::from_hundredths(size),
+                weight,
+                italic,
+                color,
+            },
+        )
 }
 
 fn any_lengths() -> impl Strategy<Value = Vec<Coord>> {
@@ -350,7 +352,7 @@ fn any_kind() -> impl Strategy<Value = ElementKind> {
     let dressing = (
         any_lengths(),
         prop_oneof![Just(0i32), -5000i32..5000],
-        proptest::sample::select(ff2_core::LineCap::ALL.to_vec()),
+        proptest::sample::select(fairyflow_core::LineCap::ALL.to_vec()),
     );
     (plain_kind(), proptest::option::of(dressing)).prop_map(|(kind, dressing)| {
         let dressed =
@@ -453,7 +455,7 @@ fn plain_kind() -> impl Strategy<Value = ElementKind> {
         any_path(),
         Just(ElementKind::Rect(Rect::new(
             (Coord::from_pixels(5), Coord::from_pixels(5)),
-            None::<ff2_core::ColorRef>,
+            None::<fairyflow_core::ColorRef>,
             None,
             Coord::ZERO,
         ))),
@@ -479,8 +481,8 @@ fn plain_kind() -> impl Strategy<Value = ElementKind> {
 fn any_group() -> impl Strategy<Value = ElementKind> {
     let direction = prop_oneof![
         Just(None),
-        Just(Some(ff2_core::Direction::Row)),
-        Just(Some(ff2_core::Direction::Column)),
+        Just(Some(fairyflow_core::Direction::Row)),
+        Just(Some(fairyflow_core::Direction::Column)),
     ];
     let length = prop_oneof![
         Just(None),
@@ -760,7 +762,7 @@ fn any_op() -> impl Strategy<Value = Op> {
                 id: ElementId::new("component", 1),
                 children,
                 ports,
-                bake: baked.then(ff2_core::component::ComponentBake::default),
+                bake: baked.then(fairyflow_core::component::ComponentBake::default),
             }
         ),
         (
@@ -924,7 +926,7 @@ fn any_op() -> impl Strategy<Value = Op> {
             .prop_map(|(w, e, kept, styles, thick)| Op::SetProjectSettings {
                 settings: Settings {
                     resolution: (w, 1080),
-                    fonts: ff2_core::FontSettings {
+                    fonts: fairyflow_core::FontSettings {
                         paths: vec![format!("/fonts/{w}")],
                         aliases: [("monospace".to_string(), format!("Mono {w}"))].into(),
                     },
@@ -1030,8 +1032,8 @@ fn keyed_document(keys: &[(u64, u32)]) -> Document {
     Document::new(Settings::default(), vec![scene]).unwrap()
 }
 
-fn any_key_edit() -> impl Strategy<Value = ff2_core::KeyEdit> {
-    use ff2_core::KeyEdit;
+fn any_key_edit() -> impl Strategy<Value = fairyflow_core::KeyEdit> {
+    use fairyflow_core::KeyEdit;
     prop_oneof![
         (-2000i64..2000).prop_map(|by_ms| KeyEdit::Shift { by_ms }),
         (0.25f64..4.0, 0u32..1500)
@@ -1057,7 +1059,7 @@ proptest! {
         chosen in prop::collection::vec((0usize..3, 0usize..6), 1..5),
         edit in any_key_edit(),
     ) {
-        use ff2_core::KeyPick;
+        use fairyflow_core::KeyPick;
         let mut document = keyed_document(&keys);
         let original = document.clone();
         let scene = document.scene(&scene_id(0)).unwrap().clone();
@@ -1075,7 +1077,7 @@ proptest! {
                 Some(KeyPick { element: id.clone(), property: *property, variable: None, segment: key.seg.clone(), at: key.at })
             })
             .collect();
-        let Ok(result) = ff2_core::key_edit::apply(&scene, &[], &picks, &edit) else {
+        let Ok(result) = fairyflow_core::key_edit::apply(&scene, &[], &picks, &edit) else {
             return Ok(());
         };
         let mut inverses = Vec::new();

@@ -1,7 +1,7 @@
 //! Core keeps the built-in themes' foreground colors, which plain-text code is drawn in by
 //! default (feature 015). They must match syntect.
 
-use ff2_core::model::{THEMES, theme_foreground};
+use fairyflow_core::model::{THEMES, theme_foreground};
 
 #[test]
 fn core_theme_foregrounds_match_syntect() {

@@ -5,7 +5,7 @@ import random
 
 import pytest
 from code_support import Project, reset
-from ff2.console import components, functions
+from fairyflow.console import components, functions
 
 FILES = ("prologue.py", "shapes.py", "parts/waves.py")
 EDITS = 20
@@ -20,15 +20,15 @@ def project(tmp_path):
 
 def source(path: str, names: dict[str, int], broken: str | None) -> str:
     """A file that defines a function and a generator per name, each answering with its value."""
-    lines = ["import ff2"]
+    lines = ["import fairyflow as ff"]
     if path == "prologue.py":
         lines += ["import shapes", "from parts import waves"]
     for name, value in names.items():
         lines += [
-            "@ff2.function",
+            "@ff.function",
             f"def f_{name}():",
             f"    return {value}",
-            "@ff2.component",
+            "@ff.component",
             f"def g_{name}(c, n: float = {value}):",
             "    pass",
         ]

@@ -6,8 +6,8 @@
 //! Views are read-only and valid only during the call.
 
 use crate::cache::{ReadWhat, RecordedRead, Seen, bits};
-use ff2_core::Reader;
-use ff2_core::expr::{EvalValue, Problem};
+use fairyflow_core::Reader;
+use fairyflow_core::expr::{EvalValue, Problem};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
@@ -63,7 +63,7 @@ impl ViewScope {
 }
 
 /// A read-only element, valid during one call.
-#[pyclass(unsendable, module = "ff2._native")]
+#[pyclass(unsendable, module = "fairyflow._native")]
 pub struct ElementView {
     element: usize,
     scope: Rc<ViewScope>,
@@ -74,7 +74,7 @@ impl ElementView {
         ElementView { element, scope }
     }
 
-    fn id(&self) -> PyResult<Option<ff2_core::ElementId>> {
+    fn id(&self) -> PyResult<Option<fairyflow_core::ElementId>> {
         self.scope.with(|r| r.id(self.element))
     }
 
@@ -142,7 +142,7 @@ impl ElementView {
         }
     }
 
-    fn children_info(&self) -> PyResult<Vec<ff2_core::ChildInfo>> {
+    fn children_info(&self) -> PyResult<Vec<fairyflow_core::ChildInfo>> {
         let element = self.id()?;
         let outcome = self.scope.with(|r| r.children(self.element))?;
         let seen = match &outcome {
@@ -165,7 +165,7 @@ impl ElementView {
 
 fn cycle_error(py: Python<'_>) -> PyErr {
     match py
-        .import("ff2.console.functions")
+        .import("fairyflow.console.functions")
         .and_then(|m| m.getattr("CycleError"))
     {
         Ok(class) => {

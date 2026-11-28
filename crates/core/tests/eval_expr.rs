@@ -1,11 +1,11 @@
 //! The resolver with bound properties and variables (feature 017).
 
-use ff2_core::eval::{NullMeasurer, evaluate_with};
-use ff2_core::expr::EvalValue;
-use ff2_core::expr::{Expr, Problem};
-use ff2_core::path_end::{Head, PathEnd, straight_body};
-use ff2_core::{CallSite, Calls, Moment, NoCalls, Reader, SiteOwner};
-use ff2_core::{
+use fairyflow_core::eval::{NullMeasurer, evaluate_with};
+use fairyflow_core::expr::EvalValue;
+use fairyflow_core::expr::{Expr, Problem};
+use fairyflow_core::path_end::{Head, PathEnd, straight_body};
+use fairyflow_core::{CallSite, Calls, Moment, NoCalls, Reader, SiteOwner};
+use fairyflow_core::{
     Color, Coord, Diagnostic, Direction, Document, Ease, Element, ElementId, ElementKind, Group,
     Key, Lifetime, Op, OpError, Origin, Path, Place, Placement, PropKey, Property, Ratio, Rect,
     ResolvedScene, Scene, SceneId, Segment, SegmentId, Settings, Stroke, Transform, Value, VarType,
@@ -342,10 +342,10 @@ fn rotation_turns_about_the_pivot_fractions() {
 #[test]
 fn a_pivot_expression_reads_geometry_in_the_elements_own_coordinates() {
     // An open path turned about its own start node, inside a moved and turned group.
-    let shape = ff2_core::Shape::new(
+    let shape = fairyflow_core::Shape::new(
         vec![
-            ff2_core::Node::corner(px(10), px(20)),
-            ff2_core::Node::corner(px(110), px(20)),
+            fairyflow_core::Node::corner(px(10), px(20)),
+            fairyflow_core::Node::corner(px(110), px(20)),
         ],
         false,
     );
@@ -354,7 +354,7 @@ fn a_pivot_expression_reads_geometry_in_the_elements_own_coordinates() {
         Placement::at(px(0), px(0)),
         ElementKind::Path(Path::new(
             shape,
-            None::<ff2_core::ColorRef>,
+            None::<fairyflow_core::ColorRef>,
             Some(Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2))),
         )),
     )
@@ -602,8 +602,8 @@ fn ops_that_close_a_cycle_are_refused_and_name_both_properties() {
 fn a_file_with_a_cycle_loads_and_evaluates_with_fallbacks() {
     let a = bind(rect(1, 0, 0, 1, 1), PropKey::X, "r2.x", 3.0);
     let b = bind(rect(2, 0, 0, 1, 1), PropKey::X, "r1.x", 4.0);
-    let text = ff2_core::format::write_scene(&scene(vec![a, b]));
-    let loaded = ff2_core::format::parse_scene("s", &text).unwrap();
+    let text = fairyflow_core::format::write_scene(&scene(vec![a, b]));
+    let loaded = fairyflow_core::format::parse_scene("s", &text).unwrap();
     let resolved = eval_at(&loaded, 0.0);
     close(local(&resolved, &rect_id(1)).0, 3.0);
     close(local(&resolved, &rect_id(2)).0, 4.0);
@@ -648,7 +648,7 @@ fn a_pinned_paths_end_can_be_bound() {
     let target = rect(1, 300, 200, 100, 40);
     let resolved = eval_at(&scene(vec![arrow, target]), 0.0);
     let element = resolved.get(&ElementId::new("path", 11)).unwrap();
-    let ff2_core::ResolvedKind::Path {
+    let fairyflow_core::ResolvedKind::Path {
         ends: Some(ends), ..
     } = &element.kind
     else {
@@ -738,14 +738,17 @@ fn text_element(markup: &str) -> Element {
     Element::new(
         ElementId::new("text", 1),
         Placement::at(px(0), px(0)),
-        ElementKind::Text(ff2_core::Text::new(markup, ff2_core::TextStyle::default())),
+        ElementKind::Text(fairyflow_core::Text::new(
+            markup,
+            fairyflow_core::TextStyle::default(),
+        )),
     )
     .with_name("readout")
 }
 
 fn shown_text(resolved: &ResolvedScene) -> String {
     match &resolved.get(&ElementId::new("text", 1)).unwrap().kind {
-        ff2_core::ResolvedKind::Text { text } => text.markup().to_string(),
+        fairyflow_core::ResolvedKind::Text { text } => text.markup().to_string(),
         other => panic!("{other:?}"),
     }
 }
@@ -797,17 +800,17 @@ fn braces_in_code_survive_unless_they_name_something() {
     let code = Element::new(
         ElementId::new("code", 1),
         Placement::at(px(0), px(0)),
-        ElementKind::Code(ff2_core::Code::new(
+        ElementKind::Code(fairyflow_core::Code::new(
             "fn main() { let x = {n}; }",
             "rust",
             "base16-ocean.dark",
-            ff2_core::style::code_text_style(),
+            fairyflow_core::style::code_text_style(),
         )),
     );
     let holder = group(1, 0, 0, Group::default(), vec![code])
         .with_var("n", Variable::constant(VarType::Number, number(7.0)));
     let resolved = eval_at(&scene(vec![holder]), 0.0);
-    let ff2_core::ResolvedKind::Code { code } =
+    let fairyflow_core::ResolvedKind::Code { code } =
         &resolved.get(&ElementId::new("code", 1)).unwrap().kind
     else {
         panic!("code");
@@ -818,16 +821,16 @@ fn braces_in_code_survive_unless_they_name_something() {
 // ---- User Story 4: points on paths and edges ------------------------------------
 
 fn curved_path() -> Element {
-    let shape = ff2_core::Shape::new(
+    let shape = fairyflow_core::Shape::new(
         vec![
-            ff2_core::Node::corner(px(0), px(0)),
-            ff2_core::Node::new(
+            fairyflow_core::Node::corner(px(0), px(0)),
+            fairyflow_core::Node::new(
                 (px(200), px(0)),
                 Some((px(-60), px(0))),
                 Some((px(60), px(0))),
                 true,
             ),
-            ff2_core::Node::corner(px(200), px(200)),
+            fairyflow_core::Node::corner(px(200), px(200)),
         ],
         false,
     );
@@ -836,7 +839,7 @@ fn curved_path() -> Element {
         Placement::at(px(50), px(40)),
         ElementKind::Path(Path::new(
             shape,
-            None::<ff2_core::ColorRef>,
+            None::<fairyflow_core::ColorRef>,
             Some(Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2))),
         )),
     )
@@ -881,16 +884,16 @@ fn at_follows_the_path_and_tangent_is_a_unit_vector() {
     let end = read_point(&resolved, 150);
     close(end.0, 250.0);
     close(end.1, 240.0);
-    let segments = ff2_core::Shape::new(
+    let segments = fairyflow_core::Shape::new(
         vec![
-            ff2_core::Node::corner(px(0), px(0)),
-            ff2_core::Node::new(
+            fairyflow_core::Node::corner(px(0), px(0)),
+            fairyflow_core::Node::new(
                 (px(200), px(0)),
                 Some((px(-60), px(0))),
                 Some((px(60), px(0))),
                 true,
             ),
-            ff2_core::Node::corner(px(200), px(200)),
+            fairyflow_core::Node::corner(px(200), px(200)),
         ],
         false,
     )
@@ -936,14 +939,14 @@ fn ends_reading_the_other_end_cycle_but_reading_centers_does_not() {
             ElementId::new("path", 1),
             Placement::at(px(0), px(0)),
             ElementKind::Path(Path::new(
-                ff2_core::Shape::new(
+                fairyflow_core::Shape::new(
                     vec![
-                        ff2_core::Node::corner(px(0), px(0)),
-                        ff2_core::Node::corner(px(10), px(10)),
+                        fairyflow_core::Node::corner(px(0), px(0)),
+                        fairyflow_core::Node::corner(px(10), px(10)),
                     ],
                     false,
                 ),
-                None::<ff2_core::ColorRef>,
+                None::<fairyflow_core::ColorRef>,
                 Some(Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2))),
             )),
         )
@@ -1351,7 +1354,7 @@ fn fill_along_a_row_is_still_the_whole_room() {
 
 #[test]
 fn an_automatic_image_width_follows_a_stretched_height_and_the_row_grows() {
-    use ff2_core::Image;
+    use fairyflow_core::Image;
     let image = Element::new(
         ElementId::new("img", 21),
         Placement::Auto { align: None },
@@ -1379,7 +1382,7 @@ fn an_automatic_image_width_follows_a_stretched_height_and_the_row_grows() {
 // ----- Components (feature 023) -----
 
 fn component_element(children: Vec<Element>) -> Element {
-    use ff2_core::{Anchor, Component, Param, Port, PortAt};
+    use fairyflow_core::{Anchor, Component, Param, Port, PortAt};
     let mut component = Component::new("stack", px(300), px(200));
     component.params = vec![
         Param::constant("gap", VarType::Number, number(12.0)),

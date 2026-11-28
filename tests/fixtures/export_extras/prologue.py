@@ -1,17 +1,17 @@
 import math
 from typing import Annotated
 
-import ff2
-from ff2 import Rect, Text
+import fairyflow as ff
+from fairyflow import Rect, Text
 
 
-@ff2.function
+@ff.function
 def wave(phase, n):
     return math.sin(phase * n) * 100
 
 
-@ff2.component
-def stack(c, items: list[str] = ["one", "two"], gap: Annotated[float, ff2.range(0, 80)] = 10.0):
+@ff.component
+def stack(c, items: list[str] = ["one", "two"], gap: Annotated[float, ff.range(0, 80)] = 10.0):
     y = 0
     for i, item in enumerate(items):
         c.add(Rect(w=c.w, h=40, fill="#3f424d", name=f"cell{i}"), at=(0, y))

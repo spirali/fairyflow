@@ -2,13 +2,13 @@
 //! with no project folder, system fonts or Python (feature 014, R-07, R-14, R-21, R-22).
 
 use crate::PlayerError;
-use ff2_core::bake::{BakedCalls, BakedScene};
-use ff2_core::{
+use fairyflow_core::bake::{BakedCalls, BakedScene};
+use fairyflow_core::{
     Calls, Document, ElementKind, NoCalls, Place, ResolvedScene, Scene, Settings, Stop,
     evaluate_with, stops,
 };
-use ff2_package::{Package, PackageError};
-use ff2_raster::{RenderContext, display_scene, image_cache};
+use fairyflow_package::{Package, PackageError};
+use fairyflow_raster::{RenderContext, display_scene, image_cache};
 use tiny_skia::Pixmap;
 
 pub struct LoadedTalk {
@@ -40,7 +40,7 @@ fn context_of(package: &Package) -> Result<RenderContext, PlayerError> {
         .collect();
     let context = RenderContext::from_embedded(&fonts, &manifest.generic_families, &fallbacks);
     for (path, image) in &manifest.images {
-        if !image.links.is_empty() || image.format == ff2_package::ImageFormat::Svg {
+        if !image.links.is_empty() || image.format == fairyflow_package::ImageFormat::Svg {
             // An SVG without links gets an empty table: it reads nothing from disk either.
             let links = image
                 .links
@@ -64,7 +64,7 @@ fn context_of(package: &Package) -> Result<RenderContext, PlayerError> {
 
 impl LoadedTalk {
     pub fn from_bytes(bytes: &[u8]) -> Result<LoadedTalk, PlayerError> {
-        let package = ff2_package::read(bytes)?;
+        let package = fairyflow_package::read(bytes)?;
         // An image that is not in the package would be looked for on disk.
         for scene in &package.scenes {
             let mut absent = None;
@@ -146,14 +146,14 @@ impl LoadedTalk {
         )
     }
 
-    fn display(&self, at: Stop) -> ff2_raster::Scene {
+    fn display(&self, at: Stop) -> fairyflow_raster::Scene {
         let resolved = self.evaluate(at.scene, at.segment, at.ms);
         display_scene(&self.context, &resolved, self.settings())
     }
 
     /// A moment fitted into `width` x `height` pixels on black, exactly as the editor draws it.
     pub fn still(&self, at: Stop, width: u32, height: u32) -> Pixmap {
-        ff2_raster::render_scene_fitted(&self.context, &self.display(at), width, height)
+        fairyflow_raster::render_scene_fitted(&self.context, &self.display(at), width, height)
     }
 
     /// A moment of an animation: drawn on every core, with `background` around the slide.
@@ -162,9 +162,9 @@ impl LoadedTalk {
         at: Stop,
         width: u32,
         height: u32,
-        background: &ff2_raster::Color,
+        background: &fairyflow_raster::Color,
     ) -> Pixmap {
-        ff2_raster::render_scene_fitted_parallel(
+        fairyflow_raster::render_scene_fitted_parallel(
             &self.context,
             &self.display(at),
             width,

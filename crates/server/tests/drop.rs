@@ -2,10 +2,10 @@
 
 mod support;
 
-use ff2_core::Direction;
-use ff2_server::console::{ConsoleJob, ConsoleReply};
-use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};
-use ff2_server::session::Session;
+use fairyflow_core::Direction;
+use fairyflow_server::console::{ConsoleJob, ConsoleReply};
+use fairyflow_server::protocol::{ClientMessage, ServerMessage, Tool};
+use fairyflow_server::session::Session;
 use support::layout::run;
 use support::*;
 
@@ -14,7 +14,7 @@ fn project() -> (tempfile::TempDir, Session) {
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
     session.console_reply(ConsoleReply::Trust(
-        ff2_server::console::TrustStatus::NoCode { known: false },
+        fairyflow_server::console::TrustStatus::NoCode { known: false },
     ));
     (dir, session)
 }
@@ -122,10 +122,10 @@ fn the_innermost_row_or_column_gets_the_drop() {
         ids: vec!["row2".into()],
     });
     let scene = s.current_scene().clone();
-    s.commit_for_tests(vec![ff2_core::Op::ReparentElement {
+    s.commit_for_tests(vec![fairyflow_core::Op::ReparentElement {
         scene,
-        id: ff2_core::ElementId::parse("row2").unwrap(),
-        parent: Some(ff2_core::ElementId::parse("column1").unwrap()),
+        id: fairyflow_core::ElementId::parse("row2").unwrap(),
+        parent: Some(fairyflow_core::ElementId::parse("column1").unwrap()),
         index: 2,
     }])
     .unwrap();
@@ -134,8 +134,8 @@ fn the_innermost_row_or_column_gets_the_drop() {
     let resolved_row = {
         let r = s.render_context();
         let scene = s.document().scene(s.current_scene()).unwrap();
-        ff2_core::evaluate(scene, s.document().settings(), 0, 0.0, &*r)
-            .bounds_of(&ff2_core::ElementId::parse("row2").unwrap())
+        fairyflow_core::evaluate(scene, s.document().settings(), 0, 0.0, &*r)
+            .bounds_of(&fairyflow_core::ElementId::parse("row2").unwrap())
             .unwrap()
     };
     let inside_row = (resolved_row.x + 5.0, resolved_row.y + resolved_row.h / 2.0);
@@ -154,8 +154,8 @@ fn a_column_cannot_be_dropped_into_itself_or_its_child() {
 
 fn finish_ok(s: &mut Session) {
     s.console_reply(ConsoleReply::Result(Box::new(
-        ff2_server::console::CommandResult {
-            status: ff2_server::console::CommandStatus::Ok,
+        fairyflow_server::console::CommandResult {
+            status: fairyflow_server::console::CommandStatus::Ok,
             output: String::new(),
             error: None,
             ops: Vec::new(),

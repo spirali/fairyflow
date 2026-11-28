@@ -2,13 +2,13 @@
 //! with one property set on the element (feature 028), shared by the raster golden image and the
 //! PDF comparison. One pixel of it is one slide pixel.
 
-use ff2_core::path_end::{PathEnd, straight_body};
-use ff2_core::{
+use fairyflow_core::path_end::{PathEnd, straight_body};
+use fairyflow_core::{
     Color, Coord, DashRef, Element, ElementId, ElementKind, Ellipse, Head, HeadStyle, NumberRef,
     Path, Placement, Ratio, Rect, Scene, SceneId, Settings, Stroke, Style, StyleProps, Text,
     TextStyle,
 };
-use ff2_core::{ColorRef, ConstValue, Fill};
+use fairyflow_core::{ColorRef, ConstValue, Fill};
 
 fn c(v: i32) -> Coord {
     Coord::from_pixels(v)

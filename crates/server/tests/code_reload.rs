@@ -2,17 +2,17 @@
 
 mod support;
 
-use ff2_core::expr::{EvalValue, Expr, Problem};
-use ff2_core::model::{Component, Param};
-use ff2_core::{
+use fairyflow_core::expr::{EvalValue, Expr, Problem};
+use fairyflow_core::model::{Component, Param};
+use fairyflow_core::{
     CallSite, Calls, Coord, Element, ElementId, ElementKind, Key, Moment, Op, Placement, PropKey,
     Property, Ratio, Reader, SegmentId, Value, VarType,
 };
-use ff2_server::code_reload::Waiting;
-use ff2_server::console::{CodeLoad, CodeLoaded, CommandStatus, ConsoleReply, TrustStatus};
-use ff2_server::present_protocol::{PresentClientMessage, PresentStart};
-use ff2_server::protocol::{ClientMessage, CodeStateName, ConsoleLineKind};
-use ff2_server::session::Session;
+use fairyflow_server::code_reload::Waiting;
+use fairyflow_server::console::{CodeLoad, CodeLoaded, CommandStatus, ConsoleReply, TrustStatus};
+use fairyflow_server::present_protocol::{PresentClientMessage, PresentStart};
+use fairyflow_server::protocol::{ClientMessage, CodeStateName, ConsoleLineKind};
+use fairyflow_server::session::Session;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use support::code::*;
@@ -94,7 +94,7 @@ fn animate(session: &mut Session) {
         seg: SegmentId::new(1),
         at,
         v: Value::Number(Ratio::from_f64(v).unwrap()),
-        ease: ff2_core::Ease::Linear,
+        ease: fairyflow_core::Ease::Linear,
     };
     let scene = session.current_scene().clone();
     session

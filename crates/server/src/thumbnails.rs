@@ -4,10 +4,10 @@
 use crate::files::{FileState, image_paths};
 use crate::protocol::ServerMessage;
 use crate::session::Session;
-use ff2_core::{Calls, Place, ResolvedScene, Scene, SceneId, SegmentId, Settings};
-use ff2_raster::RenderContext;
-use ff2_raster::image_cache::image_file;
-use ff2_raster::thumbnail::{image_thumbnail_png, thumbnail_png};
+use fairyflow_core::{Calls, Place, ResolvedScene, Scene, SceneId, SegmentId, Settings};
+use fairyflow_raster::RenderContext;
+use fairyflow_raster::image_cache::image_file;
+use fairyflow_raster::thumbnail::{image_thumbnail_png, thumbnail_png};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime};
@@ -92,7 +92,7 @@ impl ThumbnailWorker {
         let durations = scene.durations();
         let mut changed = Vec::new();
         for (index, segment) in scene.segments().iter().enumerate() {
-            let resolved = ff2_core::evaluate_with(
+            let resolved = fairyflow_core::evaluate_with(
                 scene,
                 &job.settings,
                 index,

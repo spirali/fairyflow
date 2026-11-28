@@ -1,4 +1,4 @@
-use ff2_project::atomic::{WriteStep, temp_path, write_atomic, write_atomic_with};
+use fairyflow_project::atomic::{WriteStep, temp_path, write_atomic, write_atomic_with};
 use std::fs;
 use std::io;
 
@@ -46,7 +46,7 @@ fn a_leftover_temporary_file_is_replaced() {
 fn a_leftover_in_scenes_does_not_affect_loading() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("talk");
-    ff2_project::open_or_create(&root).ok().unwrap();
+    fairyflow_project::open_or_create(&root).ok().unwrap();
     fs::write(root.join("scenes/.scene-1.json.tmp"), b"half written").unwrap();
-    assert!(ff2_project::open_or_create(&root).is_ok());
+    assert!(fairyflow_project::open_or_create(&root).is_ok());
 }

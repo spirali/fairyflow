@@ -56,6 +56,6 @@ def test_a_projects_program_asks_first_in_the_console(krita_console, krita_edito
     calls = programs.wait_for_calls(1)
     assert calls == [["--fast", str((assets / "a.svg").absolute())]]
     allowed = tomllib.loads(
-        (krita_editor.project.parent / "config" / "ff2" / "allowed-editors.toml").read_text()
+        (krita_editor.project.parent / "config" / "fairyflow" / "allowed-editors.toml").read_text()
     )
     assert list(allowed.values())[0]["allowed"] == [["draw", "--fast"]]

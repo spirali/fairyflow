@@ -1,7 +1,7 @@
 //! Paths: bounds, fill, hit testing and anchors.
 
-use ff2_core::eval::NullMeasurer;
-use ff2_core::{
+use fairyflow_core::eval::NullMeasurer;
+use fairyflow_core::{
     Color, Coord, Document, Element, ElementId, ElementKind, Node, Path, Placement, ResolvedKind,
     Scene, SceneId, Settings, Shape, Stroke, evaluate,
 };
@@ -14,11 +14,11 @@ fn stroke() -> Option<Stroke> {
     Some(Stroke::solid(Color::from_rgba8(255, 255, 255, 255), c(4.0)))
 }
 
-fn fill() -> Option<ff2_core::ColorRef> {
+fn fill() -> Option<fairyflow_core::ColorRef> {
     Some(Color::from_rgba8(1, 2, 3, 255).into())
 }
 
-fn path(n: u64, x: f64, y: f64, shape: Shape, fill: Option<ff2_core::ColorRef>) -> Element {
+fn path(n: u64, x: f64, y: f64, shape: Shape, fill: Option<fairyflow_core::ColorRef>) -> Element {
     Element::new(
         ElementId::new("path", n),
         Placement::at(c(x), c(y)),
@@ -38,7 +38,7 @@ fn square(closed: bool) -> Shape {
     )
 }
 
-fn scene(elements: Vec<Element>) -> ff2_core::ResolvedScene {
+fn scene(elements: Vec<Element>) -> fairyflow_core::ResolvedScene {
     let scene = Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), elements);
     let doc = Document::new(Settings::default(), vec![scene]).unwrap();
     evaluate(&doc.scenes()[0], doc.settings(), 0, 0.0, &NullMeasurer)
@@ -144,10 +144,10 @@ fn moving_one_node_of_a_long_path_redraws_only_near_it() {
 /// or a drag leaves the tip behind on the canvas.
 #[test]
 fn the_painted_box_covers_a_chevron_heads_mitered_tip() {
-    use ff2_core::path_end::{Head, HeadStyle, PathEnd};
+    use fairyflow_core::path_end::{Head, HeadStyle, PathEnd};
     let arrow = Path::arrow(
         PathEnd::at(c(500.0), c(400.0)),
-        ff2_core::path_end::straight_body(),
+        fairyflow_core::path_end::straight_body(),
         Stroke::solid(Color::from_rgba8(0, 0, 0, 255), c(10.0)),
         Head::none(),
         Head {

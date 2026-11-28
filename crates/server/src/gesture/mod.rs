@@ -12,9 +12,9 @@ use crate::node_edit::{self, HandleSide, PenNode};
 use crate::path_ends::{self, EndChoice, SNAP_PIXELS};
 use crate::protocol::{ArrowSide, ElementBounds, OverlayAnchor, ServerMessage, Tool};
 use crate::session::Session;
-use ff2_core::eval::Affine;
-use ff2_core::timeline::{Edit, EditContext, edit_properties, value_at};
-use ff2_core::{
+use fairyflow_core::eval::Affine;
+use fairyflow_core::timeline::{Edit, EditContext, edit_properties, value_at};
+use fairyflow_core::{
     Coord, Element, ElementId, ElementKind, Op, Placement, Property, Ratio, ResolvedScene, Scene,
     Value,
 };
@@ -40,7 +40,7 @@ struct MoveItem {
     /// Whether its position goes through the rules for animated properties.
     animated: bool,
     /// A pinned path whose end is a fixed point, which moves with its start.
-    arrow: Option<ff2_core::Path>,
+    arrow: Option<fairyflow_core::Path>,
     /// That end's two numbers at the playhead.
     end_slot: (f64, f64),
 }
@@ -89,7 +89,7 @@ enum Kind {
         id: ElementId,
         group: ElementId,
         /// Its box and the position `x`, `y` report, when the drag began.
-        bounds: ff2_core::Bounds,
+        bounds: fairyflow_core::Bounds,
         slide: (f64, f64),
         /// Inside the group: where it goes. Outside: `None`.
         drop: Option<DropTarget>,
@@ -118,12 +118,12 @@ enum Kind {
         id: ElementId,
         original: Box<Element>,
         /// The shape when the drag began, and the transform from its frame to the slide.
-        body: ff2_core::Shape,
+        body: fairyflow_core::Shape,
         to_slide: kurbo::Affine,
         /// The segment pressed and where on it, as a curve parameter.
         segment: usize,
         t: f64,
-        bent: Option<ff2_core::Shape>,
+        bent: Option<fairyflow_core::Shape>,
     },
     /// Placing a pen node: a click makes a corner, a drag a smooth node.
     PenNode,
@@ -131,14 +131,14 @@ enum Kind {
     NodeDrag {
         original: Box<Element>,
         /// The shape on the slide when the drag began, and its frame.
-        base: ff2_core::Shape,
+        base: fairyflow_core::Shape,
         frame: kurbo::Affine,
         indexes: Vec<usize>,
     },
     /// Dragging one handle of a selected node.
     HandleDrag {
         original: Box<Element>,
-        base: ff2_core::Shape,
+        base: fairyflow_core::Shape,
         frame: kurbo::Affine,
         index: usize,
         side: HandleSide,
@@ -174,7 +174,7 @@ pub(crate) struct Gesture {
     pub(crate) preview: Option<Scene>,
     ops: Vec<Op>,
     /// For a draw gesture: the console call that does what `ops` does, as its echo.
-    call: Option<ff2_core::edit::ConsoleCall>,
+    call: Option<fairyflow_core::edit::ConsoleCall>,
     /// Ctrl is held: anchor dots show and the nearest one attaches.
     snap: bool,
     /// The anchor dots to show, the hot one first if any.
@@ -367,18 +367,18 @@ impl Session {
         let scene = self.document.scene(&self.current_scene)?;
         let ids: Vec<ElementId> = items.iter().map(|i| i.id).collect();
         let resolved = self.resolved_document();
-        let clip = ff2_core::copy::snapshot(scene, &ids, &*resolved).ok()?;
+        let clip = fairyflow_core::copy::snapshot(scene, &ids, &*resolved).ok()?;
         let mut allocator = self.id_allocator.clone();
         let mut next = |prefix: &str| {
             let id = allocator.peek(scene, prefix);
             allocator.remember(scene.id(), &id);
             Ok(id)
         };
-        let mut options = ff2_core::copy::CopyOptions::new(self.current_scene.clone());
+        let mut options = fairyflow_core::copy::CopyOptions::new(self.current_scene.clone());
         options.keep_names = false;
-        options.drawings = ff2_core::copy::DrawingsChoice::Share;
+        options.drawings = fairyflow_core::copy::DrawingsChoice::Share;
         options.in_place = true;
-        let made = ff2_core::copy::instantiate(&clip, scene, &mut next, &options).ok()?;
+        let made = fairyflow_core::copy::instantiate(&clip, scene, &mut next, &options).ok()?;
         let mut edit = Edit::default();
         // Later copies first, so the indices of earlier ones stay valid.
         for (root, source) in made.roots.iter().zip(&clip.roots).rev() {
@@ -429,8 +429,8 @@ impl Session {
                     .scene(&self.current_scene)
                     .and_then(|scene| scene.element(&item.id))
                 {
-                    use ff2_core::PropKey;
-                    use ff2_core::expr::edit::{DragOffset, drag_offset};
+                    use fairyflow_core::PropKey;
+                    use fairyflow_core::expr::edit::{DragOffset, drag_offset};
                     let handled = |key: PropKey, delta: (f64, f64), ops: &mut Vec<Op>| {
                         let expr = element.expr(key)?;
                         match drag_offset(expr, key, delta) {
@@ -489,7 +489,7 @@ impl Session {
                     let (x, y) = (end.x, end.y);
                     let (local_dx, local_dy) = local_delta(item, dx, dy);
                     let mut moved = arrow.clone();
-                    moved.set_end(Some(ff2_core::PathEnd::at(
+                    moved.set_end(Some(fairyflow_core::PathEnd::at(
                         Coord::from_f64(x.to_f64() + local_dx).ok()?,
                         Coord::from_f64(y.to_f64() + local_dy).ok()?,
                     )));
@@ -630,8 +630,8 @@ impl Session {
         let mine = path_ends::reference_path(scene, id);
         let them = path_ends::reference_path(scene, &target);
         let (this, other, other_key) = match side {
-            ArrowSide::Start => ("start", "end", ff2_core::PropKey::End),
-            ArrowSide::End => ("end", "start", ff2_core::PropKey::Pos),
+            ArrowSide::Start => ("start", "end", fairyflow_core::PropKey::End),
+            ArrowSide::End => ("end", "start", fairyflow_core::PropKey::Pos),
         };
         // Toward the center of what the other end is attached to, else toward that end.
         let toward = arrow

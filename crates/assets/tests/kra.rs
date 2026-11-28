@@ -1,4 +1,4 @@
-use ff2_assets::kra::{KraError, read_merged_image};
+use fairyflow_assets::kra::{KraError, read_merged_image};
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::PathBuf;

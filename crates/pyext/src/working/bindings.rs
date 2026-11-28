@@ -17,9 +17,9 @@ impl ConsoleDocument {
         let element = element_id(id)?;
         let key = prop_key(key)?;
         let target = self.scene(&scene_value)?;
-        let text = ff2_core::expr::scope::relativize(target, &element, text)
+        let text = fairyflow_core::expr::scope::relativize(target, &element, text)
             .map_err(PyValueError::new_err)?;
-        let expr = ff2_core::expr::scope::check_with_functions(
+        let expr = fairyflow_core::expr::scope::check_with_functions(
             target,
             self.working.document().settings(),
             &element,
@@ -30,15 +30,16 @@ impl ConsoleDocument {
         .map_err(|e| check_error(&text, e))?;
         // The fallback is what the expression gives now, so it can only differ from the live
         // value when something later breaks the expression (R-11).
-        let ops = ff2_core::expr::edit::set_expression_ops(target, &element, key, expr.clone())
-            .map_err(py_error)?;
+        let ops =
+            fairyflow_core::expr::edit::set_expression_ops(target, &element, key, expr.clone())
+                .map_err(py_error)?;
         let preview = self
             .working
             .document()
             .preview_scene(&scene_value, &ops)
             .map_err(py_error)?;
         let (segment, ms) = self.at_for(&scene_value);
-        let value = ff2_core::eval::evaluate_binding_with(
+        let value = fairyflow_core::eval::evaluate_binding_with(
             &preview,
             self.working.document().settings(),
             segment,
@@ -53,7 +54,7 @@ impl ConsoleDocument {
             Some(value) => expr.with_fallback(value),
             None => expr,
         };
-        let ops = ff2_core::expr::edit::set_expression_ops(
+        let ops = fairyflow_core::expr::edit::set_expression_ops(
             self.scene(&scene_value)?,
             &element,
             key,
@@ -89,7 +90,7 @@ impl ConsoleDocument {
         let key = prop_key(key)?;
         let (segment, ms) = self.at_for(&scene_value);
         let target = self.scene(&scene_value)?;
-        let value = ff2_core::eval::evaluate_binding_with(
+        let value = fairyflow_core::eval::evaluate_binding_with(
             target,
             self.working.document().settings(),
             segment,
@@ -106,13 +107,13 @@ impl ConsoleDocument {
             .get(&element)
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
         let b = current.local_bounds;
-        let now = ff2_core::expr::edit::Current {
+        let now = fairyflow_core::expr::edit::Current {
             value,
             position: (current.local.x, current.local.y),
             bounds: (b.x, b.y, b.w, b.h),
         };
-        let ops =
-            ff2_core::expr::edit::unbind_ops(target, &element, key, &now).map_err(py_error)?;
+        let ops = fairyflow_core::expr::edit::unbind_ops(target, &element, key, &now)
+            .map_err(py_error)?;
         self.apply_all(ops)
     }
 
@@ -129,12 +130,12 @@ impl ConsoleDocument {
         let scene_value = scene_id(scene)?;
         let found = self.scene(&scene_value)?;
         let ops = match &name {
-            Some(name) => ff2_core::expr::edit::rename_ops(
+            Some(name) => fairyflow_core::expr::edit::rename_ops(
                 found,
-                &ff2_core::expr::edit::RenameTarget::Element(id),
+                &fairyflow_core::expr::edit::RenameTarget::Element(id),
                 name,
             ),
-            None => ff2_core::expr::edit::clear_name_ops(found, &id),
+            None => fairyflow_core::expr::edit::clear_name_ops(found, &id),
         }
         .map_err(py_error)?;
         for op in ops {
@@ -154,12 +155,13 @@ impl ConsoleDocument {
     ) -> PyResult<()> {
         check_new_name(Some(new_name))?;
         let scene_value = scene_id(scene)?;
-        let target = ff2_core::expr::edit::RenameTarget::Variable(
+        let target = fairyflow_core::expr::edit::RenameTarget::Variable(
             owner.map(element_id).transpose()?,
             name.to_string(),
         );
-        let ops = ff2_core::expr::edit::rename_ops(self.scene(&scene_value)?, &target, new_name)
-            .map_err(py_error)?;
+        let ops =
+            fairyflow_core::expr::edit::rename_ops(self.scene(&scene_value)?, &target, new_name)
+                .map_err(py_error)?;
         for op in ops {
             self.apply(op)?;
         }

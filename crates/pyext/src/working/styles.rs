@@ -2,9 +2,9 @@
 //! constants, and the style actions, each one transaction.
 
 use super::*;
-use ff2_core::model::ElementKind;
-use ff2_core::style::{builtin_style_for, is_builtin};
-use ff2_core::{ConstValue, HeadStyle, Style, StyleProps, edit};
+use fairyflow_core::model::ElementKind;
+use fairyflow_core::style::{builtin_style_for, is_builtin};
+use fairyflow_core::{ConstValue, HeadStyle, Style, StyleProps, edit};
 
 /// A value of the document as JSON.
 macro_rules! json_of {
@@ -21,7 +21,7 @@ pub(super) fn element_view(element: &Element) -> PyResult<Value> {
     let Value::Object(mut view) = serde_json::to_value(&element).map_err(value_error)? else {
         unreachable!("an element is an object");
     };
-    for name in ff2_core::style::PROPERTIES {
+    for name in fairyflow_core::style::PROPERTIES {
         view.remove(name);
     }
     if !element.has_style() {
@@ -106,7 +106,7 @@ pub(super) fn split_changes(
 ) -> (Map<String, Value>, Map<String, Value>) {
     changes
         .into_iter()
-        .partition(|(key, _)| ff2_core::style::property_name(key).is_none())
+        .partition(|(key, _)| fairyflow_core::style::property_name(key).is_none())
 }
 
 impl ConsoleDocument {
@@ -137,8 +137,8 @@ impl ConsoleDocument {
             own.set(&member, value).map_err(py_error)?;
         }
         if draws_stroke {
-            let width = ff2_core::style::line_width(self.working.document().settings());
-            own.stroke_width = Some(ff2_core::NumberRef::Literal(width));
+            let width = fairyflow_core::style::line_width(self.working.document().settings());
+            own.stroke_width = Some(fairyflow_core::NumberRef::Literal(width));
         }
         // A width set here counts: heads may come with the stroke they need.
         let element = self.find(scene, id)?;
@@ -147,7 +147,7 @@ impl ConsoleDocument {
                 .stroke_width
                 .as_ref()
                 .and_then(|w| w.literal())
-                .is_some_and(|w| w > ff2_core::Coord::ZERO);
+                .is_some_and(|w| w > fairyflow_core::Coord::ZERO);
         if shows_head && no_stroke {
             return Err(py_error(OpError::HeadsNeedStroke));
         }
@@ -203,7 +203,7 @@ impl ConsoleDocument {
 
     /// The styles a style takes properties from, itself first.
     fn style_chain(&self, name: &str) -> Vec<String> {
-        ff2_core::style::chain(self.working.document().settings(), name).0
+        fairyflow_core::style::chain(self.working.document().settings(), name).0
     }
 
     /// The built-in style of an element's kind, or `None` for an element without a style.

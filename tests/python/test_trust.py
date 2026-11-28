@@ -6,13 +6,13 @@ import shutil
 import stat
 
 import pytest
-from ff2.console import trust
+from fairyflow.console import trust
 
 
 @pytest.fixture
 def data(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    return tmp_path / "data" / "ff2" / "trusted-projects.json"
+    return tmp_path / "data" / "fairyflow" / "trusted-projects.json"
 
 
 @pytest.fixture

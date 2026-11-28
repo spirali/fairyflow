@@ -193,12 +193,12 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .map(|scene| match &name {
-                Some(name) => ff2_core::expr::edit::rename_ops(
+                Some(name) => fairyflow_core::expr::edit::rename_ops(
                     scene,
-                    &ff2_core::expr::edit::RenameTarget::Element(id),
+                    &fairyflow_core::expr::edit::RenameTarget::Element(id),
                     name,
                 ),
-                None => ff2_core::expr::edit::clear_name_ops(scene, &id),
+                None => fairyflow_core::expr::edit::clear_name_ops(scene, &id),
             }) {
             Some(Ok(ops)) => ops,
             Some(Err(error)) => return self.refuse("rename_element", error),

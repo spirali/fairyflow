@@ -3,11 +3,11 @@
 
 mod support;
 
-use ff2_core::{Stop, evaluate_with};
-use ff2_player::paint::Painter;
-use ff2_player::presenter::draw_list;
-use ff2_player::{LoadedTalk, Player, Role};
-use ff2_raster::RenderContext;
+use fairyflow_core::{Stop, evaluate_with};
+use fairyflow_player::paint::Painter;
+use fairyflow_player::presenter::draw_list;
+use fairyflow_player::{LoadedTalk, Player, Role};
+use fairyflow_raster::RenderContext;
 use support::talk_package;
 use tiny_skia::Pixmap;
 
@@ -37,10 +37,10 @@ fn every_stop_in_a_full_hd_window_is_the_editors_frame() {
             at.segment,
             at.ms,
             &editor,
-            &ff2_core::NoCalls,
+            &fairyflow_core::NoCalls,
             &document.place_for(scene),
         );
-        let wanted = ff2_raster::render(&editor, &resolved, document.settings(), 1920, None);
+        let wanted = fairyflow_raster::render(&editor, &resolved, document.settings(), 1920, None);
         let actual = shown(&mut player, &mut painter, at, (1920, 1080));
         assert!(actual.data() == wanted.data(), "stop {}", number + 1);
         // The same images the package is compared with.
@@ -109,7 +109,7 @@ fn the_quit_hint_is_drawn_over_the_single_windows_slide() {
     // Only near the bottom.
     assert!(!changed.is_empty());
     assert!(changed[0] > 440, "{changed:?}");
-    if let Some(folder) = std::env::var_os("FF2_SHOW") {
+    if let Some(folder) = std::env::var_os("FAIRYFLOW_SHOW") {
         armed
             .save_png(std::path::Path::new(&folder).join("single_hint.png"))
             .unwrap();

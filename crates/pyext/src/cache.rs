@@ -8,9 +8,9 @@
 //! taking the interpreter lock, or calling the `Reader`. Re-reading can evaluate other bound
 //! properties, which may call Python on this same thread, and so come back here.
 
-use ff2_core::ElementId;
-use ff2_core::Reader;
-use ff2_core::expr::{EvalValue, Problem};
+use fairyflow_core::ElementId;
+use fairyflow_core::Reader;
+use fairyflow_core::expr::{EvalValue, Problem};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 

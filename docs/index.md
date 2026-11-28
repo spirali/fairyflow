@@ -18,7 +18,7 @@ everything on the right 200 px". Cues pause the animation, code slides are first
 hand-drawn images go through Krita. The slides themselves are a document you edit, never a
 script.
 
-```ff2-shot typed="scene.find(lambda e: e.y > 500)" show_code="false"
+```fairyflow-shot typed="scene.find(lambda e: e.y > 500)" show_code="false"
 title = Text("<text size='96' weight='bold'>Animated slides</text>", x=160, y=120, name="title")
 row = [Rect(x=160 + i * 330, y=560, w=280, h=280, corner_radius=24) for i in range(5)]
 Code("for box in scene.find(lambda e: e.y > 500):\n    box.fill = 'gold'", language="python", x=160, y=330, size=40)

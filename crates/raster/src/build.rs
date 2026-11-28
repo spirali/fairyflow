@@ -4,7 +4,7 @@ use crate::{
     Camera, Color, Inheritable, Node, NodeBox, NodeKind, Paint, Position, RenderContext, Scene,
     Size, Style, TextAlign, TextChild, TextSpan, TextStyle, measure_text,
 };
-use ff2_core::LineCap;
+use fairyflow_core::LineCap;
 use std::sync::Arc;
 
 fn node_box(x: f64, y: f64, width: f64, height: f64) -> NodeBox {

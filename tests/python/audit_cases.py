@@ -21,7 +21,7 @@ pointer = Arrow((100, 900), box.center)
 bare = Path([(0, 0), (100, 0), (50, 50)], x=1500, y=900, closed=True, fill="red")
 bare.stroke = None
 cue("two")
-@ff2.component
+@ff.component
 def audit_gen(c, n: float = 1):
     pass
 """.strip()

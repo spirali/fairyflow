@@ -8,8 +8,8 @@ import json
 import sys
 from pathlib import Path
 
-from ff2.console import api, components, functions, loader
-from ff2.console.runtime import Runtime
+from fairyflow.console import api, components, functions, loader
+from fairyflow.console.runtime import Runtime
 
 READ_ONLY = "the document cannot be changed while prologue.py loads"
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes THIRD_PARTY_LICENSES.md: the licenses of what ships in the ff2 wheel.
 
-Rust: the normal (non-dev, non-build) dependencies of ff2-pyext, from `cargo metadata`.
+Rust: the normal (non-dev, non-build) dependencies of fairyflow-pyext, from `cargo metadata`.
 npm: the production dependencies in web/package-lock.json, read from web/node_modules
 (run `npm ci` in web/ first). The lists can include a package the bundle does not use.
 
@@ -45,7 +45,7 @@ def rust_packages() -> list[dict]:
     )
     by_id = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    root = next(p["id"] for p in meta["packages"] if p["name"] == "ff2-pyext")
+    root = next(p["id"] for p in meta["packages"] if p["name"] == "fairyflow-pyext")
     seen, stack = set(), [root]
     while stack:
         current = stack.pop()

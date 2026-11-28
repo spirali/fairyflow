@@ -1,7 +1,7 @@
 //! Renders frames on a dedicated thread.
 
-use ff2_core::{ResolvedScene, Settings};
-use ff2_raster::{Region, RenderContext, frame_size, render_regions};
+use fairyflow_core::{ResolvedScene, Settings};
+use fairyflow_raster::{Region, RenderContext, frame_size, render_regions};
 use std::sync::{Arc, mpsc};
 
 pub struct RenderJob {

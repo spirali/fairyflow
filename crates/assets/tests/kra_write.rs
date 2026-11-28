@@ -2,8 +2,8 @@
 
 mod support;
 
-use ff2_assets::kra::read_merged_image;
-use ff2_assets::kra_write::write_drawing;
+use fairyflow_assets::kra::read_merged_image;
+use fairyflow_assets::kra_write::write_drawing;
 use image::GenericImageView;
 use std::io::{Cursor, Read};
 use support::{krita_dir, krita_export};
@@ -57,7 +57,7 @@ fn the_layer_and_image_carry_the_profile_krita_expects() {
     // Without a layer profile, Krita warns "There were problems opening" the file.
     let bytes = write_drawing(64, 64).unwrap();
     let profile = entry(&bytes, "drawing/layers/layer1.icc");
-    assert_eq!(profile, ff2_assets::kra_write::SRGB_PROFILE);
+    assert_eq!(profile, fairyflow_assets::kra_write::SRGB_PROFILE);
     assert_eq!(entry(&bytes, "drawing/annotations/icc"), profile);
     assert!(String::from_utf8_lossy(&profile).contains("sRGB-elle-V2-srgbtrc.icc"));
     let doc = String::from_utf8(entry(&bytes, "maindoc.xml")).unwrap();

@@ -3,12 +3,12 @@
 
 use super::*;
 use crate::protocol::SelectionStyle;
-use ff2_core::style::{BUILTIN_STYLES, builtin_style_for, is_builtin, layers, provider};
+use fairyflow_core::style::{BUILTIN_STYLES, builtin_style_for, is_builtin, layers, provider};
 
 /// The members of a row that a style can give: its own, or each of its parts'.
 fn styled_members<'a>(element: &Element, member: &'a str) -> Option<&'a str> {
     let closed = matches!(element.kind(), ElementKind::Path(p) if p.shape().is_closed());
-    ff2_core::StyleProps::applies_to(member, element.kind(), closed).then_some(member)
+    fairyflow_core::StyleProps::applies_to(member, element.kind(), closed).then_some(member)
 }
 
 /// The style an element uses: the one it names, or the built-in one of its kind.

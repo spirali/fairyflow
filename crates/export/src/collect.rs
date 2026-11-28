@@ -2,11 +2,11 @@
 //! missing, and the editor's own errors, found by evaluating every scene as the editor does.
 
 use crate::{MissingItem, MissingKind};
-use ff2_core::eval::Diagnostic;
-use ff2_core::expr::Problem;
-use ff2_core::{Calls, Document, ElementKind, Scene, SceneId, evaluate_with};
-use ff2_package::{ImageEntry, ImageFormat, content_name};
-use ff2_raster::{RenderContext, image_cache};
+use fairyflow_core::eval::Diagnostic;
+use fairyflow_core::expr::Problem;
+use fairyflow_core::{Calls, Document, ElementKind, Scene, SceneId, evaluate_with};
+use fairyflow_package::{ImageEntry, ImageFormat, content_name};
+use fairyflow_raster::{RenderContext, image_cache};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -83,7 +83,7 @@ fn stored_form(extension: &str, bytes: Vec<u8>) -> Option<(ImageFormat, Vec<u8>)
         "svg" | "svgz" => Some((ImageFormat::Svg, bytes)),
         "ora" => Some((ImageFormat::Ora, bytes)),
         "kra" => {
-            let merged = ff2_assets::kra::read_merged_image(&bytes).ok()?;
+            let merged = fairyflow_assets::kra::read_merged_image(&bytes).ok()?;
             let mut png = std::io::Cursor::new(Vec::new());
             merged.write_to(&mut png, image::ImageFormat::Png).ok()?;
             Some((ImageFormat::Png, png.into_inner()))
@@ -194,7 +194,7 @@ pub(crate) fn sample_times(scene: &Scene, segment: usize) -> Vec<f64> {
     let duration = f64::from(scene.durations()[segment]);
     let id = scene.segments()[segment].id();
     let mut times = vec![0.0, duration / 2.0, duration];
-    let mut add = |keys: &[ff2_core::Key]| {
+    let mut add = |keys: &[fairyflow_core::Key]| {
         times.extend(
             keys.iter()
                 .filter(|k| k.seg == *id)
@@ -206,13 +206,13 @@ pub(crate) fn sample_times(scene: &Scene, segment: usize) -> Vec<f64> {
             add(track);
         }
         for variable in element.vars().values() {
-            if let ff2_core::VarValue::Keys(track) = &variable.value {
+            if let fairyflow_core::VarValue::Keys(track) = &variable.value {
                 add(track);
             }
         }
     });
     for variable in scene.vars().values() {
-        if let ff2_core::VarValue::Keys(track) = &variable.value {
+        if let fairyflow_core::VarValue::Keys(track) = &variable.value {
             add(track);
         }
     }
@@ -286,6 +286,6 @@ pub(crate) fn evaluate_scene(
 }
 
 /// The name an element is shown by.
-pub(crate) fn label(scene: &Scene, id: ff2_core::ElementId) -> Option<String> {
+pub(crate) fn label(scene: &Scene, id: fairyflow_core::ElementId) -> Option<String> {
     scene.element(&id).map(|e| e.label().to_string())
 }

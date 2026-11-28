@@ -2,11 +2,11 @@
 
 mod support;
 
-use ff2_core::Settings;
-use ff2_core::model::ElementKind;
-use ff2_server::drawing::{candidate_path, centered, create_file, drawing_size};
-use ff2_server::protocol::{ClientMessage, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_core::Settings;
+use fairyflow_core::model::ElementKind;
+use fairyflow_server::drawing::{candidate_path, centered, create_file, drawing_size};
+use fairyflow_server::protocol::{ClientMessage, ServerMessage};
+use fairyflow_server::session::Session;
 use std::fs;
 use support::*;
 
@@ -36,7 +36,7 @@ fn images(session: &Session) -> Vec<(Option<String>, String, f64, f64, f64, f64)
         .elements()
         .iter()
         .filter_map(|e| match (e.kind(), e.placement()) {
-            (ElementKind::Image(image), ff2_core::Placement::Absolute { x, y }) => Some((
+            (ElementKind::Image(image), fairyflow_core::Placement::Absolute { x, y }) => Some((
                 e.name().map(str::to_string),
                 image.path().to_string(),
                 x.to_f64(),
@@ -76,7 +76,7 @@ fn a_named_drawing_is_an_element_and_a_file_of_that_name_centered_on_the_slide()
         )]
     );
     let bytes = fs::read(root.join("assets/bird.kra")).unwrap();
-    let merged = ff2_assets::kra::read_merged_image(&bytes).unwrap();
+    let merged = fairyflow_assets::kra::read_merged_image(&bytes).unwrap();
     assert_eq!(
         merged.dimensions(),
         (800, 600),
@@ -188,7 +188,7 @@ fn a_new_drawing_is_alive_in_every_segment_and_selected() {
     let element = scene.elements().last().unwrap();
     assert_eq!(
         element.lifetime(),
-        &ff2_core::Lifetime::default(),
+        &fairyflow_core::Lifetime::default(),
         "FR-014a"
     );
     assert_eq!(session.selection(), [element.id().clone()]);

@@ -2,9 +2,11 @@
 
 mod support;
 
-use ff2_core::{Coord, Direction, Element, ElementId, ElementKind, Group, Op, Placement, Ratio};
-use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};
-use ff2_server::session::Session;
+use fairyflow_core::{
+    Coord, Direction, Element, ElementId, ElementKind, Group, Op, Placement, Ratio,
+};
+use fairyflow_server::protocol::{ClientMessage, ServerMessage, Tool};
+use fairyflow_server::session::Session;
 use support::layout::run;
 use support::*;
 

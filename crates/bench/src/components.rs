@@ -5,12 +5,12 @@
 //! - `rebake_2s_ms`: keying a parameter over two seconds, which bakes 61 frames (goal: < 400).
 //! - `unaffected_commit_ms`: moving an element that a bound component does not read.
 
-use ff2_core::component::{GenerateError, Generators, Inputs, Output, ParamArg, ParamSpec};
-use ff2_core::model::{Component, Param, ParamType, ParamValue};
-use ff2_core::{
+use fairyflow_core::component::{GenerateError, Generators, Inputs, Output, ParamArg, ParamSpec};
+use fairyflow_core::model::{Component, Param, ParamType, ParamValue};
+use fairyflow_core::{
     Color, Coord, Element, ElementId, ElementKind, Op, Placement, Ratio, Rect, Value, VarValue,
 };
-use ff2_server::session::Session;
+use fairyflow_server::session::Session;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -104,7 +104,8 @@ fn rect(n: u64, name: &str, x: i32) -> Element {
 }
 
 fn session(dir: &tempfile::TempDir) -> Session {
-    let project = ff2_project::open_or_create(&dir.path().join("talk")).expect("project opens");
+    let project =
+        fairyflow_project::open_or_create(&dir.path().join("talk")).expect("project opens");
     let mut s = Session::new(project);
     s.set_generators(Arc::new(Cells));
     s
@@ -172,11 +173,11 @@ pub fn run() -> serde_json::Value {
         min_ms: Some(2000),
     }])
     .unwrap();
-    let key = |at: u32, v: f64| ff2_core::Key {
+    let key = |at: u32, v: f64| fairyflow_core::Key {
         seg: segment,
         at,
         v: number(v),
-        ease: ff2_core::Ease::Linear,
+        ease: fairyflow_core::Ease::Linear,
     };
     let op = kind_with(&s, |c| {
         c.params[0].value = ParamValue::Scalar(VarValue::Keys(vec![key(0, 0.0), key(2000, 20.0)]))
@@ -193,7 +194,7 @@ pub fn run() -> serde_json::Value {
     insert(
         &mut s,
         component(ParamValue::Scalar(VarValue::Expr(
-            ff2_core::Expr::parse_for_variable("slider.x / 10", number(4.0)).unwrap(),
+            fairyflow_core::Expr::parse_for_variable("slider.x / 10", number(4.0)).unwrap(),
         ))),
     );
     let scene = s.current_scene().clone();

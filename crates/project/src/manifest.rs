@@ -1,9 +1,9 @@
 //! `project.toml`. Edits keep the user's comments, ordering and formatting.
 
-use ff2_core::format::SCHEMA_VERSION;
-use ff2_core::ids::is_valid_element_name;
-use ff2_core::model::{FontSettings, GENERIC_FAMILIES};
-use ff2_core::{
+use fairyflow_core::format::SCHEMA_VERSION;
+use fairyflow_core::ids::is_valid_element_name;
+use fairyflow_core::model::{FontSettings, GENERIC_FAMILIES};
+use fairyflow_core::{
     Color, ColorRef, ConstValue, Coord, Document, Ease, Ratio, SceneId, Settings, Style,
 };
 use serde_json::Value as Json;
@@ -187,7 +187,7 @@ fn read_styles(
     let mut styles = Vec::new();
     for (name, item) in table.iter() {
         // The built-in styles have names that elements cannot take.
-        if !ff2_core::style::is_builtin(name) && !is_valid_element_name(name) {
+        if !fairyflow_core::style::is_builtin(name) && !is_valid_element_name(name) {
             problems.push(format!("styles: \"{name}\" is not a valid name"));
             continue;
         }
@@ -204,7 +204,7 @@ fn read_styles(
                 }
                 continue;
             }
-            if ff2_core::style::property_name(key).is_none() {
+            if fairyflow_core::style::property_name(key).is_none() {
                 problems.push(format!("styles.{name}.{key}: not a style property"));
                 continue;
             }
@@ -272,7 +272,7 @@ fn read_editors(item: Option<&Item>) -> Result<BTreeMap<String, Vec<String>>, St
     let table = item.as_table_like().ok_or("editors must be a table")?;
     let mut editors = BTreeMap::new();
     for (key, value) in table.iter() {
-        let extension = ff2_core::model::normalize_extension(key)
+        let extension = fairyflow_core::model::normalize_extension(key)
             .ok_or_else(|| format!("editors: \"{key}\" is not a file extension"))?;
         let program: Vec<String> = match value.as_value() {
             Some(Value::String(s)) => vec![s.value().clone()],
@@ -416,7 +416,7 @@ fn read_data(document: &DocumentMut) -> Result<ManifestData, String> {
         styles: read_styles(document.get("styles"), &mut problems)?,
         editors: read_editors(document.get("editors"))?,
     };
-    problems.extend(ff2_core::style::problems(&settings));
+    problems.extend(fairyflow_core::style::problems(&settings));
     Ok(ManifestData {
         schema_version,
         settings,
@@ -704,7 +704,7 @@ fn property_item(value: &Json) -> Option<Value> {
 fn style_entries(style: &Style) -> Vec<(&'static str, Option<Value>)> {
     let base = style.base.as_deref().map(Value::from);
     std::iter::once(("base", base))
-        .chain(ff2_core::style::PROPERTIES.into_iter().map(|name| {
+        .chain(fairyflow_core::style::PROPERTIES.into_iter().map(|name| {
             let item = style.props.get(name).as_ref().and_then(property_item);
             (name, item)
         }))

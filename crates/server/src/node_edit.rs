@@ -4,9 +4,9 @@
 use crate::path_ends::point_expression;
 use crate::protocol::{ElementBounds, OverlayNode};
 use crate::session::Session;
-use ff2_core::Settings;
-use ff2_core::timeline::{EditContext, edit_properties, value_at};
-use ff2_core::{
+use fairyflow_core::Settings;
+use fairyflow_core::timeline::{EditContext, edit_properties, value_at};
+use fairyflow_core::{
     Coord, Element, ElementId, ElementKind, Node, Op, OpError, Path, Placement, Property,
     ResolvedKind, ResolvedScene, Scene, Shape, Value,
 };
@@ -60,7 +60,7 @@ pub fn shape_frame(resolved: &ResolvedScene, id: &ElementId, shape: &Shape) -> O
     match &element.kind {
         ResolvedKind::Path {
             ends: Some(ends), ..
-        } if ends.pinned => Some(world * ff2_core::path_end::frame_of(shape, ends.chord)?),
+        } if ends.pinned => Some(world * fairyflow_core::path_end::frame_of(shape, ends.chord)?),
         ResolvedKind::Path { .. } => Some(world),
         _ => None,
     }
@@ -260,8 +260,8 @@ pub fn pen_element(
         Coord::from_f64(first.0).ok()?,
         Coord::from_f64(first.1).ok()?,
     );
-    let kind = ElementKind::Path(Path::new(local, None::<ff2_core::ColorRef>, None));
-    Some(ff2_core::edit::new_element(
+    let kind = ElementKind::Path(Path::new(local, None::<fairyflow_core::ColorRef>, None));
+    Some(fairyflow_core::edit::new_element(
         settings, id, placement, kind, style,
     ))
 }
@@ -438,7 +438,7 @@ impl Session {
         let element = scene
             .element(&editing.id)
             .ok_or_else(|| OpError::UnknownElement(editing.id.to_string()))?;
-        let ops = ff2_core::timeline::delete_nodes(scene, element, &editing.selected)?;
+        let ops = fairyflow_core::timeline::delete_nodes(scene, element, &editing.selected)?;
         let mut indexes = editing.selected.clone();
         indexes.sort_unstable();
         // Echoed from the last, so each index still names the same node.
@@ -493,7 +493,7 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        let result = ff2_core::timeline::insert_node(scene, &element, nearest.segment, t);
+        let result = fairyflow_core::timeline::insert_node(scene, &element, nearest.segment, t);
         match result.and_then(|ops| self.commit(ops)) {
             Ok(()) => {
                 self.echo(format!(
@@ -602,8 +602,8 @@ impl Session {
         let (element, slide, _) = self.editing_shape_in(resolved)?;
         let ends = match element.kind() {
             ElementKind::Path(path) if path.is_pinned() => [
-                (true, element.expr(ff2_core::PropKey::Pos).is_some()),
-                (true, element.expr(ff2_core::PropKey::End).is_some()),
+                (true, element.expr(fairyflow_core::PropKey::Pos).is_some()),
+                (true, element.expr(fairyflow_core::PropKey::End).is_some()),
             ],
             _ => [(false, false), (false, false)],
         };

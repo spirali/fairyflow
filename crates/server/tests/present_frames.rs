@@ -3,15 +3,15 @@
 
 mod support;
 
-use ff2_core::model::Image;
-use ff2_core::{
+use fairyflow_core::model::Image;
+use fairyflow_core::{
     Ease, Element, ElementId, ElementKind, Key, Op, Placement, Property, Ratio, Segment, SegmentId,
     Value,
 };
-use ff2_server::present_protocol::{PresentClientMessage, PresentStart};
-use ff2_server::protocol::ClientMessage;
-use ff2_server::render_worker::render_frame;
-use ff2_server::session::Session;
+use fairyflow_server::present_protocol::{PresentClientMessage, PresentStart};
+use fairyflow_server::protocol::ClientMessage;
+use fairyflow_server::render_worker::render_frame;
+use fairyflow_server::session::Session;
 use support::{draw, session_at};
 
 fn key(segment: u64, at: u32, value: f64) -> Key {
@@ -83,12 +83,12 @@ fn animated() -> (tempfile::TempDir, Session) {
                 element: Element::new(
                     ElementId::new("img", 1),
                     Placement::at(
-                        ff2_core::Coord::from_pixels(1200),
-                        ff2_core::Coord::from_pixels(500),
+                        fairyflow_core::Coord::from_pixels(1200),
+                        fairyflow_core::Coord::from_pixels(500),
                     ),
                     ElementKind::Image(Image::new(
                         "assets/missing.png",
-                        Some(ff2_core::Coord::from_pixels(300)),
+                        Some(fairyflow_core::Coord::from_pixels(300)),
                         None,
                     )),
                 ),
@@ -99,7 +99,7 @@ fn animated() -> (tempfile::TempDir, Session) {
     (dir, session)
 }
 
-fn full_frame(job: Option<ff2_server::render_worker::RenderJob>) -> (u32, Vec<u8>) {
+fn full_frame(job: Option<fairyflow_server::render_worker::RenderJob>) -> (u32, Vec<u8>) {
     let mut job = job.expect("a frame is wanted");
     job.regions = None;
     // The pixels, without the header (which carries the sequence number).

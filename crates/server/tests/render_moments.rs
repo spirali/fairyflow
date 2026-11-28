@@ -1,8 +1,8 @@
 //! `render_moments` renders saved projects exactly as the editor does, and only reads them.
 
-use ff2_core::evaluate;
-use ff2_raster::{RenderContext, render};
-use ff2_server::moments::{RenderMomentsError, render_moments};
+use fairyflow_core::evaluate;
+use fairyflow_raster::{RenderContext, render};
+use fairyflow_server::moments::{RenderMomentsError, render_moments};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -56,7 +56,7 @@ fn matches_the_editors_evaluator_and_renderer() {
         render_moments(dir.path(), "all", &[(0, None), (0, Some(0.0))], 640, false).unwrap();
     assert_eq!(pictures.len(), 2);
 
-    let loaded = ff2_project::load::open_or_create(dir.path()).unwrap();
+    let loaded = fairyflow_project::load::open_or_create(dir.path()).unwrap();
     let document = &loaded.document;
     let scene = &document.scenes()[0];
     let fonts: Vec<PathBuf> = document
@@ -90,7 +90,7 @@ fn renders_identically_every_time() {
 #[test]
 fn accepts_a_scene_id_as_well_as_a_name() {
     let dir = project();
-    let loaded = ff2_project::load::open_or_create(dir.path()).unwrap();
+    let loaded = fairyflow_project::load::open_or_create(dir.path()).unwrap();
     let id = loaded.document.scenes()[0].id().to_string();
     let by_id = render_moments(dir.path(), &id, &[(0, None)], 320, false).unwrap();
     let by_name = render_moments(dir.path(), "all", &[(0, None)], 320, false).unwrap();

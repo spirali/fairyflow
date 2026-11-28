@@ -13,7 +13,7 @@ newer, Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 git clone <repository-url> ff2   # the public URL comes with the first release
 cd ff2
 scripts/build_package.sh
-uv tool install target/wheels/ff2-*.whl
+uv tool install target/wheels/fairyflow-*.whl
 ```
 
 !!! todo "Packages"
@@ -36,7 +36,7 @@ Edits are saved automatically. There is no Save command.
 
 ## A tour of the editor
 
-```ff2-shot show_code="false"
+```fairyflow-shot show_code="false"
 Text("<text size='88' weight='bold'>Hello, ff2</text>", x=160, y=140, name="title")
 box = Rect(x=160, y=420, w=420, h=260, corner_radius=20)
 Ellipse(x=700, y=420, w=260, h=260, fill="#f5c542")

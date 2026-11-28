@@ -68,7 +68,7 @@ impl Session {
             });
         }
         if file == ProjectFile::Settings
-            && let Err(message) = ff2_project::manifest::parse(&text)
+            && let Err(message) = fairyflow_project::manifest::parse(&text)
         {
             return self.send(ServerMessage::ProjectFileError {
                 file,
@@ -77,7 +77,7 @@ impl Session {
             });
         }
         let path = self.project_file_path(file);
-        if let Err(error) = ff2_project::atomic::write_atomic(&path, text.as_bytes()) {
+        if let Err(error) = fairyflow_project::atomic::write_atomic(&path, text.as_bytes()) {
             return self.send(ServerMessage::ProjectFileError {
                 file,
                 line: None,

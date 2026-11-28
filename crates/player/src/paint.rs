@@ -3,9 +3,9 @@
 
 use crate::presenter::{Align, Item, PADDING, Rect, Rgba, STATUS_SIZE, SURFACE, TEXT};
 use crate::talk::LoadedTalk;
-use ff2_core::Stop;
-use ff2_raster::build::{self, RectStyle, TextOptions};
-use ff2_raster::{Color, Node, NodeKind, RenderContext, render_scene};
+use fairyflow_core::Stop;
+use fairyflow_raster::build::{self, RectStyle, TextOptions};
+use fairyflow_raster::{Color, Node, NodeKind, RenderContext, render_scene};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};

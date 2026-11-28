@@ -7,7 +7,7 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-STUB = ROOT / "python/ff2/__init__.pyi"
+STUB = ROOT / "python/fairyflow/__init__.pyi"
 REGENERATE = "run `uv run python scripts/gen_stubs.py` and commit the result"
 
 
@@ -33,15 +33,15 @@ def test_the_committed_stub_is_what_the_console_offers():
 
 
 def test_every_importable_name_is_declared():
-    import ff2
-    from ff2.console.api.project import _CONSOLE_NAMES
-    from ff2.console.expr import ff2 as namespace
+    import fairyflow as ff
+    from fairyflow.console.api.project import _CONSOLE_NAMES
+    from fairyflow.console.expr import ff as namespace
 
     declared = top_level(ast.parse(STUB.read_text()))
     members = {n for n in dir(namespace) if not n.startswith("_") and n != "BUILTIN_FUNCTIONS"}
-    missing = (set(_CONSOLE_NAMES) - {"ff2"} | members) - set(declared)
+    missing = (set(_CONSOLE_NAMES) - {"ff"} | members) - set(declared)
     assert not missing
-    assert ff2.GenContext.__name__ == "GenContext"
+    assert ff.GenContext.__name__ == "GenContext"
 
 
 def test_a_constructor_lists_its_real_parameters_with_their_documentation():

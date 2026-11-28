@@ -61,12 +61,12 @@ impl ConsoleDocument {
         let scene_value = scene_id(scene)?;
         let direction = match direction {
             None => None,
-            Some("row") => Some(ff2_core::Direction::Row),
-            Some("column") => Some(ff2_core::Direction::Column),
+            Some("row") => Some(fairyflow_core::Direction::Row),
+            Some("column") => Some(fairyflow_core::Direction::Column),
             Some(other) => return Err(value_error(format!("unknown direction {other}"))),
         };
         let resolved = self.resolved(&scene_value)?;
-        let (ops, dropped) = ff2_core::layout::direction_ops(
+        let (ops, dropped) = fairyflow_core::layout::direction_ops(
             self.scene(&scene_value)?,
             &resolved,
             &element_id(id)?,
@@ -77,9 +77,11 @@ impl ConsoleDocument {
         // What the command dropped without naming it, as `(element, member)` pairs.
         Ok(dropped
             .into_iter()
-            .map(|ff2_core::SideEffect::BindingDropped { element, member }| {
-                (element.to_string(), member)
-            })
+            .map(
+                |fairyflow_core::SideEffect::BindingDropped { element, member }| {
+                    (element.to_string(), member)
+                },
+            )
             .collect())
     }
 
@@ -88,7 +90,7 @@ impl ConsoleDocument {
     pub(super) fn set_scene_background(&mut self, id: &str, color: Option<&str>) -> PyResult<()> {
         let id = scene_id(id)?;
         let background = color
-            .map(|text| ff2_core::ColorRef::parse(text).map_err(value_error))
+            .map(|text| fairyflow_core::ColorRef::parse(text).map_err(value_error))
             .transpose()?;
         if self.scene(&id)?.background() == background.as_ref() {
             return Ok(());
@@ -98,7 +100,7 @@ impl ConsoleDocument {
 
     /// Sets the project's default background from a CSS color.
     pub(super) fn set_project_background(&mut self, color: &str) -> PyResult<()> {
-        let background = ff2_core::ColorRef::parse(color).map_err(value_error)?;
+        let background = fairyflow_core::ColorRef::parse(color).map_err(value_error)?;
         let mut settings = self.working.document().settings().clone();
         if settings.background == background {
             return Ok(());

@@ -5,10 +5,10 @@ use crate::{
     Camera, Color, Inheritable, Node, NodeBox, NodeKind, PathCommand, Position, RasterRenderer,
     Region, RenderContext, Scene, Size, Style, TextAlign,
 };
-use ff2_core::eval::ResolvedStroke as Stroke;
-use ff2_core::eval::{Bounds, ResolvedElement};
-use ff2_core::path_end::HeadShape;
-use ff2_core::{ResolvedKind, ResolvedScene, Settings};
+use fairyflow_core::eval::ResolvedStroke as Stroke;
+use fairyflow_core::eval::{Bounds, ResolvedElement};
+use fairyflow_core::path_end::HeadShape;
+use fairyflow_core::{ResolvedKind, ResolvedScene, Settings};
 use tiny_skia::Pixmap;
 
 fn transparent() -> Color {
@@ -26,7 +26,7 @@ fn placeholder_icon() -> Color {
 }
 const PLACEHOLDER_STRIPE_SPACING: f64 = 24.0;
 
-fn color(value: ff2_core::Color) -> Color {
+fn color(value: fairyflow_core::Color) -> Color {
     let [r, g, b, a] = value.rgba8();
     Color::from_rgba8(r, g, b, a)
 }
@@ -92,7 +92,7 @@ fn line_commands(start: (f64, f64), end: (f64, f64)) -> Vec<PathCommand> {
 /// Cubic segments as path commands, offset by `origin`.
 fn cubic_commands(
     (ox, oy): (f64, f64),
-    segments: &[ff2_core::shape::CubicSegment],
+    segments: &[fairyflow_core::shape::CubicSegment],
     closed: bool,
 ) -> Vec<PathCommand> {
     let mut commands = Vec::with_capacity(segments.len() + 2);
@@ -143,7 +143,7 @@ fn poly_commands((ox, oy): (f64, f64), points: &[(f64, f64)], closed: bool) -> V
 
 /// A circle as four cubic arcs, offset by `origin`.
 fn circle_commands(origin: (f64, f64), (cx, cy): (f64, f64), r: f64) -> Vec<PathCommand> {
-    let segments = ff2_core::shape::circle_segments((cx, cy), r);
+    let segments = fairyflow_core::shape::circle_segments((cx, cy), r);
     cubic_commands(origin, &segments, true)
 }
 
@@ -153,7 +153,7 @@ fn head_nodes(id: u64, origin: (f64, f64), heads: &[HeadShape], stroke: &Stroke)
     let solid = Stroke {
         dash: std::sync::Arc::from([]),
         dash_offset: 0.0,
-        line_cap: ff2_core::LineCap::Flat,
+        line_cap: fairyflow_core::LineCap::Flat,
         ..stroke.clone()
     };
     heads

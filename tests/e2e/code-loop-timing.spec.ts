@@ -7,10 +7,10 @@ import { run } from "./support/panel";
 
 // Feature 029, SC-001: a save shows on the slide within a second, five components rebuilt.
 
-const prologue = (height: number) => `import ff2
-from ff2 import Rect
+const prologue = (height: number) => `import fairyflow as ff
+from fairyflow import Rect
 
-@ff2.component
+@ff.component
 def bar(c):
     c.add(Rect(w=c.w, h=${height}), at=(0, 0))
 `;

@@ -1,7 +1,7 @@
 //! How keys turn into values over a scene's segments.
 
-use ff2_core::NullMeasurer as NoText;
-use ff2_core::{
+use fairyflow_core::NullMeasurer as NoText;
+use fairyflow_core::{
     Color, Coord, Ease, Element, ElementId, ElementKind, Key, Placement, Property, Ratio, Rect,
     Scene, SceneId, Segment, SegmentId, Settings, Value, evaluate,
 };
@@ -116,7 +116,7 @@ fn colors_blend_per_channel() {
     let scene = scene_with(Property::Fill, vec![color(0, 0), color(1000, 200)]);
     scene.validate().unwrap();
     let resolved = evaluate(&scene, &Settings::default(), 0, 500.0, &NoText);
-    let ff2_core::ResolvedKind::Rect { fill, .. } = resolved.elements[0].kind else {
+    let fairyflow_core::ResolvedKind::Rect { fill, .. } = resolved.elements[0].kind else {
         panic!("expected a rectangle");
     };
     assert_eq!(fill.unwrap().rgba8(), [100, 0, 0, 255]);
@@ -130,7 +130,8 @@ fn dash_between(from: &[i32], to: &[i32]) -> Vec<f64> {
         v: Value::Dash(lengths.iter().map(|l| Coord::from_pixels(*l)).collect()),
         ease: Ease::Linear,
     };
-    let stroke = ff2_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), Coord::from_pixels(1));
+    let stroke =
+        fairyflow_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), Coord::from_pixels(1));
     let rect = Rect::new(
         (Coord::from_pixels(10), Coord::from_pixels(10)),
         Color::from_rgba8(0, 0, 0, 255),
@@ -212,7 +213,7 @@ fn a_key_in_a_missing_segment_is_refused() {
 /// spelling.
 #[test]
 fn names_find_their_properties_keys_and_easings() {
-    use ff2_core::{Ease, PropKey, Property};
+    use fairyflow_core::{Ease, PropKey, Property};
     for property in Property::ALL {
         assert_eq!(Property::from_name(property.name()), Some(property));
     }

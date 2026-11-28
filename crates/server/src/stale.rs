@@ -10,8 +10,8 @@
 use crate::components::{GenerateEnv, Produced, SampleEnv, produce, sample};
 use crate::protocol::{NoticeAction, NoticeLevel};
 use crate::session::Session;
-use ff2_core::component::{GenerateError, Generators};
-use ff2_core::{Element, ElementId, ElementKind, IdAllocator, Scene, SceneId};
+use fairyflow_core::component::{GenerateError, Generators};
+use fairyflow_core::{Element, ElementId, ElementKind, IdAllocator, Scene, SceneId};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -59,8 +59,8 @@ pub struct StaleJob {
     env: GenerateEnv,
     generators: Arc<dyn Generators + Send + Sync>,
     /// For the inputs of animated components, read over time with the live functions.
-    calls: Arc<dyn ff2_core::Calls + Send + Sync>,
-    place: ff2_core::eval::Place,
+    calls: Arc<dyn fairyflow_core::Calls + Send + Sync>,
+    place: fairyflow_core::eval::Place,
 }
 
 /// The outcome of one component's check.
@@ -282,9 +282,9 @@ impl Session {
     }
 
     /// A transaction regenerated these components: their output is the current code's.
-    pub(crate) fn components_regenerated(&mut self, transaction: &ff2_core::Transaction) {
+    pub(crate) fn components_regenerated(&mut self, transaction: &fairyflow_core::Transaction) {
         for op in &transaction.ops {
-            if let ff2_core::Op::SetComponentOutput { scene, id, .. } = op {
+            if let fairyflow_core::Op::SetComponentOutput { scene, id, .. } = op {
                 let generator = self
                     .document
                     .scene(scene)
@@ -314,7 +314,7 @@ impl Session {
         }
     }
 
-    /// The marked components of the open scene, for `ff2.update_stale()` and the panel.
+    /// The marked components of the open scene, for `ff.update_stale()` and the panel.
     pub(crate) fn stale_in_current(&self) -> Vec<ElementId> {
         self.stale
             .marks

@@ -9,7 +9,7 @@ import time
 import pytest
 from conftest import ConsoleClient, start_editor, stop_editor
 
-HELPER = "from ff2 import Rect\ndef callout():\n    return Rect(x=1, y=2, w=30, h=40)\n"
+HELPER = "from fairyflow import Rect\ndef callout():\n    return Rect(x=1, y=2, w=30, h=40)\n"
 
 
 @pytest.fixture
@@ -114,7 +114,7 @@ def test_trust_is_remembered_until_code_changes_while_closed(project, opened, tm
     editor, client = opened()
     trust(client)
     close(editor, client)
-    assert (tmp_path / "data/ff2/trusted-projects.json").exists()
+    assert (tmp_path / "data/fairyflow/trusted-projects.json").exists()
     assert sorted(p.name for p in project.iterdir()) == [
         "helpers.py", "project.toml", "prologue.py", "scenes",
     ]
@@ -202,7 +202,7 @@ def test_a_failing_file_shows_where_and_editing_works(project, opened):
 
 
 def test_edits_while_loading_are_refused_and_reported(project, opened):
-    (project / "prologue.py").write_text("from ff2 import Rect\nRect(x=1, y=1, w=5, h=5)\n")
+    (project / "prologue.py").write_text("from fairyflow import Rect\nRect(x=1, y=1, w=5, h=5)\n")
     _, client = opened()
     client.wait_for("trust_question")
     client.messages.clear()

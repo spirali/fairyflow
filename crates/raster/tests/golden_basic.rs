@@ -1,8 +1,8 @@
 #[path = "support/golden.rs"]
 mod golden;
 
-use ff2_raster::build::{self, RectStyle, StrokeStyle, TextOptions};
-use ff2_raster::{Color, render_scene};
+use fairyflow_raster::build::{self, RectStyle, StrokeStyle, TextOptions};
+use fairyflow_raster::{Color, render_scene};
 use golden::{assert_golden, test_context};
 
 #[test]
@@ -57,7 +57,7 @@ fn rectangles_and_text() {
 
 #[test]
 fn region_render_matches_the_same_area_of_a_full_render() {
-    use ff2_raster::{RasterRenderer, Region};
+    use fairyflow_raster::{RasterRenderer, Region};
     let context = test_context();
     let white = Color::from_rgba8(233, 233, 237, 255);
     let scene = build::scene(

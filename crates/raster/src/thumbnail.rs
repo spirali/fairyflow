@@ -2,7 +2,7 @@
 
 use crate::render::{ImageSpec, render_image};
 use crate::{Inheritable, NodeBox, Position, RenderContext, Size, image_cache, render};
-use ff2_core::{ResolvedScene, Settings};
+use fairyflow_core::{ResolvedScene, Settings};
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use tiny_skia::{Pixmap, Transform};
 

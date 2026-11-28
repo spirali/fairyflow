@@ -2,8 +2,8 @@
 
 mod support;
 
-use ff2_core::Stop;
-use ff2_player::{Action, Key, Modifiers, Player};
+use fairyflow_core::Stop;
+use fairyflow_player::{Action, Key, Modifiers, Player};
 
 const NONE: Modifiers = Modifiers {
     ctrl: false,

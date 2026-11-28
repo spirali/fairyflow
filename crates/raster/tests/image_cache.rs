@@ -4,8 +4,8 @@
 #[allow(dead_code)]
 mod golden;
 
-use ff2_core::eval::Measurer;
-use ff2_raster::image_cache::image_load_count;
+use fairyflow_core::eval::Measurer;
+use fairyflow_raster::image_cache::image_load_count;
 use golden::test_context;
 use std::path::PathBuf;
 
@@ -66,16 +66,16 @@ fn gradient_copy(dir: &std::path::Path, name: &str) -> PathBuf {
     path
 }
 
-fn pixels(image: &ff2_raster::image_cache::CachedImage) -> Vec<u8> {
+fn pixels(image: &fairyflow_raster::image_cache::CachedImage) -> Vec<u8> {
     match &image.kind {
-        ff2_raster::image_cache::CachedImageKind::Raster { pixmap } => pixmap.data.clone(),
+        fairyflow_raster::image_cache::CachedImageKind::Raster { pixmap } => pixmap.data.clone(),
         _ => panic!("expected a raster image"),
     }
 }
 
 #[test]
 fn an_installed_image_replaces_the_old_one_but_held_copies_keep_theirs() {
-    use ff2_raster::image_cache::{decode_file, install, load_image_checked};
+    use fairyflow_raster::image_cache::{decode_file, install, load_image_checked};
     let dir = tempfile::tempdir().unwrap();
     let path = gradient_copy(dir.path(), "a.png");
     let context = test_context();
@@ -100,7 +100,7 @@ fn an_installed_image_replaces_the_old_one_but_held_copies_keep_theirs() {
 
 #[test]
 fn a_failed_decode_leaves_the_cached_version() {
-    use ff2_raster::image_cache::{decode_file, load_image_checked};
+    use fairyflow_raster::image_cache::{decode_file, load_image_checked};
     let dir = tempfile::tempdir().unwrap();
     let path = gradient_copy(dir.path(), "a.png");
     let context = test_context();
@@ -113,7 +113,7 @@ fn a_failed_decode_leaves_the_cached_version() {
 
 #[test]
 fn a_removed_file_still_answers_from_the_cache_even_in_a_rebuilt_context() {
-    use ff2_raster::image_cache::carry_images;
+    use fairyflow_raster::image_cache::carry_images;
     let dir = tempfile::tempdir().unwrap();
     let path = gradient_copy(dir.path(), "a.png");
     let context = test_context();

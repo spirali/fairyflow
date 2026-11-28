@@ -48,7 +48,7 @@ pub(super) fn dash_rows(ctx: &Ctx<'_>, element: &Element) -> Vec<PropertyRow> {
         "appearance",
         RowValue::Choice {
             value: stroke.line_cap.name().to_string(),
-            options: ff2_core::LineCap::ALL
+            options: fairyflow_core::LineCap::ALL
                 .iter()
                 .map(|cap| cap.name().to_string())
                 .collect(),

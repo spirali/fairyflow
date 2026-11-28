@@ -725,9 +725,9 @@ fn fill_and_stroke(
         let stroke = Stroke {
             width: style.stroke_width as f32,
             line_cap: match style.line_cap {
-                ff2_core::LineCap::Flat => tiny_skia::LineCap::Butt,
-                ff2_core::LineCap::Round => tiny_skia::LineCap::Round,
-                ff2_core::LineCap::Square => tiny_skia::LineCap::Square,
+                fairyflow_core::LineCap::Flat => tiny_skia::LineCap::Butt,
+                fairyflow_core::LineCap::Round => tiny_skia::LineCap::Round,
+                fairyflow_core::LineCap::Square => tiny_skia::LineCap::Square,
             },
             dash: (!style.dash.is_empty())
                 .then(|| {
@@ -1280,7 +1280,7 @@ mod tests {
             alpha: 1.0,
             dash: Arc::from([]),
             dash_offset: 0.0,
-            line_cap: ff2_core::LineCap::Flat,
+            line_cap: fairyflow_core::LineCap::Flat,
         };
         let scene = Scene {
             width: 100.0,

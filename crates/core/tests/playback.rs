@@ -1,6 +1,6 @@
 //! Next, Back and Back again, in every position, on an injected clock.
 
-use ff2_core::{
+use fairyflow_core::{
     BACK_AGAIN_MS, Color, Coord, Ease, Element, ElementId, ElementKind, Key, Placement, Property,
     Ratio, Rect, Scene, SceneId, Segment, SegmentId, Tick, Timeline, Value,
 };

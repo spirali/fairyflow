@@ -3,9 +3,9 @@
 
 use crate::protocol::{AssetFile, ServerMessage};
 use crate::session::Session;
-use ff2_core::eval::Measurer;
-use ff2_raster::RenderContext;
-use ff2_raster::image_cache::{decode_file, image_file};
+use fairyflow_core::eval::Measurer;
+use fairyflow_raster::RenderContext;
+use fairyflow_raster::image_cache::{decode_file, image_file};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -74,25 +74,25 @@ pub fn preview(context: &RenderContext, path: &str) -> ServerMessage {
         Err(error) => return failed(error),
     };
     let (Ok(scene_id), Ok(element_id)) = (
-        ff2_core::SceneId::parse("preview"),
-        ff2_core::ElementId::parse("img1"),
+        fairyflow_core::SceneId::parse("preview"),
+        fairyflow_core::ElementId::parse("img1"),
     ) else {
         return failed("internal error".into());
     };
-    let element = ff2_core::Element::new(
+    let element = fairyflow_core::Element::new(
         element_id,
-        ff2_core::Placement::at(ff2_core::Coord::ZERO, ff2_core::Coord::ZERO),
-        ff2_core::ElementKind::Image(ff2_core::Image::new(path, None, None)),
+        fairyflow_core::Placement::at(fairyflow_core::Coord::ZERO, fairyflow_core::Coord::ZERO),
+        fairyflow_core::ElementKind::Image(fairyflow_core::Image::new(path, None, None)),
     );
-    let scene = ff2_core::Scene::new(scene_id, "preview".into(), vec![element]);
-    let settings = ff2_core::Settings {
+    let scene = fairyflow_core::Scene::new(scene_id, "preview".into(), vec![element]);
+    let settings = fairyflow_core::Settings {
         resolution: (w.round().max(1.0) as u32, h.round().max(1.0) as u32),
         ..Default::default()
     };
-    let resolved = ff2_core::evaluate(&scene, &settings, 0, 0.0, context);
+    let resolved = fairyflow_core::evaluate(&scene, &settings, 0, 0.0, context);
     let scale = (PREVIEW_SIDE / w.max(h)).min(1.0);
     let width = (w * scale).round().max(1.0) as u32;
-    let png = ff2_raster::thumbnail::thumbnail_png(context, &resolved, &settings, width);
+    let png = fairyflow_raster::thumbnail::thumbnail_png(context, &resolved, &settings, width);
     ServerMessage::AssetPreview {
         path: path.to_string(),
         png: Some(png),
@@ -298,8 +298,8 @@ impl Session {
                 }
             };
             let (Ok(cx), Ok(cy)) = (
-                ff2_core::Coord::from_f64(left),
-                ff2_core::Coord::from_f64(y),
+                fairyflow_core::Coord::from_f64(left),
+                fairyflow_core::Coord::from_f64(y),
             ) else {
                 return;
             };
@@ -308,10 +308,15 @@ impl Session {
                 .document
                 .preview_scene(&self.current_scene, &ops)
                 .unwrap_or_else(|_| scene.clone());
-            let kind = ff2_core::ElementKind::Image(ff2_core::Image::new(path.clone(), None, None));
+            let kind = fairyflow_core::ElementKind::Image(fairyflow_core::Image::new(
+                path.clone(),
+                None,
+                None,
+            ));
             let id = self.id_allocator.peek(&preview, kind.id_prefix());
-            let element = ff2_core::Element::new(id, ff2_core::Placement::at(cx, cy), kind);
-            ops.push(ff2_core::Op::InsertElement {
+            let element =
+                fairyflow_core::Element::new(id, fairyflow_core::Placement::at(cx, cy), kind);
+            ops.push(fairyflow_core::Op::InsertElement {
                 scene: self.current_scene.clone(),
                 parent: None,
                 index: scene.elements().len() + ids.len(),

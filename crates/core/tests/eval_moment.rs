@@ -1,7 +1,7 @@
 //! A scene at a moment: animated values, reached in any order.
 
-use ff2_core::eval::Measurer;
-use ff2_core::{
+use fairyflow_core::eval::Measurer;
+use fairyflow_core::{
     Bounds, Code, Color, Coord, Ease, Element, ElementId, ElementKind, Ellipse, Group, Key, Path,
     Placement, Property, Ratio, Rect, ResolvedKind, ResolvedScene, Scene, SceneId, Segment,
     SegmentId, Settings, Stroke, TagMetrics, Text, TextMetrics, Transform, Value, evaluate,
@@ -14,7 +14,7 @@ use support::px;
 struct Fake;
 
 impl Measurer for Fake {
-    fn text(&self, text: &Text, _: &ff2_core::Settings) -> Arc<TextMetrics> {
+    fn text(&self, text: &Text, _: &fairyflow_core::Settings) -> Arc<TextMetrics> {
         let markup = text.markup();
         Arc::new(TextMetrics {
             w: 100.0,
@@ -31,7 +31,7 @@ impl Measurer for Fake {
             ..TextMetrics::default()
         })
     }
-    fn code(&self, _: &Code, _: &ff2_core::Settings) -> Arc<TextMetrics> {
+    fn code(&self, _: &Code, _: &fairyflow_core::Settings) -> Arc<TextMetrics> {
         Arc::default()
     }
     fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
@@ -129,7 +129,7 @@ fn opacity_is_animated_on_any_kind() {
     let text = Element::new(
         ElementId::new("text", 1),
         at(0, 0),
-        ElementKind::Text(Text::new("x", ff2_core::TextStyle::default())),
+        ElementKind::Text(Text::new("x", fairyflow_core::TextStyle::default())),
     )
     .with_track(Property::Opacity, ramp(0.0, 1.0));
     let out = resolve(vec![text], 0, 250.0);
@@ -208,8 +208,8 @@ fn group(transform: Transform, children: Vec<Element>) -> Element {
     .with_children(children)
 }
 
-fn two_segments_lifetime(from: Option<u64>, to: Option<u64>) -> ff2_core::Lifetime {
-    ff2_core::Lifetime {
+fn two_segments_lifetime(from: Option<u64>, to: Option<u64>) -> fairyflow_core::Lifetime {
+    fairyflow_core::Lifetime {
         from: from.map(SegmentId::new),
         to: to.map(SegmentId::new),
     }
@@ -238,9 +238,9 @@ fn column_of(reserve: bool, children: Vec<Element>) -> Element {
     Element::new(
         ElementId::new("column", 1),
         at(0, 0),
-        ElementKind::Group(ff2_core::Group::run(
-            ff2_core::Direction::Column,
-            ff2_core::Ratio::from_ten_thousandths(0),
+        ElementKind::Group(fairyflow_core::Group::run(
+            fairyflow_core::Direction::Column,
+            fairyflow_core::Ratio::from_ten_thousandths(0),
             px(10),
             reserve,
         )),
@@ -275,7 +275,7 @@ fn a_column_without_reservation_closes_up() {
 /// A scene of five segments where the fourth animates for a second, and one rect per
 /// expression in `texts`, each placed at `x = <expression> * 1000`.
 fn progress_scene(texts: &[&str]) -> Scene {
-    use ff2_core::{Expr, PropKey};
+    use fairyflow_core::{Expr, PropKey};
     let mut elements: Vec<Element> = texts
         .iter()
         .enumerate()
@@ -298,14 +298,14 @@ fn progress_scene(texts: &[&str]) -> Scene {
     scene
 }
 
-fn reads(scene: &Scene, place: &ff2_core::Place, segment: usize, t: f64) -> Vec<f64> {
-    let resolved = ff2_core::evaluate_with(
+fn reads(scene: &Scene, place: &fairyflow_core::Place, segment: usize, t: f64) -> Vec<f64> {
+    let resolved = fairyflow_core::evaluate_with(
         scene,
         &Settings::default(),
         segment,
         t,
         &Fake,
-        &ff2_core::NoCalls,
+        &fairyflow_core::NoCalls,
         place,
     );
     assert!(
@@ -322,7 +322,7 @@ fn reads(scene: &Scene, place: &ff2_core::Place, segment: usize, t: f64) -> Vec<
 #[test]
 fn scene_progress_moves_through_the_steps_and_during_an_animated_one() {
     let scene = progress_scene(&["scene.step", "scene.steps", "scene.progress"]);
-    let place = ff2_core::Place::alone(&scene);
+    let place = fairyflow_core::Place::alone(&scene);
     let at = |segment, t| {
         let all = reads(&scene, &place, segment, t);
         (all[0], all[1], all[2])
@@ -342,8 +342,9 @@ fn a_scene_of_one_step_is_at_full_progress() {
         "a".to_string(),
         vec![{
             let expr =
-                ff2_core::Expr::parse("scene.progress * 1000", ff2_core::PropKey::X).unwrap();
-            rect(1, at(0, 0)).with_expr(ff2_core::PropKey::X, expr)
+                fairyflow_core::Expr::parse("scene.progress * 1000", fairyflow_core::PropKey::X)
+                    .unwrap();
+            rect(1, at(0, 0)).with_expr(fairyflow_core::PropKey::X, expr)
         }],
     );
     let resolved = evaluate(&scene, &Settings::default(), 0, 0.0, &Fake);
@@ -359,7 +360,7 @@ fn deck_values_count_across_scenes() {
         "deck.steps",
         "deck.progress",
     ]);
-    let place = ff2_core::Place {
+    let place = fairyflow_core::Place {
         scene_index: 2,
         scene_count: 3,
         steps_before: 4,
@@ -375,22 +376,22 @@ fn deck_values_count_across_scenes() {
 fn a_misspelled_member_is_refused_when_the_expression_is_checked() {
     let scene = progress_scene(&[]);
     let id = rect_id(1);
-    let error = ff2_core::expr::scope::check(
+    let error = fairyflow_core::expr::scope::check(
         &scene,
         &Settings::default(),
         &id,
-        ff2_core::PropKey::X,
+        fairyflow_core::PropKey::X,
         "deck.progres * slide.w",
     )
     .unwrap_err();
     assert!(error.message.contains("progres"), "{}", error.message);
     // A progress is not a number by itself.
     assert!(
-        ff2_core::expr::scope::check(
+        fairyflow_core::expr::scope::check(
             &scene,
             &Settings::default(),
             &id,
-            ff2_core::PropKey::X,
+            fairyflow_core::PropKey::X,
             "deck"
         )
         .is_err()
@@ -405,7 +406,7 @@ fn a_documents_place_counts_the_steps_of_earlier_scenes_in_manifest_order() {
             .collect();
         Scene::new(SceneId::parse(name).unwrap(), name.to_string(), vec![]).with_segments(segments)
     };
-    let document = ff2_core::Document::new(
+    let document = fairyflow_core::Document::new(
         Settings::default(),
         vec![scene("a", 2), scene("b", 3), scene("c", 1)],
     )
@@ -443,7 +444,7 @@ fn a_dash_track_alone_gives_a_shape_no_stroke() {
 
 #[test]
 fn dashes_follow_their_keys_and_a_bound_offset() {
-    use ff2_core::{Expr, PropKey};
+    use fairyflow_core::{Expr, PropKey};
     let stroke = Stroke {
         dash: vec![px(2), px(2)],
         ..Stroke::solid(Color::from_rgba8(0, 0, 0, 255), px(3))

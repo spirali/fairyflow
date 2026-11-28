@@ -2,7 +2,9 @@
 //! with `mod support;` and uses what it needs.
 #![allow(dead_code)]
 
-use ff2_core::{Color, Coord, Element, ElementId, ElementKind, Placement, Rect, Scene, SceneId};
+use fairyflow_core::{
+    Color, Coord, Element, ElementId, ElementKind, Placement, Rect, Scene, SceneId,
+};
 
 /// A length in whole pixels.
 pub fn px(value: i32) -> Coord {

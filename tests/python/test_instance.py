@@ -10,7 +10,7 @@ from conftest import start_editor, stop_editor
 
 def run_cli(*arguments):
     return subprocess.run(
-        [sys.executable, "-m", "ff2", "open", *map(str, arguments), "--no-browser", "--yes"],
+        [sys.executable, "-m", "fairyflow", "open", *map(str, arguments), "--no-browser", "--yes"],
         capture_output=True,
         text=True,
         timeout=30,
@@ -82,7 +82,7 @@ def test_a_project_of_another_schema_version_is_refused(tmp_path):
 
 def test_a_missing_project_is_not_created_without_a_terminal_or_yes(tmp_path):
     result = subprocess.run(
-        [sys.executable, "-m", "ff2", "open", str(tmp_path / "talk"), "--no-browser"],
+        [sys.executable, "-m", "fairyflow", "open", str(tmp_path / "talk"), "--no-browser"],
         capture_output=True,
         text=True,
         timeout=30,
@@ -94,7 +94,7 @@ def test_a_missing_project_is_not_created_without_a_terminal_or_yes(tmp_path):
 
 
 def test_yes_and_a_theme_create_a_light_project(tmp_path):
-    from ff2.__main__ import create_if_missing
+    from fairyflow.__main__ import create_if_missing
 
     assert create_if_missing(tmp_path / "talk", True, "light")
     manifest = (tmp_path / "talk" / "project.toml").read_text()
@@ -107,7 +107,7 @@ def test_yes_and_a_theme_create_a_light_project(tmp_path):
 
 
 def test_the_prompt_asks_to_create_and_for_a_theme(tmp_path, monkeypatch):
-    from ff2 import __main__ as cli
+    from fairyflow import __main__ as cli
 
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
     answers = iter(["", "blue", "light"])
@@ -117,7 +117,7 @@ def test_the_prompt_asks_to_create_and_for_a_theme(tmp_path, monkeypatch):
 
 
 def test_answering_no_creates_nothing(tmp_path, monkeypatch):
-    from ff2 import __main__ as cli
+    from fairyflow import __main__ as cli
 
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
     monkeypatch.setattr("builtins.input", lambda _question: "n")

@@ -3,8 +3,8 @@
 //! Uses the editor's own evaluator and renderer, so a picture in the docs looks
 //! exactly like the slide in the editor. It only reads the project.
 
-use ff2_core::SceneId;
-use ff2_raster::{RenderContext, render};
+use fairyflow_core::SceneId;
+use fairyflow_raster::{RenderContext, render};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
@@ -39,7 +39,7 @@ pub fn render_moments(
             "width must be 16 to 7680 pixels, not {width}"
         )));
     }
-    let project = ff2_project::load::open_or_create(root)
+    let project = fairyflow_project::load::open_or_create(root)
         .map_err(|error| RenderMomentsError::Project(error.to_string()))?;
     let document = &project.document;
     let found = SceneId::parse(scene)
@@ -67,13 +67,13 @@ pub fn render_moments(
                 return Err(RenderMomentsError::BadValue(format!("bad time {ms} ms")));
             }
         };
-        let resolved = ff2_core::evaluate_with(
+        let resolved = fairyflow_core::evaluate_with(
             found,
             settings,
             segment,
             t,
             &context,
-            &ff2_core::NoCalls,
+            &fairyflow_core::NoCalls,
             &document.place_for(found),
         );
         let pixmap = render(&context, &resolved, settings, width, None);

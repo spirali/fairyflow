@@ -1,7 +1,7 @@
 //! A crash at any step of a rename or delete leaves a project that opens.
 
-use ff2_core::Op;
-use ff2_project::{LoadedProject, open_or_create};
+use fairyflow_core::Op;
+use fairyflow_project::{LoadedProject, open_or_create};
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -54,7 +54,7 @@ fn check_every_step(change: &dyn Fn(&LoadedProject) -> Op) {
     }
 }
 
-fn id_of(project: &LoadedProject, name: &str) -> ff2_core::SceneId {
+fn id_of(project: &LoadedProject, name: &str) -> fairyflow_core::SceneId {
     project
         .document
         .scenes()

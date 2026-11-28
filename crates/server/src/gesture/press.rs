@@ -92,7 +92,7 @@ impl Session {
                 }
             }
             Tool::Image => {
-                use ff2_core::eval::Measurer;
+                use fairyflow_core::eval::Measurer;
                 let Some(path) = image else {
                     return self.refuse("pointer_down", "Choose an image first.");
                 };
@@ -276,7 +276,7 @@ impl Session {
         let Some(current) = resolved.get(&id) else {
             return false;
         };
-        let ff2_core::ResolvedKind::Path {
+        let fairyflow_core::ResolvedKind::Path {
             ends: Some(ends), ..
         } = &current.kind
         else {
@@ -412,7 +412,7 @@ impl Session {
                 self.gesture = Some(gesture);
                 return;
             }
-            return self.refuse("pointer_down", ff2_core::OpError::PlacementInStack);
+            return self.refuse("pointer_down", fairyflow_core::OpError::PlacementInStack);
         }
         if !items.is_empty() {
             let kind = Kind::Move { items, drop: None };

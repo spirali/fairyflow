@@ -1,7 +1,7 @@
 //! Every row of "Editing at the playhead" in the data model.
 
-use ff2_core::timeline::{EditContext, edit_properties};
-use ff2_core::{
+use fairyflow_core::timeline::{EditContext, edit_properties};
+use fairyflow_core::{
     Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Placement, Property, Ratio,
     Rect, Scene, SceneId, Segment, SegmentId, Settings, Transaction, Value,
 };
@@ -441,12 +441,12 @@ fn moving_an_automatic_element_fixes_it_where_it_is_plus_the_move() {
     let mut doc = document(element);
     let settings = Settings::default();
     let scene = doc.scenes()[0].clone();
-    let resolved = ff2_core::evaluate(
+    let resolved = fairyflow_core::evaluate(
         &scene,
         doc.settings(),
         0,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     // Centered on the default 1920 × 1080 slide: the 10 × 10 rectangle is at (955, 535).
     let context = EditContext {
@@ -471,12 +471,12 @@ fn recording_a_move_of_an_automatic_element_animates_from_where_it_was() {
     let mut doc = document(element);
     let settings = Settings::default();
     let scene = doc.scenes()[0].clone();
-    let resolved = ff2_core::evaluate(
+    let resolved = fairyflow_core::evaluate(
         &scene,
         doc.settings(),
         1,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     let context = EditContext {
         playhead: (1, 0.0),
@@ -500,8 +500,8 @@ fn recording_a_move_of_an_automatic_element_animates_from_where_it_was() {
 /// heads, pinned end, shape and stroke stay.
 #[test]
 fn path_fill_keeps_heads() {
-    use ff2_core::model::{Path, Stroke};
-    use ff2_core::{Head, HeadStyle, Node, PathEnd, Shape};
+    use fairyflow_core::model::{Path, Stroke};
+    use fairyflow_core::{Head, HeadStyle, Node, PathEnd, Shape};
     let px = Coord::from_pixels;
     let stroke = Stroke::solid(Color::from_rgba8(255, 255, 255, 255), px(3));
     let head = |style| Head {

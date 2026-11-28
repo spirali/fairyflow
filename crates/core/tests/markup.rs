@@ -1,5 +1,5 @@
-use ff2_core::Color;
-use ff2_core::markup::{parse_code, parse_text};
+use fairyflow_core::Color;
+use fairyflow_core::markup::{parse_code, parse_text};
 
 fn error_at(source: &str) -> (usize, usize) {
     let error = parse_text(source).unwrap_err();

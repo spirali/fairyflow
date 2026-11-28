@@ -1,4 +1,4 @@
-//! `PyCalls`: the functions registered from Python, as the call host of `ff2_core::evaluate`
+//! `PyCalls`: the functions registered from Python, as the call host of `fairyflow_core::evaluate`
 //! (feature 021). The only place where evaluation meets Python.
 //!
 //! Core never sees Python. `PyCalls` takes the GIL for each call (`Python::attach` is
@@ -7,8 +7,8 @@
 
 use crate::cache::{Bits, Cache, RecordedRead, bits};
 use crate::view::{ElementView, ViewScope};
-use ff2_core::expr::{EvalValue, Problem};
-use ff2_core::{CallSite, Calls, Moment, Reader};
+use fairyflow_core::expr::{EvalValue, Problem};
+use fairyflow_core::{CallSite, Calls, Moment, Reader};
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::PyKeyboardInterrupt;
 use pyo3::prelude::*;
@@ -160,7 +160,7 @@ fn problem_of(py: Python<'_>, error: &PyErr) -> Problem {
     // Where in the project's code it failed, as the registry found it.
     let location = error
         .value(py)
-        .getattr("_ff2_location")
+        .getattr("_fairyflow_location")
         .and_then(|found| found.extract::<(String, u32)>());
     if let Ok((file, line)) = location {
         text.push_str(&format!(" ({file}:{line})"));

@@ -1,5 +1,5 @@
-# Documentation site for ff2. Build it with `uv run ff2-docs build`, preview it
-# with `uv run ff2-docs serve`. Based on FairyFlow's documentation setup.
+# Documentation site for ff. Build it with `uv run fairyflow-docs build`, preview it
+# with `uv run fairyflow-docs serve`. Based on FairyFlow's documentation setup.
 
 [project]
 # TODO: working name. Change it here and in the pages when the name is chosen.
@@ -75,7 +75,7 @@ assets/generated/_failures/
 """
 
 extra_css = ["stylesheets/extra.css"]
-extra_javascript = ["javascripts/ff2-player.js"]
+extra_javascript = ["javascripts/fairyflow-player.js"]
 
 [project.theme]
 language = "en"
@@ -150,8 +150,8 @@ pygments_lang_class = true
 [project.markdown_extensions.pymdownx.superfences]
 custom_fences = [
     {name = "mermaid", class = "mermaid"},
-    {name = "ff2", class = "ff2", format = "ff2_docs.fence.ff2_fence", validator = "ff2_docs.fence.ff2_validator"},
-    {name = "ff2-shot", class = "ff2-shot", format = "ff2_docs.fence.ff2_shot_fence", validator = "ff2_docs.fence.ff2_validator"},
+    {name = "ff2", class = "ff2", format = "fairyflow_docs.fence.fairyflow_fence", validator = "fairyflow_docs.fence.fairyflow_validator"},
+    {name = "fairyflow-shot", class = "fairyflow-shot", format = "fairyflow_docs.fence.fairyflow_shot_fence", validator = "fairyflow_docs.fence.fairyflow_validator"},
 ]
 
 [project.markdown_extensions.pymdownx.tabbed]

@@ -2,9 +2,9 @@
 //! so what is measured is exactly what is drawn.
 
 use crate::{Color, Inheritable, Paint, RenderContext, TextAlign, TextChild, TextSpan, TextStyle};
-use ff2_core::eval::{Bounds, Diagnostic, Measurer, TagMetrics, TextMetrics};
-use ff2_core::markup::{Parsed, RunStyle};
-use ff2_core::{Code, ColorRef, Coord, Settings, Text};
+use fairyflow_core::eval::{Bounds, Diagnostic, Measurer, TagMetrics, TextMetrics};
+use fairyflow_core::markup::{Parsed, RunStyle};
+use fairyflow_core::{Code, ColorRef, Coord, Settings, Text};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -13,14 +13,14 @@ use syntect::highlighting::FontStyle;
 use syntect::util::LinesWithEndings;
 
 /// What a missing font falls back to.
-pub const DEFAULT_FONT: &str = ff2_core::model::BUILTIN_TEXT_FONT;
-pub const DEFAULT_CODE_FONT: &str = ff2_core::model::BUILTIN_CODE_FONT;
-pub const DEFAULT_THEME: &str = ff2_core::model::BUILTIN_THEME;
+pub const DEFAULT_FONT: &str = fairyflow_core::model::BUILTIN_TEXT_FONT;
+pub const DEFAULT_CODE_FONT: &str = fairyflow_core::model::BUILTIN_CODE_FONT;
+pub const DEFAULT_THEME: &str = fairyflow_core::model::BUILTIN_THEME;
 const MAX_PREPARED: usize = 4096;
 /// The languages that mean "no highlighting", so they are never reported as unknown.
 const PLAIN_LANGUAGES: &[&str] = &["text", "plain", "plaintext", "txt", ""];
 
-fn to_color(value: ff2_core::Color) -> Color {
+fn to_color(value: fairyflow_core::Color) -> Color {
     let [r, g, b, a] = value.rgba8();
     Color::from_rgba8(r, g, b, a)
 }
@@ -57,7 +57,7 @@ impl OwnedSource {
 /// A text or code element with its own style, and the constants its color names resolve to.
 struct PreparedEntry {
     source: OwnedSource,
-    colors: Vec<(String, ff2_core::ConstValue)>,
+    colors: Vec<(String, fairyflow_core::ConstValue)>,
     prepared: Arc<PreparedText>,
 }
 
@@ -73,7 +73,7 @@ pub(crate) struct PreparedCache {
     old: Buckets,
 }
 
-fn key_hash(source: Source<'_>, colors: &[(String, ff2_core::ConstValue)]) -> u64 {
+fn key_hash(source: Source<'_>, colors: &[(String, fairyflow_core::ConstValue)]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut hasher);
@@ -85,7 +85,7 @@ fn take_entry(
     buckets: &mut Buckets,
     hash: u64,
     source: Source<'_>,
-    colors: &[(String, ff2_core::ConstValue)],
+    colors: &[(String, fairyflow_core::ConstValue)],
 ) -> Option<PreparedEntry> {
     let bucket = buckets.get_mut(&hash)?;
     let index = bucket
@@ -99,7 +99,7 @@ impl PreparedCache {
         &mut self,
         hash: u64,
         source: Source<'_>,
-        colors: &[(String, ff2_core::ConstValue)],
+        colors: &[(String, fairyflow_core::ConstValue)],
     ) -> Option<Arc<PreparedText>> {
         if let Some(bucket) = self.current.get(&hash)
             && let Some(entry) = bucket
@@ -140,7 +140,7 @@ struct Piece {
 /// or turn italics off. Both lists are ordered and contiguous.
 fn apply_runs(
     pieces: Vec<Piece>,
-    runs: &[ff2_core::markup::StyledRun],
+    runs: &[fairyflow_core::markup::StyledRun],
     default_family: &Arc<String>,
     resolve_color: &dyn Fn(&ColorRef) -> Color,
     mut family_of: impl FnMut(&str, &Arc<String>) -> Arc<String>,

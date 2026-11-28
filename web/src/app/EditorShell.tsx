@@ -108,16 +108,16 @@ function Edge({ id, vertical = false }: { id: string; vertical?: boolean }) {
  * Scenes list and Elements tree share a vertical split too (feature 020).
  */
 function ResizableLayout() {
-  const main = useSavedLayout("ff2-main");
-  const side = useSavedLayout("ff2-side");
-  const center = useSavedLayout("ff2-center");
-  const top = useSavedLayout("ff2-top");
-  const bottom = useSavedLayout("ff2-bottom");
+  const main = useSavedLayout("fairyflow-main");
+  const side = useSavedLayout("fairyflow-side");
+  const center = useSavedLayout("fairyflow-center");
+  const top = useSavedLayout("fairyflow-top");
+  const bottom = useSavedLayout("fairyflow-bottom");
   return (
-    <Group id="ff2-main" orientation="horizontal" className="min-h-0" {...main}>
+    <Group id="fairyflow-main" orientation="horizontal" className="min-h-0" {...main}>
       <Panel id="pane-side" defaultSize={279} minSize={180} maxSize={480} groupResizeBehavior="preserve-pixel-size">
         <aside className="flex h-full min-h-0 flex-col bg-surface">
-          <Group id="ff2-side" orientation="vertical" {...side}>
+          <Group id="fairyflow-side" orientation="vertical" {...side}>
             <Panel id="pane-scenes" defaultSize={210} minSize={96} groupResizeBehavior="preserve-pixel-size" className="grid min-h-0">
               <SceneList />
             </Panel>
@@ -130,9 +130,9 @@ function ResizableLayout() {
       </Panel>
       <Edge id="side" />
       <Panel id="pane-center" minSize={400}>
-        <Group id="ff2-center" orientation="vertical" {...center}>
+        <Group id="fairyflow-center" orientation="vertical" {...center}>
           <Panel id="pane-top" minSize={200}>
-            <Group id="ff2-top" orientation="horizontal" {...top}>
+            <Group id="fairyflow-top" orientation="horizontal" {...top}>
               <Panel id="pane-canvas" minSize={240}>
                 <FrameView />
               </Panel>
@@ -151,7 +151,7 @@ function ResizableLayout() {
           </Panel>
           <Edge id="bottom" vertical />
           <Panel id="pane-bottom" defaultSize={300} minSize={160} maxSize="75%" groupResizeBehavior="preserve-pixel-size">
-            <Group id="ff2-bottom" orientation="horizontal" {...bottom}>
+            <Group id="fairyflow-bottom" orientation="horizontal" {...bottom}>
               <Panel id="pane-console" defaultSize={`${100 / 2.55}`} minSize={220} className="grid min-h-0">
                 <ConsolePanel />
               </Panel>

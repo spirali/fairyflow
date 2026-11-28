@@ -2,10 +2,10 @@
 
 mod support;
 
-use ff2_core::ElementId;
-use ff2_server::external_editor::Origin;
-use ff2_server::protocol::{ConsoleLineKind, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_core::ElementId;
+use fairyflow_server::external_editor::Origin;
+use fairyflow_server::protocol::{ConsoleLineKind, ServerMessage};
+use fairyflow_server::session::Session;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -49,11 +49,13 @@ impl Programs {
     /// Adds a program; `exit` makes it exit at once with that code.
     fn add(&self, name: &str, exit: Option<i32>) -> PathBuf {
         let path = self.bin.join(name);
-        let exit = exit.map_or(String::new(), |c| format!("FF2_FAKE_EDITOR_EXIT={c} "));
+        let exit = exit.map_or(String::new(), |c| {
+            format!("FAIRYFLOW_FAKE_EDITOR_EXIT={c} ")
+        });
         fs::write(
             &path,
             format!(
-                "#!/bin/sh\nFF2_FAKE_EDITOR_LOG='{}' {exit}exec python3 '{FAKE}' \"$@\"\n",
+                "#!/bin/sh\nFAIRYFLOW_FAKE_EDITOR_LOG='{}' {exit}exec python3 '{FAKE}' \"$@\"\n",
                 self.log.display()
             ),
         )
@@ -343,7 +345,7 @@ fn the_program_keeps_running_after_the_session_ends() {
 
 mod configured {
     use super::*;
-    use ff2_core::Op;
+    use fairyflow_core::Op;
 
     /// Sets the project's editors, and keeps allowed programs in a temporary folder.
     fn configure(session: &mut Session, config: &std::path::Path, editors: &[(&str, &[&str])]) {
@@ -392,16 +394,18 @@ mod configured {
             "nothing starts before the answer"
         );
 
-        session.handle(ff2_server::protocol::ClientMessage::ConfirmProgramAnswer {
-            request,
-            allow: true,
-        });
+        session.handle(
+            fairyflow_server::protocol::ClientMessage::ConfirmProgramAnswer {
+                request,
+                allow: true,
+            },
+        );
         let file = std::path::absolute(root.join("a.svg")).unwrap();
         assert_eq!(
             programs.wait_for_calls(1),
             vec![vec!["--new-window".to_string(), file.display().to_string()]]
         );
-        assert!(dir.path().join("ff2/allowed-editors.toml").is_file());
+        assert!(dir.path().join("fairyflow/allowed-editors.toml").is_file());
 
         // Remembered: the next open asks nothing.
         programs.quit();
@@ -421,17 +425,19 @@ mod configured {
         configure(&mut session, dir.path(), &[("svg", &["draw"])]);
         session.open_file(&id("img1"), Origin::Console);
         let (request, _) = question(&mut session).unwrap();
-        session.handle(ff2_server::protocol::ClientMessage::ConfirmProgramAnswer {
-            request,
-            allow: false,
-        });
+        session.handle(
+            fairyflow_server::protocol::ClientMessage::ConfirmProgramAnswer {
+                request,
+                allow: false,
+            },
+        );
         assert_eq!(
             texts(session.take_outbound()),
             vec!["draw was not started.".to_string()]
         );
         std::thread::sleep(Duration::from_millis(200));
         assert!(programs.calls().is_empty());
-        assert!(!dir.path().join("ff2/allowed-editors.toml").exists());
+        assert!(!dir.path().join("fairyflow/allowed-editors.toml").exists());
     }
 
     #[test]
@@ -455,10 +461,12 @@ mod configured {
 
         session.open_file(&id("img1"), element("img1"));
         let (request, _) = question(&mut session).unwrap();
-        session.handle(ff2_server::protocol::ClientMessage::ConfirmProgramAnswer {
-            request,
-            allow: true,
-        });
+        session.handle(
+            fairyflow_server::protocol::ClientMessage::ConfirmProgramAnswer {
+                request,
+                allow: true,
+            },
+        );
         programs.wait_for_calls(2);
         programs.quit();
         let _ = wait_for_exit(&mut session);

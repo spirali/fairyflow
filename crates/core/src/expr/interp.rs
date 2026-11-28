@@ -317,7 +317,7 @@ fn rel(env: &mut dyn Env, args: &[EvalValue]) -> Result<EvalValue, Problem> {
 }
 
 /// A built-in function of the expression language on plain values, exactly as an expression
-/// calls it: the console's `ff2.sin`, `ff2.mix`, … use this (feature 024, FR-016).
+/// calls it: the console's `ff.sin`, `ff.mix`, … use this (feature 024, FR-016).
 pub fn call_builtin(name: &str, args: &[EvalValue]) -> Result<EvalValue, Problem> {
     call(name, args)
 }

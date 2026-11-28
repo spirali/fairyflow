@@ -1,8 +1,8 @@
 //! Reads changed image files off the session's thread, once each, and only
 //! hands back complete versions (R-04).
 
-use ff2_raster::RenderContext;
-use ff2_raster::image_cache::{CachedImage, decode_file};
+use fairyflow_raster::RenderContext;
+use fairyflow_raster::image_cache::{CachedImage, decode_file};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -195,7 +195,7 @@ impl Session {
             applied = true;
             match result {
                 Ok(image) => {
-                    ff2_raster::image_cache::install(&context, full, image);
+                    fairyflow_raster::image_cache::install(&context, full, image);
                     file.state = FileState::Good;
                     file.reloaded_at = Some(SystemTime::now());
                 }

@@ -1,4 +1,4 @@
-use ff2_core::{
+use fairyflow_core::{
     Color, Coord, Document, Element, ElementId, ElementKind, Group, IdAllocator, Op, OpError,
     Placement, Rect, Scene, SceneId, Settings, WorkingDocument,
 };

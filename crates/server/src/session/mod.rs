@@ -16,15 +16,15 @@ use crate::protocol::{
     SegmentRow, ServerMessage, TrackRow, TreeRow,
 };
 use crate::render_worker::RenderJob;
-use ff2_core::eval::Diagnostic;
-use ff2_core::ids::is_available_for_new_name;
-use ff2_core::timeline::{add_cue, born_here, delete_cue, key_times};
-use ff2_core::{
+use fairyflow_core::eval::Diagnostic;
+use fairyflow_core::ids::is_available_for_new_name;
+use fairyflow_core::timeline::{add_cue, born_here, delete_cue, key_times};
+use fairyflow_core::{
     Document, Element, ElementId, History, IdAllocator, Lifetime, Op, OpError, ResolvedScene,
     Scene, SceneId, SegmentId, Transaction,
 };
-use ff2_project::{LoadedProject, ProjectFiles};
-use ff2_raster::{Region, RenderContext, frame_size};
+use fairyflow_project::{LoadedProject, ProjectFiles};
+use fairyflow_raster::{Region, RenderContext, frame_size};
 use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
@@ -73,9 +73,9 @@ pub struct Session {
     /// The folders and files of the project's code (feature 029).
     pub(crate) code_tree: crate::code_reload::CodeTree,
     /// The functions expressions may call: the console backend's, or none (feature 021).
-    pub(crate) calls: Arc<dyn ff2_core::Calls + Send + Sync>,
+    pub(crate) calls: Arc<dyn fairyflow_core::Calls + Send + Sync>,
     /// The generators of programmable components: the console backend's, or none (feature 023).
-    pub(crate) generators: Arc<dyn ff2_core::component::Generators + Send + Sync>,
+    pub(crate) generators: Arc<dyn fairyflow_core::component::Generators + Send + Sync>,
     /// The generator changes the session has seen, and the scenes still to be brought up to date
     /// with them when they are opened (feature 023).
     pub(crate) generator_changes: u64,
@@ -96,7 +96,7 @@ pub struct Session {
     next_tick: Option<Instant>,
     pub(crate) diagnostics_dirty: bool,
     pub(crate) context: Arc<RenderContext>,
-    context_fonts: ff2_core::FontSettings,
+    context_fonts: fairyflow_core::FontSettings,
     reported: HashSet<(SceneId, Diagnostic)>,
     pub(crate) watched: crate::files::WatchedFiles,
     /// The current scene's diagnostics at the last frame, for the problem list.
@@ -144,22 +144,22 @@ pub struct Session {
     /// Work waiting to run off the session's thread (previews, image checks, imports).
     pub(crate) background: Vec<crate::assets::BackgroundJob>,
     /// The last copy or cut: lives as long as the editor and is never saved (feature 016).
-    pub(crate) clipboard: Option<ff2_core::copy::Clip>,
+    pub(crate) clipboard: Option<fairyflow_core::copy::Clip>,
     /// A duplicate, paste or Ctrl+drag waiting for the answer about drawing files.
     pub(crate) pending_copy: Option<(u32, crate::clipboard::PendingCopy)>,
 }
 
-/// Whether the canvas may use the system's fonts. `FF2_SYSTEM_FONTS=0` limits
+/// Whether the canvas may use the system's fonts. `FAIRYFLOW_SYSTEM_FONTS=0` limits
 /// it to the project's fonts, so documentation screenshots match on any machine.
 fn system_fonts() -> bool {
-    std::env::var("FF2_SYSTEM_FONTS").map_or(true, |value| value != "0")
+    std::env::var("FAIRYFLOW_SYSTEM_FONTS").map_or(true, |value| value != "0")
 }
 
 /// A render context for the project's font folders and aliases, and the aliases that could not
 /// be set.
 fn new_context(
     root: &std::path::Path,
-    fonts: &ff2_core::FontSettings,
+    fonts: &fairyflow_core::FontSettings,
 ) -> (Arc<RenderContext>, Vec<(String, String)>) {
     let (context, unresolved) = RenderContext::for_project(root, fonts, system_fonts());
     (Arc::new(context), unresolved)
@@ -172,22 +172,22 @@ fn alias_warning((generic, font): &(String, String)) -> String {
 type Editors = std::collections::BTreeMap<String, Vec<String>>;
 
 /// A key's value, short enough for a tooltip.
-pub(crate) fn key_value_label(value: &ff2_core::Value) -> String {
+pub(crate) fn key_value_label(value: &fairyflow_core::Value) -> String {
     match value {
-        ff2_core::Value::Number(n) => crate::panel::number(n.to_f64()),
-        ff2_core::Value::Color(c) => c.to_string(),
-        ff2_core::Value::Shape(shape) => format!("{} nodes", shape.nodes().len()),
-        ff2_core::Value::Point(x, y) => {
+        fairyflow_core::Value::Number(n) => crate::panel::number(n.to_f64()),
+        fairyflow_core::Value::Color(c) => c.to_string(),
+        fairyflow_core::Value::Shape(shape) => format!("{} nodes", shape.nodes().len()),
+        fairyflow_core::Value::Point(x, y) => {
             format!(
                 "({}, {})",
                 crate::panel::number(x.to_f64()),
                 crate::panel::number(y.to_f64())
             )
         }
-        ff2_core::Value::Dash(lengths) if lengths.is_empty() => "solid".to_string(),
-        ff2_core::Value::Dash(lengths) => crate::dash::text(lengths),
-        ff2_core::Value::Bool(b) => b.to_string(),
-        ff2_core::Value::Str(s) => s.clone(),
+        fairyflow_core::Value::Dash(lengths) if lengths.is_empty() => "solid".to_string(),
+        fairyflow_core::Value::Dash(lengths) => crate::dash::text(lengths),
+        fairyflow_core::Value::Bool(b) => b.to_string(),
+        fairyflow_core::Value::Str(s) => s.clone(),
     }
 }
 
@@ -206,23 +206,26 @@ fn tree_row(
         name: element.name().map(str::to_string),
         kind: element.kind().shown_name().to_string(),
         run: element.kind().lays_out(),
-        container: matches!(element.kind(), ff2_core::model::ElementKind::Group(_)),
+        container: matches!(element.kind(), fairyflow_core::model::ElementKind::Group(_)),
         children: element
             .children()
             .iter()
             .map(|child| {
-                let inside = matches!(element.kind(), ff2_core::model::ElementKind::Component(_));
+                let inside = matches!(
+                    element.kind(),
+                    fairyflow_core::model::ElementKind::Component(_)
+                );
                 tree_row(scene, child, segment, alive, locked || inside, editors)
             })
             .collect(),
         alive,
         locked,
         file: match element.kind() {
-            ff2_core::model::ElementKind::Image(image) => Some(image.path().to_string()),
+            fairyflow_core::model::ElementKind::Image(image) => Some(image.path().to_string()),
             _ => None,
         },
         program: match element.kind() {
-            ff2_core::model::ElementKind::Image(image) => {
+            fairyflow_core::model::ElementKind::Image(image) => {
                 use crate::external_editor::{extension_of, program_for, program_name};
                 let extension = extension_of(std::path::Path::new(image.path()));
                 program_for(editors, &extension).map(|p| program_name(&p))
@@ -274,8 +277,8 @@ impl Session {
             autosave: Autosave::default(),
             console: ConsoleControl::default(),
             code_tree: crate::code_reload::CodeTree::scan(&code_root),
-            calls: Arc::new(ff2_core::NoCalls),
-            generators: Arc::new(ff2_core::component::NoGenerators),
+            calls: Arc::new(fairyflow_core::NoCalls),
+            generators: Arc::new(fairyflow_core::component::NoGenerators),
             generator_changes: 0,
             outdated_scenes: Default::default(),
             function_outdated: Default::default(),
@@ -331,7 +334,7 @@ impl Session {
         if fonts != self.context_fonts {
             let (context, unresolved) = new_context(self.files.root(), &fonts);
             // The last good version of each image survives new fonts (FR-006).
-            ff2_raster::image_cache::carry_images(&self.context, &context);
+            fairyflow_raster::image_cache::carry_images(&self.context, &context);
             self.context = context;
             self.context_fonts = fonts;
             self.eval_cache.invalidate();
@@ -760,7 +763,7 @@ impl Session {
     }
 
     /// The functions expressions may call. The editor sets them from its console backend.
-    pub fn set_calls(&mut self, calls: Arc<dyn ff2_core::Calls + Send + Sync>) {
+    pub fn set_calls(&mut self, calls: Arc<dyn fairyflow_core::Calls + Send + Sync>) {
         self.calls = calls;
         self.eval_cache.invalidate();
     }
@@ -768,7 +771,7 @@ impl Session {
     /// The generators of programmable components. The editor sets them from its console backend.
     pub fn set_generators(
         &mut self,
-        generators: Arc<dyn ff2_core::component::Generators + Send + Sync>,
+        generators: Arc<dyn fairyflow_core::component::Generators + Send + Sync>,
     ) {
         self.generators = generators;
         self.schedule_stale_check();
@@ -816,7 +819,7 @@ impl Session {
         }
     }
 
-    /// Generates the stale components of the open scene again, as `ff2.update_stale()` does,
+    /// Generates the stale components of the open scene again, as `ff.update_stale()` does,
     /// for tests outside this crate.
     #[doc(hidden)]
     pub fn update_stale_for_tests(&mut self) -> Result<(), crate::components::Refusal> {
@@ -1048,8 +1051,8 @@ impl Session {
 }
 
 /// A constant's value as a message writes it.
-fn constant_text(value: &ff2_core::ConstValue) -> String {
-    use ff2_core::ConstValue;
+fn constant_text(value: &fairyflow_core::ConstValue) -> String {
+    use fairyflow_core::ConstValue;
     match value {
         ConstValue::Number(n) => n.to_f64().to_string(),
         ConstValue::Color(c) => c.to_string(),
@@ -1081,11 +1084,11 @@ impl Session {
         // The slide's own keyed variables, shown when nothing is selected.
         if self.selection.is_empty() {
             for (name, var) in scene.vars() {
-                let ff2_core::VarValue::Keys(track) = &var.value else {
+                let fairyflow_core::VarValue::Keys(track) = &var.value else {
                     continue;
                 };
                 rows.push(TrackRow {
-                    element: ff2_core::key_edit::SLIDE_OWNER.to_string(),
+                    element: fairyflow_core::key_edit::SLIDE_OWNER.to_string(),
                     label: "slide".to_string(),
                     property: format!("vars.{name}"),
                     parent: None,
@@ -1123,7 +1126,7 @@ impl Session {
         parent_alive: bool,
         ancestor_selected: bool,
         index: usize,
-        segment: &ff2_core::SegmentId,
+        segment: &fairyflow_core::SegmentId,
         rows: &mut Vec<TrackRow>,
     ) {
         let (first, last) = scene.lifetime_range(element.lifetime());
@@ -1157,14 +1160,14 @@ impl Session {
             }
         }
         if self.selection.is_empty() || selected {
-            let params: Vec<(String, &ff2_core::Track)> = match element.kind() {
-                ff2_core::ElementKind::Component(component) => component
+            let params: Vec<(String, &fairyflow_core::Track)> = match element.kind() {
+                fairyflow_core::ElementKind::Component(component) => component
                     .params
                     .iter()
                     .filter_map(|p| match &p.value {
-                        ff2_core::model::ParamValue::Scalar(ff2_core::VarValue::Keys(track)) => {
-                            Some((format!("params.{}", p.name), track))
-                        }
+                        fairyflow_core::model::ParamValue::Scalar(
+                            fairyflow_core::VarValue::Keys(track),
+                        ) => Some((format!("params.{}", p.name), track)),
                         _ => None,
                     })
                     .collect(),
@@ -1193,7 +1196,7 @@ impl Session {
                 }
             }
             for (name, var) in element.vars() {
-                let ff2_core::VarValue::Keys(track) = &var.value else {
+                let fairyflow_core::VarValue::Keys(track) = &var.value else {
                     continue;
                 };
                 let keys: Vec<KeyInfo> = track

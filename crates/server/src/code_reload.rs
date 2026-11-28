@@ -10,7 +10,7 @@ use crate::protocol::{
     CodeLocation, CodeStateName, ConsoleLineKind, NoticeAction, NoticeLevel, ServerMessage,
 };
 use crate::session::Session;
-use ff2_project::code;
+use fairyflow_project::code;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 

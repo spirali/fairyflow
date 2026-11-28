@@ -2,9 +2,9 @@
 
 mod support;
 
-use ff2_core::ElementKind;
-use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};
-use ff2_server::session::Session;
+use fairyflow_core::ElementKind;
+use fairyflow_server::protocol::{ClientMessage, ServerMessage, Tool};
+use fairyflow_server::session::Session;
 use std::fs;
 use std::path::PathBuf;
 use support::*;
@@ -44,7 +44,7 @@ fn release(s: &mut Session, x: f64, y: f64) {
 }
 
 fn image_size(s: &Session) -> (f64, f64) {
-    use ff2_core::eval::Measurer;
+    use fairyflow_core::eval::Measurer;
     s.render_context().image_size("assets/g.png").unwrap()
 }
 

@@ -1,10 +1,10 @@
 //! The `[editors]` table in project.toml (FR-024, FR-027).
 
-use ff2_core::{
+use fairyflow_core::{
     Color, ColorRef, ConstValue, Coord, DashRef, NumberRef, Op, Ratio, Settings, Style, Theme,
 };
-use ff2_project::manifest::parse;
-use ff2_project::open_or_create;
+use fairyflow_project::manifest::parse;
+use fairyflow_project::open_or_create;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 
@@ -18,7 +18,7 @@ fn scene() -> String {
     "{\n  \"schema_version\": 9,\n  \"id\": \"intro\",\n  \"elements\": []\n}\n".to_string()
 }
 
-fn project_with(manifest: &str) -> (tempfile::TempDir, ff2_project::LoadedProject) {
+fn project_with(manifest: &str) -> (tempfile::TempDir, fairyflow_project::LoadedProject) {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("scenes")).unwrap();
     fs::write(dir.path().join("project.toml"), manifest).unwrap();
@@ -159,7 +159,7 @@ base = "connector"
 dash = "dashed"
 "##;
 
-fn rewrite(dir: &tempfile::TempDir, project: &mut ff2_project::LoadedProject) -> String {
+fn rewrite(dir: &tempfile::TempDir, project: &mut fairyflow_project::LoadedProject) -> String {
     project
         .files
         .sync(&project.document, &HashSet::new())
@@ -167,7 +167,7 @@ fn rewrite(dir: &tempfile::TempDir, project: &mut ff2_project::LoadedProject) ->
     fs::read_to_string(dir.path().join("project.toml")).unwrap()
 }
 
-fn apply(project: &mut ff2_project::LoadedProject, change: impl FnOnce(&mut Settings)) {
+fn apply(project: &mut fairyflow_project::LoadedProject, change: impl FnOnce(&mut Settings)) {
     let mut settings = project.document.settings().clone();
     change(&mut settings);
     project
@@ -369,7 +369,7 @@ fn a_styled_manifest_saves_byte_identically_and_rewrites_only_what_changed() {
 
 // ---- The commented options reference of a new project.toml (feature 018) -----------------------
 
-use ff2_project::manifest::{MANIFEST_OPTIONS, new_manifest_text};
+use fairyflow_project::manifest::{MANIFEST_OPTIONS, new_manifest_text};
 
 const REFERENCE_START: &str = "# ── Options you can set";
 
@@ -501,7 +501,7 @@ fn a_new_project_of_either_theme_has_the_built_in_styles() {
     for theme in [Theme::Dark, Theme::Light] {
         let settings = Settings::themed(theme);
         let text = new_manifest_text("main", &settings);
-        for name in ff2_core::style::BUILTIN_STYLES {
+        for name in fairyflow_core::style::BUILTIN_STYLES {
             assert!(text.contains(&format!("[styles.{name}]\n")), "{text}");
         }
         assert!(!text.contains("[defaults") && !text.contains("[colors]"));
@@ -528,7 +528,7 @@ fn reference_survives_rewrites() {
     let tail = |text: &str| text[text.find(REFERENCE_START).unwrap()..].to_string();
     let reference = tail(&before);
 
-    let sync = |project: &mut ff2_project::LoadedProject| {
+    let sync = |project: &mut fairyflow_project::LoadedProject| {
         project
             .files
             .sync(&project.document, &HashSet::new())

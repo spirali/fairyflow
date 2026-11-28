@@ -1,9 +1,9 @@
 //! Styles (feature 028): where each appearance property of an element comes from (FR-005), what
 //! is drawn from it, and that every appearance edit is a change of the element's style link.
 
-use ff2_core::edit::{MemberValue, SetContext, set_member};
-use ff2_core::style::{self, ChainProblem};
-use ff2_core::{
+use fairyflow_core::edit::{MemberValue, SetContext, set_member};
+use fairyflow_core::style::{self, ChainProblem};
+use fairyflow_core::{
     Color, ColorRef, ConstValue, Coord, Document, Element, ElementId, ElementKind, Fill, Head,
     HeadStyle, NumberRef, Op, Path, Placement, Property, Ratio, Rect, Scene, SceneId, Settings,
     Shape, Style, StyleProps, Text, TextStyle,
@@ -47,7 +47,7 @@ fn rect_kind() -> ElementKind {
 }
 
 fn path_kind(closed: bool) -> ElementKind {
-    let node = |x, y| ff2_core::Node::corner(Coord::from_pixels(x), Coord::from_pixels(y));
+    let node = |x, y| fairyflow_core::Node::corner(Coord::from_pixels(x), Coord::from_pixels(y));
     let shape = Shape::new(vec![node(0, 0), node(100, 0), node(50, 80)], closed);
     ElementKind::Path(Path::new(shape, None::<ColorRef>, None))
 }
@@ -122,7 +122,11 @@ fn each_layer_overrides_the_ones_below_it() {
     assert_eq!(found.stroke_width, number(4), "own");
     assert_eq!(found.corner_radius, number(3), "style");
     assert_eq!(found.dash_offset, number(2), "base");
-    assert_eq!(found.line_cap, Some(ff2_core::LineCap::Round), "built-in");
+    assert_eq!(
+        found.line_cap,
+        Some(fairyflow_core::LineCap::Round),
+        "built-in"
+    );
     assert_eq!(found.italic, Some(false), "the editor's built-in value");
 }
 
@@ -364,11 +368,11 @@ fn a_stroke_color_on_a_shape_without_a_stroke_gives_it_the_line_width() {
     let settings = settings(&[("line", styled(None, &[("stroke_width", json!(5))]))]);
     let mut document = document(settings, linked(rect_kind(), None, StyleProps::default()));
     let scene = document.scenes()[0].clone();
-    let op = ff2_core::timeline::static_op_with(
+    let op = fairyflow_core::timeline::static_op_with(
         &scene,
         &scene.elements()[0],
         Property::StrokeColor,
-        ff2_core::Value::Color(Color::from_rgba8(255, 0, 0, 255).into()),
+        fairyflow_core::Value::Color(Color::from_rgba8(255, 0, 0, 255).into()),
         style::line_width(document.settings()),
     )
     .unwrap();
@@ -379,10 +383,10 @@ fn a_stroke_color_on_a_shape_without_a_stroke_gives_it_the_line_width() {
 /// The style of an element is fixed for its whole life (FR-004a).
 #[test]
 fn the_style_cannot_be_keyed_or_bound() {
-    assert!(ff2_core::member::by_name("style").is_none());
+    assert!(fairyflow_core::member::by_name("style").is_none());
     assert!(Property::from_name("style").is_none());
     assert!(
-        ff2_core::PropKey::ALL
+        fairyflow_core::PropKey::ALL
             .iter()
             .all(|key| key.name() != "style")
     );

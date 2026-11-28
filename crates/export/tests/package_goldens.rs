@@ -3,14 +3,14 @@
 
 mod support;
 
-use ff2_core::{Document, Scene, Settings, evaluate_with, stops};
-use ff2_raster::{RenderContext, image_cache};
+use fairyflow_core::{Document, Scene, Settings, evaluate_with, stops};
+use fairyflow_raster::{RenderContext, image_cache};
 use std::path::Path;
 use support::{Project, read};
 use tiny_skia::Pixmap;
 
 /// The context a player builds from a package, reading nothing but the package.
-fn packaged(package: &ff2_package::Package) -> (RenderContext, Settings) {
+fn packaged(package: &fairyflow_package::Package) -> (RenderContext, Settings) {
     let manifest = &package.manifest;
     let fonts: Vec<(Vec<u8>, u32)> = manifest
         .fonts
@@ -58,10 +58,10 @@ fn frame(
         segment,
         ms,
         context,
-        &ff2_core::NoCalls,
+        &fairyflow_core::NoCalls,
         &document.place_for(scene),
     );
-    ff2_raster::render(context, &resolved, settings, settings.resolution.0, None)
+    fairyflow_raster::render(context, &resolved, settings, settings.resolution.0, None)
 }
 
 fn golden(name: &str, actual: &Pixmap) {

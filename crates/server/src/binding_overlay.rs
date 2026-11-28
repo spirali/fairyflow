@@ -3,8 +3,8 @@
 
 use crate::protocol::{ExpressionError, OverlayRelation, ServerMessage};
 use crate::session::Session;
-use ff2_core::expr::scope::{check_with_functions, references};
-use ff2_core::{ElementId, PropKey, ResolvedScene, Scene};
+use fairyflow_core::expr::scope::{check_with_functions, references};
+use fairyflow_core::{ElementId, PropKey, ResolvedScene, Scene};
 
 /// The lines for what the selection reads, and for what reads the selection: from the middle of
 /// the element read to the middle of the element that reads it, labelled with the expression.
@@ -41,7 +41,7 @@ pub fn bindings(
             else {
                 continue;
             };
-            let center = |b: ff2_core::Bounds| [b.x + b.w / 2.0, b.y + b.h / 2.0];
+            let center = |b: fairyflow_core::Bounds| [b.x + b.w / 2.0, b.y + b.h / 2.0];
             lines.push(OverlayRelation {
                 id: id.to_string(),
                 end: None,
@@ -104,7 +104,7 @@ impl Session {
     /// What `text` would give for `key` of `id` at the playhead, worked out by the evaluator on a
     /// copy of the document that is then dropped, so the real document is not touched.
     fn expression_value(&self, id: &str, key: &str, text: &str) -> Option<String> {
-        use ff2_core::track::Value;
+        use fairyflow_core::track::Value;
         let element = ElementId::parse(id).ok()?;
         let key = PropKey::from_name(key)?;
         let scene_id = self.current_scene.clone();
@@ -118,7 +118,8 @@ impl Session {
             &|name| self.calls.has(name),
         )
         .ok()?;
-        let ops = ff2_core::expr::edit::set_expression_ops(scene, &element, key, expr).ok()?;
+        let ops =
+            fairyflow_core::expr::edit::set_expression_ops(scene, &element, key, expr).ok()?;
         // Only this scene is copied (FR-006); an unknown color name is refused as a commit would.
         let copy = self.document.preview_scene(&scene_id, &ops).ok()?;
         if copy
@@ -127,7 +128,7 @@ impl Session {
         {
             return None;
         }
-        let value = ff2_core::eval::evaluate_binding_with(
+        let value = fairyflow_core::eval::evaluate_binding_with(
             &copy,
             self.document.settings(),
             self.timeline.index(),

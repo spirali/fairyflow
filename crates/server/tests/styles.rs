@@ -3,15 +3,17 @@
 
 mod support;
 
-use ff2_core::{
+use fairyflow_core::{
     ColorRef, ConstValue, Coord, ElementId, NumberRef, Op, Settings, Style, StyleProps,
 };
-use ff2_server::console::{CommandRequest, CommandResult, CommandStatus, ConsoleJob, ConsoleReply};
-use ff2_server::protocol::{
+use fairyflow_server::console::{
+    CommandRequest, CommandResult, CommandStatus, ConsoleJob, ConsoleReply,
+};
+use fairyflow_server::protocol::{
     Change, ClientMessage, ConsoleLineKind, EditValue, PanelTarget, PanelView, PropertyRow,
     RowSource, RowValue, ServerMessage, StyleSummary, StyleView, Tool,
 };
-use ff2_server::session::Session;
+use fairyflow_server::session::Session;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 use support::*;
@@ -21,7 +23,7 @@ fn setup() -> (tempfile::TempDir, Session) {
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
     session.console_reply(ConsoleReply::Trust(
-        ff2_server::console::TrustStatus::NoCode { known: false },
+        fairyflow_server::console::TrustStatus::NoCode { known: false },
     ));
     session.take_outbound();
     (dir, session)
@@ -149,7 +151,7 @@ fn the_arrow_tool_makes_arrows_of_its_style() {
     );
     let scene = s.document().scene(s.current_scene()).unwrap();
     let arrow = scene.element(&ElementId::new("path", 1)).unwrap();
-    assert!(matches!(arrow.kind(), ff2_core::ElementKind::Path(p) if p.is_arrow()));
+    assert!(matches!(arrow.kind(), fairyflow_core::ElementKind::Path(p) if p.is_arrow()));
 }
 
 fn view(session: &mut Session, ids: &[&str]) -> PanelView {
@@ -434,11 +436,11 @@ fn styles_view(messages: Vec<ServerMessage>) -> (Vec<StyleSummary>, Option<Style
 fn the_styles_view_lists_every_style_and_shows_the_selected_ones_rows() {
     let (_dir, mut s) = setup();
     change_settings(&mut s, |settings| {
-        let orange = ff2_core::Color::from_rgba8(255, 165, 0, 255);
+        let orange = fairyflow_core::Color::from_rgba8(255, 165, 0, 255);
         settings.constants = vec![
             (
                 "thick".to_string(),
-                ConstValue::Number(ff2_core::Ratio::from_f64(6.0).unwrap()),
+                ConstValue::Number(fairyflow_core::Ratio::from_f64(6.0).unwrap()),
             ),
             ("accent".to_string(), ConstValue::Color(orange)),
         ];
@@ -486,7 +488,7 @@ fn the_styles_view_lists_every_style_and_shows_the_selected_ones_rows() {
     assert_eq!((optional.users, optional.scenes), (2, 1));
 
     let shown = shown.expect("the selected style's rows");
-    assert_eq!(shown.rows.len(), ff2_core::style::PROPERTIES.len());
+    assert_eq!(shown.rows.len(), fairyflow_core::style::PROPERTIES.len());
     let width = row(&shown.rows, "stroke_width");
     assert_eq!(
         (width.source, width.inherited_from.as_deref()),

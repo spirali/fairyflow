@@ -3,10 +3,10 @@
 
 mod support;
 
-use ff2_core::timeline::FRAMES_PER_SECOND;
-use ff2_core::{ElementId, ResolvedKind, ResolvedScene, evaluate_with};
-use ff2_player::LoadedTalk;
-use ff2_raster::RenderContext;
+use fairyflow_core::timeline::FRAMES_PER_SECOND;
+use fairyflow_core::{ElementId, ResolvedKind, ResolvedScene, evaluate_with};
+use fairyflow_player::LoadedTalk;
+use fairyflow_raster::RenderContext;
 use support::{Wave, extras_package, fixtures::wave};
 
 fn top(resolved: &ResolvedScene, id: ElementId) -> f64 {
@@ -123,7 +123,7 @@ fn the_player_links_no_python() {
             "--offline",
             "--locked",
             "--package",
-            "ff2-player",
+            "fairyflow-player",
             "--edges",
             "normal",
             "--prefix",
@@ -138,8 +138,14 @@ fn the_player_links_no_python() {
         String::from_utf8_lossy(&tree.stderr)
     );
     let names = String::from_utf8(tree.stdout).unwrap();
-    assert!(names.contains("ff2-core"));
-    for forbidden in ["pyo3", "ff2-pyext", "ff2-server", "ff2-project", "axum"] {
+    assert!(names.contains("fairyflow-core"));
+    for forbidden in [
+        "pyo3",
+        "fairyflow-pyext",
+        "fairyflow-server",
+        "fairyflow-project",
+        "axum",
+    ] {
         assert!(
             !names.lines().any(|line| line.starts_with(forbidden)),
             "the player depends on {forbidden}"
@@ -169,7 +175,7 @@ fn an_animated_component_plays_the_editors_frames_without_python() {
             0,
             t,
             &editor,
-            &ff2_core::NoCalls,
+            &fairyflow_core::NoCalls,
             &place,
         );
         assert_eq!(ours.elements, theirs.elements, "{t} ms");

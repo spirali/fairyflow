@@ -2,9 +2,9 @@
 
 mod support;
 
-use ff2_core::{Color, Op};
-use ff2_server::protocol::{ClientMessage, ServerMessage, Swatch, SwatchStroke};
-use ff2_server::session::Session;
+use fairyflow_core::{Color, Op};
+use fairyflow_server::protocol::{ClientMessage, ServerMessage, Swatch, SwatchStroke};
+use fairyflow_server::session::Session;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 use support::*;
@@ -19,7 +19,7 @@ fn scene() -> (tempfile::TempDir, Session, Swatches) {
     let accent = Color::from_rgba8(0xff, 0xa5, 0x00, 0xff);
     settings
         .constants
-        .push(("accent".into(), ff2_core::ConstValue::Color(accent)));
+        .push(("accent".into(), fairyflow_core::ConstValue::Color(accent)));
     session
         .commit_for_tests(vec![Op::SetProjectSettings { settings }])
         .unwrap();
@@ -154,7 +154,7 @@ fn a_swatch_carries_the_dash_pattern_as_drawn() {
         stroked(s, "rect2", 2, |stroke| {
             stroke.dash = lengths
                 .iter()
-                .map(|l| ff2_core::Coord::from_f64(*l).unwrap())
+                .map(|l| fairyflow_core::Coord::from_f64(*l).unwrap())
                 .collect();
         });
         frame(s);

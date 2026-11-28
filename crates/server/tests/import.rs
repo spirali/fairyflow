@@ -4,10 +4,10 @@ mod support;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use ff2_core::ElementKind;
-use ff2_server::assets::{self, ImportResult};
-use ff2_server::protocol::{ClientMessage, ServerMessage};
-use ff2_server::ws::{ConnectionGate, Event};
+use fairyflow_core::ElementKind;
+use fairyflow_server::assets::{self, ImportResult};
+use fairyflow_server::protocol::{ClientMessage, ServerMessage};
+use fairyflow_server::ws::{ConnectionGate, Event};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +22,7 @@ fn png() -> Vec<u8> {
     fs::read(fixtures().join("content/gradient.png")).unwrap()
 }
 
-fn import(s: &mut ff2_server::session::Session, name: &str, bytes: Vec<u8>) -> ImportResult {
+fn import(s: &mut fairyflow_server::session::Session, name: &str, bytes: Vec<u8>) -> ImportResult {
     let result = Arc::new(std::sync::Mutex::new(None));
     let slot = result.clone();
     s.import_file(name.into(), bytes, move |r| *slot.lock().unwrap() = Some(r));
@@ -162,8 +162,8 @@ async fn post(
     let router = axum::Router::new()
         .route(
             "/import",
-            axum::routing::post(ff2_server::import::upload).layer(
-                axum::extract::DefaultBodyLimit::max(ff2_server::import::BODY_LIMIT),
+            axum::routing::post(fairyflow_server::import::upload).layer(
+                axum::extract::DefaultBodyLimit::max(fairyflow_server::import::BODY_LIMIT),
             ),
         )
         .with_state(gate);

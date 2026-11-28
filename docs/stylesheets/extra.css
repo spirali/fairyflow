@@ -6,70 +6,70 @@ video::-webkit-media-controls-panel {
 
 /* ── Example blocks ──────────────────────────────────────────────────────── */
 
-.ff2-example {
+.fairyflow-example {
   margin: 1em 0;
 }
 
-.ff2-stills {
+.fairyflow-stills {
   display: flex;
   flex-wrap: wrap;
   gap: 1em;
   margin: 0.5em 0;
 }
 
-.ff2-stills figure {
+.fairyflow-stills figure {
   flex: 1 1 calc(50% - 0.5em);
   max-width: calc(50% - 0.5em);
   margin: 0;
 }
 
 /* One picture takes the whole width; three or more go three to a row. */
-.ff2-stills figure:only-child {
+.fairyflow-stills figure:only-child {
   flex-basis: 100%;
   max-width: 100%;
 }
 
-.ff2-stills figure:first-child:nth-last-child(n + 3),
-.ff2-stills figure:first-child:nth-last-child(n + 3) ~ figure {
+.fairyflow-stills figure:first-child:nth-last-child(n + 3),
+.fairyflow-stills figure:first-child:nth-last-child(n + 3) ~ figure {
   flex-basis: calc(33.333% - 0.67em);
   max-width: calc(33.333% - 0.67em);
 }
 
-.ff2-stills img {
+.fairyflow-stills img {
   width: 100%;
 }
 
-.ff2-stills img,
-.ff2-shot img,
-.ff2-player img,
-.ff2-example video {
+.fairyflow-stills img,
+.fairyflow-shot img,
+.fairyflow-player img,
+.fairyflow-example video {
   display: block;
   max-width: 100%;
   height: auto;
   border: 1px solid var(--md-default-fg-color--lighter);
 }
 
-.ff2-stills figcaption,
-.ff2-shot figcaption,
-.ff2-player .ff2-player-label {
+.fairyflow-stills figcaption,
+.fairyflow-shot figcaption,
+.fairyflow-player .fairyflow-player-label {
   margin: 0.2em 0 0;
   font-size: 0.75rem;
   font-style: italic;
   color: var(--md-default-fg-color--light);
 }
 
-.ff2-shot {
+.fairyflow-shot {
   margin: 0.5em 0;
 }
 
-.ff2-error {
+.fairyflow-error {
   margin: 0.5em 0;
   padding: 0.5em 0.8em;
   border: 2px solid #d9534f;
   border-radius: 4px;
 }
 
-.ff2-error pre {
+.fairyflow-error pre {
   margin: 0.3em 0 0;
   white-space: pre-wrap;
 }
@@ -77,24 +77,24 @@ video::-webkit-media-controls-panel {
 /* ── Frame player ────────────────────────────────────────────────────────── */
 
 /* The stills are the fallback without scripts; the player replaces them once it starts. */
-.ff2-player-ready > .ff2-stills {
+.fairyflow-player-ready > .fairyflow-stills {
   display: none;
 }
 
-.ff2-player-view {
+.fairyflow-player-view {
   display: inline-block;
   max-width: 100%;
   margin: 0.5em 0;
 }
 
-.ff2-player-bar {
+.fairyflow-player-bar {
   display: flex;
   align-items: center;
   gap: 0.4em;
   margin-top: 0.3em;
 }
 
-.ff2-player-bar button {
+.fairyflow-player-bar button {
   min-width: 2.2em;
   padding: 0.15em 0.5em;
   border: 1px solid var(--md-default-fg-color--lighter);
@@ -104,11 +104,11 @@ video::-webkit-media-controls-panel {
   cursor: pointer;
 }
 
-.ff2-player-bar button:hover {
+.fairyflow-player-bar button:hover {
   border-color: var(--md-accent-fg-color);
   color: var(--md-accent-fg-color);
 }
 
-.ff2-player-bar .ff2-player-label {
+.fairyflow-player-bar .fairyflow-player-label {
   margin: 0 0 0 0.5em;
 }

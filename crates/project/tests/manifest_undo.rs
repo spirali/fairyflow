@@ -1,5 +1,5 @@
-use ff2_core::Op;
-use ff2_project::open_or_create;
+use fairyflow_core::Op;
+use fairyflow_project::open_or_create;
 use std::collections::HashSet;
 use std::fs;
 

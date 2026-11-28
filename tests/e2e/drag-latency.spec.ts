@@ -229,7 +229,7 @@ test("dragging an element that a Python function reads meets SC-003", { tag: "@t
   await run(
     page,
     `import time
-@ff2.function
+@ff.function
 def follow(x):
     end = time.perf_counter() + 0.0005
     while time.perf_counter() < end:

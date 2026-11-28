@@ -1,5 +1,5 @@
 [package]
-name = "ff2-raster"
+name = "fairyflow-raster"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,8 +10,8 @@ default = ["native"]
 native = ["dep:rayon"]
 
 [dependencies]
-ff2-assets = { workspace = true }
-ff2-core = { workspace = true }
+fairyflow-assets = { workspace = true }
+fairyflow-core = { workspace = true }
 rayon = { workspace = true, optional = true }
 csscolorparser = { workspace = true }
 tracing = { workspace = true }
@@ -29,5 +29,5 @@ zip = { version = "8", default-features = false, features = ["deflate"] }
 xmltree = "0.12"
 
 [dev-dependencies]
-ff2-project = { workspace = true }
+fairyflow-project = { workspace = true }
 tempfile = "3"

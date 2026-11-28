@@ -7,8 +7,8 @@ mod golden;
 #[path = "support/styled.rs"]
 mod styled;
 
-use ff2_core::evaluate;
-use ff2_raster::render;
+use fairyflow_core::evaluate;
+use fairyflow_raster::render;
 use golden::{assert_golden, test_context};
 
 #[test]

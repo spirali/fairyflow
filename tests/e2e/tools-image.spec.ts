@@ -64,7 +64,7 @@ test("dropped files are copied without overwriting; undo keeps them; Import… a
   const project = tempProject();
   const editor = await launch(project);
   await open(page, editor);
-  const dir = join(tmpdir(), `ff2-drop-${Date.now()}`);
+  const dir = join(tmpdir(), `fairyflow-drop-${Date.now()}`);
   mkdirSync(dir, { recursive: true });
   const logo = join(dir, "logo.png");
   copyFileSync(fixture("gradient.png"), logo);

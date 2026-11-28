@@ -9,10 +9,10 @@ use super::{CLICK_THRESHOLD, MoveItem, move_items};
 use crate::echo;
 use crate::protocol::OverlayResize;
 use crate::session::Session;
-use ff2_core::eval::Affine;
-use ff2_core::expr::edit::{DragOffset, drag_offset};
-use ff2_core::timeline::{Edit, EditContext, edit_properties};
-use ff2_core::{
+use fairyflow_core::eval::Affine;
+use fairyflow_core::expr::edit::{DragOffset, drag_offset};
+use fairyflow_core::timeline::{Edit, EditContext, edit_properties};
+use fairyflow_core::{
     Coord, Element, ElementId, ElementKind, Op, PropKey, Property, Ratio, ResolvedScene, Value,
 };
 
@@ -369,8 +369,8 @@ impl Session {
     }
 
     /// A scene value evaluated at the playhead like the current one, for the preview of a edit.
-    fn resolve_other(&self, scene: &ff2_core::Scene) -> ResolvedScene {
-        ff2_core::evaluate_with(
+    fn resolve_other(&self, scene: &fairyflow_core::Scene) -> ResolvedScene {
+        fairyflow_core::evaluate_with(
             scene,
             self.document.settings(),
             self.timeline.index(),

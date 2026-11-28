@@ -1,9 +1,9 @@
 mod support;
 
-use ff2_server::protocol::{ClientMessage, Tool};
+use fairyflow_server::protocol::{ClientMessage, Tool};
 use support::*;
 
-fn project() -> (tempfile::TempDir, ff2_server::session::Session) {
+fn project() -> (tempfile::TempDir, fairyflow_server::session::Session) {
     let dir = tempfile::tempdir().unwrap();
     let session = session_at(&dir.path().join("talk"));
     (dir, session)
@@ -24,7 +24,7 @@ fn a_movement_under_four_screen_pixels_makes_a_default_rectangle() {
     // The slide is 960 CSS pixels wide, so 4 screen pixels are 8 logical ones.
     drag(&mut session, (500.0, 400.0), (507.0, 400.0), Tool::Rect);
     let scene = session.document().scene(session.current_scene()).unwrap();
-    let ff2_core::ElementKind::Rect(rect) = scene.elements()[0].kind() else {
+    let fairyflow_core::ElementKind::Rect(rect) = scene.elements()[0].kind() else {
         panic!("expected a rectangle");
     };
     assert_eq!((rect.w().to_f64(), rect.h().to_f64()), (200.0, 100.0));
@@ -213,7 +213,7 @@ fn frames_after_the_first_cover_only_the_changed_region() {
 // Feature 015, US6: selecting with a box dragged from empty canvas.
 
 /// Three 100×100 rectangles at x = 100, 300 and 500, y = 100.
-fn three_rects() -> (tempfile::TempDir, ff2_server::session::Session) {
+fn three_rects() -> (tempfile::TempDir, fairyflow_server::session::Session) {
     let dir = tempfile::tempdir().unwrap();
     let mut s = session_at(&dir.path().join("talk"));
     for x in [100.0, 300.0, 500.0] {
@@ -223,14 +223,14 @@ fn three_rects() -> (tempfile::TempDir, ff2_server::session::Session) {
     (dir, s)
 }
 
-fn selection(s: &ff2_server::session::Session) -> Vec<String> {
+fn selection(s: &fairyflow_server::session::Session) -> Vec<String> {
     let mut ids: Vec<String> = s.selection().iter().map(ToString::to_string).collect();
     ids.sort();
     ids
 }
 
 fn box_drag(
-    s: &mut ff2_server::session::Session,
+    s: &mut fairyflow_server::session::Session,
     from: (f64, f64),
     to: (f64, f64),
     extend: bool,
@@ -313,7 +313,7 @@ fn alt_can_change_during_the_drag_and_the_box_is_an_overlay() {
     s.take_outbound();
     let job = s.next_render();
     let geometry = s.take_outbound().into_iter().find_map(|m| match m {
-        ff2_server::protocol::ServerMessage::Geometry { overlay, .. } => overlay,
+        fairyflow_server::protocol::ServerMessage::Geometry { overlay, .. } => overlay,
         _ => None,
     });
     let _ = job;
@@ -356,7 +356,7 @@ fn a_click_on_empty_canvas_clears_and_escape_restores() {
 fn a_child_in_a_group_selects_the_group() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = session_at(&dir.path().join("talk"));
-    use ff2_core::{Coord, Element, ElementId, ElementKind, Group, Placement, Rect};
+    use fairyflow_core::{Coord, Element, ElementId, ElementKind, Group, Placement, Rect};
     let px = Coord::from_pixels;
     let child = Element::new(
         ElementId::new("rect", 1),
@@ -370,7 +370,7 @@ fn a_child_in_a_group_selects_the_group() {
     )
     .with_children(vec![child]);
     let scene = s.current_scene().clone();
-    s.commit_for_tests(vec![ff2_core::Op::InsertElement {
+    s.commit_for_tests(vec![fairyflow_core::Op::InsertElement {
         scene,
         parent: None,
         index: 0,
@@ -381,13 +381,13 @@ fn a_child_in_a_group_selects_the_group() {
     assert_eq!(selection(&s), ["group1"]);
 }
 
-fn column_of_two() -> (tempfile::TempDir, ff2_server::session::Session) {
+fn column_of_two() -> (tempfile::TempDir, fairyflow_server::session::Session) {
     let (dir, mut s) = project();
     // Items are 100×40 at (100, 100) and (100, 164) with a 24 gap.
     support::layout::run(
         &mut s,
         "column1",
-        ff2_core::Direction::Column,
+        fairyflow_core::Direction::Column,
         24,
         true,
         &[None, None],
@@ -395,7 +395,7 @@ fn column_of_two() -> (tempfile::TempDir, ff2_server::session::Session) {
     (dir, s)
 }
 
-fn click_select(s: &mut ff2_server::session::Session, x: f64, y: f64, extend: bool) {
+fn click_select(s: &mut fairyflow_server::session::Session, x: f64, y: f64, extend: bool) {
     down(s, x, y, Tool::Select, extend);
     s.handle(ClientMessage::PointerUp {
         x,
@@ -441,7 +441,7 @@ fn a_drag_starting_on_a_sibling_moves_the_sibling_not_the_old_selection() {
 }
 
 /// A drag with Alt held at the press.
-fn alt_drag(session: &mut ff2_server::session::Session, from: (f64, f64), to: (f64, f64)) {
+fn alt_drag(session: &mut fairyflow_server::session::Session, from: (f64, f64), to: (f64, f64)) {
     session.handle(ClientMessage::PointerDown {
         x: from.0,
         y: from.1,
@@ -468,7 +468,7 @@ fn alt_drag(session: &mut ff2_server::session::Session, from: (f64, f64), to: (f
     });
 }
 
-fn selected(session: &ff2_server::session::Session) -> Vec<String> {
+fn selected(session: &fairyflow_server::session::Session) -> Vec<String> {
     session
         .selection()
         .iter()

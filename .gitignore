@@ -15,7 +15,7 @@ playwright-report/
 .vscode/
 *.log
 .env*
-python/ff2/web/
+python/fairyflow/web/
 tests/e2e/node_modules
 
 # Documentation build output (generated, never committed)

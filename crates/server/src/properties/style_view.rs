@@ -4,12 +4,12 @@
 use super::sources::{style_names, used_style};
 use super::*;
 use crate::protocol::{StyleSummary, StyleView};
-use ff2_core::path_end::{Head, PathEnd, straight_body};
-use ff2_core::style::{
+use fairyflow_core::path_end::{Head, PathEnd, straight_body};
+use fairyflow_core::style::{
     ConstantKind, PROPERTIES, builtin_style_for, chain, constant_kind, constant_problem,
     is_builtin, layers, materialize, property_group, provider, resolved_props,
 };
-use ff2_core::{
+use fairyflow_core::{
     Color, ConstValue, DashRef, Fill, HeadStyle, LineCap, NumberRef, Stroke, StyleProps, TextStyle,
 };
 
@@ -38,7 +38,7 @@ fn users(scenes: &[Scene]) -> std::collections::HashMap<String, (u32, u32)> {
 fn sample_builtin(settings: &Settings, scenes: &[Scene], name: &str) -> &'static str {
     let chain = chain(settings, name).0;
     let builtin = |name: &str| {
-        ff2_core::style::BUILTIN_STYLES
+        fairyflow_core::style::BUILTIN_STYLES
             .into_iter()
             .find(|b| *b == name)
     };
@@ -83,17 +83,22 @@ fn sample_kind(builtin: &str) -> ElementKind {
     let blank = Stroke::solid(Color::from_rgba8(0, 0, 0, 255), Coord::from_pixels(1));
     let across = (Coord::from_pixels(100), Coord::ZERO);
     match builtin {
-        "line" => ElementKind::Path(ff2_core::Path::line(across, blank)),
-        "arrow" => ElementKind::Path(ff2_core::Path::arrow(
+        "line" => ElementKind::Path(fairyflow_core::Path::line(across, blank)),
+        "arrow" => ElementKind::Path(fairyflow_core::Path::arrow(
             PathEnd::at(across.0, across.1),
             straight_body(),
             blank,
             Head::none(),
             Head::none(),
         )),
-        "text" => ElementKind::Text(ff2_core::Text::new("", TextStyle::default())),
-        "code" => ElementKind::Code(ff2_core::Code::new("", "text", "", TextStyle::default())),
-        _ => ElementKind::Rect(ff2_core::Rect::new(size, None, None, Coord::ZERO)),
+        "text" => ElementKind::Text(fairyflow_core::Text::new("", TextStyle::default())),
+        "code" => ElementKind::Code(fairyflow_core::Code::new(
+            "",
+            "text",
+            "",
+            TextStyle::default(),
+        )),
+        _ => ElementKind::Rect(fairyflow_core::Rect::new(size, None, None, Coord::ZERO)),
     }
 }
 
@@ -177,7 +182,7 @@ fn value_of(settings: &Settings, props: &StyleProps, member: &str) -> RowValue {
             constants: constants_of(settings, ConstantKind::Number),
         }
     };
-    let color = |value: Option<&ff2_core::ColorRef>| match value {
+    let color = |value: Option<&fairyflow_core::ColorRef>| match value {
         Some(color) => RowValue::Color {
             value: color_ref_text(color),
         },
@@ -224,7 +229,7 @@ fn value_of(settings: &Settings, props: &StyleProps, member: &str) -> RowValue {
         },
         _ => choice(
             props.theme.as_deref().unwrap_or_default(),
-            ff2_core::model::THEMES,
+            fairyflow_core::model::THEMES,
         ),
     }
 }
@@ -270,7 +275,7 @@ fn property_row(
         };
         let literal_color = wanted == ConstantKind::Color
             && (text == "none"
-                || ff2_core::ColorRef::parse(&text).is_ok_and(|c| c.name().is_none()));
+                || fairyflow_core::ColorRef::parse(&text).is_ok_and(|c| c.name().is_none()));
         if literal_color {
             None
         } else {

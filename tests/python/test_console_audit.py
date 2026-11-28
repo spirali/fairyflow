@@ -6,7 +6,7 @@ import inspect
 import pytest
 from audit_cases import CASES, FINGERPRINT, NO_ARGUMENTS, SETUP
 
-from ff2.console import api
+from fairyflow.console import api
 
 # The classes whose members the console exposes, by the names the cases use.
 CLASSES = {

@@ -1,11 +1,11 @@
 [package]
-name = "ff2-project"
+name = "fairyflow-project"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ff2-core = { workspace = true }
+fairyflow-core = { workspace = true }
 getrandom = "0.3"
 notify = { workspace = true }
 notify-debouncer-full = { workspace = true }

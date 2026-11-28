@@ -1,5 +1,5 @@
 import pytest
-from ff2_docs.options import Moment, OptionError, parse_moments, parse_options
+from fairyflow_docs.options import Moment, OptionError, parse_moments, parse_options
 
 
 def test_defaults():
@@ -44,7 +44,7 @@ def test_modes_are_exclusive(raw):
 
 @pytest.mark.parametrize("key", ["typed", "crop", "show_code"])
 def test_shot_options_only_on_shots(key):
-    with pytest.raises(OptionError, match="only works on ff2-shot"):
+    with pytest.raises(OptionError, match="only works on fairyflow-shot"):
         parse_options("slide", {key: "console"})
 
 

@@ -4,12 +4,12 @@
 #[path = "support/golden.rs"]
 mod golden;
 
-use ff2_core::{
+use fairyflow_core::{
     Color, Component, Coord, Element, ElementId, ElementKind, NoCalls, Param, Placement, Rect,
     Scene, SceneId, Settings, Value, VarType, evaluate_with,
 };
-use ff2_core::{Place, Ratio};
-use ff2_raster::render;
+use fairyflow_core::{Place, Ratio};
+use fairyflow_raster::render;
 use golden::{assert_golden, test_context};
 
 fn cell(n: u64, y: i32, color: (u8, u8, u8)) -> Element {
@@ -74,10 +74,10 @@ fn a_component_matches_its_golden_image_without_any_generator() {
 /// seconds, stored as a bake. At 1.0 s, between grid frames, the player draws the blend.
 #[test]
 fn an_animated_component_mid_blend_matches_its_golden_image() {
-    use ff2_core::bake::TimePoint;
-    use ff2_core::component::Output;
-    use ff2_core::component::bake::{SegmentSamples, build_bake};
-    use ff2_core::{Segment, SegmentId};
+    use fairyflow_core::bake::TimePoint;
+    use fairyflow_core::component::Output;
+    use fairyflow_core::component::bake::{SegmentSamples, build_bake};
+    use fairyflow_core::{Segment, SegmentId};
     let bar = |n: u64, h: f64| {
         Element::new(
             ElementId::new("rect", n),

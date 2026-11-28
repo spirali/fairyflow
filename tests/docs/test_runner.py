@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from ff2_docs import cache, runner
-from ff2_docs.examples import prepare_one
+from fairyflow_docs import cache, runner
+from fairyflow_docs.examples import prepare_one
 
 
 def test_cues_give_one_labelled_still_each(docs_root):

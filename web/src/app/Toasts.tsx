@@ -49,7 +49,7 @@ export function Toasts() {
             <button
               className="btn btn-ghost"
               onClick={() => {
-                send({ type: "console_run", text: "ff2.update_stale()" });
+                send({ type: "console_run", text: "ff.update_stale()" });
                 remove(toast.id);
               }}
             >

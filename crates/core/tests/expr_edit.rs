@@ -1,8 +1,8 @@
 //! Binding and unbinding as ops, and names checked against the scene (feature 017, US1).
 
-use ff2_core::expr::edit::{Current, set_expression_ops, unbind_ops};
-use ff2_core::expr::scope::{check, reference_text, relativize};
-use ff2_core::{
+use fairyflow_core::expr::edit::{Current, set_expression_ops, unbind_ops};
+use fairyflow_core::expr::scope::{check, reference_text, relativize};
+use fairyflow_core::{
     Color, Coord, Document, Element, ElementId, ElementKind, Group, Op, Placement, PropKey,
     Property, Ratio, Rect, Scene, SceneId, Settings, Transaction, Value, evaluate,
 };
@@ -41,7 +41,7 @@ fn id(n: u64) -> ElementId {
 }
 
 fn apply(doc: &mut Document, ops: Vec<Op>) {
-    let mut history = ff2_core::History::new();
+    let mut history = fairyflow_core::History::new();
     history.commit(doc, Transaction::new(ops)).unwrap();
 }
 
@@ -55,11 +55,11 @@ fn bind(doc: &Document, element: &ElementId, key: PropKey, text: &str) -> Vec<Op
 fn binding_a_keyed_property_replaces_its_keys_in_one_list() {
     let keyed = rect(2, "label", 0, 0).with_track(
         Property::Y,
-        vec![ff2_core::Key {
-            seg: ff2_core::SegmentId::new(1),
+        vec![fairyflow_core::Key {
+            seg: fairyflow_core::SegmentId::new(1),
             at: 0,
             v: Value::Number(Ratio::from_f64(5.0).unwrap()),
-            ease: ff2_core::Ease::Linear,
+            ease: fairyflow_core::Ease::Linear,
         }],
     );
     let mut doc = document(vec![rect(1, "title", 0, 100), keyed]);
@@ -75,7 +75,7 @@ fn binding_a_keyed_property_replaces_its_keys_in_one_list() {
         doc.settings(),
         0,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     assert_eq!(resolved.get(&id(2)).unwrap().local.y, 150.0);
     assert_ne!(doc, before);
@@ -126,7 +126,7 @@ fn a_pair_binding_splits_when_one_axis_is_bound_on_its_own() {
         doc.settings(),
         0,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     let local = resolved.get(&id(2)).unwrap().local;
     assert_eq!((local.x, local.y), (5.0, 92.0));
@@ -157,7 +157,7 @@ fn unbinding_stores_the_current_value_and_undo_restores_the_binding() {
         bounds: (0.0, 0.0, 100.0, 40.0),
     };
     let ops = unbind_ops(scene, &id(2), PropKey::Y, &current).unwrap();
-    let mut history = ff2_core::History::new();
+    let mut history = fairyflow_core::History::new();
     history.commit(&mut doc, Transaction::new(ops)).unwrap();
     let label = doc.scenes()[0].element(&id(2)).unwrap();
     assert!(label.expr(PropKey::Y).is_none());
@@ -216,14 +216,14 @@ fn references_list_the_elements_an_element_reads() {
     );
     apply(&mut doc, ops);
     let scene = &doc.scenes()[0];
-    let mut found = ff2_core::expr::scope::references(scene, &id(3));
+    let mut found = fairyflow_core::expr::scope::references(scene, &id(3));
     found.sort();
     assert_eq!(found, vec![(PropKey::Pos, id(1)), (PropKey::Pos, id(2))]);
 }
 
 // ---- renaming ------------------------------------------------------------------
 
-use ff2_core::expr::edit::{RenameTarget, rename_ops};
+use fairyflow_core::expr::edit::{RenameTarget, rename_ops};
 
 mod support;
 use support::px;
@@ -270,7 +270,7 @@ fn renaming_rewrites_siblings_nested_groups_and_nothing_else() {
         doc.settings(),
         0,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     assert!(
         resolved.diagnostics.is_empty(),
@@ -283,8 +283,8 @@ fn renaming_rewrites_siblings_nested_groups_and_nothing_else() {
 fn renaming_a_variable_rewrites_its_readers() {
     let holder = group(1, "clock", vec![rect(2, "hand", 0, 0)]).with_var(
         "hours",
-        ff2_core::Variable::constant(
-            ff2_core::VarType::Number,
+        fairyflow_core::Variable::constant(
+            fairyflow_core::VarType::Number,
             Value::Number(Ratio::from_f64(3.0).unwrap()),
         ),
     );
@@ -307,7 +307,7 @@ fn renaming_a_variable_rewrites_its_readers() {
 
 #[test]
 fn renaming_an_element_leaves_a_function_of_the_same_name_alone() {
-    use ff2_core::expr::scope::check_with_functions;
+    use fairyflow_core::expr::scope::check_with_functions;
     let mut doc = document(vec![rect(1, "wave", 0, 0), rect(2, "label", 0, 0)]);
     let scene = &doc.scenes()[0];
     let expr = check_with_functions(
@@ -347,7 +347,7 @@ fn clean(doc: &Document) {
         doc.settings(),
         0,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     assert!(
         resolved.diagnostics.is_empty(),
@@ -377,7 +377,7 @@ fn ids_reach_an_element_with_or_without_a_name_from_anywhere() {
     // A bare ID is not a name: an element nobody named has none to write.
     assert!(check(scene, doc.settings(), &id(4), PropKey::Y, "rect1.y").is_err());
     assert!(check(scene, doc.settings(), &id(4), PropKey::Y, "ids.rect99.y").is_err());
-    let found = ff2_core::expr::scope::references(scene, &id(4));
+    let found = fairyflow_core::expr::scope::references(scene, &id(4));
     assert_eq!(found.len(), 2, "{found:?}");
 }
 
@@ -411,7 +411,7 @@ fn taking_a_name_away_rewrites_what_read_it_to_ids() {
     apply(&mut doc, a);
     let b = bind(&doc, &id(2), PropKey::X, "card.inner.x + 1");
     apply(&mut doc, b);
-    let ops = ff2_core::expr::edit::clear_name_ops(&doc.scenes()[0], &id(1)).unwrap();
+    let ops = fairyflow_core::expr::edit::clear_name_ops(&doc.scenes()[0], &id(1)).unwrap();
     apply(&mut doc, ops);
     assert_eq!(doc.scenes()[0].element(&id(1)).unwrap().name(), None);
     assert_eq!(
@@ -419,7 +419,7 @@ fn taking_a_name_away_rewrites_what_read_it_to_ids() {
         "ids.rect1.bottom  +  24"
     );
     // A name in the middle of a path takes the whole path in front of it.
-    let ops = ff2_core::expr::edit::clear_name_ops(&doc.scenes()[0], &id(3)).unwrap();
+    let ops = fairyflow_core::expr::edit::clear_name_ops(&doc.scenes()[0], &id(3)).unwrap();
     apply(&mut doc, ops);
     assert_eq!(expr_text(&doc, &id(2), PropKey::X), "ids.rect3.x + 1");
     clean(&doc);

@@ -51,7 +51,7 @@ pub mod ws;
 use axum::Router;
 use axum::routing::get;
 use console::{ConsoleBackend, ConsoleJob};
-use ff2_project::{ProjectError, open_or_create};
+use fairyflow_project::{ProjectError, open_or_create};
 use instance::Instance;
 use protocol::ServerMessage;
 use session::Session;
@@ -109,7 +109,7 @@ pub fn run<B: ConsoleBackend>(
     runtime.block_on(async move {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         let port = listener.local_addr()?.port();
-        let secret = ff2_project::random::new_secret();
+        let secret = fairyflow_project::random::new_secret();
         lock.publish(port, &secret)?;
 
         let mut session = Session::new(project);
@@ -186,7 +186,7 @@ async fn run_session<B: ConsoleBackend>(
         });
     });
     // One watch for project files and image files, as such watches are scarce.
-    let mut image_watcher = match ff2_project::watcher::ImageWatcher::with_project(
+    let mut image_watcher = match fairyflow_project::watcher::ImageWatcher::with_project(
         session.files().root(),
         {
             let events = events.clone();

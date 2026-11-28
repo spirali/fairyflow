@@ -105,7 +105,7 @@ pub struct Style {
     /// of lengths that add up to at least 1, as the core resolves them.
     pub dash: Arc<[f64]>,
     pub dash_offset: f64,
-    pub line_cap: ff2_core::LineCap,
+    pub line_cap: fairyflow_core::LineCap,
 }
 
 /// Paragraph alignment for a `Text` block or a per-line `TextGroup` override.

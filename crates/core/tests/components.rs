@@ -1,6 +1,6 @@
 //! Programmable components (feature 023): the model, its validation, and stored output.
 
-use ff2_core::{
+use fairyflow_core::{
     Anchor, Color, Component, Coord, Document, Element, ElementId, ElementKind, Expr, Group,
     OpError, Param, ParamType, ParamValue, Placement, Port, PortAt, PropKey, Ratio, Rect, Scene,
     SceneId, Segment, SegmentId, Settings, Value, VarType, VarValue,
@@ -170,7 +170,7 @@ fn a_port_anchor_must_name_a_child() {
 fn a_component_has_no_variables() {
     let element = component(1, stack(), two_cells()).with_var(
         "v",
-        ff2_core::Variable::constant(VarType::Number, number(1.0)),
+        fairyflow_core::Variable::constant(VarType::Number, number(1.0)),
     );
     assert_eq!(
         refused(element),
@@ -181,7 +181,7 @@ fn a_component_has_no_variables() {
 #[test]
 fn a_bake_has_one_entry_per_scene_segment() {
     let mut c = stack();
-    c.bake = Some(ff2_core::component::ComponentBake { segments: vec![] });
+    c.bake = Some(fairyflow_core::component::ComponentBake { segments: vec![] });
     assert!(matches!(
         refused(component(1, c, two_cells())),
         OpError::InvalidBinding(_)
@@ -227,10 +227,10 @@ fn a_child_expression_may_name_params_siblings_and_parent() {
 fn assign_ids_keeps_ids_by_name_path_and_gives_new_names_fresh_ones() {
     let previous = vec![rect(1, "cell0"), rect(2, "cell1")];
     let scene = scene_with(vec![component(1, stack(), previous.clone())]);
-    let mut alloc = ff2_core::IdAllocator::default();
+    let mut alloc = fairyflow_core::IdAllocator::default();
     // The next output has cell1 first, a new cell2, and cell0 removed.
     let mut output = vec![rect(11, "cell1"), rect(12, "cell2")];
-    ff2_core::component::assign_ids(&[&previous], &mut output, &mut alloc, &scene);
+    fairyflow_core::component::assign_ids(&[&previous], &mut output, &mut alloc, &scene);
     assert_eq!(output[0].id(), &ElementId::new("rect", 2));
     // Never an ID already in the scene, even the removed cell0's.
     assert_eq!(output[1].id(), &ElementId::new("rect", 3));
@@ -249,9 +249,9 @@ fn assign_ids_reaches_into_nested_groups() {
     };
     let previous = vec![inner(1)];
     let scene = scene_with(vec![component(1, stack(), previous.clone())]);
-    let mut alloc = ff2_core::IdAllocator::default();
+    let mut alloc = fairyflow_core::IdAllocator::default();
     let mut output = vec![inner(5)];
-    ff2_core::component::assign_ids(&[&previous], &mut output, &mut alloc, &scene);
+    fairyflow_core::component::assign_ids(&[&previous], &mut output, &mut alloc, &scene);
     assert_eq!(output[0].id(), &ElementId::new("group", 1));
     assert_eq!(output[0].children()[0].id(), &ElementId::new("rect", 11));
 }

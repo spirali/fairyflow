@@ -1,7 +1,7 @@
 //! Feature 011, US4: turning a group's layout on and off (FR-007, R-11).
 
-use ff2_core::layout::direction_ops;
-use ff2_core::{
+use fairyflow_core::layout::direction_ops;
+use fairyflow_core::{
     Color, Coord, Direction, Document, Element, ElementId, ElementKind, Group, OpError, Placement,
     Ratio, Rect, Scene, SceneId, Settings, Transaction, evaluate,
 };
@@ -44,7 +44,7 @@ fn apply(doc: &mut Document, direction: Option<Direction>) -> Result<usize, OpEr
         doc.settings(),
         0,
         0.0,
-        &ff2_core::eval::NullMeasurer,
+        &fairyflow_core::eval::NullMeasurer,
     );
     let (ops, dropped) = direction_ops(&scene, &resolved, &id("group1"), direction)?;
     doc.apply_transaction(Transaction::new(ops))?;
@@ -53,9 +53,15 @@ fn apply(doc: &mut Document, direction: Option<Direction>) -> Result<usize, OpEr
 
 fn bounds(doc: &Document, element: &str) -> (f64, f64) {
     let scene = &doc.scenes()[0];
-    let b = evaluate(scene, doc.settings(), 0, 0.0, &ff2_core::eval::NullMeasurer)
-        .bounds_of(&id(element))
-        .unwrap();
+    let b = evaluate(
+        scene,
+        doc.settings(),
+        0,
+        0.0,
+        &fairyflow_core::eval::NullMeasurer,
+    )
+    .bounds_of(&id(element))
+    .unwrap();
     (b.x, b.y)
 }
 

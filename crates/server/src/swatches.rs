@@ -2,8 +2,8 @@
 //! a square matches the canvas, animated and expression-driven colors included.
 
 use crate::protocol::{Swatch, SwatchStroke};
-use ff2_core::eval::{ResolvedKind, ResolvedStroke};
-use ff2_core::{Color, ElementKind, ResolvedScene, Settings};
+use fairyflow_core::eval::{ResolvedKind, ResolvedStroke};
+use fairyflow_core::{Color, ElementKind, ResolvedScene, Settings};
 use std::collections::BTreeMap;
 
 /// The swatch of every element that has one, by ID. Images and containers have none.

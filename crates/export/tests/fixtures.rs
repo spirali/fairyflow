@@ -2,8 +2,8 @@
 //! `tests/fixtures/export_extras/`. They are generated here, so they always hold the current
 //! scene schema. Run with `UPDATE_FIXTURES=1` to rewrite them.
 
-use ff2_core::format::{SCHEMA_VERSION, write_scene};
-use ff2_core::{
+use fairyflow_core::format::{SCHEMA_VERSION, write_scene};
+use fairyflow_core::{
     Code, Color, ColorRef, Component, Coord, Document, Ease, Element, ElementId, ElementKind,
     Ellipse, Expr, Group, Image, Key, Param, Placement, PropKey, Property, Ratio, Rect, Scene,
     SceneId, Segment, SegmentId, Settings, Text, TextStyle, Value, VarType, VarValue, Variable,
@@ -258,9 +258,9 @@ fn extras_scenes() -> Vec<Scene> {
 /// An animated component (feature 023, US5): `bars` with `n` stepping from 3 to 5 at one second
 /// and the bars growing over two seconds, with the bake the editor stores for it.
 fn animated_scenes() -> Vec<Scene> {
-    use ff2_core::bake::{TimePoint, segment_points};
-    use ff2_core::component::Output;
-    use ff2_core::component::bake::{SegmentSamples, build_bake};
+    use fairyflow_core::bake::{TimePoint, segment_points};
+    use fairyflow_core::component::Output;
+    use fairyflow_core::component::bake::{SegmentSamples, build_bake};
     let bars = |n: usize, h: f64| Output {
         children: (0..n)
             .map(|i| {
@@ -292,8 +292,8 @@ fn animated_scenes() -> Vec<Scene> {
     component.params = vec![
         Param {
             name: "n".into(),
-            ty: ff2_core::model::ParamType::Number,
-            value: ff2_core::model::ParamValue::Scalar(VarValue::Keys(vec![
+            ty: fairyflow_core::model::ParamType::Number,
+            value: fairyflow_core::model::ParamValue::Scalar(VarValue::Keys(vec![
                 key(1, 0, 3.0),
                 Key {
                     ease: Ease::Step,
@@ -303,8 +303,8 @@ fn animated_scenes() -> Vec<Scene> {
         },
         Param {
             name: "grow".into(),
-            ty: ff2_core::model::ParamType::Number,
-            value: ff2_core::model::ParamValue::Scalar(VarValue::Keys(vec![
+            ty: fairyflow_core::model::ParamType::Number,
+            value: fairyflow_core::model::ParamValue::Scalar(VarValue::Keys(vec![
                 key(1, 0, 100.0),
                 key(1, 2000, 300.0),
             ])),
@@ -376,17 +376,17 @@ const LOGO_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" h
 const PROLOGUE: &str = r##"import math
 from typing import Annotated
 
-import ff2
-from ff2 import Rect, Text
+import fairyflow as ff
+from fairyflow import Rect, Text
 
 
-@ff2.function
+@ff.function
 def wave(phase, n):
     return math.sin(phase * n) * 100
 
 
-@ff2.component
-def stack(c, items: list[str] = ["one", "two"], gap: Annotated[float, ff2.range(0, 80)] = 10.0):
+@ff.component
+def stack(c, items: list[str] = ["one", "two"], gap: Annotated[float, ff.range(0, 80)] = 10.0):
     y = 0
     for i, item in enumerate(items):
         c.add(Rect(w=c.w, h=40, fill="#3f424d", name=f"cell{i}"), at=(0, y))

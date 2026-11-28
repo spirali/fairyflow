@@ -1,6 +1,6 @@
 //! Only the files in use are reported, wherever they are (FR-001, R-03).
 
-use ff2_project::watcher::ImageWatcher;
+use fairyflow_project::watcher::ImageWatcher;
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;

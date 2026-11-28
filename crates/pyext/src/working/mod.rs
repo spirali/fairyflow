@@ -11,20 +11,20 @@ mod timing;
 mod variables;
 
 pub use export::ExportError;
-use ff2_core::Calls;
-use ff2_core::PropKey;
-use ff2_core::ids::is_available_for_new_name;
-use ff2_core::timeline::{
+use fairyflow_core::Calls;
+use fairyflow_core::PropKey;
+use fairyflow_core::ids::is_available_for_new_name;
+use fairyflow_core::timeline::{
     EditContext, add_cue, born_here, delete_cue, edit_properties, set_key_ops, value_at,
 };
-use ff2_core::track::Value as TrackValue;
-use ff2_core::{
+use fairyflow_core::track::Value as TrackValue;
+use fairyflow_core::{
     Document, Ease, Element, ElementId, ElementKind, IdAllocator, Key, Lifetime, Op, OpError, Part,
     Placement, Property, Ratio, ResolvedScene, Scene, SceneId, SegmentId, Track, Transform,
     WorkingDocument, evaluate_with,
 };
-use ff2_project::random::new_scene_id;
-use ff2_raster::RenderContext;
+use fairyflow_project::random::new_scene_id;
+use fairyflow_raster::RenderContext;
 use pyo3::exceptions::{PyLookupError, PySyntaxError, PyValueError};
 use pyo3::prelude::*;
 use serde_json::{Map, Value};
@@ -81,18 +81,18 @@ fn value_error(error: impl ToString) -> PyErr {
     PyValueError::new_err(error.to_string())
 }
 
-fn coord(value: f64) -> PyResult<ff2_core::Coord> {
-    ff2_core::Coord::from_f64(value).map_err(value_error)
+fn coord(value: f64) -> PyResult<fairyflow_core::Coord> {
+    fairyflow_core::Coord::from_f64(value).map_err(value_error)
 }
 
 fn scene_id(text: &str) -> PyResult<SceneId> {
     SceneId::parse(text).map_err(|_| PyLookupError::new_err(format!("no scene with ID {text}")))
 }
 
-fn fade_side(side: &str) -> PyResult<ff2_core::timeline::FadeSide> {
+fn fade_side(side: &str) -> PyResult<fairyflow_core::timeline::FadeSide> {
     match side {
-        "in" => Ok(ff2_core::timeline::FadeSide::In),
-        "out" => Ok(ff2_core::timeline::FadeSide::Out),
+        "in" => Ok(fairyflow_core::timeline::FadeSide::In),
+        "out" => Ok(fairyflow_core::timeline::FadeSide::Out),
         _ => Err(PyValueError::new_err(format!("unknown fade side {side}"))),
     }
 }
@@ -117,7 +117,7 @@ fn prop_key(name: &str) -> PyResult<PropKey> {
 
 /// A refused expression as the error the console shows: a `SyntaxError` with the position for
 /// text that does not parse, otherwise a `ValueError` naming the problem.
-fn check_error(text: &str, error: ff2_core::expr::scope::CheckError) -> PyErr {
+fn check_error(text: &str, error: fairyflow_core::expr::scope::CheckError) -> PyErr {
     let message = format!("{} (at position {})", error.message, error.start);
     if error.unknown_name || error.message.contains("cannot be") || error.message.contains("is a ")
     {
@@ -140,12 +140,13 @@ fn easing(name: &str) -> PyResult<Ease> {
 
 fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
     if property == Property::Shape {
-        let shape: ff2_core::Shape = serde_json::from_value(value.clone()).map_err(value_error)?;
+        let shape: fairyflow_core::Shape =
+            serde_json::from_value(value.clone()).map_err(value_error)?;
         return Ok(TrackValue::Shape(Arc::new(shape)));
     }
     // By property, never by the value's shape: two numbers are also a point.
     if property == Property::Dash {
-        let lengths: Vec<ff2_core::Coord> = serde_json::from_value(value.clone())
+        let lengths: Vec<fairyflow_core::Coord> = serde_json::from_value(value.clone())
             .map_err(|_| PyValueError::new_err("dash needs a list of numbers"))?;
         return Ok(TrackValue::Dash(lengths.into()));
     }
@@ -153,7 +154,7 @@ fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
         let text = value
             .as_str()
             .ok_or_else(|| PyValueError::new_err(format!("{} needs a color", property.name())))?;
-        return ff2_core::ColorRef::parse(text)
+        return fairyflow_core::ColorRef::parse(text)
             .map(TrackValue::Color)
             .map_err(value_error);
     }
@@ -176,10 +177,13 @@ fn console_json(value: &TrackValue) -> PyResult<String> {
 
 /// A shape passed through `map`: positions by the whole transform, handles by
 /// its linear part, rounded to stored coordinates.
-fn mapped_shape(shape: &ff2_core::Shape, map: kurbo::Affine) -> PyResult<ff2_core::Shape> {
+fn mapped_shape(
+    shape: &fairyflow_core::Shape,
+    map: kurbo::Affine,
+) -> PyResult<fairyflow_core::Shape> {
     shape
         .mapped(map)
-        .ok_or_else(|| value_error(ff2_core::coord::CoordError))
+        .ok_or_else(|| value_error(fairyflow_core::coord::CoordError))
 }
 
 fn parse_object(json: &str) -> PyResult<Map<String, Value>> {
@@ -243,11 +247,11 @@ impl ConsoleDocument {
     }
 
     /// The marks, as the export reports them (feature 014, FR-035).
-    pub fn stale_components(&self) -> Vec<ff2_export::StaleComponent> {
+    pub fn stale_components(&self) -> Vec<fairyflow_export::StaleComponent> {
         self.stale
             .iter()
             .filter(|(scene, id, _)| !self.regenerate.contains(&(scene.clone(), *id)))
-            .map(|(scene, id, reason)| ff2_export::StaleComponent {
+            .map(|(scene, id, reason)| fairyflow_export::StaleComponent {
                 scene: scene.clone(),
                 element: *id,
                 reason: reason.clone(),
@@ -383,14 +387,14 @@ impl ConsoleDocument {
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
         let world = kurbo::Affine::from(element.transform);
         match &element.kind {
-            ff2_core::ResolvedKind::Path {
+            fairyflow_core::ResolvedKind::Path {
                 ends: Some(ends), ..
             } if ends.pinned => {
                 let scene_value = self.scene(scene)?;
                 let stored_element = scene_value
                     .element(id)
                     .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
-                let shape = ff2_core::timeline::value_at(
+                let shape = fairyflow_core::timeline::value_at(
                     scene_value,
                     stored_element,
                     Property::Shape,
@@ -400,14 +404,15 @@ impl ConsoleDocument {
                 let shape = shape
                     .as_shape()
                     .ok_or_else(|| PyValueError::new_err(format!("{id} has no nodes")))?;
-                let frame = ff2_core::path_end::frame_of(shape, ends.chord).ok_or_else(|| {
-                    PyValueError::new_err(format!(
-                        "{id} has no length, so its nodes cannot be placed"
-                    ))
-                })?;
+                let frame =
+                    fairyflow_core::path_end::frame_of(shape, ends.chord).ok_or_else(|| {
+                        PyValueError::new_err(format!(
+                            "{id} has no length, so its nodes cannot be placed"
+                        ))
+                    })?;
                 Ok(world * frame)
             }
-            ff2_core::ResolvedKind::Path { .. } => Ok(world),
+            fairyflow_core::ResolvedKind::Path { .. } => Ok(world),
             _ => Err(PyValueError::new_err(format!("{id} has no nodes"))),
         }
     }
@@ -425,7 +430,7 @@ impl ConsoleDocument {
         }
         for scene in scenes {
             let at = self.at_for(&scene);
-            let ops = ff2_core::expr::edit::refresh_fallbacks(
+            let ops = fairyflow_core::expr::edit::refresh_fallbacks(
                 &self.before,
                 self.working.document(),
                 &scene,
@@ -697,7 +702,7 @@ impl ConsoleDocument {
             serde_json::from_str(json).map_err(value_error)?;
         let mut editors = std::collections::BTreeMap::new();
         for (key, value) in raw {
-            let extension = ff2_core::model::normalize_extension(&key)
+            let extension = fairyflow_core::model::normalize_extension(&key)
                 .ok_or_else(|| value_error(format!("\"{key}\" is not a file extension")))?;
             let program: Vec<String> = match value {
                 serde_json::Value::String(name) => vec![name],
@@ -806,7 +811,7 @@ impl ConsoleDocument {
         let mut cursor = target;
         while let Some((parent, _)) = scene.locate(&cursor) {
             let Some(name) = scene.element(&cursor).and_then(|e| e.name()) else {
-                return Ok(format!("{}.{target}", ff2_core::ids::IDS));
+                return Ok(format!("{}.{target}", fairyflow_core::ids::IDS));
             };
             names.push(name.to_string());
             match parent {
@@ -870,13 +875,15 @@ impl ConsoleDocument {
             .document()
             .scene(&scene_id(scene)?)
             .ok_or_else(|| value_error(format!("no scene {scene}")))?;
-        ff2_server::drawing::check_name(target, name.as_deref()).map_err(py_error)?;
-        let size = ff2_server::drawing::drawing_size(w, h).map_err(value_error)?;
-        let (x, y) = ff2_server::drawing::centered(&settings, &size);
-        let path = ff2_server::drawing::create_file(&self.context, name.as_deref(), &size)
+        fairyflow_server::drawing::check_name(target, name.as_deref()).map_err(py_error)?;
+        let size = fairyflow_server::drawing::drawing_size(w, h).map_err(value_error)?;
+        let (x, y) = fairyflow_server::drawing::centered(&settings, &size);
+        let path = fairyflow_server::drawing::create_file(&self.context, name.as_deref(), &size)
             .map_err(pyo3::exceptions::PyOSError::new_err)?;
-        self.created
-            .push(ff2_raster::image_cache::image_file(&self.context, &path));
+        self.created.push(fairyflow_raster::image_cache::image_file(
+            &self.context,
+            &path,
+        ));
         Ok((path, size.w, size.h, x, y))
     }
 
@@ -888,7 +895,7 @@ impl ConsoleDocument {
     /// Asks for an image element to be opened in its program after the command.
     fn request_edit(&mut self, scene: &str, id: &str) -> PyResult<()> {
         let element = self.find(scene, id)?;
-        if !matches!(element.kind(), ff2_core::model::ElementKind::Image(_)) {
+        if !matches!(element.kind(), fairyflow_core::model::ElementKind::Image(_)) {
             return Err(pyo3::exceptions::PyTypeError::new_err(format!(
                 "only an image can be opened in a program, and {id} is a {}",
                 element.kind().name()
@@ -904,7 +911,7 @@ impl ConsoleDocument {
     /// The names an element or variable cannot have.
     #[staticmethod]
     fn reserved_names() -> Vec<String> {
-        ff2_core::ids::RESERVED
+        fairyflow_core::ids::RESERVED
             .iter()
             .map(|n| n.to_string())
             .collect()
@@ -913,10 +920,12 @@ impl ConsoleDocument {
     /// The elements an element's expressions read, as `(property, element ID)`.
     fn references(&self, scene: &str, id: &str) -> PyResult<Vec<(String, String)>> {
         let target = self.scene(&scene_id(scene)?)?;
-        Ok(ff2_core::expr::scope::references(target, &element_id(id)?)
-            .into_iter()
-            .map(|(key, to)| (key.name().to_string(), to.to_string()))
-            .collect())
+        Ok(
+            fairyflow_core::expr::scope::references(target, &element_id(id)?)
+                .into_iter()
+                .map(|(key, to)| (key.name().to_string(), to.to_string()))
+                .collect(),
+        )
     }
 
     // ----- Variables (feature 017) -----

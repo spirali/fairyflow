@@ -11,7 +11,7 @@ Rect(x=2)
 ```
 
 !!! note
-    ```ff2-shot typed="sel.x = 10" crop="console"
+    ```fairyflow-shot typed="sel.x = 10" crop="console"
     rect1.select()
     ```
 

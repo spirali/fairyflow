@@ -840,7 +840,7 @@ pub enum NoticeLevel {
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum NoticeAction {
     Undo,
-    /// Runs `ff2.update_stale()` in the console (feature 023).
+    /// Runs `ff.update_stale()` in the console (feature 023).
     UpdateStale,
     /// Trusts the project's code (feature 029).
     TrustProject,

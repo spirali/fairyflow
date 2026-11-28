@@ -7,8 +7,8 @@ mod dashes;
 #[allow(dead_code)]
 mod golden;
 
-use ff2_core::evaluate;
-use ff2_raster::render;
+use fairyflow_core::evaluate;
+use fairyflow_raster::render;
 use golden::{assert_golden, test_context};
 
 #[test]
@@ -22,7 +22,7 @@ fn dashed_strokes_and_line_ends_match_their_golden_image() {
 /// A line whose offset is keyed from 0 to 36: half way, its dashes have moved 18 pixels.
 #[test]
 fn an_animated_offset_moves_the_dashes() {
-    use ff2_core::{
+    use fairyflow_core::{
         Color, Coord, Ease, Element, ElementId, ElementKind, Key, Path, Placement, Property, Ratio,
         Scene, SceneId, Segment, SegmentId, Stroke, Value,
     };

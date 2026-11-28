@@ -95,9 +95,10 @@ impl Session {
         x: f64,
         y: f64,
     ) -> Option<String> {
-        use ff2_core::model::Part;
-        let inside =
-            |b: ff2_core::eval::Bounds| x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+        use fairyflow_core::model::Part;
+        let inside = |b: fairyflow_core::eval::Bounds| {
+            x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h
+        };
         let metrics = resolved.text_metrics.get(id)?;
         for tag in &metrics.tags {
             if resolved
@@ -110,7 +111,7 @@ impl Session {
         let is_code = self
             .current()
             .element(id)
-            .is_some_and(|e| matches!(e.kind(), ff2_core::model::ElementKind::Code(_)));
+            .is_some_and(|e| matches!(e.kind(), fairyflow_core::model::ElementKind::Code(_)));
         if is_code {
             for line in 1..=metrics.lines.len() as u32 {
                 if resolved
@@ -230,9 +231,9 @@ impl Session {
         let inputs = match self.selection.as_slice() {
             [id] if scene
                 .element(id)
-                .is_some_and(|e| matches!(e.kind(), ff2_core::ElementKind::Component(_))) =>
+                .is_some_and(|e| matches!(e.kind(), fairyflow_core::ElementKind::Component(_))) =>
             {
-                ff2_core::eval::component_inputs(
+                fairyflow_core::eval::component_inputs(
                     scene,
                     self.document.settings(),
                     self.timeline.index(),
@@ -287,7 +288,7 @@ impl Session {
             let mut found = None;
             scene.walk(&mut |element| {
                 if found.is_none()
-                    && matches!(element.kind(), ff2_core::model::ElementKind::Image(i) if i.path() == path)
+                    && matches!(element.kind(), fairyflow_core::model::ElementKind::Image(i) if i.path() == path)
                 {
                     found = Some(*element.id());
                 }
@@ -365,7 +366,7 @@ impl Session {
                 items.push(item);
             }
         }
-        for problem in ff2_core::style::problems(self.document.settings()) {
+        for problem in fairyflow_core::style::problems(self.document.settings()) {
             items.push(Problem {
                 text: format!("project.toml: {problem}"),
                 element: None,

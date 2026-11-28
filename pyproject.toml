@@ -3,7 +3,7 @@ requires = ["maturin>=1.9,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "ff2"
+name = "fairyflow"
 description = "Editor for animated presentation slides"
 requires-python = ">=3.12"
 license = "MIT OR Apache-2.0"
@@ -11,14 +11,14 @@ license-files = ["LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_LICENSES.md"]
 dynamic = ["version"]
 
 [project.scripts]
-ff2 = "ff2.__main__:main"
+fairyflow = "fairyflow.__main__:main"
 
 [dependency-groups]
 dev = [
     "maturin>=1.9,<2.0",
     "pytest>=9",
     "websockets>=14",
-    "ff2-docs",
+    "fairyflow-docs",
     "pytest-xdist>=3.8.0",
 ]
 
@@ -29,11 +29,11 @@ markers = [
 
 [tool.maturin]
 manifest-path = "crates/pyext/Cargo.toml"
-module-name = "ff2._native"
+module-name = "fairyflow._native"
 python-source = "python"
 features = ["pyo3/extension-module"]
 # The frontend build is generated, so it must be listed explicitly.
-include = [{ path = "python/ff2/web/**/*", format = ["wheel"] }]
+include = [{ path = "python/fairyflow/web/**/*", format = ["wheel"] }]
 
 [tool.uv.sources]
-ff2-docs = { path = "docs-tools", editable = true }
+fairyflow-docs = { path = "docs-tools", editable = true }

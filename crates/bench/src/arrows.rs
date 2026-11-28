@@ -1,9 +1,9 @@
 //! How much 50 arrows bound to boxes add to evaluating a scene (feature 008).
 
-use ff2_core::eval::NullMeasurer;
-use ff2_core::expr::Expr;
-use ff2_core::path_end::{Head, PathEnd, straight_body};
-use ff2_core::{
+use fairyflow_core::eval::NullMeasurer;
+use fairyflow_core::expr::Expr;
+use fairyflow_core::path_end::{Head, PathEnd, straight_body};
+use fairyflow_core::{
     Color, Coord, Element, ElementId, ElementKind, Path, Placement, PropKey, Rect, Scene, SceneId,
     Settings, Stroke, Value, evaluate,
 };

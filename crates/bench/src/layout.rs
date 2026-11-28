@@ -1,7 +1,7 @@
 //! How much feature 011's layout adds to evaluating a scene of 50 nested groups (R-17).
 
-use ff2_core::eval::NullMeasurer;
-use ff2_core::{
+use fairyflow_core::eval::NullMeasurer;
+use fairyflow_core::{
     Color, Coord, Direction, Element, ElementId, ElementKind, Group, Placement, PropKey, Ratio,
     Rect, Scene, SceneId, Settings, Value, evaluate,
 };
@@ -27,7 +27,7 @@ fn rect(n: u64, placement: Placement, w: Coord, h: Coord, fill: bool) -> Element
         return element;
     }
     let bound = |key: PropKey| {
-        ff2_core::expr::Expr::parse("fill", key)
+        fairyflow_core::expr::Expr::parse("fill", key)
             .expect("fill parses")
             .with_fallback(Value::Number(Ratio::from_ten_thousandths(100_000)))
     };

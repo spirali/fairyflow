@@ -5,14 +5,14 @@
 
 use crate::generator_worker::{GenerateJob, Generated};
 use crate::session::Session;
-use ff2_core::component::{
+use fairyflow_core::component::{
     GenerateError, Inputs, Output, ParamArg, RefTarget, Reference, assign_ids, references_in,
 };
-use ff2_core::model::{Component, ParamValue, VarValue};
-use ff2_core::{
+use fairyflow_core::model::{Component, ParamValue, VarValue};
+use fairyflow_core::{
     Element, ElementId, ElementKind, IdAllocator, Op, OpError, Scene, SceneId, Settings,
 };
-use ff2_raster::RenderContext;
+use fairyflow_raster::RenderContext;
 use std::sync::Arc;
 
 /// What a generator host needs from the editor: the project's settings and its fonts.
@@ -28,7 +28,7 @@ pub(crate) struct Live {
     /// The current drag, `0` when none; a result for another drag is ignored.
     drag: u64,
     counter: u64,
-    outputs: std::collections::HashMap<ElementId, (Vec<Element>, Vec<ff2_core::Port>)>,
+    outputs: std::collections::HashMap<ElementId, (Vec<Element>, Vec<fairyflow_core::Port>)>,
     /// The latest failure, kept for the drag's end.
     error: Option<GenerateError>,
     jobs: Vec<GenerateJob>,
@@ -77,14 +77,14 @@ pub(crate) enum Sampled {
 /// The inputs at each grid frame (and step-key time) of one segment.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SegmentInputs {
-    pub points: Vec<ff2_core::bake::TimePoint>,
+    pub points: Vec<fairyflow_core::bake::TimePoint>,
     pub inputs: Vec<Inputs>,
 }
 
 /// Whether a component's output changes over time (R-06): a parameter or its box is keyed or
 /// bound, or its parent lays it out.
 pub(crate) fn is_animated(scene: &Scene, element: &Element) -> bool {
-    use ff2_core::track::{PropKey, Property};
+    use fairyflow_core::track::{PropKey, Property};
     let ElementKind::Component(component) = element.kind() else {
         return false;
     };
@@ -109,8 +109,8 @@ pub(crate) fn is_animated(scene: &Scene, element: &Element) -> bool {
 pub(crate) struct SampleEnv<'a> {
     pub settings: &'a Settings,
     pub measurer: &'a RenderContext,
-    pub calls: &'a dyn ff2_core::Calls,
-    pub place: ff2_core::eval::Place,
+    pub calls: &'a dyn fairyflow_core::Calls,
+    pub place: fairyflow_core::eval::Place,
 }
 
 /// Samples what `element`'s generator reads, evaluating `scene` where it must (R-06).
@@ -130,12 +130,12 @@ pub(crate) fn sample(scene: &Scene, element: &Element, env: &SampleEnv<'_>) -> S
     Sampled::Animated(
         (0..scene.segments().len())
             .map(|segment| {
-                let steps = ff2_core::bake::step_times(scene, segment);
-                let points = ff2_core::bake::segment_points(durations[segment], &steps);
+                let steps = fairyflow_core::bake::step_times(scene, segment);
+                let points = fairyflow_core::bake::segment_points(durations[segment], &steps);
                 let inputs = points
                     .iter()
                     .map(|point| {
-                        ff2_core::eval::component_inputs(
+                        fairyflow_core::eval::component_inputs(
                             scene,
                             env.settings,
                             segment,
@@ -158,8 +158,8 @@ pub(crate) fn sample(scene: &Scene, element: &Element, env: &SampleEnv<'_>) -> S
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Produced {
     pub children: Vec<Element>,
-    pub ports: Vec<ff2_core::Port>,
-    pub bake: Option<ff2_core::component::ComponentBake>,
+    pub ports: Vec<fairyflow_core::Port>,
+    pub bake: Option<fairyflow_core::component::ComponentBake>,
 }
 
 /// Every output a component stores: its base output and each baked one.
@@ -183,7 +183,7 @@ pub(crate) fn stored_outputs(element: &Element) -> Vec<Output> {
 /// IDs, one per name path across all of them (R-04). `fresh` runs it even where the host
 /// remembers a result (the purity check of the stale check).
 pub(crate) fn produce(
-    generators: &dyn ff2_core::component::Generators,
+    generators: &dyn fairyflow_core::component::Generators,
     scene: &Scene,
     element: &Element,
     sampled: &Sampled,
@@ -249,17 +249,17 @@ pub(crate) fn produce(
                 .iter()
                 .map(|at| at.iter().map(|&i| outputs[i]).collect())
                 .collect();
-            let samples: Vec<ff2_core::component::bake::SegmentSamples<'_>> = segments
+            let samples: Vec<fairyflow_core::component::bake::SegmentSamples<'_>> = segments
                 .iter()
                 .zip(&per_segment)
                 .map(
-                    |(segment, outputs)| ff2_core::component::bake::SegmentSamples {
+                    |(segment, outputs)| fairyflow_core::component::bake::SegmentSamples {
                         points: &segment.points,
                         outputs,
                     },
                 )
                 .collect();
-            let bake = ff2_core::component::bake::build_bake(&samples);
+            let bake = fairyflow_core::component::bake::build_bake(&samples);
             let base = per_segment
                 .first()
                 .and_then(|o| o.first())
@@ -430,30 +430,30 @@ fn partial_references(scene: &Scene) -> Vec<String> {
 
 /// A console command as it runs when the author accepted breaking references: a parameter
 /// assignment becomes `params.update(..., force=True)`, anything else is preceded by
-/// `ff2.allow_break()`.
+/// `ff.allow_break()`.
 pub(crate) fn forced_command(command: &str) -> String {
     let single = !command.contains('\n');
     if single
         && let Some((left, value)) = command.split_once(" = ")
         && let Some((target, name)) = left.rsplit_once(".params.")
-        && ff2_core::ids::is_valid_member_name(name)
+        && fairyflow_core::ids::is_valid_member_name(name)
     {
         return format!("{target}.params.update({name}={value}, force=True)");
     }
-    format!("ff2.allow_break()\n{command}")
+    format!("ff.allow_break()\n{command}")
 }
 
 /// Whether a component's parameters or box are bound to expressions that call functions.
 fn calls_functions(element: &Element) -> bool {
-    use ff2_core::track::PropKey;
+    use fairyflow_core::track::PropKey;
     let ElementKind::Component(component) = element.kind() else {
         return false;
     };
-    let calls = |expr: &ff2_core::Expr| {
+    let calls = |expr: &fairyflow_core::Expr| {
         let mut found = false;
         expr.ast().walk(&mut |node| {
-            if let ff2_core::expr::Node::Call(callee, _) = &node.node
-                && ff2_core::expr::interp::is_external_call(callee).is_some()
+            if let fairyflow_core::expr::Node::Call(callee, _) = &node.node
+                && fairyflow_core::expr::interp::is_external_call(callee).is_some()
             {
                 found = true;
             }
@@ -500,7 +500,7 @@ impl Session {
     }
 
     /// `refresh_components`, also running the generators of `regenerate` with the current code
-    /// even where their inputs are unchanged (`s.regenerate()`, `ff2.update_stale()`).
+    /// even where their inputs are unchanged (`s.regenerate()`, `ff.update_stale()`).
     pub(crate) fn refresh_components_with(
         &self,
         ops: &mut Vec<Op>,

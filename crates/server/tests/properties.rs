@@ -2,10 +2,10 @@
 
 mod support;
 
-use ff2_core::track::{Key, Property, Value};
-use ff2_core::{Coord, Ease, ElementId, Op, Ratio};
-use ff2_server::protocol::{ClientMessage, PanelView, RowState, RowValue, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_core::track::{Key, Property, Value};
+use fairyflow_core::{Coord, Ease, ElementId, Op, Ratio};
+use fairyflow_server::protocol::{ClientMessage, PanelView, RowState, RowValue, ServerMessage};
+use fairyflow_server::session::Session;
 use support::*;
 
 fn setup() -> (tempfile::TempDir, Session) {
@@ -92,7 +92,7 @@ fn a_rectangle_shows_its_header_and_rows_in_order() {
     assert!(stroke.optional);
     assert_eq!(
         single.position.mode,
-        ff2_server::protocol::PositionMode::Absolute
+        fairyflow_server::protocol::PositionMode::Absolute
     );
 }
 
@@ -156,7 +156,7 @@ fn keyframe_states_follow_the_playhead() {
     assert_eq!(x.state, RowState::Static);
 }
 
-fn latest_or_select(s: &mut Session) -> ff2_server::protocol::PropertyRow {
+fn latest_or_select(s: &mut Session) -> fairyflow_server::protocol::PropertyRow {
     let view = select(s, &["rect1"]);
     view.single.unwrap().rows[1].clone()
 }
@@ -179,7 +179,7 @@ fn rows_are_read_only_during_playback() {
 
 /// Adds a text and a code element straight into the current scene (feature 015).
 fn add_text_and_code(session: &mut Session) {
-    use ff2_core::{Code, Element, ElementKind, Placement, Text, TextStyle};
+    use fairyflow_core::{Code, Element, ElementKind, Placement, Text, TextStyle};
     let scene = session.current_scene().clone();
     let at = |x| Placement::at(Coord::from_pixels(x), Coord::from_pixels(10));
     let ops = vec![
@@ -204,7 +204,7 @@ fn add_text_and_code(session: &mut Session) {
                     "x",
                     "rust",
                     "base16-ocean.dark",
-                    ff2_core::style::code_text_style(),
+                    fairyflow_core::style::code_text_style(),
                 )),
             ),
         },
@@ -212,7 +212,7 @@ fn add_text_and_code(session: &mut Session) {
     session.commit_for_tests(ops).unwrap();
 }
 
-fn row<'a>(view: &'a PanelView, member: &str) -> &'a ff2_server::protocol::PropertyRow {
+fn row<'a>(view: &'a PanelView, member: &str) -> &'a fairyflow_server::protocol::PropertyRow {
     view.single
         .as_ref()
         .unwrap()
@@ -269,12 +269,12 @@ fn a_missing_font_is_a_problem_at_the_font_field_until_it_is_fixed() {
 
 #[test]
 fn a_span_font_is_not_a_problem_of_the_field() {
-    use ff2_core::{ElementKind, TextStyle};
+    use fairyflow_core::{ElementKind, TextStyle};
     let (_dir, mut s) = setup();
     add_text_and_code(&mut s);
     let id = ElementId::parse("text1").unwrap();
     let scene = s.current_scene().clone();
-    let kind = ElementKind::Text(ff2_core::Text::new(
+    let kind = ElementKind::Text(fairyflow_core::Text::new(
         "<text font='Nonexistent Sans'>x</text>",
         TextStyle::default(),
     ));
@@ -319,7 +319,7 @@ fn seek(s: &mut Session, ms: f64) -> PanelView {
 
 #[test]
 fn a_rows_source_follows_its_track_and_the_playhead() {
-    use ff2_server::protocol::RowSource;
+    use fairyflow_server::protocol::RowSource;
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     keyed(&mut s, "rect1", Property::Y, &[(0, 100.0), (1000, 500.0)]);
@@ -342,7 +342,7 @@ fn a_rows_source_follows_its_track_and_the_playhead() {
 
 #[test]
 fn a_combined_row_is_mixed_when_only_one_part_is_keyed() {
-    use ff2_server::protocol::RowSource;
+    use fairyflow_server::protocol::RowSource;
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     keyed(
@@ -371,7 +371,7 @@ fn a_combined_row_is_mixed_when_only_one_part_is_keyed() {
 
 #[test]
 fn a_selections_source_is_mixed_only_when_the_sources_differ() {
-    use ff2_server::protocol::RowSource;
+    use fairyflow_server::protocol::RowSource;
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     draw(&mut s, 500.0, 100.0);
@@ -447,7 +447,7 @@ fn double_clicking_a_rect_in_a_column_selects_it() {
 }
 
 fn add_images(session: &mut Session, stretch: &[bool]) {
-    use ff2_core::{Coord, Element, ElementKind, Image, Placement};
+    use fairyflow_core::{Coord, Element, ElementKind, Image, Placement};
     let scene = session.current_scene().clone();
     for (i, stretch) in stretch.iter().enumerate() {
         session
@@ -499,7 +499,7 @@ fn an_image_has_a_stretch_row_after_its_size_and_two_images_can_differ() {
 }
 
 fn bind_h(session: &mut Session, id: &str, text: &str) {
-    use ff2_core::{Expr, PropKey};
+    use fairyflow_core::{Expr, PropKey};
     let scene = session.current_scene().clone();
     session
         .commit_for_tests(vec![Op::SetExpression {
@@ -536,7 +536,7 @@ fn a_fixed_image_size_offers_automatic_only_next_to_a_bound_size() {
 
 #[test]
 fn a_child_whose_size_across_is_fill_shows_as_stretched() {
-    use ff2_core::{
+    use fairyflow_core::{
         Color, Coord, Direction, Element, ElementKind, Expr, Group, Placement, PropKey, Ratio, Rect,
     };
     let (_dir, mut s) = setup();
@@ -581,7 +581,7 @@ fn a_child_whose_size_across_is_fill_shows_as_stretched() {
             .cross_axis
             .clone()
     };
-    use ff2_server::protocol::CrossAxis;
+    use fairyflow_server::protocol::CrossAxis;
     assert_eq!(cross(&select(&mut s, &["rect2"])), Some(CrossAxis::Stretch));
     assert_eq!(cross(&select(&mut s, &["rect1"])), Some(CrossAxis::Group));
 }
@@ -594,7 +594,7 @@ fn text_and_code_have_a_markup_row_in_the_text_tab_with_their_own_default() {
         let view = select(&mut s, &[id]);
         let rich = row(&view, "rich");
         assert_eq!(rich.label, "markup");
-        assert_eq!(rich.tab, ff2_server::protocol::PanelTab::Text);
+        assert_eq!(rich.tab, fairyflow_server::protocol::PanelTab::Text);
         assert!(
             matches!(rich.value, RowValue::Bool { value } if value == on),
             "{id}"
@@ -661,7 +661,7 @@ fn shown_dash(s: &mut Session, ids: &[&str]) -> (String, String) {
 
 #[test]
 fn a_preset_is_named_only_where_the_stroke_matches_it_exactly() {
-    use ff2_core::LineCap;
+    use fairyflow_core::LineCap;
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     let cases: [(i32, &[i32], LineCap, &str); 7] = [
@@ -701,7 +701,7 @@ fn selected_patterns_share_a_row_unless_their_lengths_differ() {
 
 #[test]
 fn an_animated_pattern_shows_its_value_and_state_at_the_playhead() {
-    use ff2_server::protocol::RowSource;
+    use fairyflow_server::protocol::RowSource;
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     stroked(&mut s, "rect1", 2, |_| {});

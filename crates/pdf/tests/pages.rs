@@ -5,9 +5,9 @@
 #[allow(dead_code)]
 mod support;
 
-use ff2_core::{Calls, NoCalls, evaluate_with, stops};
-use ff2_export::{ExportReport, Request, export_pdf};
-use ff2_raster::RenderContext;
+use fairyflow_core::{Calls, NoCalls, evaluate_with, stops};
+use fairyflow_export::{ExportReport, Request, export_pdf};
+use fairyflow_raster::RenderContext;
 use hayro::hayro_interpret::font::GlyphRun;
 use hayro::hayro_interpret::hayro_cmap::BfString;
 use hayro::hayro_interpret::{
@@ -144,7 +144,7 @@ fn editor_frames(project: &Project, calls: &dyn Calls) -> Vec<Pixmap> {
                 calls,
                 &document.place_for(scene),
             );
-            ff2_raster::render(&context, &resolved, document.settings(), 1920, None)
+            fairyflow_raster::render(&context, &resolved, document.settings(), 1920, None)
         })
         .collect()
 }
@@ -152,7 +152,7 @@ fn editor_frames(project: &Project, calls: &dyn Calls) -> Vec<Pixmap> {
 fn assert_pages_match(project: &Project, calls: &dyn Calls, pdf: &Pdf, name: &str) {
     for (number, wanted) in editor_frames(project, calls).iter().enumerate() {
         let page = rasterized(pdf, number);
-        if let Some(folder) = std::env::var_os("FF2_SHOW") {
+        if let Some(folder) = std::env::var_os("FAIRYFLOW_SHOW") {
             let folder = std::path::Path::new(&folder);
             page.save_png(folder.join(format!("{name}_pdf{}.png", number + 1)))
                 .unwrap();

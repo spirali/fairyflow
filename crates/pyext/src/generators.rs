@@ -1,5 +1,5 @@
 //! `PyGenerators`: the component generators registered from Python, as the host of
-//! `ff2_core::component::Generators` (feature 023). With `PyCalls`, the only place where the
+//! `fairyflow_core::component::Generators` (feature 023). With `PyCalls`, the only place where the
 //! editor meets Python.
 //!
 //! A generator runs against a scratch console document: an empty scene with the project's
@@ -8,13 +8,13 @@
 //! generation, exact input bits).
 
 use crate::working::ConsoleDocument;
-use ff2_core::component::{GenerateError, Generators, Inputs, Output, ParamArg, ParamSpec};
-use ff2_core::model::{Param, ParamType, ParamValue, VarValue};
-use ff2_core::{
+use fairyflow_core::component::{GenerateError, Generators, Inputs, Output, ParamArg, ParamSpec};
+use fairyflow_core::model::{Param, ParamType, ParamValue, VarValue};
+use fairyflow_core::{
     Coord, Document, Element, ElementKind, IdAllocator, Port, PortAt, Scene, SceneId, Segment,
     SegmentId, Value,
 };
-use ff2_server::components::GenerateEnv;
+use fairyflow_server::components::GenerateEnv;
 use pyo3::prelude::*;
 use serde_json::json;
 use std::collections::{HashMap, VecDeque};
@@ -165,7 +165,7 @@ fn args_json(inputs: &Inputs) -> serde_json::Value {
 }
 
 /// The path of names from the output's top level to the element `id`.
-fn name_path(children: &[Element], id: ff2_core::ElementId) -> Option<Vec<String>> {
+fn name_path(children: &[Element], id: fairyflow_core::ElementId) -> Option<Vec<String>> {
     for child in children {
         if *child.id() == id {
             return Some(vec![child.label().to_string()]);
@@ -178,7 +178,7 @@ fn name_path(children: &[Element], id: ff2_core::ElementId) -> Option<Vec<String
     None
 }
 
-fn parse_anchor(text: &str) -> Option<ff2_core::Anchor> {
+fn parse_anchor(text: &str) -> Option<fairyflow_core::Anchor> {
     serde_json::from_value(serde_json::Value::String(text.to_string())).ok()
 }
 
@@ -276,7 +276,7 @@ impl PyGenerators {
                     }
                 } else {
                     let child = port["child"].as_str().unwrap_or_default();
-                    let path = ff2_core::ElementId::parse(child)
+                    let path = fairyflow_core::ElementId::parse(child)
                         .ok()
                         .and_then(|id| name_path(&children, id))
                         .ok_or_else(|| {
@@ -309,11 +309,11 @@ impl PyGenerators {
 /// expressions that stay inside.
 fn validate(name: &str, children: &[Element], ports: &[Port]) -> Result<(), GenerateError> {
     let mut component =
-        ff2_core::model::Component::new(name, Coord::from_pixels(1), Coord::from_pixels(1));
+        fairyflow_core::model::Component::new(name, Coord::from_pixels(1), Coord::from_pixels(1));
     component.ports = ports.to_vec();
     let element = Element::new(
-        ff2_core::ElementId::new("component", 1),
-        ff2_core::Placement::origin(),
+        fairyflow_core::ElementId::new("component", 1),
+        fairyflow_core::Placement::origin(),
         ElementKind::Component(component),
     )
     .with_name("generated")

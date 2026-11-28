@@ -5,9 +5,9 @@
 
 mod support;
 
-use ff2_core::counters;
-use ff2_server::protocol::{ClientMessage, EditValue, ServerMessage, Tool};
-use ff2_server::session::Session;
+use fairyflow_core::counters;
+use fairyflow_server::protocol::{ClientMessage, EditValue, ServerMessage, Tool};
+use fairyflow_server::session::Session;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
@@ -229,7 +229,7 @@ fn a_reload_during_a_drag_is_not_hidden_by_an_old_result() {
     session.handle(moved(120.0, 180.0));
     frames(&mut session);
     let resolved = session.resolved_for_tests();
-    let id = ff2_core::ElementId::parse("rect2").unwrap();
+    let id = fairyflow_core::ElementId::parse("rect2").unwrap();
     assert_eq!(resolved.bounds_of(&id).map(|b| b.x), Some(900.0));
 }
 

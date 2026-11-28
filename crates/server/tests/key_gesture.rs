@@ -2,9 +2,9 @@
 
 mod support;
 
-use ff2_core::{Ease, ElementId, Key, Op, Property, Ratio, SegmentId, Value};
-use ff2_server::protocol::{ClientMessage, ConsoleLineKind, KeyPickRow, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_core::{Ease, ElementId, Key, Op, Property, Ratio, SegmentId, Value};
+use fairyflow_server::protocol::{ClientMessage, ConsoleLineKind, KeyPickRow, ServerMessage};
+use fairyflow_server::session::Session;
 use support::{draw, session_at};
 
 fn key(segment: &SegmentId, at: u32, value: f64) -> Key {

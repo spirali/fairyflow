@@ -2,14 +2,14 @@
 
 mod support;
 
-use ff2_server::protocol::{ClientMessage, ProjectFile, ServerMessage};
+use fairyflow_server::protocol::{ClientMessage, ProjectFile, ServerMessage};
 use std::fs;
 use support::*;
 
 fn project() -> (
     tempfile::TempDir,
     std::path::PathBuf,
-    ff2_server::session::Session,
+    fairyflow_server::session::Session,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("talk");
@@ -18,7 +18,7 @@ fn project() -> (
 }
 
 /// Opens a file in the editor and returns its text and digest.
-fn open(session: &mut ff2_server::session::Session, file: ProjectFile) -> (String, String) {
+fn open(session: &mut fairyflow_server::session::Session, file: ProjectFile) -> (String, String) {
     session.take_outbound();
     session.handle(ClientMessage::OpenProjectFile { file });
     session
@@ -32,7 +32,7 @@ fn open(session: &mut ff2_server::session::Session, file: ProjectFile) -> (Strin
 }
 
 fn save(
-    session: &mut ff2_server::session::Session,
+    session: &mut fairyflow_server::session::Session,
     file: ProjectFile,
     text: &str,
     digest: &str,
@@ -45,7 +45,7 @@ fn save(
     session.take_outbound()
 }
 
-fn resolution(session: &ff2_server::session::Session) -> (u32, u32) {
+fn resolution(session: &fairyflow_server::session::Session) -> (u32, u32) {
     session.document().settings().resolution
 }
 

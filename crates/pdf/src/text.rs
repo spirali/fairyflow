@@ -4,8 +4,8 @@
 
 use crate::shapes::{self, Look};
 use crate::{paint, transform, visible};
-use ff2_raster::text_layout::{build_span_text, collect_spans};
-use ff2_raster::{
+use fairyflow_raster::text_layout::{build_span_text, collect_spans};
+use fairyflow_raster::{
     AffineTransform, CachedGlyph, CachedLine, DecorationKind, FontKey, NodeKind, PathVerb,
     Position, RenderContext, TextSpan, Variations, build_rounded_rect_verbs, decoration_rects,
     layout_text, offset_verbs, positional_transform, span_transform, text_fit_scale,
@@ -184,7 +184,7 @@ pub(crate) fn draw(
     );
     let content = positional_transform(
         Position::new(f64::from(off_x), f64::from(off_y)),
-        ff2_raster::Size {
+        fairyflow_raster::Size {
             width: f64::from(sx),
             height: f64::from(sy),
         },

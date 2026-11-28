@@ -1,4 +1,4 @@
-# Template for documentation examples. ff2-docs copies this folder for every
+# Template for documentation examples. fairyflow-docs copies this folder for every
 # example, with docs/fonts next to it, so pictures look the same on any machine.
 schema_version = 9
 resolution = [1920, 1080]

@@ -7,15 +7,15 @@ mod bake;
 mod collect;
 
 use collect::{Missing, evaluate_scene, load_images, sample_times};
-use ff2_core::bake::{BakedCalls, BakedScene, has_calls};
-use ff2_core::format::{SCHEMA_VERSION, write_scene};
-use ff2_core::timeline::FRAMES_PER_SECOND;
-use ff2_core::{Calls, Document, ElementId, NoCalls, Scene, SceneId, evaluate_with, stops};
-use ff2_package::{
+use fairyflow_core::bake::{BakedCalls, BakedScene, has_calls};
+use fairyflow_core::format::{SCHEMA_VERSION, write_scene};
+use fairyflow_core::timeline::FRAMES_PER_SECOND;
+use fairyflow_core::{Calls, Document, ElementId, NoCalls, Scene, SceneId, evaluate_with, stops};
+use fairyflow_package::{
     FORMAT_VERSION, FallbackEntry, FontEntry, PackageManifest, PackageSettings, SceneEntry,
     baked_name, content_name,
 };
-use ff2_raster::{RenderContext, display_scene};
+use fairyflow_raster::{RenderContext, display_scene};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -355,9 +355,9 @@ fn write_file(path: &Path, default_folder: bool, bytes: &[u8]) -> Result<(), Exp
     if default_folder && let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(failed)?;
     }
-    ff2_project::atomic::write_atomic(path, bytes).map_err(|error| {
+    fairyflow_project::atomic::write_atomic(path, bytes).map_err(|error| {
         // The unfinished copy is of no use to anyone.
-        let _ = std::fs::remove_file(ff2_project::atomic::temp_path(path));
+        let _ = std::fs::remove_file(fairyflow_project::atomic::temp_path(path));
         failed(error)
     })
 }
@@ -396,7 +396,7 @@ fn package_bytes(document: &Document, prepared: &Prepared) -> Vec<u8> {
     let mut scene_entries = Vec::new();
     for (index, scene) in document.scenes().iter().enumerate() {
         let file = format!("scenes/{index:03}.json");
-        let flat = ff2_core::style::flattened(document.settings(), scene.clone());
+        let flat = fairyflow_core::style::flattened(document.settings(), scene.clone());
         scene_files.push((file.clone(), write_scene(&flat)));
         scene_entries.push(SceneEntry {
             file,
@@ -440,7 +440,7 @@ fn package_bytes(document: &Document, prepared: &Prepared) -> Vec<u8> {
         .map(|(name, bytes)| (name.clone(), bytes.clone()))
         .collect();
     let fonts: Vec<(String, Vec<u8>)> = fonts.into_iter().collect();
-    ff2_package::write(&manifest, &scene_files, &baked, &images, &fonts)
+    fairyflow_package::write(&manifest, &scene_files, &baked, &images, &fonts)
 }
 
 /// Writes the whole talk as one package (FR-001 to FR-011).
@@ -493,7 +493,7 @@ pub fn export_pdf(request: &Request<'_>) -> Result<ExportReport, ExportError> {
         pages.push(display_scene(&prepared.context, &resolved, settings));
     }
     let (width, height) = settings.resolution;
-    let bytes = ff2_pdf::render_pdf_while(
+    let bytes = fairyflow_pdf::render_pdf_while(
         &pages,
         &prepared.context,
         (width as f32, height as f32),

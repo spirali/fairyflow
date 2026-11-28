@@ -66,7 +66,7 @@ def test_a_child_of_a_column_is_refused_and_unchanged(console):
 
 def test_a_run_inside_a_component_gives_the_components_reason(console):
     console.ok(
-        "@ff2.component\ndef boxed(c):\n"
+        "@ff.component\ndef boxed(c):\n"
         "    c.add(Column(Rect(w=10, h=10, name='cell'), name='col'), at=(0, 0))\n"
     )
     console.ok("s = Component(boxed, w=100, h=100, name='s')")

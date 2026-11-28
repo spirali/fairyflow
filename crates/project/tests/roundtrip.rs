@@ -3,7 +3,7 @@
 //! `tests/fixtures/content/sample_project` is not checked: its scene is hand-written, with keys
 //! in a different order than the writer uses, so it was never byte-stable.
 
-use ff2_project::open_or_create;
+use fairyflow_project::open_or_create;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};

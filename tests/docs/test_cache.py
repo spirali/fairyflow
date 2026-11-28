@@ -1,6 +1,6 @@
-from ff2_docs import cache
-from ff2_docs.examples import prepare_one
-from ff2_docs.options import parse_options
+from fairyflow_docs import cache
+from fairyflow_docs.examples import prepare_one
+from fairyflow_docs.options import parse_options
 
 
 def key(source="Rect()", raw=None, kind="slide"):

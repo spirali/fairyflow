@@ -5,8 +5,8 @@ use crate::protocol::{
     CodeLocation, ConsoleLineKind, ConsoleStateName, ElementBounds, FileChange, ServerMessage,
 };
 use crate::session::Session;
-use ff2_core::{Document, ElementId, IdAllocator, Op, SceneId, Transaction};
-use ff2_project::history;
+use fairyflow_core::{Document, ElementId, IdAllocator, Op, SceneId, Transaction};
+use fairyflow_project::history;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -20,14 +20,14 @@ discarded. The console is unavailable until it ends.";
 #[derive(Clone)]
 pub struct ConsoleInput {
     pub document: std::sync::Arc<Document>,
-    pub context: std::sync::Arc<ff2_raster::RenderContext>,
+    pub context: std::sync::Arc<fairyflow_raster::RenderContext>,
     pub allocator: IdAllocator,
     pub current_scene: SceneId,
     pub selection: Vec<ElementId>,
     /// The playhead's segment position and milliseconds.
     pub playhead: (usize, f64),
     pub record: bool,
-    /// The editor clipboard as a serialized `ff2_core::copy::Clip`, when something was copied.
+    /// The editor clipboard as a serialized `fairyflow_core::copy::Clip`, when something was copied.
     pub clipboard: Option<String>,
     /// The components marked stale in every scene, with the reason as `s.stale` prints it
     /// (feature 023).
@@ -103,7 +103,7 @@ pub struct CommandResult {
     pub summary: Option<String>,
     /// What the command removed without being asked to; the editor offers Undo when it is not
     /// empty (feature 024, FR-017a).
-    pub side_effects: Vec<ff2_core::SideEffect>,
+    pub side_effects: Vec<fairyflow_core::SideEffect>,
     /// Scenes whose history should be copied, as (from, to).
     pub copy_history: Vec<(SceneId, SceneId)>,
     /// What the command selected, if it selected anything.
@@ -121,7 +121,7 @@ pub struct CommandResult {
     /// expressions refer to (`force=True`).
     pub force: bool,
     /// Components to generate again with the current code (`s.regenerate()`,
-    /// `ff2.update_stale()`), in the same step as the command's other changes.
+    /// `ff.update_stale()`), in the same step as the command's other changes.
     pub regenerate: Vec<(SceneId, ElementId)>,
     /// The places in project code `error` names, the innermost last.
     pub locations: Vec<CodeLocation>,
@@ -202,13 +202,13 @@ pub trait ConsoleBackend: Send + 'static {
     fn interrupter(&self) -> Box<dyn Interrupter>;
     /// The functions expressions may call (feature 021). Taken before `start`, so a backend
     /// that sets itself up in `start` answers "missing function" until it has.
-    fn calls(&self) -> Arc<dyn ff2_core::Calls + Send + Sync> {
-        Arc::new(ff2_core::NoCalls)
+    fn calls(&self) -> Arc<dyn fairyflow_core::Calls + Send + Sync> {
+        Arc::new(fairyflow_core::NoCalls)
     }
     /// The generators of programmable components (feature 023). Like `calls`, taken before
     /// `start`.
-    fn generators(&self) -> Arc<dyn ff2_core::component::Generators + Send + Sync> {
-        Arc::new(ff2_core::component::NoGenerators)
+    fn generators(&self) -> Arc<dyn fairyflow_core::component::Generators + Send + Sync> {
+        Arc::new(fairyflow_core::component::NoGenerators)
     }
 }
 
@@ -888,10 +888,10 @@ impl Session {
 }
 
 /// What a command dropped without being asked, for the notice that offers Undo.
-fn side_effects_text(effects: &[ff2_core::SideEffect]) -> String {
+fn side_effects_text(effects: &[fairyflow_core::SideEffect]) -> String {
     let elements: std::collections::BTreeSet<String> = effects
         .iter()
-        .map(|ff2_core::SideEffect::BindingDropped { element, .. }| element.to_string())
+        .map(|fairyflow_core::SideEffect::BindingDropped { element, .. }| element.to_string())
         .collect();
     let count = elements.len();
     format!(

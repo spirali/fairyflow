@@ -1,5 +1,5 @@
-use ff2_core::format::{parse_scene, write_scene};
-use ff2_core::{
+use fairyflow_core::format::{parse_scene, write_scene};
+use fairyflow_core::{
     Anchor, Code, Color, Component, Coord, Ease, Element, ElementId, ElementKind, Ellipse, Group,
     Image, Key, LineCap, Op, Param, Path, Placement, Port, PortAt, PropKey, Property, Rect, Scene,
     SceneId, Segment, SegmentId, Stroke, Text, Transform, Value,
@@ -79,7 +79,7 @@ fn a_dashed_stroke_snapshot_and_round_trip() {
             Placement::at(px(0), px(0)),
             ElementKind::Rect(Rect::new(
                 (px(100), px(50)),
-                None::<ff2_core::ColorRef>,
+                None::<fairyflow_core::ColorRef>,
                 Some(stroke),
                 Coord::ZERO,
             )),
@@ -172,14 +172,15 @@ fn every_kind() -> Vec<Element> {
             at(100, 80),
             ElementKind::Text(Text::new(
                 "Hello <text color='red'>«who:world»</text>",
-                ff2_core::TextStyle::default(),
+                fairyflow_core::TextStyle::default(),
             )),
         ),
         Element::new(
             ElementId::new("text", 2),
             at(100, 140),
             ElementKind::Text(
-                Text::new("plain <text> words", ff2_core::TextStyle::default()).with_rich(false),
+                Text::new("plain <text> words", fairyflow_core::TextStyle::default())
+                    .with_rich(false),
             ),
         ),
         Element::new(
@@ -189,8 +190,8 @@ fn every_kind() -> Vec<Element> {
                 Code::new(
                     "fn <text weight='800'>main</text>() {}",
                     "rust",
-                    ff2_core::model::BUILTIN_THEME,
-                    ff2_core::style::code_text_style(),
+                    fairyflow_core::model::BUILTIN_THEME,
+                    fairyflow_core::style::code_text_style(),
                 )
                 .with_rich(true),
             ),
@@ -201,10 +202,10 @@ fn every_kind() -> Vec<Element> {
             ElementKind::Code(Code::new(
                 "fn «f:main»() {}",
                 "rust",
-                ff2_core::model::BUILTIN_THEME,
-                ff2_core::TextStyle {
+                fairyflow_core::model::BUILTIN_THEME,
+                fairyflow_core::TextStyle {
                     size: px(24),
-                    ..ff2_core::style::code_text_style()
+                    ..fairyflow_core::style::code_text_style()
                 },
             )),
         ),
@@ -226,10 +227,10 @@ fn every_kind() -> Vec<Element> {
             ElementKind::Group(Group::default()),
         )
         .with_transform(Transform::new(
-            ff2_core::Ratio::from_f64(1.5).unwrap(),
-            ff2_core::Ratio::ONE,
+            fairyflow_core::Ratio::from_f64(1.5).unwrap(),
+            fairyflow_core::Ratio::ONE,
             Coord::from_hundredths(4550),
-            ff2_core::Ratio::from_f64(0.25).unwrap(),
+            fairyflow_core::Ratio::from_f64(0.25).unwrap(),
         ))
         .with_children(vec![Element::new(
             ElementId::new("rect", 1),
@@ -244,9 +245,9 @@ fn every_kind() -> Vec<Element> {
         Element::new(
             ElementId::new("column", 1),
             at(100, 100),
-            ElementKind::Group(ff2_core::Group::run(
-                ff2_core::Direction::Column,
-                ff2_core::Ratio::from_ten_thousandths(0),
+            ElementKind::Group(fairyflow_core::Group::run(
+                fairyflow_core::Direction::Column,
+                fairyflow_core::Ratio::from_ten_thousandths(0),
                 px(24),
                 true,
             )),
@@ -323,7 +324,7 @@ fn a_schema_6_file_is_refused() {
     // The scene reader takes the current version only; the project loader checks the number.
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["schema_version"], 6);
-    assert_ne!(ff2_core::format::SCHEMA_VERSION, 6);
+    assert_ne!(fairyflow_core::format::SCHEMA_VERSION, 6);
 }
 
 #[test]
@@ -370,8 +371,8 @@ fn names_follow_the_reserved_list_in_files() {
 }
 
 fn paths_and_arrows() -> Vec<Element> {
-    use ff2_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
-    use ff2_core::{Ease, Key, Node, Path, Property, SegmentId, Shape, Value};
+    use fairyflow_core::path_end::{Head, HeadStyle, PathEnd, straight_body};
+    use fairyflow_core::{Ease, Key, Node, Path, Property, SegmentId, Shape, Value};
     use std::sync::Arc;
     let shape = Shape::new(
         vec![
@@ -428,8 +429,8 @@ fn paths_and_arrows() -> Vec<Element> {
             Head::triangle(),
         )),
     );
-    use ff2_core::PropKey;
-    use ff2_core::expr::Expr;
+    use fairyflow_core::PropKey;
+    use fairyflow_core::expr::Expr;
     let attached = Element::new(
         ElementId::new("path", 12),
         Placement::at(px(100), px(300)),
@@ -451,7 +452,7 @@ fn paths_and_arrows() -> Vec<Element> {
         PropKey::End,
         Expr::parse("path11.end + (0, 20)", PropKey::End)
             .unwrap()
-            .with_fallback(ff2_core::Value::Point(px(900), px(120))),
+            .with_fallback(fairyflow_core::Value::Point(px(900), px(120))),
     );
     vec![path, absolute, attached]
 }
@@ -464,8 +465,8 @@ fn paths_and_arrows_snapshot_and_round_trip() {
     assert_eq!(write_scene(&parsed), text);
 }
 
-fn ratio(value: f64) -> ff2_core::Ratio {
-    ff2_core::Ratio::from_f64(value).unwrap()
+fn ratio(value: f64) -> fairyflow_core::Ratio {
+    fairyflow_core::Ratio::from_f64(value).unwrap()
 }
 
 fn auto(align: Option<(f64, f64)>) -> Placement {
@@ -476,10 +477,14 @@ fn auto(align: Option<(f64, f64)>) -> Placement {
 
 /// Feature 011: sized groups, padding, alignment and automatic placement; sizes that follow the
 /// parent are expressions (feature 017).
-fn size_expr(text: &str, key: ff2_core::PropKey, fallback: i32) -> ff2_core::expr::Expr {
-    ff2_core::expr::Expr::parse(text, key)
+fn size_expr(
+    text: &str,
+    key: fairyflow_core::PropKey,
+    fallback: i32,
+) -> fairyflow_core::expr::Expr {
+    fairyflow_core::expr::Expr::parse(text, key)
         .unwrap()
-        .with_fallback(ff2_core::Value::Number(ratio(f64::from(fallback))))
+        .with_fallback(fairyflow_core::Value::Number(ratio(f64::from(fallback))))
 }
 
 fn layout_v2() -> Vec<Element> {
@@ -487,7 +492,7 @@ fn layout_v2() -> Vec<Element> {
     let card = Group::default()
         .with_size(Some(px(800)), Some(px(400)))
         .with_padding(px(40));
-    let column = Group::run(ff2_core::Direction::Column, ratio(0.0), px(12), false)
+    let column = Group::run(fairyflow_core::Direction::Column, ratio(0.0), px(12), false)
         .with_align((ratio(0.0), ratio(0.25)));
     vec![
         Element::new(
@@ -506,7 +511,7 @@ fn layout_v2() -> Vec<Element> {
             Element::new(
                 ElementId::new("text", 1),
                 auto(Some((1.0, 0.0))),
-                ElementKind::Text(Text::new("corner", ff2_core::TextStyle::default())),
+                ElementKind::Text(Text::new("corner", fairyflow_core::TextStyle::default())),
             ),
         ]),
         Element::new(
@@ -535,7 +540,7 @@ fn layout_v2_snapshot_and_round_trip() {
 
 #[test]
 fn a_segments_own_length_is_written_only_when_set() {
-    use ff2_core::{Scene, SceneId, Segment, SegmentId};
+    use fairyflow_core::{Scene, SceneId, Segment, SegmentId};
     let plain =
         Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), vec![]).with_segments(vec![
             Segment::new(SegmentId::new(1), Some("c".to_string())),
@@ -694,7 +699,7 @@ fn style_links_round_trip_byte_for_byte() {
     let scene = parse_scene("links", STYLE_LINKS).unwrap();
     assert_eq!(write_scene(&scene), STYLE_LINKS);
     // Appearance worked out in a document is not written.
-    let styled = scene.with_appearance(&ff2_core::Settings::default());
+    let styled = scene.with_appearance(&fairyflow_core::Settings::default());
     assert_eq!(write_scene(&styled), STYLE_LINKS);
 }
 
@@ -720,8 +725,8 @@ fn only_elements_with_a_style_take_style_keys() {
 /// Schema 7 (feature 017): bindings, origin and pivot, variables of every type, slide variables
 /// and the end point of a path.
 fn bindings_and_variables() -> Scene {
-    use ff2_core::expr::Expr;
-    use ff2_core::{Ease, Key, Origin, SegmentId, Value, VarType, VarValue, Variable};
+    use fairyflow_core::expr::Expr;
+    use fairyflow_core::{Ease, Key, Origin, SegmentId, Value, VarType, VarValue, Variable};
     let number = |v: f64| Value::Number(ratio(v));
     let bound_rect = Element::new(
         ElementId::new("rect", 1),
@@ -794,7 +799,7 @@ fn bindings_and_variables() -> Scene {
         "accent",
         Variable::constant(
             VarType::Color,
-            Value::Color(ff2_core::ColorRef::Named("accent".to_string())),
+            Value::Color(fairyflow_core::ColorRef::Named("accent".to_string())),
         ),
     )
     .with_var("on", Variable::constant(VarType::Bool, Value::Bool(true)))
@@ -823,7 +828,7 @@ fn bindings_and_variables() -> Scene {
         },
     );
     let arrow = {
-        use ff2_core::path_end::{Head, PathEnd, straight_body};
+        use fairyflow_core::path_end::{Head, PathEnd, straight_body};
         Element::new(
             ElementId::new("path", 11),
             Placement::at(px(100), px(500)),
@@ -886,7 +891,7 @@ fn a_variable_has_exactly_one_source() {
     let scene = parse_scene("s", &scene(r#"{"type": "string", "value": "red"}"#)).unwrap();
     assert_eq!(
         scene.vars()["v"].value,
-        ff2_core::VarValue::Const(ff2_core::Value::Str("red".to_string()))
+        fairyflow_core::VarValue::Const(fairyflow_core::Value::Str("red".to_string()))
     );
 }
 
@@ -894,10 +899,10 @@ fn a_variable_has_exactly_one_source() {
 /// package (spec 014), so its bytes are fixed.
 #[test]
 fn baked_scene_snapshot_and_round_trip() {
-    use ff2_core::bake::{
+    use fairyflow_core::bake::{
         BakedScene, BakedSegment, BakedSite, BakedValue, Run, RunKind, TimePoint,
     };
-    use ff2_core::{CallSite, SiteOwner};
+    use fairyflow_core::{CallSite, SiteOwner};
     let run = |start, kind, values| Run {
         start,
         kind,
@@ -988,7 +993,7 @@ fn baked_scene_snapshot_and_round_trip() {
 }
 
 fn component_scene() -> Scene {
-    use ff2_core::{Ratio, Value, VarType};
+    use fairyflow_core::{Ratio, Value, VarType};
     let cell = |n: u64, x: i32| {
         Element::new(
             ElementId::new("rect", n),
@@ -1048,7 +1053,7 @@ fn component_snapshot_and_round_trip() {
     assert!(!text.contains("\"bake\""));
     let parsed = parse_scene("demo", &text).unwrap();
     assert_eq!(write_scene(&parsed), text);
-    let settings = ff2_core::Settings::default();
+    let settings = fairyflow_core::Settings::default();
     assert_eq!(parsed.with_appearance(&settings), component_scene());
 }
 
@@ -1081,9 +1086,9 @@ fn keyed_sizes_snapshot_and_round_trip() {
 /// switch, written deterministically and read back unchanged.
 #[test]
 fn animated_component_snapshot_and_round_trip() {
-    use ff2_core::bake::TimePoint;
-    use ff2_core::component::Output;
-    use ff2_core::component::bake::{SegmentSamples, build_bake};
+    use fairyflow_core::bake::TimePoint;
+    use fairyflow_core::component::Output;
+    use fairyflow_core::component::bake::{SegmentSamples, build_bake};
     let bar = |n: u64, h: i32| {
         Element::new(
             ElementId::new("rect", n),
@@ -1139,7 +1144,7 @@ fn animated_component_snapshot_and_round_trip() {
     let parsed = parse_scene("demo", &text).unwrap();
     assert_eq!(write_scene(&parsed), text);
     assert_eq!(
-        parsed.with_appearance(&ff2_core::Settings::default()),
+        parsed.with_appearance(&fairyflow_core::Settings::default()),
         scene
     );
 }

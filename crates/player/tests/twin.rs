@@ -3,11 +3,11 @@
 
 mod support;
 
-use ff2_player::paint::Painter;
-use ff2_player::presenter::{
+use fairyflow_player::paint::Painter;
+use fairyflow_player::presenter::{
     GROUND, Item, Rect, WARNING, draw_list, fitted, layout, preview_stop, shown_stop,
 };
-use ff2_player::{Action, Key, LoadedTalk, Modifiers, Player, Role};
+use fairyflow_player::{Action, Key, LoadedTalk, Modifiers, Player, Role};
 use support::{extras_package, player};
 
 const NONE: Modifiers = Modifiers {
@@ -30,7 +30,7 @@ fn texts(items: &[Item]) -> Vec<String> {
         .collect()
 }
 
-fn preview(items: &[Item]) -> Option<ff2_core::Stop> {
+fn preview(items: &[Item]) -> Option<fairyflow_core::Stop> {
     items.iter().find_map(|item| match item {
         Item::Next { at, .. } => Some(*at),
         _ => None,
@@ -210,7 +210,7 @@ fn the_preview_shows_baked_values() {
     let next = preview(&items(Role::Presenter, &player)).unwrap();
     let resolved = player.talk.evaluate(next.scene, next.segment, next.ms);
     let dot = resolved
-        .get(&ff2_core::ElementId::new("ellipse", 1))
+        .get(&fairyflow_core::ElementId::new("ellipse", 1))
         .unwrap();
     // The group is at y = 500, and the baked wave at phase 6.283 times 3 is below zero.
     let y = dot.transform.apply_bounds(dot.local_bounds).y - 500.0;
@@ -274,7 +274,7 @@ fn the_presenter_window_can_be_drawn_for_review() {
         let list = draw_list(Role::Presenter, &player, size, 1.0);
         let frame = painter.paint(&player.talk, &list, size, player.frame_moment(), false);
         assert_eq!((frame.width(), frame.height()), size);
-        if let Some(folder) = std::env::var_os("FF2_SHOW") {
+        if let Some(folder) = std::env::var_os("FAIRYFLOW_SHOW") {
             frame
                 .save_png(std::path::Path::new(&folder).join(format!("{name}.png")))
                 .unwrap();

@@ -3,14 +3,14 @@
 
 mod support;
 
-use ff2_core::expr::{EvalValue, Problem};
-use ff2_core::{
+use fairyflow_core::expr::{EvalValue, Problem};
+use fairyflow_core::{
     CallSite, Calls, Color, Coord, Ease, Element, ElementId, ElementKind, Expr, Key, Moment, Op,
     Placement, PropKey, Property, Ratio, Reader, Rect, SegmentId, Value,
 };
-use ff2_server::present_protocol::PresentStart;
-use ff2_server::protocol::{ClientMessage, ConsoleLineKind, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_server::present_protocol::PresentStart;
+use fairyflow_server::protocol::{ClientMessage, ConsoleLineKind, ServerMessage};
+use fairyflow_server::session::Session;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -167,8 +167,14 @@ fn play_bakes_first_and_runs_no_function_while_playing() {
     // Rendering the saved project, as the console does, uses no functions either.
     session.flush().unwrap();
     let scene = session.current_scene().to_string();
-    ff2_server::moments::render_moments(&dir.path().join("talk"), &scene, &[(0, None)], 160, false)
-        .unwrap();
+    fairyflow_server::moments::render_moments(
+        &dir.path().join("talk"),
+        &scene,
+        &[(0, None)],
+        160,
+        false,
+    )
+    .unwrap();
     assert!(session.is_playing());
     assert_eq!(host.count(), before, "Python ran during playback");
 

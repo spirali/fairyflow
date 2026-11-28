@@ -2,8 +2,8 @@
 
 mod support;
 
-use ff2_core::{Color, ColorRef, ElementId, ElementKind};
-use ff2_player::{LoadedTalk, PlayerError};
+use fairyflow_core::{Color, ColorRef, ElementId, ElementKind};
+use fairyflow_player::{LoadedTalk, PlayerError};
 use std::io::{Cursor, Read, Write};
 use support::{Project, extras_package, talk_package};
 use zip::write::SimpleFileOptions;
@@ -15,7 +15,7 @@ fn the_talk_has_the_scenes_stops_and_places_of_the_original() {
     let document = project.document();
     let talk = LoadedTalk::from_bytes(&bytes).unwrap();
     assert_eq!(talk.scenes(), support::fixtures::flattened(&document));
-    assert_eq!(talk.stops(), ff2_core::stops(&document));
+    assert_eq!(talk.stops(), fairyflow_core::stops(&document));
     assert_eq!(talk.stops().len(), 9);
     for (index, scene) in document.scenes().iter().enumerate() {
         assert_eq!(Some(talk.place(index)), document.place_of(scene.id()));
@@ -65,7 +65,7 @@ fn nothing_is_read_from_the_project_folder() {
     assert_eq!(images.len(), 3);
     for path in images {
         assert!(
-            ff2_raster::image_cache::load_image_checked(talk.context(), &path).is_ok(),
+            fairyflow_raster::image_cache::load_image_checked(talk.context(), &path).is_ok(),
             "{path}"
         );
         assert!(!std::path::Path::new(&path).exists());
@@ -150,10 +150,19 @@ fn a_package_that_cannot_be_played_is_refused_with_the_reason() {
 fn the_start_is_checked_before_any_window_opens() {
     let project = Project::talk();
     let path = project.export().unwrap().path;
-    assert_eq!(ff2_player::load(&path, None).unwrap().position.scene, 0);
-    assert_eq!(ff2_player::load(&path, Some(3)).unwrap().position.scene, 2);
+    assert_eq!(
+        fairyflow_player::load(&path, None).unwrap().position.scene,
+        0
+    );
+    assert_eq!(
+        fairyflow_player::load(&path, Some(3))
+            .unwrap()
+            .position
+            .scene,
+        2
+    );
     for scene in [-1, 0, 4, 9] {
-        let error = ff2_player::load(&path, Some(scene)).err().unwrap();
+        let error = fairyflow_player::load(&path, Some(scene)).err().unwrap();
         assert!(matches!(error, PlayerError::SceneRange { .. }));
         assert_eq!(
             error.to_string(),
@@ -161,14 +170,20 @@ fn the_start_is_checked_before_any_window_opens() {
         );
     }
     let nowhere = project.root.join("no.ff2pkg");
-    let error = ff2_player::load(&nowhere, None).err().unwrap().to_string();
+    let error = fairyflow_player::load(&nowhere, None)
+        .err()
+        .unwrap()
+        .to_string();
     assert!(
         error.starts_with(&format!("cannot open {}: ", nowhere.display())),
         "{error}"
     );
     let text = project.root.join("project.toml");
     assert_eq!(
-        ff2_player::load(&text, None).err().unwrap().to_string(),
+        fairyflow_player::load(&text, None)
+            .err()
+            .unwrap()
+            .to_string(),
         format!("{} is not a valid package", text.display())
     );
 }

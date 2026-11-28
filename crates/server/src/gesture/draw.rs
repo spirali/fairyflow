@@ -46,7 +46,7 @@ impl Session {
         start: (f64, f64),
         end: Option<(f64, f64)>,
         constrain: bool,
-    ) -> Option<ff2_core::edit::Edit> {
+    ) -> Option<fairyflow_core::edit::Edit> {
         let settings = self.document.settings();
         let style = self.tool_style(shape.tool());
         let positive = |value: f64| value.max(0.01);
@@ -84,9 +84,9 @@ impl Session {
                 };
                 let (at, size) = ((c(left)?, c(top)?), (c(w)?, c(h)?));
                 if *shape == DrawShape::Rect {
-                    ff2_core::edit::new_rect(settings, style, id_for, at, size)
+                    fairyflow_core::edit::new_rect(settings, style, id_for, at, size)
                 } else {
-                    ff2_core::edit::new_ellipse(settings, style, id_for, at, size)
+                    fairyflow_core::edit::new_ellipse(settings, style, id_for, at, size)
                 }
             }
             DrawShape::Line => {
@@ -102,7 +102,7 @@ impl Session {
                     (dx, dy) = (length * angle.cos(), length * angle.sin());
                 }
                 let (from, by) = ((c(start.0)?, c(start.1)?), (c(dx)?, c(dy)?));
-                ff2_core::edit::new_line(settings, style, id_for, from, by)
+                fairyflow_core::edit::new_line(settings, style, id_for, from, by)
             }
             DrawShape::Image { path, size } => {
                 let (left, top, w, h) = match end {
@@ -123,7 +123,7 @@ impl Session {
                         None => Some(None),
                     }
                 };
-                ff2_core::edit::new_image(
+                fairyflow_core::edit::new_image(
                     id_for,
                     path,
                     (c(left)?, c(top)?),
@@ -141,12 +141,12 @@ impl Session {
             Some(t) => {
                 let element = element.with_placement(Placement::Auto { align: None });
                 let inner = call.without(&["x", "y"]);
-                let call = ff2_core::edit::add_call(&t.group.to_string(), inner, t.index);
+                let call = fairyflow_core::edit::add_call(&t.group.to_string(), inner, t.index);
                 (Some(t.group), t.index, element, call)
             }
             None => (None, scene.elements().len(), element, call),
         };
-        Some(ff2_core::edit::Edit {
+        Some(fairyflow_core::edit::Edit {
             ops: vec![Op::InsertElement {
                 scene: self.current_scene.clone(),
                 parent,

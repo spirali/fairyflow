@@ -3,13 +3,15 @@
 
 mod support;
 
-use ff2_core::expr::Expr;
-use ff2_core::{
+use fairyflow_core::expr::Expr;
+use fairyflow_core::{
     Color, Coord, Ease, Element, ElementId, ElementKind, Group, Image, Key, Op, Placement, PropKey,
     Property, Ratio, Rect, Transform, Value,
 };
-use ff2_server::protocol::{ClientMessage, ConsoleLineKind, OverlayResize, ServerMessage, Tool};
-use ff2_server::session::Session;
+use fairyflow_server::protocol::{
+    ClientMessage, ConsoleLineKind, OverlayResize, ServerMessage, Tool,
+};
+use fairyflow_server::session::Session;
 use support::*;
 
 fn project() -> (tempfile::TempDir, Session) {
@@ -375,7 +377,7 @@ fn the_child_of_a_row_only_changes_its_size() {
         ElementId::new("group", 1),
         Placement::at(px(100), px(100)),
         ElementKind::Group(Group::run(
-            ff2_core::Direction::Row,
+            fairyflow_core::Direction::Row,
             Ratio::ZERO,
             px(10),
             true,
@@ -444,7 +446,7 @@ fn resize_of(s: &mut Session) -> Option<OverlayResize> {
 
 #[test]
 fn handles_are_sent_for_one_box_element_only() {
-    use ff2_core::{Text, TextStyle};
+    use fairyflow_core::{Text, TextStyle};
     let (_dir, mut s) = project();
     draw(&mut s, 100.0, 100.0);
     draw(&mut s, 400.0, 100.0);

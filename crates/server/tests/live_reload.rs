@@ -1,7 +1,7 @@
 mod support;
 
-use ff2_server::protocol::{ClientMessage, NoticeLevel, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_server::protocol::{ClientMessage, NoticeLevel, ServerMessage};
+use fairyflow_server::session::Session;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -213,7 +213,7 @@ fn a_manifest_change_appears_as_settings() {
 fn the_watcher_reports_a_change_within_two_seconds() {
     let (_dir, root, session) = setup();
     let (sender, received) = mpsc::channel();
-    let _watcher = ff2_project::watcher::watch(&root, move |paths| {
+    let _watcher = fairyflow_project::watcher::watch(&root, move |paths| {
         let _ = sender.send(paths);
     })
     .unwrap();
@@ -230,7 +230,7 @@ fn the_watcher_reports_a_change_within_two_seconds() {
 fn the_watcher_ignores_temporary_files() {
     let (_dir, root, _session) = setup();
     let (sender, received) = mpsc::channel();
-    let _watcher = ff2_project::watcher::watch(&root, move |paths| {
+    let _watcher = fairyflow_project::watcher::watch(&root, move |paths| {
         let _ = sender.send(paths);
     })
     .unwrap();

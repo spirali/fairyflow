@@ -167,7 +167,7 @@ impl RenderContext {
     /// generic-family aliases (feature 015, R-12). Also returns the aliases that could not be set.
     pub fn for_project(
         root: &std::path::Path,
-        fonts: &ff2_core::FontSettings,
+        fonts: &fairyflow_core::FontSettings,
         system_fonts: bool,
     ) -> (RenderContext, Vec<(String, String)>) {
         let dirs: Vec<PathBuf> = fonts.paths.iter().map(|path| root.join(path)).collect();

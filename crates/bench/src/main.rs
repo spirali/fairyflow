@@ -1,7 +1,7 @@
 //! M0 drag benchmark. Serves a page that simulates a drag and measures the time
 //! from a pointer move to the matching frame on screen.
 //!
-//! `cargo run --release -p ff2-bench [-- --out <file.json>] [--dirty]`
+//! `cargo run --release -p fairyflow-bench [-- --out <file.json>] [--dirty]`
 //!
 //! `--slide500 [--compare <before.json>]` runs the editor interactions on a 500-element slide
 //! (feature 024).
@@ -15,7 +15,7 @@
 //! With `--dirty`, each frame after the first re-renders and sends only the
 //! region that changed.
 //!
-//! Set `FF2_BENCH_BROWSER` to the browser command. By default it uses `chromium`
+//! Set `FAIRYFLOW_BENCH_BROWSER` to the browser command. By default it uses `chromium`
 //! under Wayland with a throwaway profile.
 
 mod arrows;
@@ -36,7 +36,7 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::{Html, IntoResponse};
 use axum::routing::get;
-use ff2_raster::{RasterRenderer, Region, RenderContext};
+use fairyflow_raster::{RasterRenderer, Region, RenderContext};
 use serde_json::{Value, json};
 use slide::{SLIDE_WIDTH, changed_region, fixtures, slide};
 use std::path::PathBuf;
@@ -200,9 +200,9 @@ fn summary(values: &mut [f64]) -> Value {
 }
 
 fn open_browser(url: &str) -> Result<Child> {
-    let child = if let Ok(command) = std::env::var("FF2_BENCH_BROWSER") {
+    let child = if let Ok(command) = std::env::var("FAIRYFLOW_BENCH_BROWSER") {
         let mut parts = command.split_whitespace();
-        let program = parts.next().context("FF2_BENCH_BROWSER is empty")?;
+        let program = parts.next().context("FAIRYFLOW_BENCH_BROWSER is empty")?;
         Command::new(program).args(parts).arg(url).spawn()?
     } else {
         // The profile must be under the home folder for the snap build to reach it.
@@ -217,7 +217,7 @@ fn open_browser(url: &str) -> Result<Child> {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .context("cannot start chromium; set FF2_BENCH_BROWSER")?
+            .context("cannot start chromium; set FAIRYFLOW_BENCH_BROWSER")?
     };
     Ok(child)
 }

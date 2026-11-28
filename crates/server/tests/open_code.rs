@@ -2,11 +2,11 @@
 
 mod support;
 
-use ff2_core::component::{GenerateError, Generators, Inputs, Output, ParamSpec};
-use ff2_core::model::Component;
-use ff2_core::{Coord, Element, ElementId, ElementKind, Op, Placement};
-use ff2_server::protocol::{ClientMessage, CodeLocation, PanelView, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_core::component::{GenerateError, Generators, Inputs, Output, ParamSpec};
+use fairyflow_core::model::Component;
+use fairyflow_core::{Coord, Element, ElementId, ElementKind, Op, Placement};
+use fairyflow_server::protocol::{ClientMessage, CodeLocation, PanelView, ServerMessage};
+use fairyflow_server::session::Session;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;

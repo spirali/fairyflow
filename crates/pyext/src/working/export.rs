@@ -1,14 +1,14 @@
 //! Exporting the working document (feature 014, R-10 and R-21).
 
 use super::ConsoleDocument;
-use ff2_export::{ExportError as Refusal, Request, export_package, export_pdf};
+use fairyflow_export::{ExportError as Refusal, Request, export_package, export_pdf};
 use pyo3::exceptions::{PyKeyboardInterrupt, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
 pyo3::create_exception!(
-    ff2._native,
+    fairyflow._native,
     ExportError,
     PyRuntimeError,
     "Why an export wrote nothing: what is missing or which functions failed."

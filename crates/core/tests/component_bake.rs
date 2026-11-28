@@ -1,14 +1,14 @@
 //! Baked output of animated components (feature 023, R-07, R-08, R-11): slots, runs,
 //! materialization, and editor/player parity.
 
-use ff2_core::bake::TimePoint;
-use ff2_core::component::bake::{
+use fairyflow_core::bake::TimePoint;
+use fairyflow_core::component::bake::{
     BakeSegment, RunBody, SegmentSamples, build_bake, build_segment, same_structure, slots,
     with_slots,
 };
-use ff2_core::component::{Output, materialize, materialize_scene};
-use ff2_core::eval::evaluate;
-use ff2_core::{
+use fairyflow_core::component::{Output, materialize, materialize_scene};
+use fairyflow_core::eval::evaluate;
+use fairyflow_core::{
     Color, ColorRef, Component, Coord, Element, ElementId, ElementKind, Expr, Placement, PropKey,
     Rect, Scene, SceneId, Segment, SegmentId, Settings, Text, TextStyle,
 };
@@ -250,7 +250,7 @@ fn the_player_path_equals_the_generator_output_at_every_grid_frame() {
     let settings = Settings::default();
     for (k, output) in outputs.iter().enumerate() {
         let t = k as f64 * 1000.0 / 30.0;
-        let baked = evaluate(&scene, &settings, 0, t, &ff2_core::eval::NullMeasurer);
+        let baked = evaluate(&scene, &settings, 0, t, &fairyflow_core::eval::NullMeasurer);
         let mut direct = scene.clone();
         let mut element = direct.elements()[0].clone();
         let ElementKind::Component(mut component) = element.kind().clone() else {
@@ -266,7 +266,13 @@ fn the_player_path_equals_the_generator_output_at_every_grid_frame() {
         .with_children(output.children.clone());
         direct = Scene::new(direct.id().clone(), "s".into(), vec![element])
             .with_segments(scene.segments().to_vec());
-        let expected = evaluate(&direct, &settings, 0, t, &ff2_core::eval::NullMeasurer);
+        let expected = evaluate(
+            &direct,
+            &settings,
+            0,
+            t,
+            &fairyflow_core::eval::NullMeasurer,
+        );
         assert_eq!(baked.elements, expected.elements, "frame {k}");
     }
 }
@@ -296,7 +302,7 @@ fn a_reference_to_a_part_missing_at_some_frames_hides_its_owner_there() {
             &settings,
             0,
             k * 1000.0 / 30.0,
-            &ff2_core::eval::NullMeasurer,
+            &fairyflow_core::eval::NullMeasurer,
         )
     };
     let before = at(5.0);

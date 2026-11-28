@@ -9,4 +9,4 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-ff2-core = { workspace = true }
+fairyflow-core = { workspace = true }

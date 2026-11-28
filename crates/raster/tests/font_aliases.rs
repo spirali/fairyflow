@@ -1,8 +1,8 @@
 //! Generic family aliases from `[fonts]` (feature 015, US4, R-12).
 
-use ff2_core::eval::Measurer;
-use ff2_core::{FontSettings, Settings, Text, TextStyle};
-use ff2_raster::RenderContext;
+use fairyflow_core::eval::Measurer;
+use fairyflow_core::{FontSettings, Settings, Text, TextStyle};
+use fairyflow_raster::RenderContext;
 use std::path::PathBuf;
 
 fn fixtures() -> PathBuf {

@@ -15,7 +15,7 @@ function is gone.
 
 ## Writing a generator
 
-A generator is a function registered with `@ff2.component` in `prologue.py`, or in a module it
+A generator is a function registered with `@ff.component` in `prologue.py`, or in a module it
 imports (see [Several files](prologue.md#several-files)). Its first argument,
 `c`, is the box and the place to hand elements over. The other arguments are the parameters, each
 with a type hint and a default:
@@ -23,11 +23,11 @@ with a type hint and a default:
 ```python title="prologue.py"
 from typing import Annotated
 
-import ff2
-from ff2 import Rect, Text
+import fairyflow as ff
+from fairyflow import Rect, Text
 
-@ff2.component
-def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff2.range(0, 80)] = 10.0):
+@ff.component
+def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff.range(0, 80)] = 10.0):
     y = 0
     for i, item in enumerate(items):
         c.add(Rect(w=c.w, h=40, name=f"cell{i}"), at=(0, y))
@@ -37,9 +37,9 @@ def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff2.range(0, 8
 
 | Type hint | Parameter |
 |---|---|
-| `float`, `int` | a number; `Annotated[float, ff2.range(lo, hi)]` limits it |
+| `float`, `int` | a number; `Annotated[float, ff.range(lo, hi)]` limits it |
 | `bool`, `str` | a switch, a piece of text |
-| `ff2.Color`, `ff2.Point` | a color, a point |
+| `ff.Color`, `ff.Point` | a color, a point |
 | `list[T]` | a list of one of the above (constant: it cannot be keyed or bound) |
 
 A parameter without a hint or a default is refused, naming it.
@@ -115,10 +115,10 @@ console.
 If the code changed while the editor was closed, nothing changes by itself. When you open a scene,
 the editor compares each component with what its generator makes now, in the background. A
 component that differs gets a notice in the panel, with **Update** (`s.regenerate()`) and **Keep**,
-and a note offers **Update all** (`ff2.update_stale()`). Keeping leaves the scene file exactly as it
+and a note offers **Update all** (`ff.update_stale()`). Keeping leaves the scene file exactly as it
 was. `s.stale` says why a component is marked: `"code changed"`, or `"not pure"` when two runs with
 the same parameters gave different children (a generator that reads the clock or unseeded
-randomness). `ff2.stale()` lists the marked components of the open scene. An export takes them as
+randomness). `ff.stale()` lists the marked components of the open scene. An export takes them as
 they are stored and says so in its report.
 
 ## Parameters over time

@@ -85,7 +85,7 @@ test("dragging the strip bar's end changes the lifetime, as one undo step with a
   // Inside a component the bar has no handles.
   await run(
     page,
-    "@ff2.component\ndef box(c):\n    c.add(Rect(w=c.w, h=40))\n",
+    "@ff.component\ndef box(c):\n    c.add(Rect(w=c.w, h=40))\n",
   );
   await run(page, "Component(box, x=800, y=200, w=300, h=100)");
   await page.locator("[data-element-row][data-locked]").first().click();

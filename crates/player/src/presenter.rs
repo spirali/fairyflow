@@ -3,7 +3,7 @@
 //! (specs/014-export-player/design-addendum.md).
 
 use crate::player::{Player, QUIT_HINT};
-use ff2_core::Stop;
+use fairyflow_core::Stop;
 
 /// An area of a window, in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

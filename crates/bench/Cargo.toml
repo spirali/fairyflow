@@ -1,22 +1,22 @@
 [package]
-name = "ff2-bench"
+name = "fairyflow-bench"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ff2-core = { workspace = true }
-ff2-export = { workspace = true }
-ff2-player = { workspace = true }
-ff2-raster = { path = "../raster" }
+fairyflow-core = { workspace = true }
+fairyflow-export = { workspace = true }
+fairyflow-player = { workspace = true }
+fairyflow-raster = { path = "../raster" }
 anyhow = { workspace = true }
 axum = { workspace = true }
 serde_json = { workspace = true }
 tiny-skia = { workspace = true }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
-ff2-server = { workspace = true }
-ff2-project = { workspace = true }
-ff2-assets = { workspace = true }
+fairyflow-server = { workspace = true }
+fairyflow-project = { workspace = true }
+fairyflow-assets = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
 zip = { version = "8", default-features = false, features = ["deflate"] }
 tempfile = "3"

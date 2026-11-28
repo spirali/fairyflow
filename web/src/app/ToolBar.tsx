@@ -144,7 +144,7 @@ function ComponentMenu() {
         >
           {generators.length === 0 ? (
             <p className="m-0 max-w-[240px] p-2 text-[11.5px] text-neutral-400">
-              No components registered. Add one with @ff2.component in prologue.py.
+              No components registered. Add one with @ff.component in prologue.py.
             </p>
           ) : (
             generators.map((name) => (

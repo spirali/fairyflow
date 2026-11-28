@@ -3,9 +3,9 @@
 use crate::echo;
 use crate::protocol::{NoticeAction, NoticeLevel};
 use crate::session::Session;
-use ff2_core::{Op, Scene, SceneId};
-use ff2_project::history;
-use ff2_project::random::new_scene_id;
+use fairyflow_core::{Op, Scene, SceneId};
+use fairyflow_project::history;
+use fairyflow_project::random::new_scene_id;
 
 impl Session {
     fn parse_scene(&mut self, request: &str, id: &str) -> Option<SceneId> {

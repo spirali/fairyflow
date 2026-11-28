@@ -4,7 +4,7 @@ use crate::console::GuiAfter;
 use crate::layout_actions;
 use crate::protocol::{BirthBadge, ElementBounds, LayoutAction, OverlayGrid, ServerMessage};
 use crate::session::Session;
-use ff2_core::{ElementId, Op, Scene};
+use fairyflow_core::{ElementId, Op, Scene};
 
 /// The open popover's latest dry run.
 #[derive(Default)]
@@ -60,7 +60,7 @@ impl Session {
             (None, []) => {
                 return self.property_error(
                     request,
-                    "No component generators are registered. Add one with @ff2.component in prologue.py."
+                    "No component generators are registered. Add one with @ff.component in prologue.py."
                         .to_string(),
                 );
             }
@@ -108,11 +108,11 @@ impl Session {
         // Like the last child, empty. An empty group has nothing to copy.
         let kind = match run.children().last().map(|c| c.kind()) {
             None => return false,
-            Some(ff2_core::ElementKind::Text(text)) => {
-                ff2_core::ElementKind::Text(text.with_markup(""))
+            Some(fairyflow_core::ElementKind::Text(text)) => {
+                fairyflow_core::ElementKind::Text(text.with_markup(""))
             }
-            Some(ff2_core::ElementKind::Code(code)) => {
-                ff2_core::ElementKind::Code(code.with_source(""))
+            Some(fairyflow_core::ElementKind::Code(code)) => {
+                fairyflow_core::ElementKind::Code(code.with_source(""))
             }
             Some(_) => return false,
         };
@@ -121,12 +121,12 @@ impl Session {
             .and_then(|o| o.add_item)
             .unwrap_or([0.0, 0.0]);
         let height = match &kind {
-            ff2_core::ElementKind::Code(code) => code.size().to_f64(),
-            ff2_core::ElementKind::Text(text) => text.size().to_f64(),
+            fairyflow_core::ElementKind::Code(code) => code.size().to_f64(),
+            fairyflow_core::ElementKind::Text(text) => text.size().to_f64(),
             _ => 0.0,
         };
         let pending = crate::editor::PendingElement {
-            placement: ff2_core::Placement::Auto { align: None },
+            placement: fairyflow_core::Placement::Auto { align: None },
             parent: Some(group_id),
             index: run.children().len(),
             commit: crate::editor::PendingCommit::Console {
@@ -236,7 +236,7 @@ impl Session {
                 });
             }
         };
-        let resolved = ff2_core::evaluate_with(
+        let resolved = fairyflow_core::evaluate_with(
             &preview,
             self.document.settings(),
             self.timeline.index(),
@@ -298,7 +298,11 @@ impl Session {
 }
 
 /// The birth segment, counted from 1, of each element a dry run gives a lifetime.
-fn births(preview: &Scene, resolved: &ff2_core::ResolvedScene, ops: &[Op]) -> Vec<BirthBadge> {
+fn births(
+    preview: &Scene,
+    resolved: &fairyflow_core::ResolvedScene,
+    ops: &[Op],
+) -> Vec<BirthBadge> {
     let mut badges: Vec<BirthBadge> = Vec::new();
     for op in ops {
         if let Op::SetLifetime { id, lifetime, .. } = op {

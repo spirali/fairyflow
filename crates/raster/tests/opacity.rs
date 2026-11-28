@@ -4,7 +4,7 @@
 #[allow(dead_code)]
 mod golden;
 
-use ff2_core::eval::Measurer;
+use fairyflow_core::eval::Measurer;
 use golden::test_context;
 use image::{Rgba, RgbaImage};
 use std::io::Write;

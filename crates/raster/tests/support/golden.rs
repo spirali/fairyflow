@@ -1,7 +1,7 @@
 //! Pixel-exact comparison against reference images in tests/fixtures/golden/.
 //! Run with `UPDATE_GOLDEN=1` to rewrite references, then review the images.
 
-use ff2_raster::RenderContext;
+use fairyflow_raster::RenderContext;
 use std::path::PathBuf;
 use tiny_skia::Pixmap;
 
@@ -34,18 +34,18 @@ pub fn assert_golden(name: &str, actual: &Pixmap) {
 
 /// The style of test texts: the fixture's sans font, as project defaults used to give.
 #[allow(dead_code)]
-pub fn text_style() -> ff2_core::TextStyle {
-    ff2_core::TextStyle {
+pub fn text_style() -> fairyflow_core::TextStyle {
+    fairyflow_core::TextStyle {
         font: "DejaVu Sans".to_string(),
-        ..ff2_core::TextStyle::default()
+        ..fairyflow_core::TextStyle::default()
     }
 }
 
 /// The style of test code: the fixture's monospaced font.
 #[allow(dead_code)]
-pub fn code_style() -> ff2_core::TextStyle {
-    ff2_core::TextStyle {
+pub fn code_style() -> fairyflow_core::TextStyle {
+    fairyflow_core::TextStyle {
         font: "DejaVu Sans Mono".to_string(),
-        ..ff2_core::style::code_text_style()
+        ..fairyflow_core::style::code_text_style()
     }
 }

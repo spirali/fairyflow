@@ -2,7 +2,7 @@
 
 mod support;
 
-use ff2_server::protocol::{ServerMessage, TreeRow};
+use fairyflow_server::protocol::{ServerMessage, TreeRow};
 use std::fs;
 use std::path::Path;
 use support::*;

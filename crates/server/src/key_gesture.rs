@@ -4,8 +4,8 @@
 use crate::key_commands::parse_picks;
 use crate::protocol::{KeyPickRow, ServerMessage};
 use crate::session::Session;
-use ff2_core::Scene;
-use ff2_core::key_edit::{KeyEdit, KeyPick, apply};
+use fairyflow_core::Scene;
+use fairyflow_core::key_edit::{KeyEdit, KeyPick, apply};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyGestureKind {

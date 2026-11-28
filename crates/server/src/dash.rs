@@ -3,7 +3,7 @@
 
 use crate::panel::number;
 use crate::protocol::{DashPreset, RowValue};
-use ff2_core::{Coord, LineCap};
+use fairyflow_core::{Coord, LineCap};
 
 /// The presets, in the order the panel offers them.
 const PRESETS: [&str; 4] = ["solid", "dashed", "dotted", "dash-dot"];

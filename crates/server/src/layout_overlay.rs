@@ -6,8 +6,8 @@
 use crate::panel::number;
 use crate::protocol::{ElementBounds, OverlayLayout, ReservedSlot};
 use crate::session::Session;
-use ff2_core::model::ElementKind;
-use ff2_core::{Bounds, Direction, ElementId, ResolvedScene, Scene};
+use fairyflow_core::model::ElementKind;
+use fairyflow_core::{Bounds, Direction, ElementId, ResolvedScene, Scene};
 
 /// Space between the last slot and the "+ item" button, in slide units.
 const ADD_ITEM_OFFSET: f64 = 12.0;
@@ -177,7 +177,7 @@ pub fn placeholders(scene: &Scene, resolved: &ResolvedScene) -> Vec<ElementBound
 fn collect_placeholders(
     scene: &Scene,
     resolved: &ResolvedScene,
-    element: &ff2_core::Element,
+    element: &fairyflow_core::Element,
     boxes: &mut Vec<ElementBounds>,
 ) {
     if let Some(b) = placeholder_box(scene, resolved, element.id()) {
@@ -222,7 +222,7 @@ pub(crate) fn sibling_target(
 /// What a click at a point reaches: an empty run's placeholder first (topmost last in tree
 /// order), then whatever the slide shows there. `leaf` asks for the innermost element, as a
 /// double-click does; otherwise the top-level one, as a click does.
-pub fn hit_with_placeholders<M: ff2_core::Measurer + ?Sized>(
+pub fn hit_with_placeholders<M: fairyflow_core::Measurer + ?Sized>(
     scene: &Scene,
     resolved: &ResolvedScene,
     x: f64,
@@ -272,8 +272,8 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ff2_core::model::{Group, Rect};
-    use ff2_core::{Color, Coord, Element, Placement, SceneId};
+    use fairyflow_core::model::{Group, Rect};
+    use fairyflow_core::{Color, Coord, Element, Placement, SceneId};
 
     fn rect(n: u64) -> Element {
         Element::new(

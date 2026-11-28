@@ -3,9 +3,9 @@
 //! with the node tool.
 
 use crate::protocol::{ArrowSide, OverlayArrow};
-use ff2_core::Settings;
-use ff2_core::path_end::{Head, PathEnd, straight_body};
-use ff2_core::{
+use fairyflow_core::Settings;
+use fairyflow_core::path_end::{Head, PathEnd, straight_body};
+use fairyflow_core::{
     Coord, Element, ElementId, ElementKind, Op, Path, Placement, ResolvedKind, ResolvedScene,
     Scene, SceneId, Stroke,
 };
@@ -36,7 +36,7 @@ fn named_path(scene: &Scene, id: &ElementId) -> Option<String> {
 /// How an expression names an element from the top level: `card.box`, or `ids.rect4` when an
 /// element on the way has no name.
 pub fn reference_path(scene: &Scene, id: &ElementId) -> String {
-    named_path(scene, id).unwrap_or_else(|| format!("{}.{id}", ff2_core::ids::IDS))
+    named_path(scene, id).unwrap_or_else(|| format!("{}.{id}", fairyflow_core::ids::IDS))
 }
 
 /// How a console command names an element: `card.box`, or its ID, which the console accepts, when
@@ -93,7 +93,7 @@ pub fn new_arrow(
     };
     let start_placement = start.placement(same)?;
     // The look follows from the style: only the geometry is given here.
-    let placeholder = Stroke::solid(ff2_core::model::UNKNOWN_COLOR, Coord::from_pixels(1));
+    let placeholder = Stroke::solid(fairyflow_core::model::UNKNOWN_COLOR, Coord::from_pixels(1));
     let kind = ElementKind::Path(Path::arrow(
         PathEnd::at(ex, ey),
         straight_body(),
@@ -101,7 +101,7 @@ pub fn new_arrow(
         Head::none(),
         Head::triangle(),
     ));
-    Some(ff2_core::edit::new_element(
+    Some(fairyflow_core::edit::new_element(
         settings,
         id,
         start_placement,
@@ -143,11 +143,11 @@ pub fn set_end_op(
 /// which moves that point of the cubic by exactly `delta` (research R-06). Corner ends gain a
 /// handle; a smooth node turns its other handle to stay opposite, keeping its length.
 pub fn bend_segment(
-    shape: &ff2_core::Shape,
+    shape: &fairyflow_core::Shape,
     segment: usize,
     t: f64,
     delta: kurbo::Vec2,
-) -> Option<ff2_core::Shape> {
+) -> Option<fairyflow_core::Shape> {
     let nodes = shape.nodes();
     let count = nodes.len();
     let from = segment;
@@ -187,7 +187,7 @@ pub fn bend_segment(
     } else {
         a.in_handle()
     };
-    changed[from] = ff2_core::Node::new((a.x(), a.y()), a_in, handle_of(out)?, a.is_smooth());
+    changed[from] = fairyflow_core::Node::new((a.x(), a.y()), a_in, handle_of(out)?, a.is_smooth());
     let b = &changed[to].clone();
     let incoming = vec_of(b.in_handle()) + shift;
     let b_out = if b.is_smooth() {
@@ -195,14 +195,15 @@ pub fn bend_segment(
     } else {
         b.out_handle()
     };
-    changed[to] = ff2_core::Node::new((b.x(), b.y()), handle_of(incoming)?, b_out, b.is_smooth());
-    Some(ff2_core::Shape::new(changed, shape.is_closed()))
+    changed[to] =
+        fairyflow_core::Node::new((b.x(), b.y()), handle_of(incoming)?, b_out, b.is_smooth());
+    Some(fairyflow_core::Shape::new(changed, shape.is_closed()))
 }
 
 /// The echo of a segment bend: the two handles it moved, in slide units.
 pub fn bend_echo(
     id: &ElementId,
-    shape: &ff2_core::Shape,
+    shape: &fairyflow_core::Shape,
     segment: usize,
     to_slide: kurbo::Affine,
 ) -> String {

@@ -7,9 +7,9 @@
 
 use crate::protocol::{Change, EditValue};
 use crate::python::literal;
-use ff2_core::model::ElementKind;
-use ff2_core::track::Property;
-use ff2_core::{
+use fairyflow_core::model::ElementKind;
+use fairyflow_core::track::Property;
+use fairyflow_core::{
     Direction, ElementId, HeadStyle, LineCap, OpError, PropKey, ResolvedScene, Scene, Settings,
     StyleProps,
 };
@@ -43,8 +43,8 @@ pub(crate) fn keyable_row(member: &str) -> bool {
 pub(crate) fn key_properties(member: &str) -> Option<Vec<Property>> {
     let pair = |a: &str, b: &str| {
         Some(vec![
-            ff2_core::member::by_name(a)?.property?,
-            ff2_core::member::by_name(b)?.property?,
+            fairyflow_core::member::by_name(a)?.property?,
+            fairyflow_core::member::by_name(b)?.property?,
         ])
     };
     match member {
@@ -53,12 +53,12 @@ pub(crate) fn key_properties(member: &str) -> Option<Vec<Property>> {
         "stroke" => pair("stroke_color", "stroke_width"),
         "align" => pair("align_x", "align_y"),
         "end" | "end_offset" => pair("end_x", "end_y"),
-        _ => Some(vec![ff2_core::member::by_name(member)?.property?]),
+        _ => Some(vec![fairyflow_core::member::by_name(member)?.property?]),
     }
 }
 
 /// The group holding `id`, if it is not at the top level.
-pub fn parent_of<'a>(scene: &'a Scene, id: &ElementId) -> Option<&'a ff2_core::Element> {
+pub fn parent_of<'a>(scene: &'a Scene, id: &ElementId) -> Option<&'a fairyflow_core::Element> {
     scene.locate(id).and_then(|(parent, _)| parent)
 }
 
@@ -88,7 +88,7 @@ pub fn parent_content_size(
 
 /// A number as the console writes it: up to four decimals, no trailing zeros, no `-0`.
 pub fn number(value: f64) -> String {
-    ff2_core::number::decimal(value, 4)
+    fairyflow_core::number::decimal(value, 4)
 }
 
 fn pair(a: f64, b: f64) -> String {
@@ -124,11 +124,12 @@ pub fn target(ids: &[ElementId]) -> String {
 const PANEL_NUMBERS: &[&str] = &["corner_radius", "x2", "y2", "size", "start_gap", "end_gap"];
 fn is_number(member: &str) -> bool {
     PANEL_NUMBERS.contains(&member)
-        || ff2_core::member::by_name(member)
-            .is_some_and(|m| m.ty == ff2_core::member::MemberType::Number)
+        || fairyflow_core::member::by_name(member)
+            .is_some_and(|m| m.ty == fairyflow_core::member::MemberType::Number)
 }
 fn is_length(member: &str) -> bool {
-    ff2_core::member::by_name(member).is_some_and(|m| m.ty == ff2_core::member::MemberType::Length)
+    fairyflow_core::member::by_name(member)
+        .is_some_and(|m| m.ty == fairyflow_core::member::MemberType::Length)
 }
 const TEXTS: &[&str] = &["font", "theme", "language", "path"];
 /// The member name as the core's errors carry it.
@@ -228,7 +229,7 @@ fn length_literal(member: &str, value: &EditValue) -> Result<String, String> {
 fn find<'a>(
     context: &'a CommandContext<'_>,
     id: &ElementId,
-) -> Result<&'a ff2_core::Element, String> {
+) -> Result<&'a fairyflow_core::Element, String> {
     context
         .scene
         .element(id)
@@ -236,8 +237,8 @@ fn find<'a>(
 }
 
 /// What an element's style gives it, leaving out what is set on the element itself.
-fn style_look(context: &CommandContext<'_>, element: &ff2_core::Element) -> StyleProps {
-    ff2_core::style::resolved_props(
+fn style_look(context: &CommandContext<'_>, element: &fairyflow_core::Element) -> StyleProps {
+    fairyflow_core::style::resolved_props(
         context.settings,
         element.style(),
         &StyleProps::default(),
@@ -247,7 +248,10 @@ fn style_look(context: &CommandContext<'_>, element: &ff2_core::Element) -> Styl
 
 /// The color and width a stroke switched on from the panel gets: its style's, with the line
 /// width where the style draws none.
-fn default_stroke(context: &CommandContext<'_>, element: &ff2_core::Element) -> (String, f64) {
+fn default_stroke(
+    context: &CommandContext<'_>,
+    element: &fairyflow_core::Element,
+) -> (String, f64) {
     let look = style_look(context, element);
     let color = look
         .stroke_color
@@ -257,8 +261,8 @@ fn default_stroke(context: &CommandContext<'_>, element: &ff2_core::Element) -> 
     let width = look
         .stroke_width
         .and_then(|width| width.literal())
-        .filter(|width| *width > ff2_core::Coord::ZERO)
-        .unwrap_or_else(|| ff2_core::style::line_width(context.settings));
+        .filter(|width| *width > fairyflow_core::Coord::ZERO)
+        .unwrap_or_else(|| fairyflow_core::style::line_width(context.settings));
     (color, width.to_f64())
 }
 
@@ -338,7 +342,10 @@ fn stroke_command(context: &CommandContext<'_>, ids: &[ElementId]) -> Result<Str
     ))
 }
 
-fn head_of(element: &ff2_core::Element, member: &str) -> Option<ff2_core::path_end::Head> {
+fn head_of(
+    element: &fairyflow_core::Element,
+    member: &str,
+) -> Option<fairyflow_core::path_end::Head> {
     match element.kind() {
         ElementKind::Path(arrow) => Some(if member.starts_with("start") {
             arrow.start_head()
@@ -358,7 +365,7 @@ fn sizes(context: &CommandContext<'_>, id: &ElementId) -> Option<((f64, f64), (f
 }
 
 /// A color as the panel shows and types it: `#rrggbb`, or `#rrggbbaa` when not opaque.
-pub fn color_text(color: ff2_core::Color) -> String {
+pub fn color_text(color: fairyflow_core::Color) -> String {
     let text = color.to_string();
     match text.strip_suffix("ff") {
         Some(opaque) if text.len() == 9 => opaque.to_string(),
@@ -367,10 +374,10 @@ pub fn color_text(color: ff2_core::Color) -> String {
 }
 
 /// A stored color as the panel shows and types it: a project color's name, or as `color_text`.
-pub fn color_ref_text(color: &ff2_core::ColorRef) -> String {
+pub fn color_ref_text(color: &fairyflow_core::ColorRef) -> String {
     match color {
-        ff2_core::ColorRef::Literal(color) => color_text(*color),
-        ff2_core::ColorRef::Named(name) => name.clone(),
+        fairyflow_core::ColorRef::Literal(color) => color_text(*color),
+        fairyflow_core::ColorRef::Named(name) => name.clone(),
     }
 }
 
@@ -420,7 +427,7 @@ fn set_command(
             EditValue::Text(t) if t.trim() == "normal" || t.trim() == "bold" => literal(t.trim()),
             _ => {
                 let weight = value_number(member, value)?;
-                ff2_core::check_weight(weight).map_err(|e| e.to_string())?;
+                fairyflow_core::check_weight(weight).map_err(|e| e.to_string())?;
                 number(weight)
             }
         },
@@ -496,7 +503,7 @@ fn set_command(
             };
             let size = head_of(find(context, id)?, member)
                 .map(|h| h.size.to_f64())
-                .unwrap_or(ff2_core::path_end::DEFAULT_HEAD_SIZE.to_f64());
+                .unwrap_or(fairyflow_core::path_end::DEFAULT_HEAD_SIZE.to_f64());
             format!("({}, {})", literal(style), number(size))
         }
         "start_head_size" | "end_head_size" => {
@@ -544,7 +551,7 @@ fn switch_command(
                 // A style that fills nothing leaves the color of shapes.
                 look.fill
                     .as_ref()
-                    .and_then(ff2_core::Fill::color)
+                    .and_then(fairyflow_core::Fill::color)
                     .cloned()
                     .or_else(|| {
                         let shape = context.settings.style("shape")?;
@@ -734,12 +741,12 @@ fn strip_command(
 }
 
 /// The binding key a member's value is bound under, for the guard in `add_key`.
-fn bound_on(element: &ff2_core::Element, member: &str) -> bool {
+fn bound_on(element: &fairyflow_core::Element, member: &str) -> bool {
     let keys: &[&str] = match member {
         "x" | "y" => &["x", "y", "pos"],
         other => &[other],
     };
-    ff2_core::track::PropKey::ALL
+    fairyflow_core::track::PropKey::ALL
         .into_iter()
         .any(|k| keys.contains(&k.name()) && element.expr(k).is_some())
 }
@@ -877,7 +884,7 @@ pub fn command(
             let [id] = targets else {
                 return Err("parameters are edited one component at a time".to_string());
             };
-            if !ff2_core::ids::is_valid_member_name(name) {
+            if !fairyflow_core::ids::is_valid_member_name(name) {
                 return Err(format!("{name} is not a parameter"));
             }
             let param = format!("{id}.params.{name}");
@@ -983,7 +990,7 @@ fn variable_value(ty: Option<&str>, text: &str) -> Result<String, String> {
             "false" | "False" => "False".to_string(),
             _ => return Err("a bool is true or false".to_string()),
         },
-        Some("color") => format!("ff2.color({})", literal(text)),
+        Some("color") => format!("ff.color({})", literal(text)),
         Some("point") => {
             let parts: Vec<f64> = text
                 .trim_matches(|c| c == '(' || c == ')')
@@ -1072,7 +1079,7 @@ mod variable_tests {
         );
         assert_eq!(
             run("set", Some("color"), Some("#f80")).unwrap(),
-            "group1.vars.hours = ff2.color(\"#f80\")"
+            "group1.vars.hours = ff.color(\"#f80\")"
         );
         assert_eq!(
             run("set", Some("point"), Some("(1, 2)")).unwrap(),

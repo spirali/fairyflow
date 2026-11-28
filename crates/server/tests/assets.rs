@@ -2,8 +2,8 @@
 
 mod support;
 
-use ff2_server::assets;
-use ff2_server::protocol::{ClientMessage, ServerMessage};
+use fairyflow_server::assets;
+use fairyflow_server::protocol::{ClientMessage, ServerMessage};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -13,7 +13,11 @@ fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures")
 }
 
-fn project_with_assets() -> (tempfile::TempDir, ff2_server::session::Session, PathBuf) {
+fn project_with_assets() -> (
+    tempfile::TempDir,
+    fairyflow_server::session::Session,
+    PathBuf,
+) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("talk");
     let session = session_at(&root);
@@ -36,7 +40,7 @@ fn project_with_assets() -> (tempfile::TempDir, ff2_server::session::Session, Pa
 }
 
 /// Runs the session's background work as the event loop would, returning what it sends.
-fn run_background(session: &mut ff2_server::session::Session) -> Vec<ServerMessage> {
+fn run_background(session: &mut fairyflow_server::session::Session) -> Vec<ServerMessage> {
     session
         .take_background_jobs()
         .into_iter()
@@ -85,7 +89,7 @@ fn listing_a_thousand_files_is_quick() {
 }
 
 fn preview_of(
-    s: &mut ff2_server::session::Session,
+    s: &mut fairyflow_server::session::Session,
     path: &str,
 ) -> (Option<String>, f64, Option<String>) {
     s.handle(ClientMessage::AssetPreview { path: path.into() });
@@ -140,7 +144,7 @@ fn previews_are_at_most_256_pixels_for_every_kind() {
     assert!(png.is_none() && error.is_some());
 }
 
-fn check(s: &mut ff2_server::session::Session, path: &str) -> (Option<f64>, Option<String>) {
+fn check(s: &mut fairyflow_server::session::Session, path: &str) -> (Option<f64>, Option<String>) {
     s.handle(ClientMessage::CheckImage { path: path.into() });
     run_background(s)
         .into_iter()

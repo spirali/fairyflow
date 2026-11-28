@@ -5,20 +5,20 @@
 #[allow(dead_code)]
 mod golden;
 
-use ff2_core::copy::{CopyOptions, instantiate, snapshot};
-use ff2_core::expr::Expr;
-use ff2_core::path_end::{Head, PathEnd, straight_body};
-use ff2_core::{
+use fairyflow_core::copy::{CopyOptions, instantiate, snapshot};
+use fairyflow_core::expr::Expr;
+use fairyflow_core::path_end::{Head, PathEnd, straight_body};
+use fairyflow_core::{
     Color, Coord, Direction, Ease, Element, ElementId, ElementKind, Group, IdAllocator, Key,
     Lifetime, Op, Path, Placement, PropKey, Property, Ratio, Rect, Scene, SceneId, Segment,
     SegmentId, Settings, Stroke, Text, Value, evaluate,
 };
-use ff2_raster::render;
+use fairyflow_raster::render;
 use golden::{assert_golden, test_context};
 
 /// Small enough for texts to sit side by side in the group.
-fn text_style() -> ff2_core::TextStyle {
-    ff2_core::TextStyle {
+fn text_style() -> fairyflow_core::TextStyle {
+    fairyflow_core::TextStyle {
         size: Coord::from_pixels(22),
         ..golden::text_style()
     }
@@ -44,7 +44,7 @@ fn number(at: u32, segment: u64, value: f64) -> Key {
 /// Binds `key` to `text`, with a fallback that is never used in these scenes.
 fn bound(element: Element, key: PropKey, text: &str) -> Element {
     let fallback = match key.value_type() {
-        ff2_core::ValueType::Point => Value::Point(Coord::ZERO, Coord::ZERO),
+        fairyflow_core::ValueType::Point => Value::Point(Coord::ZERO, Coord::ZERO),
         _ => Value::Number(Ratio::ZERO),
     };
     element.with_expr(key, Expr::parse(text, key).unwrap().with_fallback(fallback))
@@ -194,7 +194,7 @@ fn a_group_copied_to_another_scene_looks_the_same_at_every_cue() {
     assert!(made.report.is_empty(), "{}", made.report);
 
     let mut document =
-        ff2_core::Document::new(settings.clone(), vec![source.clone(), target]).unwrap();
+        fairyflow_core::Document::new(settings.clone(), vec![source.clone(), target]).unwrap();
     document
         .apply(Op::InsertElement {
             scene: SceneId::parse("b").unwrap(),

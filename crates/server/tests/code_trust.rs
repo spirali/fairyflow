@@ -2,12 +2,12 @@
 
 mod support;
 
-use ff2_server::console::{CodeLoaded, ConsoleReply, TrustStatus};
-use ff2_server::protocol::{
+use fairyflow_server::console::{CodeLoaded, ConsoleReply, TrustStatus};
+use fairyflow_server::protocol::{
     ClientMessage, CodeStateName, ConsoleLineKind, FileChange, FileChangeKind, NoticeAction,
     ProjectFile, ServerMessage,
 };
-use ff2_server::session::Session;
+use fairyflow_server::session::Session;
 use support::code::*;
 
 fn changes() -> Vec<FileChange> {
@@ -107,7 +107,7 @@ fn an_answer_given_while_a_command_runs_is_kept() {
     session.handle(ClientMessage::TrustAnswer { trust: true });
     assert_eq!(jobs(&mut session), [""; 0]);
     session.console_reply(ConsoleReply::Result(Box::new(command_result(
-        ff2_server::console::CommandStatus::Ok,
+        fairyflow_server::console::CommandStatus::Ok,
     ))));
     assert_eq!(jobs(&mut session), ["trust+load"]);
 }

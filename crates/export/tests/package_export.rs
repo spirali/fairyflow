@@ -2,13 +2,13 @@
 
 mod support;
 
-use ff2_core::{
+use fairyflow_core::{
     Color, ColorRef, ConstValue, Coord, ElementId, NoCalls, NumberRef, Ratio, SceneId, Settings,
     evaluate_with,
 };
-use ff2_export::{ExportError, MissingKind};
-use ff2_package::ImageFormat;
-use ff2_raster::RenderContext;
+use fairyflow_export::{ExportError, MissingKind};
+use fairyflow_package::ImageFormat;
+use fairyflow_raster::RenderContext;
 use support::{Project, flattened, read};
 
 const LOGO: &str = "../export_talk_shared/logo.svg";
@@ -259,11 +259,11 @@ fn an_interrupted_export_writes_nothing() {
     // Interrupted at each of the first few places the export asks.
     for after in [0usize, 1, 3, 8] {
         let asked = std::cell::Cell::new(0);
-        let result = ff2_export::export_package(&ff2_export::Request {
+        let result = fairyflow_export::export_package(&fairyflow_export::Request {
             document: &document,
             root: &project.root,
             target: None,
-            calls: &ff2_core::NoCalls,
+            calls: &fairyflow_core::NoCalls,
             stale: &[],
             interrupted: &|| {
                 asked.set(asked.get() + 1);

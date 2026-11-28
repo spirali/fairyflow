@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 
-import ff2
+import fairyflow as ff
 from conftest import files_of, wait_saved
 
 
@@ -18,7 +18,7 @@ def test_it_writes_exactly_what_points_a_code_editor_to_the_package(editor, cons
     lines = console.ok("project.setup_code_editor()")
     assert any("Wrote pyrightconfig.json" in line["text"] for line in lines)
     text = config(editor).read_text()
-    package = Path(ff2.__file__).resolve().parent.parent
+    package = Path(ff.__file__).resolve().parent.parent
     expected = {
         "extraPaths": [str(package)],
         "pythonVersion": f"{sys.version_info.major}.{sys.version_info.minor}",

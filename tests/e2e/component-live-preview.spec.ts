@@ -6,7 +6,7 @@ import { run, selectInTree, start, value } from "./support/panel";
 // generator runs on a worker, and the commit regenerates from the final size.
 
 const SLOW = `import time
-@ff2.component
+@ff.component
 def slow(c):
     time.sleep(0.3)
     c.add(Rect(w=c.w, h=40, name="cell"), at=(0, 0))

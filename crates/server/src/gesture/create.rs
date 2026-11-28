@@ -11,12 +11,12 @@ impl Session {
         // The pending element shows the look the created element will get from its style.
         let settings = self.document.settings();
         let blank = if tool == Tool::Code {
-            let (theme, style) = ("", ff2_core::style::code_text_style());
-            ElementKind::Code(ff2_core::Code::new("", "text", theme, style))
+            let (theme, style) = ("", fairyflow_core::style::code_text_style());
+            ElementKind::Code(fairyflow_core::Code::new("", "text", theme, style))
         } else {
-            ElementKind::Text(ff2_core::Text::new("", Default::default()))
+            ElementKind::Text(fairyflow_core::Text::new("", Default::default()))
         };
-        let shown = ff2_core::edit::new_element(
+        let shown = fairyflow_core::edit::new_element(
             settings,
             self.peek_element_id(blank.id_prefix()),
             Placement::at(x, y),
@@ -123,7 +123,7 @@ impl Session {
         let scene = self.document.scene(&self.current_scene)?;
         // The committed scene doesn't change during a drag, so this is evaluated once (FR-006).
         let resolved = self.resolved_document();
-        let inside = |b: &ff2_core::Bounds| {
+        let inside = |b: &fairyflow_core::Bounds| {
             point.0 >= b.x && point.0 <= b.x + b.w && point.1 >= b.y && point.1 <= b.y + b.h
         };
         // Everything inside a dragged element, found once (FR-006).
@@ -156,14 +156,14 @@ impl Session {
         let ElementKind::Group(run) = element.kind() else {
             return None;
         };
-        let row = run.direction() == Some(ff2_core::Direction::Row);
+        let row = run.direction() == Some(fairyflow_core::Direction::Row);
         let outline = resolved.bounds_of(&group)?;
         let gap = run.gap().to_f64();
-        let along = |b: &ff2_core::Bounds| if row { (b.x, b.w) } else { (b.y, b.h) };
+        let along = |b: &fairyflow_core::Bounds| if row { (b.x, b.w) } else { (b.y, b.h) };
         let pointer = if row { point.0 } else { point.1 };
         // Children that take up room, without the dragged ones, with their place in the list.
         let mut index = 0;
-        let mut boxes: Vec<ff2_core::Bounds> = Vec::new();
+        let mut boxes: Vec<fairyflow_core::Bounds> = Vec::new();
         let mut found = None;
         for child in element.children() {
             if dragged.contains(child.id()) {

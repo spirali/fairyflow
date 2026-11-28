@@ -2,7 +2,7 @@
 //! picker and resets of elements, and the edits of the Styles view.
 
 use super::*;
-use ff2_core::style::{ConstantKind, builtin_style_for, constant_kind};
+use fairyflow_core::style::{ConstantKind, builtin_style_for, constant_kind};
 
 /// The console expression for a style: `project.styles.name`, or with brackets for a name the
 /// collection uses itself.
@@ -24,13 +24,14 @@ pub(super) fn inherit(ids: &[ElementId], member: Option<&str>) -> Result<String,
 }
 
 fn property(member: &str) -> Result<&'static str, String> {
-    ff2_core::style::property_name(member).ok_or_else(|| format!("{member}: not a style property"))
+    fairyflow_core::style::property_name(member)
+        .ok_or_else(|| format!("{member}: not a style property"))
 }
 
 fn one<'a>(
     context: &'a CommandContext<'_>,
     ids: &[ElementId],
-) -> Result<&'a ff2_core::Element, String> {
+) -> Result<&'a fairyflow_core::Element, String> {
     match ids {
         [id] => find(context, id),
         _ => Err("style: one element at a time".to_string()),
@@ -90,7 +91,7 @@ fn value_literal(member: &str, value: &EditValue) -> Result<String, String> {
             let text = text.trim();
             if let Some(lengths) = crate::dash::parse(text) {
                 Ok(dash_literal(&lengths))
-            } else if ff2_core::ids::is_valid_element_name(text) {
+            } else if fairyflow_core::ids::is_valid_element_name(text) {
                 Ok(literal(text))
             } else {
                 Err(wrong(
@@ -128,13 +129,13 @@ fn fill_color(settings: &Settings, name: &str) -> String {
         let fill = settings.style(style)?.props.fill.as_ref()?.color()?;
         Some(color_ref_text(fill))
     };
-    ff2_core::style::chain(settings, name)
+    fairyflow_core::style::chain(settings, name)
         .0
         .iter()
         .skip(1)
         .find_map(|link| fill_of(link))
         .or_else(|| fill_of("shape"))
-        .unwrap_or_else(|| color_text(ff2_core::style::BUILTIN_FILL))
+        .unwrap_or_else(|| color_text(fairyflow_core::style::BUILTIN_FILL))
 }
 
 /// The console command for a change of the style `name` in the Styles view.

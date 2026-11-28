@@ -1,10 +1,10 @@
 //! The image files the scenes use, and what the session knows about each.
 
 use crate::protocol::FileStatusRow;
-use ff2_core::Document;
-use ff2_core::model::ElementKind;
-use ff2_raster::RenderContext;
-use ff2_raster::image_cache::{CachedImage, image_file};
+use fairyflow_core::Document;
+use fairyflow_core::model::ElementKind;
+use fairyflow_raster::RenderContext;
+use fairyflow_raster::image_cache::{CachedImage, image_file};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

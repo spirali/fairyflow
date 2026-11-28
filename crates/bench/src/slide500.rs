@@ -3,9 +3,9 @@
 //! a real `Session` and renderer, as the server's event loop runs them. Browser painting is not
 //! included. `--compare <before.json>` prints the relative change of each median and p95.
 
-use ff2_server::protocol::{ClientMessage, EditValue, Tool};
-use ff2_server::render_worker::render_frame;
-use ff2_server::session::Session;
+use fairyflow_server::protocol::{ClientMessage, EditValue, Tool};
+use fairyflow_server::render_worker::render_frame;
+use fairyflow_server::session::Session;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -153,7 +153,7 @@ fn project(root: &Path, fixtures: &Path) {
 }
 
 fn session(root: &Path) -> Session {
-    let project = ff2_project::open_or_create(root).expect("project opens");
+    let project = fairyflow_project::open_or_create(root).expect("project opens");
     let mut session = Session::new(project);
     session.client_connected();
     session.handle(ClientMessage::Viewport {

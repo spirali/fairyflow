@@ -66,11 +66,11 @@ Typing an expression into it binds them all.
 - Open paths: `start`, `end`, `at(t)` and `tangent(t)` for a point `t` of the way along.
 - `slide`, `parent`, `self`, the project's constants and the group variables ([Variables](variables.md)).
 
-The functions (`sin`, `round`, `clamp`, `mix`, `polar`, …) are also in the console as `ff2.sin()`
+The functions (`sin`, `round`, `clamp`, `mix`, `polar`, …) are also in the console as `ff.sin()`
 and so on. Given plain numbers, points or colors they compute the value with the same code as
-expressions, so a result is the same in both places, and so are the errors: `ff2.sqrt(-1)` fails
-because the result is not a finite number, and `ff2.min(1)` because `min` takes two or more
-numbers. `ff2.mix("#000000", "#ffffff", 0.5)` mixes colors. Given a reference such as `box.ref.x`
+expressions, so a result is the same in both places, and so are the errors: `ff.sqrt(-1)` fails
+because the result is not a finite number, and `ff.min(1)` because `min` takes two or more
+numbers. `ff.mix("#000000", "#ffffff", 0.5)` mixes colors. Given a reference such as `box.ref.x`
 they build an expression instead.
 
 ## Sizes: `fill` and `rel`
@@ -135,7 +135,7 @@ An expression can call a Python function you register, with any number of argume
 ```python
 import math
 
-@ff2.function
+@ff.function
 def wave(t, n):
     return 300 + 100 * math.sin(n * t)
 
@@ -155,7 +155,7 @@ does not call it again when it only looks at `card.h`. A function that reads wha
 is bound to depends on is a cycle, and the binding is refused.
 
 **Rules.** A function must give the same result for the same inputs and have no side effects: no
-random numbers, clock or changing files. The editor remembers results (`ff2.function_stats()`
+random numbers, clock or changing files. The editor remembers results (`ff.function_stats()`
 shows calls and hits) and the bake relies on this. A function cannot read or change the document
 (`scene`, `sel`, constructors, element properties): pass what it needs as arguments.
 

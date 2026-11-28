@@ -1,7 +1,7 @@
 //! A generator host written in Rust, whose code the test "edits".
 
-use ff2_core::component::{GenerateError, Generators, Inputs, Output, ParamArg, ParamSpec};
-use ff2_core::{Color, Coord, Element, ElementId, ElementKind, Placement, Rect};
+use fairyflow_core::component::{GenerateError, Generators, Inputs, Output, ParamArg, ParamSpec};
+use fairyflow_core::{Color, Coord, Element, ElementId, ElementKind, Placement, Rect};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// `cells`: `n` rectangles, each as high as the "code" says: 40 until `edit`.

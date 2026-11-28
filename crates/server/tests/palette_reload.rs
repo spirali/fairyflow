@@ -3,13 +3,13 @@
 
 mod support;
 
-use ff2_core::track::{Ease, Key, Property, Value};
-use ff2_core::{
+use fairyflow_core::track::{Ease, Key, Property, Value};
+use fairyflow_core::{
     ColorRef, Coord, Element, ElementId, ElementKind, Op, Placement, Rect, SegmentId, Stroke, Text,
     TextStyle,
 };
-use ff2_server::protocol::{ClientMessage, NoticeLevel, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_server::protocol::{ClientMessage, NoticeLevel, ServerMessage};
+use fairyflow_server::session::Session;
 use std::fs;
 use std::path::PathBuf;
 use support::*;
@@ -34,7 +34,7 @@ fn set_manifest_colors(root: &std::path::Path, session: &mut Session, colors: &s
 }
 
 /// The first color constant.
-fn first_color(session: &Session) -> (String, ff2_core::Color) {
+fn first_color(session: &Session) -> (String, fairyflow_core::Color) {
     let (name, color) = session
         .document()
         .settings()
@@ -102,7 +102,7 @@ fn use_accent_everywhere(session: &mut Session) {
 }
 
 fn rendered_scene(session: &Session) -> String {
-    ff2_core::format::write_scene(session.document().scene(session.current_scene()).unwrap())
+    fairyflow_core::format::write_scene(session.document().scene(session.current_scene()).unwrap())
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn changing_a_value_needs_no_conversion() {
     assert_eq!(rendered_scene(&session), before, "the references stay");
     assert_eq!(
         first_color(&session).1,
-        ff2_core::Color::parse("#3366ff").unwrap()
+        fairyflow_core::Color::parse("#3366ff").unwrap()
     );
 }
 
@@ -224,20 +224,20 @@ fn connected_line(root: &std::path::Path) -> (Session, String) {
     let mut session = session_at(root);
     let base = fs::read_to_string(root.join("project.toml")).unwrap();
     session.handle(ClientMessage::ToolStyle {
-        tool: ff2_server::protocol::Tool::Line,
+        tool: fairyflow_server::protocol::Tool::Line,
         style: Some("connector".to_string()),
     });
     let tables = format!("{CONSTANTS}\n\n{CONNECTOR}");
     set_manifest_tables(root, &mut session, &base, &tables);
     session.handle(ClientMessage::ToolStyle {
-        tool: ff2_server::protocol::Tool::Line,
+        tool: fairyflow_server::protocol::Tool::Line,
         style: Some("connector".to_string()),
     });
     drag(
         &mut session,
         (100.0, 100.0),
         (500.0, 100.0),
-        ff2_server::protocol::Tool::Line,
+        fairyflow_server::protocol::Tool::Line,
     );
     session.take_outbound();
     (session, base)
@@ -291,7 +291,7 @@ fn removing_or_retyping_a_constant_freezes_the_styles_that_use_it() {
     let style = session.document().settings().style("connector").unwrap();
     assert_eq!(
         style.props.stroke_width,
-        Some(ff2_core::NumberRef::Literal(Coord::from_pixels(6)))
+        Some(fairyflow_core::NumberRef::Literal(Coord::from_pixels(6)))
     );
     session.flush().unwrap();
     let written = fs::read_to_string(root.join("project.toml")).unwrap();
@@ -301,6 +301,6 @@ fn removing_or_retyping_a_constant_freezes_the_styles_that_use_it() {
     let style = session.document().settings().style("connector").unwrap();
     assert_eq!(
         style.props.stroke_width,
-        Some(ff2_core::NumberRef::Named("thick".to_string()))
+        Some(fairyflow_core::NumberRef::Named("thick".to_string()))
     );
 }

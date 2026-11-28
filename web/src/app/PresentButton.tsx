@@ -4,7 +4,7 @@ import { useState } from "react";
 import { secret, send } from "../connection/client";
 import type { PresentStart } from "../connection/generated/PresentStart";
 
-const STORAGE_KEY = "ff2-present-from";
+const STORAGE_KEY = "fairyflow-present-from";
 
 const OPTIONS: { from: PresentStart; menu: string; label: string; title: string; icon: typeof PlayIcon }[] = [
   { from: "segment", menu: "Start from current segment", label: "Present", title: "Present from current segment", icon: PlayIcon },
@@ -30,7 +30,7 @@ export function present(from: PresentStart): void {
   // The address is new every time, so a reused window loads the page afresh and reads the key:
   // with the same address only the `#secret` part would differ, which browsers treat as a jump
   // within the page, and a window left without a connection would stay blank.
-  window.open(`/?view=present&open=${Date.now()}#secret=${key}`, "ff2-present");
+  window.open(`/?view=present&open=${Date.now()}#secret=${key}`, "fairyflow-present");
   send({ type: "present", from });
 }
 

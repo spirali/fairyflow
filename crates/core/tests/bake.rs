@@ -1,9 +1,9 @@
 //! Baking the results of functions per call site, and playing from a bake (feature 021, US2).
 
-use ff2_core::bake::{BakedCalls, BakedScene, BakedValue, RunKind, TimePoint, bake_scene};
-use ff2_core::eval::{NullMeasurer, evaluate_with};
-use ff2_core::expr::{EvalValue, Expr, Problem};
-use ff2_core::{
+use fairyflow_core::bake::{BakedCalls, BakedScene, BakedValue, RunKind, TimePoint, bake_scene};
+use fairyflow_core::eval::{NullMeasurer, evaluate_with};
+use fairyflow_core::expr::{EvalValue, Expr, Problem};
+use fairyflow_core::{
     CallSite, Calls, Color, Coord, Ease, Element, ElementId, ElementKind, Key, Moment, Place,
     Placement, PropKey, Property, Ratio, Reader, Rect, Scene, SceneId, Segment, SegmentId,
     Settings, Value,
@@ -106,7 +106,7 @@ fn scene(text: &str) -> Scene {
     )
 }
 
-fn bake(scene: &Scene, host: &Host) -> (BakedScene, ff2_core::bake::BakeReport) {
+fn bake(scene: &Scene, host: &Host) -> (BakedScene, fairyflow_core::bake::BakeReport) {
     bake_scene(
         scene,
         &Settings::default(),
@@ -119,12 +119,12 @@ fn bake(scene: &Scene, host: &Host) -> (BakedScene, ff2_core::bake::BakeReport) 
 
 fn site() -> CallSite {
     CallSite {
-        owner: ff2_core::SiteOwner::Prop(ElementId::new("rect", 1), PropKey::Y),
+        owner: fairyflow_core::SiteOwner::Prop(ElementId::new("rect", 1), PropKey::Y),
         ordinal: 0,
     }
 }
 
-fn runs(baked: &BakedScene) -> &[ff2_core::bake::Run] {
+fn runs(baked: &BakedScene) -> &[fairyflow_core::bake::Run] {
     &baked.sites[&site()].segments[0].runs
 }
 
@@ -509,9 +509,9 @@ fn an_argument_that_holds_for_five_seconds_and_then_moves_costs_one_plus_thirty_
 #[test]
 fn a_bound_dash_offset_plays_from_the_bake() {
     // A package has no Python: the offset's calls come from the bake (feature 027).
-    let dashed = ff2_core::Stroke {
+    let dashed = fairyflow_core::Stroke {
         dash: vec![px(4), px(4)],
-        ..ff2_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), px(2))
+        ..fairyflow_core::Stroke::solid(Color::from_rgba8(0, 0, 0, 255), px(2))
     };
     let kind = rect(1).kind().with_stroke(Some(dashed)).unwrap();
     let element = Element::new(ElementId::new("rect", 1), Placement::at(px(0), px(0)), kind)

@@ -5,9 +5,9 @@
 //! Reading and writing work in memory, with no file system, threads or clocks, so a web player
 //! can read packages too.
 
-use ff2_core::bake::{BakedScene, has_calls};
-use ff2_core::format::{SCHEMA_VERSION, scene_from_value};
-use ff2_core::{Color, ColorRef, ConstValue, Coord, Ratio, Scene, SceneId, Settings};
+use fairyflow_core::bake::{BakedScene, has_calls};
+use fairyflow_core::format::{SCHEMA_VERSION, scene_from_value};
+use fairyflow_core::{Color, ColorRef, ConstValue, Coord, Ratio, Scene, SceneId, Settings};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -253,7 +253,7 @@ fn json(value: &impl Serialize) -> serde_json::Value {
 }
 
 /// Writes a package. `scenes`, `images` and `fonts` are `(entry name, content)`; each scene's
-/// content is what `ff2_core::format::write_scene` gives. The same input always gives the same
+/// content is what `fairyflow_core::format::write_scene` gives. The same input always gives the same
 /// bytes.
 pub fn write(
     manifest: &PackageManifest,

@@ -7,7 +7,7 @@ icon: lucide/terminal
 The console edits the document with Python. It is a manipulation language: commands change the
 slides, and nothing you type is stored as part of them.
 
-```ff2-shot typed="scene.find(lambda e: e.x > 900).move(0, 120)" crop="canvas" show_code="false"
+```fairyflow-shot typed="scene.find(lambda e: e.x > 900).move(0, 120)" crop="canvas" show_code="false"
 for i in range(6):
     Rect(x=160 + i * 280, y=360, w=220, h=220, corner_radius=16)
 ```

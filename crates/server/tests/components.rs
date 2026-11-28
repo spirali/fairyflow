@@ -3,13 +3,13 @@
 
 mod support;
 
-use ff2_core::component::{GenerateError, Generators, Inputs, Output, ParamArg, ParamSpec};
-use ff2_core::model::{Component, Param, ParamValue};
-use ff2_core::{
+use fairyflow_core::component::{GenerateError, Generators, Inputs, Output, ParamArg, ParamSpec};
+use fairyflow_core::model::{Component, Param, ParamValue};
+use fairyflow_core::{
     Color, Coord, Element, ElementId, ElementKind, Op, Placement, Rect, Value, VarType,
 };
-use ff2_server::protocol::ClientMessage;
-use ff2_server::session::Session;
+use fairyflow_server::protocol::ClientMessage;
+use fairyflow_server::session::Session;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use support::*;
@@ -105,7 +105,7 @@ impl Generators for Stack {
 }
 
 fn number(value: f64) -> Value {
-    Value::Number(ff2_core::Ratio::from_f64(value).unwrap())
+    Value::Number(fairyflow_core::Ratio::from_f64(value).unwrap())
 }
 
 fn items(n: usize) -> Param {
@@ -224,7 +224,7 @@ fn a_parameter_edit_commits_one_undo_step_ending_with_the_new_output() {
     };
     assert!(matches!(
         c.param("gap").map(|p| &p.value),
-        Some(ParamValue::Scalar(ff2_core::VarValue::Const(v))) if v.as_number() == Some(10.0)
+        Some(ParamValue::Scalar(fairyflow_core::VarValue::Const(v))) if v.as_number() == Some(10.0)
     ));
 }
 
@@ -289,7 +289,7 @@ fn widths(s: &Session) -> Vec<f64> {
 
 #[test]
 fn a_resize_drag_regenerates_as_it_goes_and_commits_once() {
-    use ff2_server::protocol::Tool;
+    use fairyflow_server::protocol::Tool;
     let dir = tempfile::tempdir().unwrap();
     let generators = Arc::new(Stack::default());
     let mut s = session(&dir, generators);
@@ -398,8 +398,9 @@ fn changing_one_cell_changes_only_its_lines_in_the_scene_file() {
         )
         .with_name("s"),
     );
-    let text =
-        |s: &Session| ff2_core::format::write_scene(s.document().scene(s.current_scene()).unwrap());
+    let text = |s: &Session| {
+        fairyflow_core::format::write_scene(s.document().scene(s.current_scene()).unwrap())
+    };
     let before = text(&s);
     let op = set_param(&s, Param::constant("nudge", VarType::Number, number(15.0)));
     s.commit_for_tests(vec![op]).unwrap();
@@ -431,7 +432,7 @@ fn without_the_generator_the_slides_are_as_saved_and_only_the_box_is_locked() {
 
     // The same session once its host has no generators.
     let mut bare = s;
-    bare.set_generators(Arc::new(ff2_core::component::NoGenerators));
+    bare.set_generators(Arc::new(fairyflow_core::component::NoGenerators));
     assert_eq!(component(&bare), stored);
     assert_eq!(bare.resolved_for_tests().elements, rendered.elements);
 
@@ -469,7 +470,7 @@ fn without_the_generator_the_slides_are_as_saved_and_only_the_box_is_locked() {
         Op::SetLifetime {
             scene: scene.clone(),
             id: ElementId::new("component", 1),
-            lifetime: ff2_core::Lifetime::default(),
+            lifetime: fairyflow_core::Lifetime::default(),
         },
     ])
     .unwrap();
@@ -483,7 +484,7 @@ fn without_the_generator_the_slides_are_as_saved_and_only_the_box_is_locked() {
 
 // ----- Code changes reach the slides (US4) -----
 
-fn heights(s: &Session, scene: &ff2_core::SceneId) -> Vec<f64> {
+fn heights(s: &Session, scene: &fairyflow_core::SceneId) -> Vec<f64> {
     s.document()
         .scene(scene)
         .unwrap()
@@ -573,7 +574,7 @@ fn scene_files(dir: &tempfile::TempDir) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     files
 }
 
-fn stale_of(s: &Session) -> Option<ff2_server::stale::StaleReason> {
+fn stale_of(s: &Session) -> Option<fairyflow_server::stale::StaleReason> {
     s.stale_marks()
         .get(&(s.current_scene().clone(), ElementId::new("component", 1)))
         .cloned()
@@ -591,7 +592,7 @@ fn code_changed_while_closed_is_marked_and_never_applied() {
     s.run_stale_checks_for_tests();
     assert_eq!(
         stale_of(&s),
-        Some(ff2_server::stale::StaleReason::CodeChanged)
+        Some(fairyflow_server::stale::StaleReason::CodeChanged)
     );
     // The document and the history are as they were, and a notice offers the update.
     assert_eq!(heights(&s, &s.current_scene().clone()), vec![40.0, 40.0]);
@@ -599,8 +600,8 @@ fn code_changed_while_closed_is_marked_and_never_applied() {
     let messages = s.take_outbound();
     assert!(messages.iter().any(|m| matches!(
         m,
-        ff2_server::protocol::ServerMessage::Notice {
-            action: Some(ff2_server::protocol::NoticeAction::UpdateStale),
+        fairyflow_server::protocol::ServerMessage::Notice {
+            action: Some(fairyflow_server::protocol::NoticeAction::UpdateStale),
             ..
         }
     )));
@@ -664,15 +665,18 @@ fn a_generator_that_differs_on_every_run_is_reported_as_not_pure() {
     generators.impure.store(true, Ordering::SeqCst);
     let mut s = reopened(&dir, generators);
     s.run_stale_checks_for_tests();
-    assert_eq!(stale_of(&s), Some(ff2_server::stale::StaleReason::Impure));
+    assert_eq!(
+        stale_of(&s),
+        Some(fairyflow_server::stale::StaleReason::Impure)
+    );
 }
 
 /// The last properties view the session sent.
-fn last_panel(s: &mut Session) -> Option<ff2_server::protocol::PanelView> {
+fn last_panel(s: &mut Session) -> Option<fairyflow_server::protocol::PanelView> {
     s.take_outbound()
         .into_iter()
         .filter_map(|m| match m {
-            ff2_server::protocol::ServerMessage::Properties { view } => Some(*view),
+            fairyflow_server::protocol::ServerMessage::Properties { view } => Some(*view),
             _ => None,
         })
         .last()
@@ -723,8 +727,8 @@ fn shown_widths(s: &Session) -> Vec<f64> {
 /// output that worked, and the commit regenerates from the final value as one undo step.
 #[test]
 fn a_slow_generator_does_not_stall_a_panel_drag() {
-    use ff2_server::generator_worker::GeneratorWorker;
-    use ff2_server::protocol::EditValue;
+    use fairyflow_server::generator_worker::GeneratorWorker;
+    use fairyflow_server::protocol::EditValue;
     use std::time::{Duration, Instant};
 
     let dir = tempfile::tempdir().unwrap();
@@ -825,9 +829,9 @@ fn a_slow_generator_does_not_stall_a_panel_drag() {
 fn bound_gap(text: &str) -> Param {
     Param {
         name: "gap".into(),
-        ty: ff2_core::model::ParamType::Number,
-        value: ParamValue::Scalar(ff2_core::VarValue::Expr(
-            ff2_core::Expr::parse_for_variable(text, number(10.0)).unwrap(),
+        ty: fairyflow_core::model::ParamType::Number,
+        value: ParamValue::Scalar(fairyflow_core::VarValue::Expr(
+            fairyflow_core::Expr::parse_for_variable(text, number(10.0)).unwrap(),
         )),
     }
 }
@@ -895,7 +899,7 @@ fn moving_what_a_bound_parameter_reads_regenerates_in_the_same_step() {
 
     // Without the generator, the same move is refused, naming the component.
     let mut bare = s;
-    bare.set_generators(Arc::new(ff2_core::component::NoGenerators));
+    bare.set_generators(Arc::new(fairyflow_core::component::NoGenerators));
     let ops = move_slider(&bare, 300);
     let error = bare.commit_for_tests(ops).unwrap_err().to_string();
     assert!(
@@ -912,11 +916,11 @@ fn keying_the_box_regenerates_at_each_frame_rather_than_stretching() {
     // A two-second animated segment, with `w` keyed from 300 to 900.
     let scene = s.current_scene().clone();
     let segment = *s.document().scene(&scene).unwrap().segments()[0].id();
-    let key = |at: u32, w: i32| ff2_core::Key {
+    let key = |at: u32, w: i32| fairyflow_core::Key {
         seg: segment,
         at,
-        v: Value::Number(ff2_core::Ratio::from_f64(f64::from(w)).unwrap()),
-        ease: ff2_core::Ease::Linear,
+        v: Value::Number(fairyflow_core::Ratio::from_f64(f64::from(w)).unwrap()),
+        ease: fairyflow_core::Ease::Linear,
     };
     let ops = vec![
         Op::SetSegmentLength {
@@ -927,7 +931,7 @@ fn keying_the_box_regenerates_at_each_frame_rather_than_stretching() {
         Op::SetTrack {
             scene: scene.clone(),
             id: ElementId::new("component", 1),
-            property: ff2_core::Property::W,
+            property: fairyflow_core::Property::W,
             track: vec![key(0, 300), key(2000, 900)],
         },
     ];
@@ -958,7 +962,7 @@ fn a_binding_to_a_part_missing_at_some_times_warns_and_is_not_broken() {
     let scene = s.current_scene().clone();
     let segment = *s.document().scene(&scene).unwrap().segments()[0].id();
     // `n` steps from 3 to 5 at 1 s.
-    let key = |at: u32, n: f64, ease| ff2_core::Key {
+    let key = |at: u32, n: f64, ease| fairyflow_core::Key {
         seg: segment,
         at,
         v: number(n),
@@ -966,10 +970,10 @@ fn a_binding_to_a_part_missing_at_some_times_warns_and_is_not_broken() {
     };
     let n = Param {
         name: "n".into(),
-        ty: ff2_core::model::ParamType::Number,
-        value: ParamValue::Scalar(ff2_core::VarValue::Keys(vec![
-            key(0, 3.0, ff2_core::Ease::Linear),
-            key(1000, 5.0, ff2_core::Ease::Step),
+        ty: fairyflow_core::model::ParamType::Number,
+        value: ParamValue::Scalar(fairyflow_core::VarValue::Keys(vec![
+            key(0, 3.0, fairyflow_core::Ease::Linear),
+            key(1000, 5.0, fairyflow_core::Ease::Step),
         ])),
     };
     s.commit_for_tests(vec![Op::SetSegmentLength {
@@ -981,15 +985,15 @@ fn a_binding_to_a_part_missing_at_some_times_warns_and_is_not_broken() {
     insert(&mut s, stack_component(vec![n, gap(10.0)]));
     s.take_outbound();
     let follower = slider().with_expr(
-        ff2_core::PropKey::Y,
-        ff2_core::Expr::parse("s.cell4.top", ff2_core::PropKey::Y).unwrap(),
+        fairyflow_core::PropKey::Y,
+        fairyflow_core::Expr::parse("s.cell4.top", fairyflow_core::PropKey::Y).unwrap(),
     );
     insert(&mut s, follower);
     let warnings: Vec<String> = s
         .take_outbound()
         .into_iter()
         .filter_map(|m| match m {
-            ff2_server::protocol::ServerMessage::Notice { text, .. } => Some(text),
+            fairyflow_server::protocol::ServerMessage::Notice { text, .. } => Some(text),
             _ => None,
         })
         .collect();
@@ -1028,7 +1032,7 @@ fn a_click_on_a_child_selects_the_component_and_editing_inside_is_refused_with_a
         &mut s,
         (150.0, 120.0),
         (150.0, 120.0),
-        ff2_server::protocol::Tool::Select,
+        fairyflow_server::protocol::Tool::Select,
     );
     assert_eq!(s.selection(), &[ElementId::new("component", 1)]);
     // Inside it (a double-click reaches a child), a drag or Delete changes nothing and says why.
@@ -1041,15 +1045,15 @@ fn a_click_on_a_child_selects_the_component_and_editing_inside_is_refused_with_a
         &mut s,
         (150.0, 120.0),
         (190.0, 160.0),
-        ff2_server::protocol::Tool::Select,
+        fairyflow_server::protocol::Tool::Select,
     );
     assert_eq!(component(&s), before);
     let said: Vec<String> = s
         .take_outbound()
         .into_iter()
         .filter_map(|m| match m {
-            ff2_server::protocol::ServerMessage::Notice { text, .. } => Some(text),
-            ff2_server::protocol::ServerMessage::Refused { reason, .. } => Some(reason),
+            fairyflow_server::protocol::ServerMessage::Notice { text, .. } => Some(text),
+            fairyflow_server::protocol::ServerMessage::Refused { reason, .. } => Some(reason),
             _ => None,
         })
         .collect();

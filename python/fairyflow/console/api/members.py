@@ -1,0 +1,889 @@
+"""The members of an element, by what they concern (mixed into `Element`)."""
+
+from __future__ import annotations
+
+import json
+import typing
+
+from .. import checks, components
+from ..expr import Expr
+from fairyflow import _native
+
+from ._common import _NO_HEAD, _TRANSFORM_DEFAULTS, _element_label, _is_point, _labelled, _number
+from ._fields import _BINDABLE, _MEMBERS, _align_value, _check_head, _dash_lengths, _length, _shown_kind, _stored_length
+from .geometry import Point
+from .params import Param, Params, Ports, _param_json, _type_text
+from .paths import NodeList, _nodes_json
+
+if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only annotations use
+    from .scene import SceneRef
+    from .timeline import _EASES, _KEYABLE, _segment_position
+
+
+class _PathMembers:
+    __slots__ = ()
+
+    def _arrow_data(self, member: str) -> dict:
+        """An open path's data: lines, arrows and pen paths alike (feature 012)."""
+        data = self._data_of(("path",), member)
+        if data["shape"].get("closed"):
+            raise AttributeError(f"a closed path has no {member}; open it first")
+        return data
+
+    def _pinned_data(self, member: str) -> dict:
+        """An open path whose end is set, as `Arrow()` makes and attaching an end does."""
+        data = self._arrow_data(member)
+        if "end" not in data:
+            raise AttributeError(
+                f"{self._id} has no fixed or attached end, so it has no {member}; set {self._id}.end first"
+            )
+        return data
+
+    @_labelled(_element_label("arrow_to", True))
+    def arrow_to(self, tag) -> "Element":
+        """Creates an arrow ending at the left of tag `tag` of this code or text element, starting 200
+        pixels to the left of the element and level with the tag, and selects it. The code editor's
+        Arrow to token button does the same.
+        """
+        member = f"{self._id}.arrow_to()"
+        self._data_of(("code", "text"), "arrow_to")
+        checks.text(member, "tag", tag)
+        part = self.tag(tag)
+        left, _, _, _ = self._box()
+        y = part._box()[1] + part._box()[3] / 2
+        arrow = SceneRef(self._ctx, self._scene).Arrow((left - 200, y), part.left)
+        arrow.select()
+        return arrow
+
+    def _shape_data(self, member: str) -> dict:
+        return self._data_of(("path",), member)
+
+    @property
+    def nodes(self) -> NodeList:
+        """A path's nodes, at the playhead, in slide pixels. Lines and arrows are paths. See
+        [Node](node.md).
+        """
+        self._shape_data("nodes")
+        return NodeList(self)
+
+    @_labelled(_element_label("insert_node", True))
+    def insert_node(self, segment, t=0.5) -> None:
+        """Adds a node on segment `segment` (from 0) at `t` between its ends (0 to 1), keeping the
+        curve's shape, in the static shape and every keyframe.
+        """
+        data = self._shape_data("insert_node")
+        member = f"{self._id}.insert_node()"
+        shape = data["shape"]
+        count = len(shape["nodes"]) - (0 if shape.get("closed") else 1)
+        checks.index(member, "segment", segment, count)
+        checks.fraction(member, "t", t)
+        self._ctx.doc.insert_node(self._scene, self._id, segment, float(t))
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @_labelled(_element_label("delete_node", True))
+    def delete_node(self, i) -> None:
+        """Removes node `i`, joining its neighbours. A path keeps at least 2 nodes. Removing an end
+        node makes its neighbour the new end, and an attached end stays attached.
+        """
+        data = self._shape_data("delete_node")
+        member = f"{self._id}.delete_node()"
+        shape = data["shape"]
+        index = checks.index(member, "i", i, len(shape["nodes"]))
+        if len(shape["nodes"]) <= 2:
+            raise checks.wrong_value(member, "i", "a node of a shape with more than 2 nodes", i)
+        self._ctx.doc.delete_node(self._scene, self._id, index)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @property
+    def closed(self) -> bool:
+        """Whether a path joins its last node to its first. Only a closed path is filled, and only an
+        open path draws its heads. A path with a fixed or attached end cannot be closed: set `end` to
+        `None` first.
+        """
+        return bool(self._data_of(("path",), "closed")["shape"].get("closed", False))
+
+    @closed.setter
+    @_labelled(_element_label("closed", False))
+    def closed(self, value) -> None:
+        data = self._data_of(("path",), "closed")
+        checks.boolean(f"{self._id}.closed", None, value)
+        if value and "end" in data:
+            raise ValueError(f"{self._id}.closed: unpin it first: set `end` to `None`")
+        self._write(shape={**data["shape"], "closed": value})
+
+    @property
+    def start(self):
+        """An open path's start, as a point `(x, y)` on the slide. Lines, arrows and pen paths have one.
+
+        Assign a point `(x, y)` to move the start there. On a path with an end, only the start
+        moves and the body follows.
+        """
+        self._arrow_data("start")
+        return Point(*self._ctx.doc.arrow_points(self._scene, self._id)[0])
+
+    @start.setter
+    @_labelled(_element_label("start", False))
+    def start(self, value) -> None:
+        data = self._arrow_data("start")
+        if isinstance(value, Expr):
+            # An open path's start is where its origin is: bind the position.
+            self._bind("pos", value)
+            return
+        if not _is_point(value):
+            raise TypeError(f"{self._id}.start: must be a point (x, y), got {value!r}")
+        checks.number(f"{self._id}.start", "x", value[0])
+        checks.number(f"{self._id}.start", "y", value[1])
+        sx, sy = self._ctx.doc.arrow_points(self._scene, self._id)[0]
+        if "end" in data:
+            # The end stays where it is: only the start moves, and the body follows.
+            end = self._ctx.doc.arrow_points(self._scene, self._id)[1]
+            self.place(*self._ctx.doc.slide_to_parent(self._scene, self._id, *value))
+            nx, ny = self._ctx.doc.arrow_points(self._scene, self._id)[0]
+            self._ctx.doc.move_by(self._scene, self._id, value[0] - nx, value[1] - ny)
+            self._set_end_point(end)
+        else:
+            self._ctx.doc.move_by(self._scene, self._id, value[0] - sx, value[1] - sy)
+        self._ctx.touch(self._scene, self._id, "moved")
+
+    @property
+    def end(self):
+        """An open path's end, as a point `(x, y)` on the slide. Lines, arrows and pen paths have one.
+
+        Assign a point `(x, y)` to fix the end there; the path then stretches between its start and
+        end, as arrows do. Assign `None` to unpin the end: the path keeps its current shape and
+        moves as one piece again.
+        """
+        self._arrow_data("end")
+        return Point(*self._ctx.doc.arrow_points(self._scene, self._id)[1])
+
+    def _pin(self) -> None:
+        """Fixes a free path's end where it is now. Nothing moves (research R-02)."""
+        self._set_end_point(self._ctx.doc.arrow_points(self._scene, self._id)[1])
+
+    def _set_end_point(self, point) -> None:
+        x, y = self._ctx.doc.slide_to_parent(self._scene, self._id, *point)
+        self._write("moved", end=[x, y])
+
+    @end.setter
+    @_labelled(_element_label("end", False))
+    def end(self, value) -> None:
+        self._arrow_data("end")
+        if value is None:
+            self._ctx.doc.unpin(self._scene, self._id)
+            self._ctx.touch(self._scene, self._id, "moved")
+            return
+        if not _is_point(value):
+            raise TypeError(f"{self._id}.end: must be a point (x, y) or None, got {value!r}")
+        x, y = self._ctx.doc.slide_to_parent(self._scene, self._id, *value)
+        self._write("moved", end=[x, y])
+
+    @property
+    def start_head(self):
+        """A path's head at its start, as `(style, size)`. Styles are `none`, `triangle`, `chevron`
+        and `dot`. Assign a style alone to keep the size, or `(style, size)`. Any path may have
+        heads; only open paths draw them, and they need a stroke.
+        """
+        head = self._data_of(("path",), "start_head").get("start_head", _NO_HEAD)
+        return (head["style"], _number(head["size"]))
+
+    @start_head.setter
+    @_labelled(_element_label("start_head", False))
+    def start_head(self, value) -> None:
+        self._set_head("start_head", value)
+
+    def _set_head(self, member: str, value) -> None:
+        _check_head(f"{self._id}.{member}", value)
+        self._data_of(("path",), member)
+        if isinstance(value, (tuple, list)):
+            style, size = value
+            self._write(**{member: style, f"{member}_size": size})
+        else:
+            # A style alone keeps the size.
+            self._write(**{member: value})
+
+    @property
+    def end_head(self):
+        """A path's head at its end, as `(style, size)`. `Arrow()` sets a `triangle`; lines and pen
+        paths have none until you set one.
+        """
+        head = self._data_of(("path",), "end_head").get("end_head", _NO_HEAD)
+        return (head["style"], _number(head["size"]))
+
+    @end_head.setter
+    @_labelled(_element_label("end_head", False))
+    def end_head(self, value) -> None:
+        self._set_head("end_head", value)
+
+    @property
+    def x2(self):
+        """An open path's end point x, in slide pixels: a shortcut for `end.x`."""
+        self._arrow_data("x2")
+        return _number(self._ctx.doc.arrow_points(self._scene, self._id)[1][0])
+
+    @x2.setter
+    @_labelled(_element_label("x2", False))
+    def x2(self, value):
+        checks.number(f"{self._id}.x2", None, value)
+        self._move_end("x2", x=value)
+
+    @property
+    def y2(self):
+        """An open path's end point y, in slide pixels: a shortcut for `end.y`."""
+        self._arrow_data("y2")
+        return _number(self._ctx.doc.arrow_points(self._scene, self._id)[1][1])
+
+    @y2.setter
+    @_labelled(_element_label("y2", False))
+    def y2(self, value):
+        checks.number(f"{self._id}.y2", None, value)
+        self._move_end("y2", y=value)
+
+    def _move_end(self, member: str, x=None, y=None) -> None:
+        """Moves an open path's end: a fixed or attached end becomes this point; on a free path the
+        last node moves, so the path stays free.
+        """
+        data = self._arrow_data(member)
+        ex, ey = self._ctx.doc.arrow_points(self._scene, self._id)[1]
+        target = (ex if x is None else x, ey if y is None else y)
+        if "end" in data:
+            self._set_end_point(target)
+            return
+        nodes = self.nodes
+        nodes[len(nodes) - 1].move(target[0] - ex, target[1] - ey)
+
+
+class _ComponentMembers:
+    __slots__ = ()
+
+    def _component_data(self) -> dict:
+        data = self._data()
+        if data["kind"] != "component":
+            raise AttributeError(f"a {_shown_kind(data)} has no parameters; only components do")
+        return data
+
+    @property
+    def params(self) -> Params:
+        """The parameters of a component. Read or assign them: `s.params.gap = 24`."""
+        self._component_data()
+        return Params(self)
+
+    @property
+    def ports(self) -> Ports:
+        """The ports of a component: `s.ports.input` is a point on the slide, `.ref` an expression."""
+        self._component_data()
+        return Ports(self)
+
+    @property
+    def generator(self) -> str:
+        """The name of the generator that builds this component's children."""
+        return self._component_data()["generator"]
+
+    @property
+    def stale(self) -> str | None:
+        """Why the editor marks this component stale: `"code changed"` when its generator's
+        current code makes other children than the stored ones, `"not pure"` when two runs with
+        the same inputs differed, `"failed"` when the generator failed; else `None`."""
+        self._component_data()
+        return self._ctx.doc.stale_reason(self._scene, self._id)
+
+    def regenerate(self, force: bool = False) -> None:
+        """Runs the generator again with the current code and stores what it makes, as one undo
+        step. With `force=True` it goes ahead even when that removes children that arrows or
+        expressions refer to."""
+        data = self._component_data()
+        if not components.REGISTRY.has(data["generator"]):
+            label = data.get("name") or self._id
+            raise RuntimeError(
+                f"generator '{data['generator']}' is not registered; the parameters and size of "
+                f"{label} are locked"
+            )
+        if force:
+            self._ctx.doc.allow_break()
+        self._ctx.doc.regenerate(self._scene, self._id)
+        self._ctx.touch(self._scene, self._id, "regenerated")
+
+    def _set_params(self, values: dict, force: bool = False) -> None:
+        data = self._component_data()
+        registered = components.REGISTRY.get(data["generator"])
+        specs = {p.name: p for p in registered.params} if registered else {}
+        current = {s["name"]: s for s in data["params"]}
+        changed = []
+        for name, value in values.items():
+            if name not in current:
+                raise AttributeError(f"{data['generator']} has no parameter {name!r}")
+            if isinstance(value, Param):
+                value = value.value
+            type_ = _type_text(current[name]["type"])
+            range_ = specs[name].range if name in specs else None
+            changed.append(_param_json(data["generator"], name, type_, value, range_))
+        replaced = {p["name"]: p for p in changed}
+        updated = [replaced.get(s["name"], s) for s in data["params"]]
+        if updated == data["params"]:
+            return
+        if force:
+            self._ctx.doc.allow_break()
+        self._ctx.doc.set_fields(self._scene, self._id, json.dumps({"params": updated}))
+        self._ctx.touch(self._scene, self._id, "changed")
+
+
+class _TransformMembers:
+    __slots__ = ()
+
+    @property
+    def pos(self) -> "Point":
+        """The position of the element's origin as a `Point`. Assign a point or tuple to fix it
+        there, or an expression to bind both axes: `badge.pos = box.ref.top_right + (8, -8)`.
+        """
+        return Point(*self._ctx.doc.position(self._scene, self._id))
+
+    @pos.setter
+    @_labelled(_element_label("pos", False))
+    def pos(self, value):
+        if isinstance(value, Expr):
+            self._bind("pos", value)
+            return
+        x, y = checks.point(f"{self._id}.pos", None, value)
+        self._release("x")
+        self._release("y")
+        if self._ctx.doc.definition(self._scene, self._id, "pos")[0] == "expr":
+            self._ctx.doc.unbind(self._scene, self._id, "pos")
+        self.place(x, y)
+
+    @property
+    def x(self):
+        """The element's x position in slide pixels. Setting it fixes the element in place, replacing
+        any binding, as `place()` does.
+        """
+        return _number(self._ctx.doc.position(self._scene, self._id)[0])
+
+    @x.setter
+    @_labelled(_element_label("x", False))
+    def x(self, value):
+        checks.number(f"{self._id}.x", None, value)
+        self.place(value, self._ctx.doc.position(self._scene, self._id)[1])
+
+    @property
+    def y(self):
+        """The element's y position in slide pixels. Setting it fixes the element in place, replacing
+        any binding, as `place()` does.
+        """
+        return _number(self._ctx.doc.position(self._scene, self._id)[1])
+
+    @y.setter
+    @_labelled(_element_label("y", False))
+    def y(self, value):
+        checks.number(f"{self._id}.y", None, value)
+        self.place(self._ctx.doc.position(self._scene, self._id)[0], value)
+
+    def _set_box(self, w, h) -> None:
+        self._write(w=_length(f"{self._id}.w", None, w), h=_length(f"{self._id}.h", None, h))
+
+    def _set_size(self, key: str, index: int, value) -> None:
+        data = self._data()
+        kind = data["kind"]
+        spec = _MEMBERS[key]
+        if kind not in spec["kinds"]:
+            raise AttributeError(f"a {kind}'s size comes from its content")
+        if value is None:
+            # Only the kinds the member table lists can be automatic: an image follows the other
+            # side and its proportions, a group sizes to its content.
+            if kind not in spec["automatic"]:
+                _native.automatic_size(key, kind)
+            self._write(**{key: None})
+            return
+        if isinstance(value, dict) and kind == "component":
+            raise checks.wrong_type(f"{self._id}.{key}", None, "a positive number", value)
+        if isinstance(value, dict) or isinstance(data.get(key), dict):
+            # Relative lengths are stored as given, as is any length replacing one.
+            self._write(**{key: value})
+            return
+        # The stored size is local, and the element or a group above may scale it. Turning an
+        # element does not change its sides, so the scale comes from the transform, not the box.
+        scale = self._ctx.doc.size_scale(self._scene, self._id)[index - 2]
+        local = value / (scale or 1)
+        if self._ctx.doc.is_animated(self._scene, self._id, [key]):
+            # Recording, or the size already has keys: a key at the playhead (feature 024).
+            self._edit(**{key: local})
+        else:
+            self._write(**{key: local})
+
+    @property
+    def w(self):
+        """The width of the element's box in slide pixels. Rectangles, ellipses and images can be
+        resized by setting it, and a group given a fixed width (`None` sizes it to its content
+        again). The size of all of these, and of components, is animatable with `key()`. An
+        image's `None` makes it automatic. Other kinds take their size from their content.
+        """
+        stored = self._data().get("w")
+        if isinstance(stored, dict):
+            return _stored_length(stored)
+        return _number(self._box()[2])
+
+    @w.setter
+    @_labelled(_element_label("w", False))
+    def w(self, value):
+        if value is not None:
+            value = _length(f"{self._id}.w", None, value)
+        self._set_size("w", 2, value)
+
+    @property
+    def h(self):
+        """The height of the element's box in slide pixels. Rectangles, ellipses and images can be
+        resized by setting it, and a group given a fixed height (`None` sizes it to its content
+        again; animatable with `key()`). An image's `None` makes it automatic. Other kinds take their size from their content.
+        """
+        stored = self._data().get("h")
+        if isinstance(stored, dict):
+            return _stored_length(stored)
+        return _number(self._box()[3])
+
+    @h.setter
+    @_labelled(_element_label("h", False))
+    def h(self, value):
+        if value is not None:
+            value = _length(f"{self._id}.h", None, value)
+        self._set_size("h", 3, value)
+
+    def _edit(self, **changes) -> None:
+        self._ctx.doc.edit(self._scene, self._id, json.dumps(changes))
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    def _value_of(self, name: str):
+        return json.loads(self._ctx.doc.value_of(self._scene, self._id, name))
+
+    def _hold_pivot(self, data: dict) -> dict:
+        """Nothing to hold: a pivot is a fraction of the box, so a child's move cannot shift it."""
+        return {}
+
+    def _write_transform(self, **changes) -> None:
+        data = self._data()
+        if self._ctx.doc.is_animated(self._scene, self._id, list(changes)):
+            pivot = self._hold_pivot(data) if set(changes) - {"opacity"} else {}
+            if pivot:
+                self._ctx.doc.set_transform(self._scene, self._id, json.dumps(pivot))
+            self._edit(**changes)
+            return
+        merged = {**_TRANSFORM_DEFAULTS, **data, **changes}
+        if (merged["scale_x"], merged["scale_y"], merged["rotation"]) == (1, 1, 0):
+            changes |= {"pivot_x": None, "pivot_y": None}
+        else:
+            changes |= self._hold_pivot(data)
+        self._ctx.doc.set_transform(self._scene, self._id, json.dumps(changes))
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @property
+    def rotation(self):
+        """Rotation in degrees, clockwise, around the element's center. Animatable with `key()`."""
+        return _number(self._value_of("rotation"))
+
+    @rotation.setter
+    @_labelled(_element_label("rotation", False))
+    def rotation(self, value):
+        checks.number(f"{self._id}.rotation", None, value)
+        self._write_transform(rotation=value)
+
+    @property
+    def opacity(self):
+        """Opacity from 0 (invisible) to 1. Animatable with `key()`. An element that is merely
+        transparent still exists; see `born` and `dies` for when it exists at all.
+        """
+        return _number(self._value_of("opacity"))
+
+    @opacity.setter
+    @_labelled(_element_label("opacity", False))
+    def opacity(self, value):
+        checks.fraction(f"{self._id}.opacity", None, value)
+        self._write_transform(opacity=value)
+
+    @property
+    def scale(self):
+        """Scale factor, 1 by default. Set a number, or `(sx, sy)` for different horizontal and vertical
+        scales. Animatable with `key()`.
+        """
+        sx, sy = self._value_of("scale_x"), self._value_of("scale_y")
+        return _number(sx) if sx == sy else (_number(sx), _number(sy))
+
+    @scale.setter
+    @_labelled(_element_label("scale", False))
+    def scale(self, value):
+        member = f"{self._id}.scale"
+        if isinstance(value, (tuple, list)):
+            if len(value) != 2:
+                raise checks.wrong_type(member, None, "a number or (scale_x, scale_y)", value)
+            checks.positive(member, "scale_x", value[0])
+            checks.positive(member, "scale_y", value[1])
+        else:
+            checks.positive(member, None, value)
+        sx, sy = value if isinstance(value, (tuple, list)) else (value, value)
+        self._write_transform(scale_x=sx, scale_y=sy)
+
+    @property
+    def pivot(self):
+        """The point the element scales and turns about, as `(x, y)` on the slide, or `None` for
+        the center of its contents. Not animatable.
+
+        Setting it moves the element's own position so that it stays where it is at the playhead.
+        It needs a fixed, unanimated position. With animated scale or rotation the element holds
+        still only at the playhead; at other moments it turns or scales about the new point.
+        """
+        point = self._ctx.doc.pivot_on_slide(self._scene, self._id)
+        return None if point is None else Point(point[0], point[1])
+
+    @pivot.setter
+    @_labelled(_element_label("pivot", False))
+    def pivot(self, value):
+        member = f"{self._id}.pivot"
+        if value is None:
+            self._ctx.doc.set_pivot(self._scene, self._id, None)
+        else:
+            checks.pair(member, None, value, "(x, y) on the slide or None")
+            checks.number(member, "x", value[0])
+            checks.number(member, "y", value[1])
+            self._ctx.doc.set_pivot(self._scene, self._id, (float(value[0]), float(value[1])))
+        self._ctx.touch(self._scene, self._id, "changed")
+
+
+class _LifetimeMembers:
+    __slots__ = ()
+
+    def _fade(self, side: str):
+        kind, ms = self._ctx.doc.fade(self._scene, self._id, side)
+        if kind == "none":
+            return None
+        if kind == "custom":
+            return "custom"
+        return _number(ms / 1000)
+
+    def _set_fade(self, side: str, value) -> None:
+        member = f"{self._id}.fade_{side}"
+        if value is not None:
+            checks.non_negative(member, None, value)
+        ms = None if value is None else round(value * 1000)
+        self._ctx.doc.set_fade(self._scene, self._id, side, ms)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @property
+    def fade_in(self):
+        """How long the element fades in when it is born, in seconds, or `None`. `"custom"` when
+        its opacity is animated another way at that point.
+
+        Setting it writes ordinary opacity keys at the start of the segment it is born in (0, then
+        its opacity at that time); `None` removes them. Other opacity keys are kept.
+        """
+        return self._fade("in")
+
+    @fade_in.setter
+    @_labelled(_element_label("fade_in", False))
+    def fade_in(self, value) -> None:
+        self._set_fade("in", value)
+
+    @property
+    def fade_out(self):
+        """How long the element fades out before it dies, in seconds, or `None`. `"custom"` when
+        its opacity is animated another way at that point.
+
+        Setting it writes opacity keys that end at the end of the segment it dies in (the last one
+        if it never dies): its opacity, then 0. The end is the segment's length without these keys,
+        so a fade-out on an empty segment makes it that long. `None` removes them.
+        """
+        return self._fade("out")
+
+    @fade_out.setter
+    @_labelled(_element_label("fade_out", False))
+    def fade_out(self, value) -> None:
+        self._set_fade("out", value)
+
+    def _segment(self, value) -> int:
+        return _segment_position(self._ctx, self._scene, value)
+
+    @property
+    def born(self):
+        """The segment in which the element appears, as a number from 1, or `None` for the start of
+        the scene. Set a number or a cue name.
+        """
+        first, _ = self._ctx.doc.lifetime(self._scene, self._id)
+        return None if first is None else first + 1
+
+    @born.setter
+    @_labelled(_element_label("born", False))
+    def born(self, value):
+        _, last = self._ctx.doc.lifetime(self._scene, self._id)
+        first = None if value is None else self._segment(value)
+        self._ctx.doc.set_lifetime(self._scene, self._id, first, last)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @property
+    def dies(self):
+        """The last segment in which the element exists, as a number from 1, or `None` for the end of
+        the scene. Set a number or a cue name.
+        """
+        _, last = self._ctx.doc.lifetime(self._scene, self._id)
+        return None if last is None else last + 1
+
+    @dies.setter
+    @_labelled(_element_label("dies", False))
+    def dies(self, value):
+        first, _ = self._ctx.doc.lifetime(self._scene, self._id)
+        last = None if value is None else self._segment(value)
+        self._ctx.doc.set_lifetime(self._scene, self._id, first, last)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @property
+    def alive(self) -> bool:
+        """Whether the element exists at the playhead, that is, within its lifetime."""
+        return self._ctx.doc.alive(self._scene, self._id)
+
+    def always(self) -> None:
+        """Makes the element exist for the whole scene again, clearing `born` and `dies`."""
+        self._ctx.doc.set_lifetime(self._scene, self._id, None, None)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @_labelled(_element_label("born_here", True))
+    def born_here(self, fade=0.3) -> None:
+        """Makes the element appear in the playhead's segment.
+
+        With `fade` in seconds (0.3 by default) it also fades in. Pass `fade=None` to appear at once.
+        The B key does the same in the editor, and Shift+B without the fade.
+        """
+        if fade is not None:
+            checks.non_negative(f"{self._id}.born_here()", "fade", fade)
+        fade_ms = None if fade is None else round(fade * 1000)
+        self._ctx.doc.born_here(self._scene, self._id, fade_ms)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+
+class _KeyMembers:
+    __slots__ = ()
+
+    @_labelled(_element_label("key", True))
+    def key(self, *names, at=None, segment=None, ease=None, hold=False, **values) -> None:
+        """Sets keyframes for one or more properties, such as `box.key(x=900, at=1.5)`.
+
+        `at` is seconds from the start of the segment, and `segment` a number or cue name. Both default
+        to the playhead. `ease` is `linear`, `ease-in`, `ease-out`, `ease-in-out` or `step`. With
+        `hold=True`, each named property is keyed with the value of its last keyframe before that
+        moment, so it stays still until then (`box.key("x", at=0.6, hold=True)`). The
+        animatable properties are `x`, `y`, `scale` (or `scale_x` and `scale_y`), `rotation`, `opacity`,
+        `fill`, `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
+        blend length by length; others hold until the later keyframe), `dash_offset`, a path's or
+        arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
+        list of points or Nodes on the slide, with as many nodes as the element has.
+        """
+        member = f"{self._id}.key()"
+        if at is not None:
+            checks.non_negative(member, "at", at)
+        if hold:
+            checks.boolean(member, "hold", hold)
+            if values:
+                raise TypeError(f"{member}: hold takes property names, not values, such as key(\"x\", hold=True)")
+            if not names:
+                raise TypeError(f"{member}: hold needs a property name, such as key(\"x\", hold=True)")
+        if ease is not None:
+            checks.choice(member, "ease", ease, ("linear", "ease-in", "ease-out", "ease-in-out", "step", "ease_in", "ease_out", "ease_in_out"))
+        for name in names:
+            if not isinstance(name, str):
+                raise checks.wrong_type(member, "name", "a property name", name)
+            if name not in _KEYABLE:
+                raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
+        for name in (*names, *values):
+            for part in ("scale_x", "scale_y") if name == "scale" else (name,):
+                if part in _BINDABLE and self._ctx.doc.definition(self._scene, self._id, part)[0] == "expr":
+                    text = self._ctx.doc.definition(self._scene, self._id, part)[1]
+                    raise ValueError(
+                        f'{self._id}.{part} is bound to "{text}"; unbind it first'
+                    )
+        for name, value in values.items():
+            if name in ("fill", "stroke_color"):
+                checks.color(member, name, value)
+            elif name == "opacity":
+                checks.fraction(member, name, value)
+            elif name in ("scale_x", "scale_y", "stroke_width"):
+                checks.positive(member, name, value)
+            elif name == "scale":
+                if isinstance(value, (tuple, list)):
+                    checks.pair(member, name, value, "a number or (scale_x, scale_y)")
+                else:
+                    checks.positive(member, name, value)
+            elif name == "dash":
+                values[name] = _dash_lengths(member, name, value)
+            elif name == "shape":
+                if not isinstance(value, (list, tuple)):
+                    raise checks.wrong_type(member, name, "a list of points or Nodes", value)
+            elif name in ("w", "h"):
+                checks.positive(member, name, value)
+            elif name == "align":
+                _align_value(member, name, value)
+            elif name in _KEYABLE:
+                checks.number(member, name, value)
+        index = None if segment is None else self._segment(segment)
+        ms = None if at is None else at * 1000
+        if hold:
+            parts = []
+            for name in names:
+                if not isinstance(name, str):
+                    raise checks.wrong_type(member, "name", "a property name", name)
+                if name not in _KEYABLE:
+                    raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
+                parts.extend({"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,)))
+            for part in parts:
+                self._ctx.doc.hold_key(self._scene, self._id, part, index, ms, ease)
+            self._ctx.touch(self._scene, self._id, "changed")
+            return
+        for name in names:
+            if not isinstance(name, str):
+                raise checks.wrong_type(member, "name", "a property name", name)
+            if name in values:
+                continue
+            # `scale` and `align` are two stored properties each; key both at their values at that
+            # moment, so the new key holds what the track already shows there.
+            parts = {"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,))
+            for part in parts:
+                values.setdefault(part, json.loads(self._ctx.doc.value_of(self._scene, self._id, part, index, ms)))
+        if "shape" in values and isinstance(values["shape"], (list, tuple)):
+            nodes = _nodes_json(member, values["shape"], argument="shape")
+            count = len(NodeList(self))
+            if len(nodes) != count:
+                raise checks.wrong_value(member, "shape", f"{count} nodes like {self._id}", len(nodes))
+            current = json.loads(self._ctx.doc.shape_on_slide(self._scene, self._id))
+            given = {"closed": current["closed"], "nodes": nodes}
+            values["shape"] = json.loads(
+                self._ctx.doc.shape_from_slide(self._scene, self._id, json.dumps(given))
+            )
+        unknown = set(values) - _KEYABLE
+        if unknown:
+            raise TypeError(f"{sorted(unknown)[0]} cannot be animated")
+        if not values:
+            raise TypeError("key() needs at least one property, such as x=100")
+        doc = self._ctx.doc
+        changes = dict(values)
+        if "scale" in changes:
+            scale = changes.pop("scale")
+            sx, sy = scale if isinstance(scale, (tuple, list)) else (scale, scale)
+            changes |= {"scale_x": sx, "scale_y": sy}
+        if "align" in changes:
+            fx, fy = _align_value(member, "align", changes.pop("align"))
+            changes |= {"align_x": fx, "align_y": fy}
+        if changes.keys() & {"x", "y"}:
+            now_x, now_y = doc.position(self._scene, self._id)
+            target_x = changes.pop("x", now_x)
+            target_y = changes.pop("y", now_y)
+            slot_x, slot_y, moves_x, moves_y = doc.position_slots(
+                self._scene, self._id, target_x - now_x, target_y - now_y
+            )
+            if "x" in values or moves_x:
+                changes["x"] = slot_x
+            if "y" in values or moves_y:
+                changes["y"] = slot_y
+        if changes.keys() & {"scale_x", "scale_y", "rotation"}:
+            pivot = self._hold_pivot(self._data())
+            if pivot:
+                doc.set_transform(self._scene, self._id, json.dumps(pivot))
+        for name, value in changes.items():
+            doc.set_key(self._scene, self._id, name, json.dumps(value), index, ms, ease)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @_labelled(_element_label("keys", True))
+    def keys(self, name: str) -> list:
+        """The keyframes of one property, as `(segment, seconds, value, ease)` tuples."""
+        member = f"{self._id}.keys()"
+        checks.text(member, "name", name)
+        if name not in _KEYABLE:
+            raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
+        found = []
+        for index, ms, value, ease in self._ctx.doc.keys(self._scene, self._id, name):
+            parsed = json.loads(value)
+            shown = _number(parsed) if isinstance(parsed, (int, float)) else parsed
+            found.append((index + 1, ms / 1000, shown, ease.replace("_", "-")))
+        return found
+
+    @_labelled(_element_label("clear_key", True))
+    def clear_key(self, name: str, at=None, segment=None) -> None:
+        """Removes keyframes of one property: the one at `at` seconds in `segment`, or the whole track
+        when `at` is not given.
+        """
+        member = f"{self._id}.clear_key()"
+        checks.text(member, "name", name)
+        if name not in _KEYABLE:
+            raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
+        if at is not None:
+            checks.non_negative(member, "at", at)
+        index = None if segment is None else self._segment(segment)
+        ms = None if at is None else at * 1000
+        self._ctx.doc.clear_key(self._scene, self._id, name, index, ms)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    def _edit_keys(self, member, kind, names, at, segment, amount=None, about=None, ease=None, strict=True) -> int:
+        """Checks the shared arguments of the key-editing members and runs one edit. Returns how many
+        keys were chosen."""
+        parts = []
+        for name in names:
+            if not isinstance(name, str):
+                raise checks.wrong_type(member, "name", "a property name", name)
+            if name not in _KEYABLE:
+                raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
+            parts.extend({"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,)))
+        times = None if at is None else [t * 1000 for t in checks.times(member, "at", at)]
+        index = None if segment is None else self._segment(segment)
+        count = self._ctx.doc.edit_keys(
+            self._scene, self._id, parts, times, index, kind, amount,
+            None if about is None else about * 1000, ease, strict,
+        )
+        if count:
+            self._ctx.touch(self._scene, self._id, "changed")
+        return count
+
+    def _require_keys(self, member: str, count: int) -> None:
+        if not count:
+            raise LookupError(f"{member}: {self._id} has no matching keyframes in that segment")
+
+    @_labelled(_element_label("shift_keys", True))
+    def shift_keys(self, by, *names, at=None, segment=None) -> None:
+        """Moves keyframes by `by` seconds, which may be negative, as the timeline's drag does.
+
+        `names` choose the properties (all animated ones if none), `at` one time or a list of times
+        in seconds (every keyframe in the segment if not given) and `segment` a number or cue name
+        (the playhead's by default). Times land on whole frames, no keyframe goes below 0, and a
+        keyframe landing on another of the same property replaces it.
+        """
+        member = f"{self._id}.shift_keys()"
+        by = checks.number(member, "by", by)
+        self._require_keys(member, self._edit_keys(member, "shift", names, at, segment, amount=by * 1000))
+
+    @_labelled(_element_label("stretch_keys", True))
+    def stretch_keys(self, factor, *names, about=None, at=None, segment=None) -> None:
+        """Scales keyframe times by `factor` about `about` seconds (the earliest chosen keyframe by
+        default), so `2` makes the animation take twice as long. Takes `names`, `at` and `segment`
+        as `shift_keys()` does. Refused if two keyframes of one property would fall on one frame.
+        """
+        member = f"{self._id}.stretch_keys()"
+        factor = checks.positive(member, "factor", factor)
+        if about is not None:
+            about = checks.non_negative(member, "about", about)
+        self._require_keys(
+            member, self._edit_keys(member, "stretch", names, at, segment, amount=factor, about=about)
+        )
+
+    @_labelled(_element_label("ease_keys", True))
+    def ease_keys(self, ease, *names, at=None, segment=None) -> None:
+        """Sets how keyframes are approached: `linear`, `ease-in`, `ease-out`, `ease-in-out` or
+        `step`. Takes `names`, `at` and `segment` as `shift_keys()` does.
+        """
+        member = f"{self._id}.ease_keys()"
+        checks.choice(member, "ease", ease, _EASES)
+        self._require_keys(member, self._edit_keys(member, "ease", names, at, segment, ease=ease))
+
+    @_labelled(_element_label("clear_keys", True))
+    def clear_keys(self, *names, at=None, segment=None) -> None:
+        """Removes keyframes in one segment. Takes `names`, `at` and `segment` as `shift_keys()`
+        does; with none of them it removes every keyframe of the element in the playhead's segment.
+        """
+        member = f"{self._id}.clear_keys()"
+        self._require_keys(member, self._edit_keys(member, "delete", names, at, segment))
+
+
+# Names this module uses only while its code runs, from modules that also need it: the
+# package gives them to it once every module is loaded (see `__init__.py`).
+_LATE = {
+    "scene": ('SceneRef',),
+    "timeline": ('_EASES', '_KEYABLE', '_segment_position',),
+}

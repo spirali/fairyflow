@@ -1,6 +1,6 @@
 """Helpers for the documentation's prologue examples."""
 
-from ff2 import Text
+from fairyflow import Text
 
 
 def callout(text, target, gap=20):

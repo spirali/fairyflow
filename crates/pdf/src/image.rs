@@ -1,8 +1,10 @@
 //! Images: SVG as vector graphics, the others as bitmaps.
 
 use crate::{opacity, transform, visible};
-use ff2_raster::image_cache::{self, CachedImageKind, RawPixmap};
-use ff2_raster::{AffineTransform, ImagePlacement, NodeKind, RenderContext, transform_node_box};
+use fairyflow_raster::image_cache::{self, CachedImageKind, RawPixmap};
+use fairyflow_raster::{
+    AffineTransform, ImagePlacement, NodeKind, RenderContext, transform_node_box,
+};
 use krilla::geom::{Size, Transform};
 use krilla::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
 use krilla::surface::Surface;

@@ -2,11 +2,11 @@
 
 mod support;
 
-use ff2_server::protocol::{NoticeLevel, ServerMessage};
+use fairyflow_server::protocol::{NoticeLevel, ServerMessage};
 use std::fs;
 use support::*;
 
-fn warnings(session: &mut ff2_server::session::Session) -> Vec<String> {
+fn warnings(session: &mut fairyflow_server::session::Session) -> Vec<String> {
     session
         .take_outbound()
         .into_iter()

@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-from ff2_docs.reference import Page, generate, missing_docstrings, render_page
+from fairyflow_docs.reference import Page, generate, missing_docstrings, render_page
 
 sys.path.insert(0, str(Path(__file__).parent / "fixtures"))
 import fake_api

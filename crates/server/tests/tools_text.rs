@@ -2,9 +2,9 @@
 
 mod support;
 
-use ff2_core::ElementKind;
-use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};
-use ff2_server::session::Session;
+use fairyflow_core::ElementKind;
+use fairyflow_server::protocol::{ClientMessage, ServerMessage, Tool};
+use fairyflow_server::session::Session;
 use support::*;
 
 fn project() -> (tempfile::TempDir, Session) {

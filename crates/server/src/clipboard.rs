@@ -8,7 +8,7 @@ use crate::console::GuiAfter;
 use crate::echo;
 use crate::protocol::{CopyDrawingsChoice, ReorderStep, ServerMessage};
 use crate::session::Session;
-use ff2_core::{Element, ElementId, ElementKind, Scene};
+use fairyflow_core::{Element, ElementId, ElementKind, Scene};
 use std::collections::HashSet;
 
 /// An action waiting for the answer to "own files or share?". The text is the command with the
@@ -49,7 +49,9 @@ impl Session {
             return;
         }
         let resolved = self.resolved_document();
-        if let Ok(clip) = ff2_core::copy::snapshot(self.current(), &self.selection, &*resolved) {
+        if let Ok(clip) =
+            fairyflow_core::copy::snapshot(self.current(), &self.selection, &*resolved)
+        {
             self.clipboard = Some(clip);
         }
     }
@@ -277,7 +279,7 @@ pub(crate) fn drop_commands(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ff2_core::{Coord, Element, ElementKind, Group, Placement, Rect, Scene, SceneId};
+    use fairyflow_core::{Coord, Element, ElementKind, Group, Placement, Rect, Scene, SceneId};
 
     fn rect(n: u64) -> Element {
         Element::new(
@@ -288,7 +290,7 @@ mod tests {
                     Coord::from_f64(10.0).unwrap(),
                     Coord::from_f64(10.0).unwrap(),
                 ),
-                ff2_core::Color::from_rgba8(0, 0, 0, 255),
+                fairyflow_core::Color::from_rgba8(0, 0, 0, 255),
                 None,
                 Coord::ZERO,
             )),

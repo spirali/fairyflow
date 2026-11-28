@@ -4,13 +4,13 @@ pub mod code;
 pub mod generators;
 pub mod layout;
 
-use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};
-use ff2_server::session::Session;
+use fairyflow_server::protocol::{ClientMessage, ServerMessage, Tool};
+use fairyflow_server::session::Session;
 use std::fs;
 use std::path::Path;
 
 pub fn session_at(root: &Path) -> Session {
-    let project = ff2_project::open_or_create(root).expect("project opens");
+    let project = fairyflow_project::open_or_create(root).expect("project opens");
     let mut session = Session::new(project);
     session.client_connected();
     session.handle(ClientMessage::Viewport {
@@ -96,9 +96,10 @@ pub fn refusals(session: &mut Session) -> Vec<String> {
 }
 
 pub fn rect_position(session: &Session, id: &str) -> (f64, f64) {
-    let id = ff2_core::ElementId::parse(id).unwrap();
+    let id = fairyflow_core::ElementId::parse(id).unwrap();
     let scene = session.document().scene(session.current_scene()).unwrap();
-    let ff2_core::Placement::Absolute { x, y } = scene.element(&id).unwrap().placement() else {
+    let fairyflow_core::Placement::Absolute { x, y } = scene.element(&id).unwrap().placement()
+    else {
         panic!("{id} has a relation");
     };
     (x.to_f64(), y.to_f64())
@@ -110,26 +111,26 @@ pub fn stroked(
     session: &mut Session,
     id: &str,
     width: i32,
-    change: impl FnOnce(&mut ff2_core::Stroke),
+    change: impl FnOnce(&mut fairyflow_core::Stroke),
 ) {
     let scene = session.current_scene().clone();
-    let id = ff2_core::ElementId::parse(id).unwrap();
+    let id = fairyflow_core::ElementId::parse(id).unwrap();
     let element = session.document().scene(&scene).unwrap().element(&id);
-    let mut stroke = ff2_core::Stroke::solid(
-        ff2_core::Color::from_rgba8(255, 255, 255, 255),
-        ff2_core::Coord::from_pixels(width),
+    let mut stroke = fairyflow_core::Stroke::solid(
+        fairyflow_core::Color::from_rgba8(255, 255, 255, 255),
+        fairyflow_core::Coord::from_pixels(width),
     );
     change(&mut stroke);
     let element = element.unwrap();
     let mut own = element.own().clone();
     own.stroke_color = Some(stroke.color);
-    own.stroke_width = Some(ff2_core::NumberRef::Literal(stroke.width));
-    own.dash = Some(ff2_core::DashRef::Literal(stroke.dash));
-    own.dash_offset = Some(ff2_core::NumberRef::Literal(stroke.dash_offset));
+    own.stroke_width = Some(fairyflow_core::NumberRef::Literal(stroke.width));
+    own.dash = Some(fairyflow_core::DashRef::Literal(stroke.dash));
+    own.dash_offset = Some(fairyflow_core::NumberRef::Literal(stroke.dash_offset));
     own.line_cap = Some(stroke.line_cap);
     let style = element.style().map(str::to_string);
     session
-        .commit_for_tests(vec![ff2_core::Op::SetElementStyle {
+        .commit_for_tests(vec![fairyflow_core::Op::SetElementStyle {
             scene,
             id,
             style,
@@ -140,15 +141,15 @@ pub fn stroked(
 
 /// Sets the font of an element on itself.
 #[allow(dead_code)]
-pub fn font_op(session: &Session, id: &str, font: &str) -> ff2_core::Op {
+pub fn font_op(session: &Session, id: &str, font: &str) -> fairyflow_core::Op {
     let scene = session.current_scene().clone();
-    let id = ff2_core::ElementId::parse(id).unwrap();
+    let id = fairyflow_core::ElementId::parse(id).unwrap();
     let element = session.document().scene(&scene).unwrap().element(&id);
     let element = element.unwrap();
     let mut own = element.own().clone();
     own.font = Some(font.to_string());
     let style = element.style().map(str::to_string);
-    ff2_core::Op::SetElementStyle {
+    fairyflow_core::Op::SetElementStyle {
         scene,
         id,
         style,
@@ -157,9 +158,9 @@ pub fn font_op(session: &Session, id: &str, font: &str) -> ff2_core::Op {
 }
 
 #[allow(dead_code)]
-pub fn pixels(lengths: &[i32]) -> Vec<ff2_core::Coord> {
+pub fn pixels(lengths: &[i32]) -> Vec<fairyflow_core::Coord> {
     lengths
         .iter()
-        .map(|l| ff2_core::Coord::from_pixels(*l))
+        .map(|l| fairyflow_core::Coord::from_pixels(*l))
         .collect()
 }

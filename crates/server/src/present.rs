@@ -1,14 +1,14 @@
 //! "Present from here": the present window's own place in the talk, independent of
 //! the editor's playhead (research R-14). It moves through the talk as the native player does,
-//! with `ff2_core::TalkPosition` (feature 014, R-13): inside a scene it plays exactly as the
+//! with `fairyflow_core::TalkPosition` (feature 014, R-13): inside a scene it plays exactly as the
 //! editor does, and at a scene's edges Next and Back move to the neighbouring scene (FR-023).
 //! It always shows the current document (R-17).
 
 use crate::playback::{Clock, Tick};
 use crate::present_protocol::{PresentClientMessage, PresentServerMessage, PresentStart};
 use crate::render_worker::RenderJob;
-use ff2_core::{Document, Moved, ResolvedScene, Scene, SceneId, TalkPosition};
-use ff2_raster::{RenderContext, frame_size};
+use fairyflow_core::{Document, Moved, ResolvedScene, Scene, SceneId, TalkPosition};
+use fairyflow_raster::{RenderContext, frame_size};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -285,7 +285,7 @@ impl PresentSession {
         let timeline = &position.timeline;
         let scene = document.scene(id)?;
         let settings = document.shared_settings();
-        let resolved = Arc::new(ff2_core::evaluate_with(
+        let resolved = Arc::new(fairyflow_core::evaluate_with(
             scene,
             &settings,
             timeline.index(),

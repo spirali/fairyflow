@@ -4,11 +4,11 @@
 
 use crate::{percentile, playback};
 use anyhow::Result;
-use ff2_core::{Document, NoCalls, SegmentId, Settings};
-use ff2_export::{Request, export_package};
-use ff2_player::paint::Painter;
-use ff2_player::presenter::draw_list;
-use ff2_player::{Key, LoadedTalk, Modifiers, Player, Role};
+use fairyflow_core::{Document, NoCalls, SegmentId, Settings};
+use fairyflow_export::{Request, export_package};
+use fairyflow_player::paint::Painter;
+use fairyflow_player::presenter::draw_list;
+use fairyflow_player::{Key, LoadedTalk, Modifiers, Player, Role};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Instant;

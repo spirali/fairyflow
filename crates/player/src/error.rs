@@ -1,6 +1,6 @@
 //! Why the player cannot start or go on.
 
-use ff2_package::PackageError;
+use fairyflow_package::PackageError;
 use std::path::PathBuf;
 use thiserror::Error;
 

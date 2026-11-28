@@ -3,11 +3,11 @@
 //! frame as the server does. Browser painting is not included; the drag benchmark puts
 //! it at a few milliseconds for a changed area.
 
-use ff2_core::{Document, Settings};
-use ff2_raster::RenderContext;
-use ff2_server::present::PresentSession;
-use ff2_server::present_protocol::{PresentClientMessage, PresentStart};
-use ff2_server::render_worker::render_frame;
+use fairyflow_core::{Document, Settings};
+use fairyflow_raster::RenderContext;
+use fairyflow_server::present::PresentSession;
+use fairyflow_server::present_protocol::{PresentClientMessage, PresentStart};
+use fairyflow_server::render_worker::render_frame;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -52,7 +52,7 @@ pub fn run(fixtures: PathBuf) -> serde_json::Value {
         );
         // The first, whole frame, as on opening the window.
         if let Some(job) = present.next_render(&document, &context, &|_| {
-            ff2_server::baking::CallsNow::Nothing
+            fairyflow_server::baking::CallsNow::Nothing
         }) {
             let start = Instant::now();
             std::hint::black_box(render_frame(&job));
@@ -75,7 +75,7 @@ pub fn run(fixtures: PathBuf) -> serde_json::Value {
             }
             present.tick(&document, Instant::now());
             if let Some(job) = present.next_render(&document, &context, &|_| {
-                ff2_server::baking::CallsNow::Nothing
+                fairyflow_server::baking::CallsNow::Nothing
             }) {
                 let start = Instant::now();
                 std::hint::black_box(render_frame(&job));

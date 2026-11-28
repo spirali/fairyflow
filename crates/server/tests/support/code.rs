@@ -1,10 +1,10 @@
 //! Drives the session's side of loading project code, with console replies written here.
 
-use ff2_server::console::{
+use fairyflow_server::console::{
     CodeLoaded, CommandResult, CommandStatus, ConsoleJob, ConsoleReply, TrustStatus,
 };
-use ff2_server::protocol::{CodeLocation, CodeStateName, ConsoleLineKind, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_server::protocol::{CodeLocation, CodeStateName, ConsoleLineKind, ServerMessage};
+use fairyflow_server::session::Session;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -120,7 +120,7 @@ pub fn command_result(status: CommandStatus) -> CommandResult {
         output: String::new(),
         error: None,
         ops: Vec::new(),
-        allocator: ff2_core::IdAllocator::default(),
+        allocator: fairyflow_core::IdAllocator::default(),
         request: Default::default(),
         summary: None,
         side_effects: Vec::new(),

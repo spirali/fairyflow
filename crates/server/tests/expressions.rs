@@ -3,8 +3,8 @@
 
 mod support;
 
-use ff2_server::protocol::{ClientMessage, PanelView, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_server::protocol::{ClientMessage, PanelView, ServerMessage};
+use fairyflow_server::session::Session;
 use std::fs;
 use support::*;
 
@@ -174,7 +174,7 @@ fn widths() -> (tempfile::TempDir, Session) {
     (dir, session)
 }
 
-fn multi_view(session: &mut Session, ids: &[&str]) -> ff2_server::protocol::PropertyRow {
+fn multi_view(session: &mut Session, ids: &[&str]) -> fairyflow_server::protocol::PropertyRow {
     session.handle(ClientMessage::Select { ids: Vec::new() });
     session.take_outbound();
     session.handle(ClientMessage::Select {
@@ -199,7 +199,7 @@ fn multi_view(session: &mut Session, ids: &[&str]) -> ff2_server::protocol::Prop
 
 #[test]
 fn a_bound_row_has_a_source_and_names_the_element_it_reads() {
-    use ff2_server::protocol::RowSource;
+    use fairyflow_server::protocol::RowSource;
     let (_dir, mut session) = widths();
     let view = view_of(&mut session, "rect2");
     let rows = view.single.unwrap().rows;
@@ -215,7 +215,7 @@ fn a_bound_row_has_a_source_and_names_the_element_it_reads() {
 
 #[test]
 fn a_selection_of_bound_rows_shows_a_value_only_when_they_agree() {
-    use ff2_server::protocol::RowSource;
+    use fairyflow_server::protocol::RowSource;
     let (_dir, mut session) = widths();
     let both = multi_view(&mut session, &["rect2", "rect3"]);
     assert_eq!(both.source, RowSource::Bound);
@@ -280,8 +280,8 @@ fn a_typed_expression_comes_back_with_its_value_at_the_playhead() {
 
 mod gate {
     use super::*;
-    use ff2_core::expr::{EvalValue, Problem};
-    use ff2_core::{CallSite, Calls, Expr, Moment, Op, PropKey, Reader};
+    use fairyflow_core::expr::{EvalValue, Problem};
+    use fairyflow_core::{CallSite, Calls, Expr, Moment, Op, PropKey, Reader};
     use std::sync::Arc;
 
     type Rule = dyn Fn(&str, &[EvalValue], Moment) -> Result<EvalValue, Problem> + Send + Sync;
@@ -305,12 +305,12 @@ mod gate {
         }
     }
 
-    fn bind_call(session: &mut Session, text: &str) -> Result<(), ff2_core::OpError> {
+    fn bind_call(session: &mut Session, text: &str) -> Result<(), fairyflow_core::OpError> {
         let scene = session.current_scene().clone();
         let expr = Expr::parse(text, PropKey::Y).unwrap();
         session.commit_for_tests(vec![Op::SetExpression {
             scene,
-            element: ff2_core::ElementId::parse("rect1").unwrap(),
+            element: fairyflow_core::ElementId::parse("rect1").unwrap(),
             key: PropKey::Y,
             expr: Some(expr),
         }])
@@ -321,7 +321,7 @@ mod gate {
             .document()
             .scene(session.current_scene())
             .unwrap()
-            .element(&ff2_core::ElementId::parse("rect1").unwrap())
+            .element(&fairyflow_core::ElementId::parse("rect1").unwrap())
             .unwrap()
             .expr(PropKey::Y)
             .map(|e| e.text().to_string())

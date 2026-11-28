@@ -1,9 +1,9 @@
 //! Path ends (feature 012, formerly arrows): the stored frame, clipping at outlines, heads, path
 //! ends as anchors, relations through path ends, and the rules for heads and pinned ends.
 
-use ff2_core::eval::NullMeasurer;
-use ff2_core::path_end::{Head, HeadStyle, PathEnd, chord_frame, straight_body};
-use ff2_core::{
+use fairyflow_core::eval::NullMeasurer;
+use fairyflow_core::path_end::{Head, HeadStyle, PathEnd, chord_frame, straight_body};
+use fairyflow_core::{
     Color, Coord, Document, Element, ElementId, ElementKind, OpError, Path, Placement,
     ResolvedKind, ResolvedScene, Scene, SceneId, Segment, SegmentId, Settings, Stroke, evaluate,
 };
@@ -138,7 +138,7 @@ fn heads_shrink_together_on_a_short_arrow() {
         panic!();
     };
     // Each head is 9 long: together 90% of the 20-unit body.
-    let ff2_core::path_end::HeadShape::Polygon { points, .. } = &heads[1] else {
+    let fairyflow_core::path_end::HeadShape::Polygon { points, .. } = &heads[1] else {
         panic!();
     };
     assert!((points[0].0 - points[1].0 - 9.0).abs() < 0.01, "{points:?}");
@@ -146,10 +146,10 @@ fn heads_shrink_together_on_a_short_arrow() {
 
 fn geometry_of(
     heads: (Head, Head),
-    body: ff2_core::Shape,
+    body: fairyflow_core::Shape,
     end: (f64, f64),
-) -> ff2_core::path_end::ArrowGeometry {
-    use ff2_core::path_end::{EndInput, geometry};
+) -> fairyflow_core::path_end::ArrowGeometry {
+    use fairyflow_core::path_end::{EndInput, geometry};
     geometry(
         &body,
         &EndInput {
@@ -173,8 +173,8 @@ fn head(style: HeadStyle) -> Head {
 
 #[test]
 fn each_style_has_its_shape_and_inset() {
-    use ff2_core::path_end::HeadShape;
-    let last_x = |g: &ff2_core::path_end::ArrowGeometry| g.segments.last().unwrap().p3.x;
+    use fairyflow_core::path_end::HeadShape;
+    let last_x = |g: &fairyflow_core::path_end::ArrowGeometry| g.segments.last().unwrap().p3.x;
     let triangle = geometry_of(
         (Head::none(), head(HeadStyle::Triangle)),
         straight_body(),
@@ -209,12 +209,12 @@ fn each_style_has_its_shape_and_inset() {
 
 #[test]
 fn heads_follow_a_curved_body() {
-    use ff2_core::path_end::HeadShape;
+    use fairyflow_core::path_end::HeadShape;
     // Handles pull the curve up at both ends, so heads point down into them.
-    let bent = ff2_core::Shape::new(
+    let bent = fairyflow_core::Shape::new(
         vec![
-            ff2_core::Node::new((c(0.0), c(0.0)), None, Some((c(0.0), c(-400.0))), false),
-            ff2_core::Node::new((c(1000.0), c(0.0)), Some((c(0.0), c(-400.0))), None, false),
+            fairyflow_core::Node::new((c(0.0), c(0.0)), None, Some((c(0.0), c(-400.0))), false),
+            fairyflow_core::Node::new((c(1000.0), c(0.0)), Some((c(0.0), c(-400.0))), None, false),
         ],
         false,
     );
@@ -234,12 +234,12 @@ fn heads_follow_a_curved_body() {
 
 // ---- Animation (user story 4) ----------------------------------------------
 
-fn number_key(at: u32, value: f64) -> ff2_core::Key {
-    ff2_core::Key {
+fn number_key(at: u32, value: f64) -> fairyflow_core::Key {
+    fairyflow_core::Key {
         seg: SegmentId::new(1),
         at,
-        v: ff2_core::Value::Number(ff2_core::Ratio::from_f64(value).unwrap()),
-        ease: ff2_core::Ease::Linear,
+        v: fairyflow_core::Value::Number(fairyflow_core::Ratio::from_f64(value).unwrap()),
+        ease: fairyflow_core::Ease::Linear,
     }
 }
 
@@ -250,7 +250,7 @@ fn resolve_at(doc: &Document, t: f64) -> ResolvedScene {
 #[test]
 fn end_keys_move_the_end() {
     let fixed = arrow(1, (0.0, 0.0), (100.0, 0.0)).with_track(
-        ff2_core::Property::EndX,
+        fairyflow_core::Property::EndX,
         vec![number_key(0, 100.0), number_key(1000, 300.0)],
     );
     let doc = document(vec![fixed]).unwrap();
@@ -258,17 +258,17 @@ fn end_keys_move_the_end() {
     close(end_on_slide(&scene, "path11"), (200.0, 0.0));
 }
 
-fn nodes(points: &[(f64, f64)]) -> ff2_core::Shape {
-    ff2_core::Shape::new(
+fn nodes(points: &[(f64, f64)]) -> fairyflow_core::Shape {
+    fairyflow_core::Shape::new(
         points
             .iter()
-            .map(|(x, y)| ff2_core::Node::corner(c(*x), c(*y)))
+            .map(|(x, y)| fairyflow_core::Node::corner(c(*x), c(*y)))
             .collect(),
         false,
     )
 }
 
-fn free_path(n: u64, origin: (f64, f64), shape: ff2_core::Shape) -> Element {
+fn free_path(n: u64, origin: (f64, f64), shape: fairyflow_core::Shape) -> Element {
     Element::new(
         ElementId::new("path", n),
         Placement::at(c(origin.0), c(origin.1)),
@@ -276,7 +276,10 @@ fn free_path(n: u64, origin: (f64, f64), shape: ff2_core::Shape) -> Element {
     )
 }
 
-fn resolved_path(scene: &ResolvedScene, id: &str) -> (Vec<kurbo::CubicBez>, ff2_core::PathEnds) {
+fn resolved_path(
+    scene: &ResolvedScene,
+    id: &str,
+) -> (Vec<kurbo::CubicBez>, fairyflow_core::PathEnds) {
     let element = scene.get(&ElementId::parse(id).unwrap()).unwrap();
     let ResolvedKind::Path {
         segments,
@@ -367,7 +370,7 @@ fn heads_need_a_stroke() {
 
 #[test]
 fn a_pinned_end_needs_an_open_path_with_distinct_ends() {
-    let closed = ff2_core::Shape::new(
+    let closed = fairyflow_core::Shape::new(
         nodes(&[(0.0, 0.0), (100.0, 0.0), (50.0, 80.0)])
             .nodes()
             .to_vec(),
@@ -392,7 +395,7 @@ fn a_pinned_end_needs_an_open_path_with_distinct_ends() {
 #[test]
 fn end_keys_need_a_pinned_end() {
     let mut element = free_path(1, (0.0, 0.0), nodes(&[(0.0, 0.0), (100.0, 0.0)]));
-    element = element.with_track(ff2_core::Property::EndX, vec![number_key(0, 10.0)]);
+    element = element.with_track(fairyflow_core::Property::EndX, vec![number_key(0, 10.0)]);
     assert!(matches!(
         document(vec![element]),
         Err(OpError::PropertyNotOnKind(..))
@@ -401,7 +404,7 @@ fn end_keys_need_a_pinned_end() {
 
 #[test]
 fn a_closed_path_keeps_its_heads_without_drawing_them() {
-    let shape = ff2_core::Shape::new(
+    let shape = fairyflow_core::Shape::new(
         nodes(&[(0.0, 0.0), (100.0, 0.0), (50.0, 80.0)])
             .nodes()
             .to_vec(),
@@ -432,10 +435,10 @@ fn unpinning_bakes_the_mapping_so_nothing_moves() {
     let scene = &doc.scenes()[0];
     let before = resolve(&doc, 0);
     let element = scene.element(&ElementId::new("path", 11)).unwrap();
-    let ops = ff2_core::timeline::unpin(scene, element, &before).unwrap();
+    let ops = fairyflow_core::timeline::unpin(scene, element, &before).unwrap();
     let mut changed = doc.clone();
     changed
-        .apply_transaction(ff2_core::Transaction::new(ops))
+        .apply_transaction(fairyflow_core::Transaction::new(ops))
         .unwrap();
     let after = resolve(&changed, 0);
     let ElementKind::Path(path) = changed.scenes()[0].elements()[0].kind() else {

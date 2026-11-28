@@ -1,10 +1,10 @@
 //! Baking every scene that calls Python functions (feature 014, R-21), as feature 021 defines.
 
 use crate::BakeProblem;
-use ff2_core::bake::{BakedScene, bake_scene, has_calls};
-use ff2_core::expr::{EvalValue, Problem};
-use ff2_core::{CallSite, Calls, Document, Moment, Reader, SceneId};
-use ff2_raster::RenderContext;
+use fairyflow_core::bake::{BakedScene, bake_scene, has_calls};
+use fairyflow_core::expr::{EvalValue, Problem};
+use fairyflow_core::{CallSite, Calls, Document, Moment, Reader, SceneId};
+use fairyflow_raster::RenderContext;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 

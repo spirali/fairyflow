@@ -1,11 +1,11 @@
 //! The copy engine (feature 016): snapshots, instances, relations, names, segments and drawings.
 
-use ff2_core::copy::{
+use fairyflow_core::copy::{
     Clip, CopyOptions, DrawingsChoice, ResolvedPositions, instantiate, rewrite_drawing_paths,
     snapshot,
 };
-use ff2_core::expr::Expr;
-use ff2_core::{
+use fairyflow_core::expr::Expr;
+use fairyflow_core::{
     Color, Coord, Direction, Document, Ease, Element, ElementId, ElementKind, Group, IdAllocator,
     Image, Key, Lifetime, Op, OpError, Placement, PropKey, Property, Ratio, Rect, Scene, SceneId,
     Segment, SegmentId, Settings, Text, TextStyle, Value,
@@ -117,7 +117,7 @@ fn copy_into(
     clip: &Clip,
     target: &Scene,
     options: &CopyOptions,
-) -> Result<ff2_core::copy::Instantiated, OpError> {
+) -> Result<fairyflow_core::copy::Instantiated, OpError> {
     let mut allocator = IdAllocator::default();
     let mut next = |prefix: &str| {
         let fresh = allocator.peek(target, prefix);
@@ -362,7 +362,7 @@ fn a_name_only_clashes_among_siblings() {
 
 #[test]
 fn a_copy_into_a_row_loses_its_position_bindings() {
-    use ff2_core::expr::Expr;
+    use fairyflow_core::expr::Expr;
     let bound = rect(1, 0.0, 0.0)
         .with_expr(PropKey::X, Expr::parse("10", PropKey::X).unwrap())
         .with_expr(PropKey::Pos, Expr::parse("(1, 2)", PropKey::Pos).unwrap());
@@ -486,7 +486,7 @@ proptest! {
 // ----- Components (feature 023) -----
 
 fn component_with_cells() -> Element {
-    use ff2_core::{Anchor, Component, Param, Port, PortAt, VarType};
+    use fairyflow_core::{Anchor, Component, Param, Port, PortAt, VarType};
     let mut component = Component::new("stack", c(300.0), c(200.0));
     component.params = vec![Param::constant(
         "gap",
@@ -558,9 +558,9 @@ fn ids_references_inside_a_copy_follow_the_copied_elements() {
 
 #[test]
 fn copying_an_animated_component_gives_its_baked_children_fresh_ids_by_path() {
-    use ff2_core::bake::TimePoint;
-    use ff2_core::component::Output;
-    use ff2_core::component::bake::{SegmentSamples, build_bake};
+    use fairyflow_core::bake::TimePoint;
+    use fairyflow_core::component::Output;
+    use fairyflow_core::component::bake::{SegmentSamples, build_bake};
     let mut element = component_with_cells();
     // A third cell exists only in the later output.
     let later = Output {

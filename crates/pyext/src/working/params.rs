@@ -2,7 +2,7 @@
 //! binds like a variable; the regeneration over time happens when the command is committed.
 
 use super::*;
-use ff2_core::model::ParamValue;
+use fairyflow_core::model::ParamValue;
 
 impl ConsoleDocument {
     /// The component `id` of `scene` and its parameter `name`, which must be a scalar.
@@ -11,7 +11,7 @@ impl ConsoleDocument {
         scene: &SceneId,
         id: &ElementId,
         name: &str,
-    ) -> PyResult<(ff2_core::Component, usize, ff2_core::VarType)> {
+    ) -> PyResult<(fairyflow_core::Component, usize, fairyflow_core::VarType)> {
         let element = self
             .scene(scene)?
             .element(id)
@@ -38,9 +38,9 @@ impl ConsoleDocument {
         &mut self,
         scene: SceneId,
         id: ElementId,
-        mut component: ff2_core::Component,
+        mut component: fairyflow_core::Component,
         index: usize,
-        value: ff2_core::VarValue,
+        value: fairyflow_core::VarValue,
     ) -> PyResult<()> {
         component.params[index].value = ParamValue::Scalar(value);
         self.apply(Op::SetElementKind {
@@ -79,19 +79,19 @@ impl ConsoleDocument {
             .get(at_index)
             .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
             .id();
-        let at = ff2_core::timeline::round_to_frame(ms.unwrap_or(playhead_ms));
+        let at = fairyflow_core::timeline::round_to_frame(ms.unwrap_or(playhead_ms));
         let ParamValue::Scalar(current) = &component.params[index].value else {
             unreachable!("a scalar parameter");
         };
         let mut keys = match current {
-            ff2_core::VarValue::Keys(keys) => keys.clone(),
-            ff2_core::VarValue::Const(old) => vec![Key {
+            fairyflow_core::VarValue::Keys(keys) => keys.clone(),
+            fairyflow_core::VarValue::Const(old) => vec![Key {
                 seg: *target.segments()[0].id(),
                 at: 0,
                 v: old.clone(),
                 ease: Ease::Linear,
             }],
-            ff2_core::VarValue::Expr(_) => {
+            fairyflow_core::VarValue::Expr(_) => {
                 return Err(PyValueError::new_err(format!(
                     "{}.params.{name} is bound to an expression; unbind it first",
                     component.generator
@@ -111,7 +111,7 @@ impl ConsoleDocument {
             id_value,
             component,
             index,
-            ff2_core::VarValue::Keys(keys),
+            fairyflow_core::VarValue::Keys(keys),
         )
     }
 
@@ -124,7 +124,7 @@ impl ConsoleDocument {
         let parent = target
             .locate(&id_value)
             .and_then(|(parent, _)| parent.map(|p| *p.id()));
-        let expr = ff2_core::expr::scope::check_variable_with_functions(
+        let expr = fairyflow_core::expr::scope::check_variable_with_functions(
             target,
             self.working.document().settings(),
             parent.as_ref(),
@@ -137,9 +137,9 @@ impl ConsoleDocument {
             unreachable!("a scalar parameter");
         };
         let fallback = match current {
-            ff2_core::VarValue::Const(value) => Some(value.clone()),
-            ff2_core::VarValue::Keys(keys) => keys.first().map(|k| k.v.clone()),
-            ff2_core::VarValue::Expr(old) => Some(old.fallback().clone()),
+            fairyflow_core::VarValue::Const(value) => Some(value.clone()),
+            fairyflow_core::VarValue::Keys(keys) => keys.first().map(|k| k.v.clone()),
+            fairyflow_core::VarValue::Expr(old) => Some(old.fallback().clone()),
         };
         let expr = match fallback {
             Some(value) => expr.with_fallback(value),
@@ -150,7 +150,7 @@ impl ConsoleDocument {
             id_value,
             component,
             index,
-            ff2_core::VarValue::Expr(expr),
+            fairyflow_core::VarValue::Expr(expr),
         )
     }
 
@@ -170,11 +170,13 @@ impl ConsoleDocument {
             .ok_or_else(|| PyLookupError::new_err(format!("no parameter {name:?}")))?;
         Ok(match &param.value {
             ParamValue::List(values) => ("const".into(), values.len().to_string()),
-            ParamValue::Scalar(ff2_core::VarValue::Const(_)) => ("const".into(), String::new()),
-            ParamValue::Scalar(ff2_core::VarValue::Keys(keys)) => {
+            ParamValue::Scalar(fairyflow_core::VarValue::Const(_)) => {
+                ("const".into(), String::new())
+            }
+            ParamValue::Scalar(fairyflow_core::VarValue::Keys(keys)) => {
                 ("keys".into(), keys.len().to_string())
             }
-            ParamValue::Scalar(ff2_core::VarValue::Expr(expr)) => {
+            ParamValue::Scalar(fairyflow_core::VarValue::Expr(expr)) => {
                 ("expr".into(), expr.text().to_string())
             }
         })
@@ -186,7 +188,7 @@ impl ConsoleDocument {
         let (scene_value, id_value) = (scene_id(scene)?, element_id(id)?);
         let target = self.scene(&scene_value)?;
         let (segment, ms) = self.at_for(&scene_value);
-        let inputs = ff2_core::eval::component_inputs(
+        let inputs = fairyflow_core::eval::component_inputs(
             target,
             self.working.document().settings(),
             segment,
@@ -203,8 +205,8 @@ impl ConsoleDocument {
             .find(|(n, _)| n == name)
             .ok_or_else(|| PyLookupError::new_err(format!("no parameter {name:?}")))?;
         let json = match arg {
-            ff2_core::component::ParamArg::Scalar(value) => serde_json::to_string(value),
-            ff2_core::component::ParamArg::List(values) => serde_json::to_string(values),
+            fairyflow_core::component::ParamArg::Scalar(value) => serde_json::to_string(value),
+            fairyflow_core::component::ParamArg::List(values) => serde_json::to_string(values),
         };
         json.map_err(value_error)
     }
@@ -225,7 +227,8 @@ impl ConsoleDocument {
     ) -> PyResult<()> {
         let (scene_value, id_value) = (scene_id(scene)?, element_id(id)?);
         let (component, index, _) = self.scalar_param(&scene_value, &id_value, name)?;
-        let ParamValue::Scalar(ff2_core::VarValue::Keys(keys)) = &component.params[index].value
+        let ParamValue::Scalar(fairyflow_core::VarValue::Keys(keys)) =
+            &component.params[index].value
         else {
             return Err(PyValueError::new_err(format!("{name} has no keys")));
         };
@@ -235,7 +238,7 @@ impl ConsoleDocument {
             .get(segment)
             .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
             .id();
-        let at = ff2_core::timeline::round_to_frame(ms);
+        let at = fairyflow_core::timeline::round_to_frame(ms);
         let mut keys = keys.clone();
         let Some(at_index) = keys.iter().position(|k| k.seg == seg && k.at == at) else {
             return Err(PyLookupError::new_err("there is no key there"));
@@ -248,16 +251,17 @@ impl ConsoleDocument {
             other => return Err(PyValueError::new_err(format!("unknown action {other}"))),
         }
         let value = if keys.is_empty() {
-            let ParamValue::Scalar(ff2_core::VarValue::Keys(old)) = &component.params[index].value
+            let ParamValue::Scalar(fairyflow_core::VarValue::Keys(old)) =
+                &component.params[index].value
             else {
                 unreachable!("checked above");
             };
             match old.first() {
-                Some(first) => ff2_core::VarValue::Const(first.v.clone()),
+                Some(first) => fairyflow_core::VarValue::Const(first.v.clone()),
                 None => return Ok(()),
             }
         } else {
-            ff2_core::VarValue::Keys(keys)
+            fairyflow_core::VarValue::Keys(keys)
         };
         self.set_param_value(scene_value, id_value, component, index, value)
     }

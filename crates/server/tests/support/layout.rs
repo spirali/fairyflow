@@ -1,11 +1,11 @@
 #![allow(dead_code)]
 //! Builds rows and columns with children born in later segments, without Python.
 
-use ff2_core::{
+use fairyflow_core::{
     Color, Coord, Direction, Element, ElementId, ElementKind, Group, Lifetime, Op, Placement,
     Ratio, Rect, Segment, SegmentId,
 };
-use ff2_server::session::Session;
+use fairyflow_server::session::Session;
 
 /// Adds segments until the scene has `count`.
 pub fn segments(session: &mut Session, count: usize) {

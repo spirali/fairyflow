@@ -66,18 +66,18 @@ export class Programs {
   readonly log: string;
 
   constructor() {
-    const folder = mkdtempSync(join(tmpdir(), "ff2-programs-"));
+    const folder = mkdtempSync(join(tmpdir(), "fairyflow-programs-"));
     this.bin = join(folder, "bin");
     mkdirSync(this.bin);
     this.log = join(folder, "calls.log");
   }
 
   add(name: string, exitCode: number | null = null): void {
-    const exit = exitCode === null ? "" : `FF2_FAKE_EDITOR_EXIT=${exitCode} `;
+    const exit = exitCode === null ? "" : `FAIRYFLOW_FAKE_EDITOR_EXIT=${exitCode} `;
     const script = join(this.bin, name);
     writeFileSync(
       script,
-      `#!/bin/sh\nFF2_FAKE_EDITOR_LOG='${this.log}' ${exit}exec python3 '${fakeEditor}' "$@"\n`,
+      `#!/bin/sh\nFAIRYFLOW_FAKE_EDITOR_LOG='${this.log}' ${exit}exec python3 '${fakeEditor}' "$@"\n`,
     );
     chmodSync(script, 0o755);
   }

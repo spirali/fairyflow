@@ -9,7 +9,7 @@ constructors and shortcuts, [functions](expressions.md#python-functions) for exp
 [component generators](components.md). Edit it in your own code editor; each save loads it again.
 
 ```python title="prologue.py"
-from ff2 import Text
+from fairyflow import Text
 
 def callout(text, target, gap=20):
     """Adds a yellow label to the right of `target` that follows it when it moves."""
@@ -32,18 +32,18 @@ callout("a circle", circle, gap=60)
 The console has its names without any import. Project code imports the ones it uses from `ff2`:
 
 ```python title="prologue.py"
-import ff2
-from ff2 import Rect, Text, scene, expr
+import fairyflow as ff
+from fairyflow import Rect, Text, scene, expr
 ```
 
 `scene`, `sel`, `project` and the others always mean the current scene, selection and project when
 a helper uses them, not those of the moment the file loaded. `import ff2` gives the decorators and
-types, such as `@ff2.component`, `@ff2.function`, `ff2.range` and `ff2.Color`.
+types, such as `@ff.component`, `@ff.function`, `ff.range` and `ff.Color`.
 
 A name used without its import stops the load, and the error shows the line to add:
 
 ```text
-NameError: name 'Rect' is not defined. Add: from ff2 import Rect
+NameError: name 'Rect' is not defined. Add: from fairyflow import Rect
 ```
 
 ## Trusting a project
@@ -85,10 +85,10 @@ command palette or `project.edit_prologue()`. Saving there is a save like any ot
 Put code in more files as it grows, and import them by their path from the project folder:
 
 ```python title="components/stack.py"
-import ff2
-from ff2 import Rect
+import fairyflow as ff
+from fairyflow import Rect
 
-@ff2.component
+@ff.component
 def stack(c, n: int = 3, gap: float = 10):
     h = (c.h - gap * (n - 1)) / n
     for i in range(n):
@@ -119,7 +119,7 @@ project.setup_code_editor()
 
 It writes `pyrightconfig.json` in the project, which says where the `ff2` package is on this
 computer, and changes nothing else. PyCharm needs no file: give it the Python environment the
-editor is installed in. Annotate a generator's first parameter as `c: ff2.GenContext` to complete
+editor is installed in. Annotate a generator's first parameter as `c: ff.GenContext` to complete
 `c.w`, `c.add()` and `c.port()`.
 
 To jump from the editor to your code, name your code editor for Python files in `project.toml`:
@@ -137,7 +137,7 @@ messages then link to their lines, and a component's **Edit code** button opens 
 Plain helpers never run while slides are shown or exported, and the slides never depend on them:
 everything a helper creates is ordinary document data.
 
-The exception is a function registered with `@ff2.function` (see [Python functions](expressions.md#python-functions)).
+The exception is a function registered with `@ff.function` (see [Python functions](expressions.md#python-functions)).
 Registered functions run while you edit and when the editor prepares to play, never during
 playback: Play and Present first run each one over the whole scene and play from those results.
 [Export](export.md#python-functions) does the same and stores the results, so a package plays
@@ -145,7 +145,7 @@ without Python.
 Registering a function in the console works too, but the editor tells you it is lost when it
 restarts; put it in `prologue.py` to keep it.
 
-A generator registered with `@ff2.component` (see [Programmable components](components.md)) runs
+A generator registered with `@ff.component` (see [Programmable components](components.md)) runs
 only while you edit, to build a component's children: they are stored with the component, so
 playback, the player and export never run it either, and a project opens correctly without it.
 

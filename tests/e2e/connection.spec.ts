@@ -52,7 +52,7 @@ test("a stopped server shows the overlay at once and blocks input", async ({ pag
 
 test("a server that stops answering is noticed, and reconnecting restores the editor", async ({ page }) => {
   await page.addInitScript(() => {
-    window.__ff2Heartbeat = { intervalMs: 200, timeoutMs: 800 };
+    window.__fairyflowHeartbeat = { intervalMs: 200, timeoutMs: 800 };
   });
   const editor = await launch();
   try {

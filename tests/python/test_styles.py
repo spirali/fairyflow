@@ -268,8 +268,8 @@ def constants(tmp_path):
 def test_constants_read_as_the_console_values_of_their_types(constants):
     console = constants
     console.ok("c = project.constants")
-    # The same kind of value as `ff2.color()`, written as files write colors.
-    assert console.value("type(c.accent) is type(ff2.color('red'))") == "True"
+    # The same kind of value as `ff.color()`, written as files write colors.
+    assert console.value("type(c.accent) is type(ff.color('red'))") == "True"
     assert console.value("c.accent") == "'#f5a623ff'"
     assert console.value("(c.thick, c.dashed, c.corner, c.title)") == (
         "(6, [12, 6], Point(100, 200), '#f5a623')"

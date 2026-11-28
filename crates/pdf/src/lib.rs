@@ -9,7 +9,7 @@ mod image;
 mod shapes;
 mod text;
 
-use ff2_raster::{
+use fairyflow_raster::{
     AffineTransform, NodeKind, Position, RenderContext, Scene, camera_transform, flatten_scene,
 };
 use krilla::color::rgb;
@@ -29,7 +29,7 @@ pub enum PdfError {
 }
 
 /// A color and its opacity as krilla takes them.
-fn paint(color: &ff2_raster::Color, alpha: f32) -> (rgb::Color, NormalizedF32) {
+fn paint(color: &fairyflow_raster::Color, alpha: f32) -> (rgb::Color, NormalizedF32) {
     let (r, g, b, a) = color.to_rgba_f32();
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     (
@@ -63,7 +63,7 @@ struct Shared {
 /// `None` when a window is empty and hides what is inside it.
 fn push_clips(
     surface: &mut Surface<'_>,
-    flat: &ff2_raster::FlatScene<'_>,
+    flat: &fairyflow_raster::FlatScene<'_>,
     chain: &[usize],
 ) -> Option<usize> {
     let mut pushed = 0;

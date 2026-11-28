@@ -3,12 +3,12 @@
 use crate::calls::PyCalls;
 use crate::generators::PyGenerators;
 use crate::working::ConsoleDocument;
-use ff2_core::{ElementId, IdAllocator, Op, SceneId};
-use ff2_server::console::{
+use fairyflow_core::{ElementId, IdAllocator, Op, SceneId};
+use fairyflow_server::console::{
     CodeLoad, CodeLoaded, CommandRequest, CommandResult, CommandStatus, ConsoleBackend,
     ConsoleInput, ConsoleJob, ConsoleReply, Interrupter, TrustStatus,
 };
-use ff2_server::protocol::{CodeLocation, FileChange, FileChangeKind};
+use fairyflow_server::protocol::{CodeLocation, FileChange, FileChangeKind};
 use pyo3::exceptions::PyKeyboardInterrupt;
 use pyo3::ffi;
 use pyo3::prelude::*;
@@ -311,7 +311,7 @@ fn failure(py: Python<'_>, error: PyErr, allocator: IdAllocator) -> CommandResul
 }
 
 /// The side effects a command reported: dicts with a `kind`, the `element` and the `member`.
-fn side_effects(dict: &Bound<'_, PyDict>) -> PyResult<Vec<ff2_core::SideEffect>> {
+fn side_effects(dict: &Bound<'_, PyDict>) -> PyResult<Vec<fairyflow_core::SideEffect>> {
     let Some(list) = dict.get_item("side_effects")?.filter(|v| !v.is_none()) else {
         return Ok(Vec::new());
     };
@@ -325,9 +325,9 @@ fn side_effects(dict: &Bound<'_, PyDict>) -> PyResult<Vec<ff2_core::SideEffect>>
                 .extract()
         };
         if field("kind")? == "binding_dropped" {
-            let element = ff2_core::ElementId::parse(&field("element")?)
+            let element = fairyflow_core::ElementId::parse(&field("element")?)
                 .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-            found.push(ff2_core::SideEffect::BindingDropped {
+            found.push(fairyflow_core::SideEffect::BindingDropped {
                 element,
                 member: field("member")?,
             });
@@ -401,7 +401,7 @@ impl ConsoleBackend for PythonBackend {
                 let threading = py.import("threading")?;
                 let id: u64 = threading.call_method0("get_ident")?.extract()?;
                 self.shared.thread.store(id, Ordering::SeqCst);
-                let module = py.import("ff2.console.runtime")?;
+                let module = py.import("fairyflow.console.runtime")?;
                 let runtime = module.call_method1("Runtime", (self.root.clone(),))?;
                 self.calls.set_registry(runtime.getattr("functions")?)?;
                 self.generators
@@ -455,11 +455,11 @@ impl ConsoleBackend for PythonBackend {
         })
     }
 
-    fn calls(&self) -> Arc<dyn ff2_core::Calls + Send + Sync> {
+    fn calls(&self) -> Arc<dyn fairyflow_core::Calls + Send + Sync> {
         self.calls.clone()
     }
 
-    fn generators(&self) -> Arc<dyn ff2_core::component::Generators + Send + Sync> {
+    fn generators(&self) -> Arc<dyn fairyflow_core::component::Generators + Send + Sync> {
         self.generators.clone()
     }
 

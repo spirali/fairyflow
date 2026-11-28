@@ -1,11 +1,11 @@
 //! Parser and interpreter tests for the expression language (contracts/expression-language.md).
 
-use ff2_core::expr::bit_cases::BIT_CASES;
-use ff2_core::expr::interp::format as format_value;
-use ff2_core::expr::{
+use fairyflow_core::expr::bit_cases::BIT_CASES;
+use fairyflow_core::expr::interp::format as format_value;
+use fairyflow_core::expr::{
     Env, EvalValue, Node, ParseError, Problem, Ty, TypeEnv, check, eval, eval_const, parse_ast,
 };
-use ff2_core::{Expr, PropKey, Value};
+use fairyflow_core::{Expr, PropKey, Value};
 
 fn num(text: &str) -> f64 {
     match eval_const(text) {
@@ -31,7 +31,9 @@ fn parse_error(text: &str) -> ParseError {
 
 fn problem(text: &str) -> Problem {
     let ast = parse_ast(text).unwrap();
-    eval(&ast, &mut ff2_core::expr::NoEnv).unwrap_err().problem
+    eval(&ast, &mut fairyflow_core::expr::NoEnv)
+        .unwrap_err()
+        .problem
 }
 
 #[test]
@@ -311,7 +313,7 @@ fn substitution_formats() {
 #[test]
 fn bits_are_fixed() {
     for (text, expected) in BIT_CASES {
-        let bits = ff2_core::expr::bit_cases::bits_of(text).expect(text);
+        let bits = fairyflow_core::expr::bit_cases::bits_of(text).expect(text);
         assert_eq!(bits, *expected, "{text}: {bits:#018x}");
     }
     // The three cases named in the plan.
@@ -340,7 +342,9 @@ fn writes_bit_cases_for_the_wasm_check() {
 fn expr_round_trips_through_json() {
     let expr = Expr::parse("title.y + 50", PropKey::Y)
         .unwrap()
-        .with_fallback(Value::Number(ff2_core::Ratio::from_f64(12.5).unwrap()));
+        .with_fallback(Value::Number(
+            fairyflow_core::Ratio::from_f64(12.5).unwrap(),
+        ));
     let json = serde_json::to_string(&expr).unwrap();
     assert_eq!(json, r#"{"=":"title.y + 50","fallback":12.5}"#);
     let back: Expr = serde_json::from_str(&json).unwrap();
@@ -364,8 +368,8 @@ fn point_and_color_fallbacks_round_trip() {
     let point = Expr::parse("box.center", PropKey::Pos)
         .unwrap()
         .with_fallback(Value::Point(
-            ff2_core::Coord::from_pixels(3),
-            ff2_core::Coord::from_pixels(4),
+            fairyflow_core::Coord::from_pixels(3),
+            fairyflow_core::Coord::from_pixels(4),
         ));
     let json = serde_json::to_string(&point).unwrap();
     assert_eq!(
@@ -381,7 +385,7 @@ fn point_and_color_fallbacks_round_trip() {
 // ---- parsing and evaluating never panic (SC-007) -------------------------------------
 
 mod never_panics {
-    use ff2_core::expr::{NoEnv, eval, parse_ast};
+    use fairyflow_core::expr::{NoEnv, eval, parse_ast};
     use proptest::prelude::*;
 
     /// Text built from the pieces of the language, so nesting and odd shapes are likely.
@@ -503,7 +507,7 @@ fn a_registered_function_without_parentheses_is_not_an_unknown_name() {
 #[test]
 fn only_fill_on_its_own_is_stretch() {
     let is_fill = |text: &str| {
-        ff2_core::Expr::parse(text, ff2_core::PropKey::W)
+        fairyflow_core::Expr::parse(text, fairyflow_core::PropKey::W)
             .unwrap()
             .is_fill()
     };

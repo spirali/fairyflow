@@ -2,10 +2,12 @@
 
 mod support;
 
-use ff2_core::{IdAllocator, Op};
-use ff2_server::console::{CommandRequest, CommandResult, CommandStatus, ConsoleJob, ConsoleReply};
-use ff2_server::protocol::{ClientMessage, LayoutAction, LayoutActionState, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_core::{IdAllocator, Op};
+use fairyflow_server::console::{
+    CommandRequest, CommandResult, CommandStatus, ConsoleJob, ConsoleReply,
+};
+use fairyflow_server::protocol::{ClientMessage, LayoutAction, LayoutActionState, ServerMessage};
+use fairyflow_server::session::Session;
 use support::*;
 
 pub fn setup() -> (tempfile::TempDir, Session) {
@@ -13,7 +15,7 @@ pub fn setup() -> (tempfile::TempDir, Session) {
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
     session.console_reply(ConsoleReply::Trust(
-        ff2_server::console::TrustStatus::NoCode { known: false },
+        fairyflow_server::console::TrustStatus::NoCode { known: false },
     ));
     session.take_outbound();
     (dir, session)
@@ -103,7 +105,7 @@ fn add_item_for_shapes_runs_the_console_member() {
     support::layout::run(
         &mut s,
         "column1",
-        ff2_core::Direction::Column,
+        fairyflow_core::Direction::Column,
         10,
         true,
         &[None, None],
@@ -128,10 +130,10 @@ fn add_item_for_text_opens_a_pending_editor_in_the_column_and_commits_with_the_t
     finish(&mut s, CommandStatus::Ok, Vec::new(), None);
     // A column whose last child is a text takes a text child.
     let scene = s.current_scene().clone();
-    let group = ff2_core::Group::run(
-        ff2_core::Direction::Column,
-        ff2_core::Ratio::ZERO,
-        ff2_core::Coord::from_pixels(10),
+    let group = fairyflow_core::Group::run(
+        fairyflow_core::Direction::Column,
+        fairyflow_core::Ratio::ZERO,
+        fairyflow_core::Coord::from_pixels(10),
         true,
     );
     s.commit_for_tests(vec![
@@ -139,22 +141,25 @@ fn add_item_for_text_opens_a_pending_editor_in_the_column_and_commits_with_the_t
             scene: scene.clone(),
             parent: None,
             index: 0,
-            element: ff2_core::Element::new(
-                ff2_core::ElementId::parse("column1").unwrap(),
-                ff2_core::Placement::at(ff2_core::Coord::ZERO, ff2_core::Coord::ZERO),
-                ff2_core::ElementKind::Group(group),
+            element: fairyflow_core::Element::new(
+                fairyflow_core::ElementId::parse("column1").unwrap(),
+                fairyflow_core::Placement::at(
+                    fairyflow_core::Coord::ZERO,
+                    fairyflow_core::Coord::ZERO,
+                ),
+                fairyflow_core::ElementKind::Group(group),
             ),
         },
         Op::InsertElement {
             scene,
-            parent: Some(ff2_core::ElementId::parse("column1").unwrap()),
+            parent: Some(fairyflow_core::ElementId::parse("column1").unwrap()),
             index: 0,
-            element: ff2_core::Element::new(
-                ff2_core::ElementId::parse("text1").unwrap(),
-                ff2_core::Placement::Auto { align: None },
-                ff2_core::ElementKind::Text(ff2_core::Text::new(
+            element: fairyflow_core::Element::new(
+                fairyflow_core::ElementId::parse("text1").unwrap(),
+                fairyflow_core::Placement::Auto { align: None },
+                fairyflow_core::ElementKind::Text(fairyflow_core::Text::new(
                     "First",
-                    ff2_core::TextStyle::default(),
+                    fairyflow_core::TextStyle::default(),
                 )),
             ),
         },
@@ -458,7 +463,7 @@ fn layout_actions_are_enabled_exactly_when_the_core_would_accept_the_edit() {
     support::layout::run(
         &mut s,
         "column1",
-        ff2_core::Direction::Column,
+        fairyflow_core::Direction::Column,
         10,
         true,
         &[None, None],

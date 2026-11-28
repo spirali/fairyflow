@@ -242,7 +242,7 @@ impl Launcher {
     fn allowed_file(&self) -> Option<PathBuf> {
         self.config_home
             .as_ref()
-            .map(|c| c.join("ff2").join("allowed-editors.toml"))
+            .map(|c| c.join("fairyflow").join("allowed-editors.toml"))
     }
 
     fn read_allowed(&self) -> Result<toml_edit::DocumentMut, String> {
@@ -319,9 +319,9 @@ impl Launcher {
 
 use crate::protocol::{ConsoleLineKind, ElementBounds, ServerMessage};
 use crate::session::Session;
-use ff2_core::ElementId;
-use ff2_core::model::ElementKind;
-use ff2_raster::image_cache::image_file;
+use fairyflow_core::ElementId;
+use fairyflow_core::model::ElementKind;
+use fairyflow_raster::image_cache::image_file;
 
 /// Where a question about a program goes, from where the open attempt came.
 fn confirm_target(
@@ -391,7 +391,12 @@ impl Session {
     }
 
     /// Opens an image element's file of any scene in its program.
-    pub fn open_file_in(&mut self, scene: &ff2_core::SceneId, id: &ElementId, origin: Origin) {
+    pub fn open_file_in(
+        &mut self,
+        scene: &fairyflow_core::SceneId,
+        id: &ElementId,
+        origin: Origin,
+    ) {
         let path = self
             .document
             .scene(scene)
@@ -560,7 +565,9 @@ impl Session {
         let root = self.project_folder();
         let path = Path::new(file);
         let full = root.join(path);
-        if path.is_absolute() || !ff2_project::code::is_project_code(&root, path) || !full.is_file()
+        if path.is_absolute()
+            || !fairyflow_project::code::is_project_code(&root, path)
+            || !full.is_file()
         {
             return self.report_open(
                 &origin,

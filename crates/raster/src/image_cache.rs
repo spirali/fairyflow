@@ -431,7 +431,8 @@ pub fn decode_as(
         "png" | "jpg" | "jpeg" => decode_raster(&data).ok_or(UNDECODABLE.to_string()),
         "ora" => decode_ora(data).ok_or(UNDECODABLE.to_string()),
         "kra" => {
-            let merged = ff2_assets::kra::read_merged_image(&data).map_err(|e| e.to_string())?;
+            let merged =
+                fairyflow_assets::kra::read_merged_image(&data).map_err(|e| e.to_string())?;
             let (width, height) = (merged.width() as f32, merged.height() as f32);
             let pixmap = image_to_raw_pixmap(image::DynamicImage::ImageRgba8(merged))
                 .ok_or(UNDECODABLE.to_string())?;

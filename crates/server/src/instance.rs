@@ -24,7 +24,7 @@ fn lock_directory() -> io::Result<PathBuf> {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
-    let directory = base.join("ff2");
+    let directory = base.join("fairyflow");
     let mut builder = DirBuilder::new();
     builder.recursive(true).mode(0o700);
     builder.create(&directory)?;

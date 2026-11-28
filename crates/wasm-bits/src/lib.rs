@@ -1,7 +1,7 @@
 //! Exports the expression bit cases to WebAssembly, so `scripts/wasm-bits.mjs` can check
 //! that math is bit-identical to the native build (FR-016).
 
-use ff2_core::expr::bit_cases::{BIT_CASES, bits_of};
+use fairyflow_core::expr::bit_cases::{BIT_CASES, bits_of};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn case_count() -> u32 {

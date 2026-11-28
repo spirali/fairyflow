@@ -1,20 +1,20 @@
 [package]
-name = "ff2-pdf"
+name = "fairyflow-pdf"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ff2-core = { workspace = true }
-ff2-raster = { workspace = true, features = ["native"] }
+fairyflow-core = { workspace = true }
+fairyflow-raster = { workspace = true, features = ["native"] }
 krilla = { workspace = true }
 krilla-svg = { workspace = true }
 thiserror = { workspace = true }
 tiny-skia = { workspace = true }
 
 [dev-dependencies]
-ff2-export = { workspace = true }
-ff2-package = { workspace = true }
-ff2-project = { workspace = true }
+fairyflow-export = { workspace = true }
+fairyflow-package = { workspace = true }
+fairyflow-project = { workspace = true }
 hayro = { workspace = true }
 tempfile = "3"

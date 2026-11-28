@@ -3,10 +3,10 @@
 
 mod support;
 
-use ff2_core::format::write_scene;
-use ff2_core::{ElementId, ElementKind, NoCalls, SceneId, evaluate_with};
-use ff2_export::StaleComponent;
-use ff2_raster::RenderContext;
+use fairyflow_core::format::write_scene;
+use fairyflow_core::{ElementId, ElementKind, NoCalls, SceneId, evaluate_with};
+use fairyflow_export::StaleComponent;
+use fairyflow_raster::RenderContext;
 use support::{Project, Wave, flattened, read};
 
 #[test]
@@ -37,7 +37,7 @@ fn a_constant_component_round_trips_byte_for_byte_and_needs_no_generator() {
         |scene, settings| evaluate_with(scene, settings, 0, 0.0, &context, &NoCalls, &place);
     let ours = resolve(packed, &settings);
     let theirs = resolve(original, document.settings());
-    let inside = |r: &ff2_core::ResolvedScene| {
+    let inside = |r: &fairyflow_core::ResolvedScene| {
         found
             .children()
             .iter()

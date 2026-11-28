@@ -1,8 +1,8 @@
 //! Adding and deleting cues keeps the animation around them.
 
-use ff2_core::NullMeasurer as NoText;
-use ff2_core::timeline::{add_cue, delete_cue};
-use ff2_core::{
+use fairyflow_core::NullMeasurer as NoText;
+use fairyflow_core::timeline::{add_cue, delete_cue};
+use fairyflow_core::{
     Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Lifetime, Op, OpError,
     Placement, Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Value,
     evaluate,
@@ -55,7 +55,7 @@ fn two_segments(elements: Vec<Element>) -> Document {
 
 fn apply(document: &mut Document, ops: Vec<Op>) {
     let inverse = document
-        .apply_transaction(ff2_core::Transaction::new(ops))
+        .apply_transaction(fairyflow_core::Transaction::new(ops))
         .unwrap();
     // Each compound edit must also reverse cleanly.
     let mut undone = document.clone();
@@ -145,7 +145,7 @@ fn a_duplicate_cue_name_is_refused() {
     let mut doc = two_segments(vec![rect(1)]);
     let edit = add_cue(scene(&doc), &[], 1, 0.0, Some("first".to_string())).unwrap();
     assert!(
-        doc.apply_transaction(ff2_core::Transaction::new(edit.ops))
+        doc.apply_transaction(fairyflow_core::Transaction::new(edit.ops))
             .is_err()
     );
 }
@@ -234,7 +234,7 @@ fn a_segment_in_use_cannot_be_removed() {
 // ---- Feature 011: animated group size and alignment (clarification Q3) --------------------
 
 fn card(tracks: Vec<(Property, Vec<Key>)>) -> Element {
-    let group = ff2_core::Group::default()
+    let group = fairyflow_core::Group::default()
         .with_size(Some(Coord::from_pixels(200)), Some(Coord::from_pixels(100)));
     let mut element = Element::new(
         ElementId::new("group", 1),
@@ -286,11 +286,11 @@ fn group_size_and_alignment_animate_and_children_follow() {
 #[test]
 fn padding_has_no_track_property() {
     assert!(Property::ALL.iter().all(|p| p.name() != "padding"));
-    assert!(Property::W.applies_to(&ElementKind::Group(ff2_core::Group::default())));
+    assert!(Property::W.applies_to(&ElementKind::Group(fairyflow_core::Group::default())));
     assert!(
-        !Property::W.applies_to(&ElementKind::Text(ff2_core::Text::new(
+        !Property::W.applies_to(&ElementKind::Text(fairyflow_core::Text::new(
             "x",
-            ff2_core::TextStyle::default()
+            fairyflow_core::TextStyle::default()
         )))
     );
 }
@@ -308,30 +308,33 @@ fn opacity_keys(document: &Document) -> Vec<(u32, f64)> {
         .collect()
 }
 
-fn set_fade(document: &mut Document, side: ff2_core::timeline::FadeSide, ms: Option<u32>) {
+fn set_fade(document: &mut Document, side: fairyflow_core::timeline::FadeSide, ms: Option<u32>) {
     let element = scene(document)
         .element(&ElementId::new("rect", 1))
         .unwrap()
         .clone();
-    let ops = ff2_core::timeline::set_fade(
+    let ops = fairyflow_core::timeline::set_fade(
         scene(document),
         &element,
         side,
         ms,
-        &ff2_core::Settings::default(),
+        &fairyflow_core::Settings::default(),
     )
     .unwrap();
     apply(document, ops);
 }
 
-fn fade(document: &Document, side: ff2_core::timeline::FadeSide) -> ff2_core::timeline::FadeState {
+fn fade(
+    document: &Document,
+    side: fairyflow_core::timeline::FadeSide,
+) -> fairyflow_core::timeline::FadeState {
     let element = scene(document).element(&ElementId::new("rect", 1)).unwrap();
-    ff2_core::timeline::fade_state(scene(document), element, side)
+    fairyflow_core::timeline::fade_state(scene(document), element, side)
 }
 
 #[test]
 fn a_fade_in_round_trips_through_its_keys() {
-    use ff2_core::timeline::{FadeSide, FadeState};
+    use fairyflow_core::timeline::{FadeSide, FadeState};
     let mut document = one_segment(vec![rect(1)]);
     assert_eq!(fade(&document, FadeSide::In), FadeState::None);
     set_fade(&mut document, FadeSide::In, Some(300));
@@ -344,7 +347,7 @@ fn a_fade_in_round_trips_through_its_keys() {
 
 #[test]
 fn a_fade_out_ends_at_the_segment_without_its_own_keys() {
-    use ff2_core::timeline::{FadeSide, FadeState};
+    use fairyflow_core::timeline::{FadeSide, FadeState};
     let mut other = rect(2);
     other = other.with_track(Property::X, vec![key(1, 0, 0.0), key(1, 2000, 100.0)]);
     let mut document = one_segment(vec![rect(1), other]);
@@ -362,7 +365,7 @@ fn a_fade_out_ends_at_the_segment_without_its_own_keys() {
 
 #[test]
 fn a_fade_out_on_an_empty_segment_makes_it_that_long() {
-    use ff2_core::timeline::FadeSide;
+    use fairyflow_core::timeline::FadeSide;
     let mut document = one_segment(vec![rect(1)]);
     set_fade(&mut document, FadeSide::Out, Some(500));
     assert_eq!(opacity_keys(&document), [(0, 1.0), (500, 0.0)]);
@@ -370,7 +373,7 @@ fn a_fade_out_on_an_empty_segment_makes_it_that_long() {
 
 #[test]
 fn times_round_to_whole_frames_and_never_below_zero() {
-    use ff2_core::timeline::round_to_frame;
+    use fairyflow_core::timeline::round_to_frame;
     assert_eq!(round_to_frame(0.0), 0);
     assert_eq!(round_to_frame(16.0), 0);
     assert_eq!(round_to_frame(17.0), 33);
@@ -401,7 +404,7 @@ fn moving() -> Document {
 
 #[test]
 fn inserting_time_at_the_end_makes_the_segment_longer() {
-    use ff2_core::timeline::insert_time;
+    use fairyflow_core::timeline::insert_time;
     let mut doc = moving();
     let ops = insert_time(doc.scene(&id()).unwrap(), &[], 0, 1000.0, 500.0).unwrap();
     apply(&mut doc, ops);
@@ -411,7 +414,7 @@ fn inserting_time_at_the_end_makes_the_segment_longer() {
 
 #[test]
 fn inserting_time_in_a_motion_pauses_it() {
-    use ff2_core::timeline::insert_time;
+    use fairyflow_core::timeline::insert_time;
     let mut doc = moving();
     let ops = insert_time(doc.scene(&id()).unwrap(), &[], 0, 500.0, 500.0).unwrap();
     apply(&mut doc, ops);
@@ -422,7 +425,7 @@ fn inserting_time_in_a_motion_pauses_it() {
 
 #[test]
 fn inserting_time_on_a_key_leaves_it_in_place() {
-    use ff2_core::timeline::insert_time;
+    use fairyflow_core::timeline::insert_time;
     let mut doc = one_segment(vec![rect(1).with_track(
         Property::X,
         vec![key(1, 0, 0.0), key(1, 500, 50.0), key(1, 1000, 100.0)],
@@ -434,7 +437,7 @@ fn inserting_time_on_a_key_leaves_it_in_place() {
 
 #[test]
 fn inserting_time_leaves_other_segments_alone() {
-    use ff2_core::timeline::insert_time;
+    use fairyflow_core::timeline::insert_time;
     let mut doc = two_segments(vec![
         rect(1).with_track(Property::X, vec![key(1, 0, 0.0), key(2, 800, 100.0)]),
     ]);
@@ -446,7 +449,7 @@ fn inserting_time_leaves_other_segments_alone() {
 
 #[test]
 fn removing_time_deletes_keys_inside_and_moves_later_ones() {
-    use ff2_core::timeline::remove_time;
+    use fairyflow_core::timeline::remove_time;
     let mut doc = one_segment(vec![rect(1).with_track(
         Property::X,
         vec![key(1, 0, 0.0), key(1, 500, 50.0), key(1, 1000, 100.0)],
@@ -458,7 +461,7 @@ fn removing_time_deletes_keys_inside_and_moves_later_ones() {
 
 #[test]
 fn removing_time_stops_at_the_segment_end_and_undoes_a_wait() {
-    use ff2_core::timeline::{insert_time, remove_time};
+    use fairyflow_core::timeline::{insert_time, remove_time};
     let mut doc = moving();
     let ops = insert_time(doc.scene(&id()).unwrap(), &[], 0, 1000.0, 500.0).unwrap();
     apply(&mut doc, ops);
@@ -470,7 +473,7 @@ fn removing_time_stops_at_the_segment_end_and_undoes_a_wait() {
 
 #[test]
 fn removing_time_with_nothing_after_the_playhead_is_refused() {
-    use ff2_core::timeline::remove_time;
+    use fairyflow_core::timeline::remove_time;
     let doc = moving();
     assert_eq!(
         remove_time(doc.scene(&id()).unwrap(), 0, 1000.0, 500.0),

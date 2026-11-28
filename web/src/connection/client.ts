@@ -7,7 +7,7 @@ import { promptControl } from "../console/promptControl";
 import { heartbeat } from "./heartbeat";
 import { type FrameGeometry, useEditor } from "./store";
 
-const SECRET_KEY = "ff2-secret";
+const SECRET_KEY = "fairyflow-secret";
 
 let pendingCompletions: ((result: { from: number; items: string[] }) => void) | null = null;
 let pendingHistory: ((entries: string[]) => void) | null = null;

@@ -9,8 +9,8 @@
 //! generator is asked for the latest value, never for every value passed on the way.
 
 use crate::components::GenerateEnv;
-use ff2_core::ElementId;
-use ff2_core::component::{GenerateError, Generators, Inputs, Output};
+use fairyflow_core::ElementId;
+use fairyflow_core::component::{GenerateError, Generators, Inputs, Output};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 

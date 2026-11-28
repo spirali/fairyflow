@@ -2,10 +2,10 @@
 
 mod support;
 
-use ff2_core::{Coord, ElementId, Op, Placement};
-use ff2_server::console::{ConsoleJob, ConsoleReply};
-use ff2_server::protocol::{ClientMessage, LayoutAction, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_core::{Coord, ElementId, Op, Placement};
+use fairyflow_server::console::{ConsoleJob, ConsoleReply};
+use fairyflow_server::protocol::{ClientMessage, LayoutAction, ServerMessage};
+use fairyflow_server::session::Session;
 use support::*;
 
 fn setup() -> (tempfile::TempDir, Session) {
@@ -13,7 +13,7 @@ fn setup() -> (tempfile::TempDir, Session) {
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
     session.console_reply(ConsoleReply::Trust(
-        ff2_server::console::TrustStatus::NoCode { known: false },
+        fairyflow_server::console::TrustStatus::NoCode { known: false },
     ));
     draw(&mut session, 100.0, 100.0);
     draw(&mut session, 400.0, 300.0);
@@ -240,10 +240,10 @@ fn stagger_births_come_back_as_badges() {
     let first = s.document().scene(&scene).unwrap().segments()[0]
         .id()
         .clone();
-    let ops = vec![ff2_core::Op::SetLifetime {
+    let ops = vec![fairyflow_core::Op::SetLifetime {
         scene,
-        id: ff2_core::ElementId::parse("rect2").unwrap(),
-        lifetime: ff2_core::Lifetime {
+        id: fairyflow_core::ElementId::parse("rect2").unwrap(),
+        lifetime: fairyflow_core::Lifetime {
             from: Some(first),
             to: None,
         },

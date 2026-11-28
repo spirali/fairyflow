@@ -40,7 +40,7 @@ impl ConsoleDocument {
         // A bound property has the value its expression gives.
         if let Some(key) = wanted.as_prop_key()
             && element.expr(key).is_some()
-            && let Some(bound) = ff2_core::eval::evaluate_binding_with(
+            && let Some(bound) = fairyflow_core::eval::evaluate_binding_with(
                 target,
                 self.working.document().settings(),
                 index,
@@ -76,7 +76,7 @@ impl ConsoleDocument {
         ms: Option<f64>,
         ease: Option<&str>,
     ) -> PyResult<()> {
-        use ff2_core::key_edit::{KeyEdit, apply};
+        use fairyflow_core::key_edit::{KeyEdit, apply};
         let scene_value = scene_id(scene)?;
         let target = self.scene(&scene_value)?;
         let (playhead_index, playhead_ms) = self.at_for(&scene_value);
@@ -136,7 +136,7 @@ impl ConsoleDocument {
         ease: Option<&str>,
         strict: bool,
     ) -> PyResult<usize> {
-        use ff2_core::key_edit::{KeyEdit, KeyPick, apply};
+        use fairyflow_core::key_edit::{KeyEdit, KeyPick, apply};
         let scene_value = scene_id(scene)?;
         let id_value = element_id(id)?;
         let target = self.scene(&scene_value)?;
@@ -165,7 +165,7 @@ impl ConsoleDocument {
                 })
                 .collect()
         });
-        let seconds = |ms: u32| ff2_core::number::seconds(f64::from(ms));
+        let seconds = |ms: u32| fairyflow_core::number::seconds(f64::from(ms));
         let mut picks = Vec::new();
         for &property in &properties {
             let keys: Vec<u32> = element
@@ -424,9 +424,13 @@ impl ConsoleDocument {
         })?;
         if let Some(value) = kept_value {
             let element = self.find(scene, id)?;
-            let op =
-                ff2_core::timeline::static_op(self.scene(&scene_value)?, element, property, value)
-                    .map_err(py_error)?;
+            let op = fairyflow_core::timeline::static_op(
+                self.scene(&scene_value)?,
+                element,
+                property,
+                value,
+            )
+            .map_err(py_error)?;
             self.apply(op)?;
         }
         Ok(())
@@ -469,7 +473,7 @@ impl ConsoleDocument {
 
     /// A fade-in or fade-out as `("none", 0)`, `("ms", length)` or `("custom", 0)`.
     pub(super) fn fade(&self, scene: &str, id: &str, side: &str) -> PyResult<(String, u32)> {
-        use ff2_core::timeline::{FadeState, fade_state};
+        use fairyflow_core::timeline::{FadeState, fade_state};
         let element = self.find(scene, id)?;
         let state = fade_state(self.scene(&scene_id(scene)?)?, element, fade_side(side)?);
         Ok(match state {
@@ -490,7 +494,7 @@ impl ConsoleDocument {
     ) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
         let element = self.find(scene, id)?;
-        let ops = ff2_core::timeline::set_fade(
+        let ops = fairyflow_core::timeline::set_fade(
             self.scene(&scene_value)?,
             element,
             fade_side(side)?,

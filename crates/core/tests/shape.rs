@@ -1,4 +1,4 @@
-use ff2_core::{Coord, Node, OpError, Shape};
+use fairyflow_core::{Coord, Node, OpError, Shape};
 use kurbo::ParamCurve;
 
 use proptest::prelude::*;

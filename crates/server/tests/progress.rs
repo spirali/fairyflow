@@ -2,14 +2,14 @@
 
 mod support;
 
-use ff2_core::{
+use fairyflow_core::{
     Coord, Element, ElementId, ElementKind, Op, Placement, ResolvedKind, Segment, SegmentId, Text,
     TextStyle,
 };
-use ff2_server::protocol::ClientMessage;
+use fairyflow_server::protocol::ClientMessage;
 use support::*;
 
-fn shown(session: &ff2_server::session::Session) -> String {
+fn shown(session: &fairyflow_server::session::Session) -> String {
     match &session
         .resolved_for_tests()
         .get(&ElementId::new("text", 1))

@@ -24,7 +24,7 @@ pub fn load(path: &Path, scene: Option<i64>) -> Result<Player, PlayerError> {
         message: error.to_string(),
     })?;
     let talk = LoadedTalk::from_bytes(&bytes).map_err(|error| match error {
-        PlayerError::Package(ff2_package::PackageError::NotAPackage) => {
+        PlayerError::Package(fairyflow_package::PackageError::NotAPackage) => {
             PlayerError::NotAPackage(path.to_path_buf())
         }
         other => other,

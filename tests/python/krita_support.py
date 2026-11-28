@@ -21,10 +21,10 @@ class Programs:
         self.log = folder / "calls.log"
 
     def add(self, name: str, exit_code: int | None = None) -> None:
-        exit_part = "" if exit_code is None else f"FF2_FAKE_EDITOR_EXIT={exit_code} "
+        exit_part = "" if exit_code is None else f"FAIRYFLOW_FAKE_EDITOR_EXIT={exit_code} "
         script = self.bin / name
         script.write_text(
-            f"#!/bin/sh\nFF2_FAKE_EDITOR_LOG='{self.log}' {exit_part}exec python3 '{FAKE}' \"$@\"\n"
+            f"#!/bin/sh\nFAIRYFLOW_FAKE_EDITOR_LOG='{self.log}' {exit_part}exec python3 '{FAKE}' \"$@\"\n"
         )
         script.chmod(script.stat().st_mode | stat.S_IEXEC)
 

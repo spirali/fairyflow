@@ -1,15 +1,15 @@
 //! Package format 2: round trip, determinism, layout, the manifest and the reader's refusals
 //! (contracts/package-format.md; FR-009, FR-010, FR-021, FR-034).
 
-use ff2_core::bake::{BakedScene, bake_scene};
-use ff2_core::eval::NullMeasurer;
-use ff2_core::expr::{EvalValue, Problem};
-use ff2_core::format::{SCHEMA_VERSION, write_scene};
-use ff2_core::{
+use fairyflow_core::bake::{BakedScene, bake_scene};
+use fairyflow_core::eval::NullMeasurer;
+use fairyflow_core::expr::{EvalValue, Problem};
+use fairyflow_core::format::{SCHEMA_VERSION, write_scene};
+use fairyflow_core::{
     CallSite, Calls, Color, ColorRef, ConstValue, Coord, Element, ElementId, ElementKind, Expr,
     Moment, Place, Placement, PropKey, Ratio, Reader, Rect, Scene, SceneId, Settings, Value,
 };
-use ff2_package::{
+use fairyflow_package::{
     Constant, FallbackEntry, FontEntry, ImageEntry, ImageFormat, PackageError, PackageManifest,
     PackageSettings, SceneEntry, content_name, read, write,
 };
@@ -146,7 +146,7 @@ fn input() -> Input {
     let jpeg_name = content_name("images", &jpeg, "jpeg");
     let font_name = content_name("fonts", &font, "ttf");
     let manifest = PackageManifest {
-        format_version: ff2_package::FORMAT_VERSION,
+        format_version: fairyflow_package::FORMAT_VERSION,
         schema_version: SCHEMA_VERSION,
         generator: "ff2 0.1.0".to_string(),
         resolution: (1920, 1080),

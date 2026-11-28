@@ -1,9 +1,9 @@
-//! The editor's and present window's playback: `ff2_core::Timeline` (feature 014, R-13),
+//! The editor's and present window's playback: `fairyflow_core::Timeline` (feature 014, R-13),
 //! fed with the time of the machine's monotonic clock.
 
 use std::time::{Duration, Instant};
 
-pub use ff2_core::playback::{BACK_AGAIN_MS, FRAMES_PER_SECOND, Tick, Timeline};
+pub use fairyflow_core::playback::{BACK_AGAIN_MS, FRAMES_PER_SECOND, Tick, Timeline};
 
 /// A second Back within this long of a reverse ending jumps instead of playing.
 pub const BACK_AGAIN: Duration = Duration::from_millis(BACK_AGAIN_MS as u64);

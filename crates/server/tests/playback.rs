@@ -1,12 +1,12 @@
 //! Playback through the editor session. Next, Back and Back again themselves are tested in
-//! `ff2-core` (`tests/playback.rs`).
+//! `fairyflow-core` (`tests/playback.rs`).
 
 mod support;
 
 mod through_the_session {
     use super::support::*;
-    use ff2_server::protocol::ClientMessage;
-    use ff2_server::session::Session;
+    use fairyflow_server::protocol::ClientMessage;
+    use fairyflow_server::session::Session;
     use std::path::PathBuf;
 
     fn animated() -> (tempfile::TempDir, Session, PathBuf) {

@@ -3,8 +3,8 @@
 #[path = "../../raster/tests/support/styled.rs"]
 mod styled;
 
-use ff2_core::evaluate;
-use ff2_raster::{RenderContext, display_scene, render};
+use fairyflow_core::evaluate;
+use fairyflow_raster::{RenderContext, display_scene, render};
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
@@ -18,7 +18,7 @@ fn a_page_draws_styled_elements_as_the_editor_does() {
     let resolved = evaluate(&styled::scene(), &settings, 0, 0.0, &context);
     let editor = render(&context, &resolved, &settings, 960, None);
     let scene = display_scene(&context, &resolved, &settings);
-    let bytes = ff2_pdf::render_pdf(&[scene], &context, (960.0, 540.0)).unwrap();
+    let bytes = fairyflow_pdf::render_pdf(&[scene], &context, (960.0, 540.0)).unwrap();
     let pdf = Pdf::new(Arc::new(bytes)).unwrap();
     let page = hayro::render(
         &pdf.pages()[0],

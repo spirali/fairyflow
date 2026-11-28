@@ -91,12 +91,12 @@ def test_each_command_is_one_undo_step(console):
 
 def test_expressions_evaluate_functions_and_points(console):
     setup(console)
-    console.ok("label.x = title.ref.x + ff2.sin(title.ref.x / 100 * ff2.pi / 2) * 10")
+    console.ok("label.x = title.ref.x + ff.sin(title.ref.x / 100 * ff.pi / 2) * 10")
     assert console.value("round(label.x, 3)") == "110"
     assert console.value("str(label.definition('x'))") == "'title.x + sin(title.x / 100 * 3.1415926536 / 2) * 10'"
     # With plain numbers the function runs in Python and nothing is bound.
-    assert console.value("ff2.sin(0)") == "0.0"
-    assert console.value("ff2.polar(2, 0)") == "Point(2, 0)"
+    assert console.value("ff.sin(0)") == "0.0"
+    assert console.value("ff.polar(2, 0)") == "Point(2, 0)"
 
 
 def test_an_expression_cannot_stand_in_an_if(console):

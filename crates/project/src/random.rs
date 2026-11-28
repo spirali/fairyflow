@@ -1,6 +1,6 @@
 //! Random identifiers from the operating system.
 
-use ff2_core::SceneId;
+use fairyflow_core::SceneId;
 
 const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 

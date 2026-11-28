@@ -1,5 +1,5 @@
-use ff2_core::Document;
-use ff2_project::{ProjectError, open_or_create};
+use fairyflow_core::Document;
+use fairyflow_project::{ProjectError, open_or_create};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -185,20 +185,20 @@ fn transition_settings_are_read_from_the_manifest() {
     let project = open_or_create(dir.path()).ok().unwrap();
     let settings = project.document.settings();
     assert_eq!(settings.transition_ms, 250);
-    assert_eq!(settings.transition_ease, ff2_core::Ease::Step);
+    assert_eq!(settings.transition_ease, fairyflow_core::Ease::Step);
 }
 
 #[test]
 fn a_themed_project_keeps_its_styles() {
-    for theme in [ff2_core::Theme::Dark, ff2_core::Theme::Light] {
+    for theme in [fairyflow_core::Theme::Dark, fairyflow_core::Theme::Light] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("talk");
-        let settings = ff2_core::Settings::themed(theme);
-        ff2_project::load::create_project_with(&root, &settings).unwrap();
-        let loaded = ff2_project::open_or_create(&root).unwrap();
+        let settings = fairyflow_core::Settings::themed(theme);
+        fairyflow_project::load::create_project_with(&root, &settings).unwrap();
+        let loaded = fairyflow_project::open_or_create(&root).unwrap();
         assert_eq!(loaded.document.settings().styles, settings.styles);
         assert_eq!(loaded.document.settings().background, settings.background);
         assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
-        assert!(ff2_project::load::create_project_with(&root, &settings).is_err());
+        assert!(fairyflow_project::load::create_project_with(&root, &settings).is_err());
     }
 }

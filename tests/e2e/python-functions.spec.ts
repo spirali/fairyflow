@@ -7,7 +7,7 @@ import { focusCanvas, log, run } from "./support/timeline";
 
 // A slow function, so that "Preparing…" is on screen long enough to see: 31 moments of 40 ms.
 const WAVE = `import time
-@ff2.function
+@ff.function
 def wave(t):
     time.sleep(0.04)
     return 300 + 10 * t`;
@@ -41,7 +41,7 @@ test("Play shows Preparing… and then plays; a failing function refuses to play
   // again, finds the failure and does not play.
   await run(
     page,
-    `@ff2.function
+    `@ff.function
 def wave(t):
     raise ValueError("boom")`,
   );

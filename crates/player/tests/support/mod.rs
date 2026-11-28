@@ -5,8 +5,8 @@
 #[path = "../../../export/tests/support/mod.rs"]
 pub mod fixtures;
 
-use ff2_core::NoCalls;
-use ff2_player::{LoadedTalk, Player};
+use fairyflow_core::NoCalls;
+use fairyflow_player::{LoadedTalk, Player};
 pub use fixtures::{Project, Wave};
 
 /// The talk fixture's package.

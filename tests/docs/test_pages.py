@@ -1,11 +1,11 @@
 from pathlib import Path
 
-from ff2_docs.pages import examples_in_text, find_examples
+from fairyflow_docs.pages import examples_in_text, find_examples
 
 FIXTURE = Path(__file__).parent / "fixtures" / "page.md"
 
 
-def test_finds_ff2_and_shot_blocks_with_positions():
+def test_finds_fairyflow_and_shot_blocks_with_positions():
     found = examples_in_text(FIXTURE.read_text(), "page.md")
     assert [(e.index, e.line, e.kind) for e in found] == [(1, 3, "slide"), (2, 14, "shot"), (3, 24, "slide")]
 

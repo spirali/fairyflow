@@ -7,7 +7,7 @@ parent, lifetime, relation popover, markup editor), or be listed as out of scope
 
 import json
 
-import ff2.console.api as api
+import fairyflow.console.api as api
 
 KINDS = {
     # With an outline, which brings the rows for its dashes (feature 027).

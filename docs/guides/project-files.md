@@ -138,7 +138,7 @@ dashed = { dash = [12, 6] }          # dash pattern
 ```
 
 The TOML forms follow the console's own rule: a string is text, and a color is made explicitly
-(`{ color = "…" }` in `project.toml`, `ff2.color("…")` in the console).
+(`{ color = "…" }` in `project.toml`, `ff.color("…")` in the console).
 
 A **color constant** is a project color. Use its name anywhere a color is accepted: fills,
 outlines, text and code colors, backgrounds, keyframes, styles and `<text color='…'>` spans.
@@ -244,7 +244,7 @@ sans-serif = "Inter"
 - The built-in `text` style uses `sans-serif` and `code` uses `monospace`, so these two aliases
   decide what most text looks like.
 - An alias to a font that is not found is reported, and the system's choice is used.
-- With `FF2_SYSTEM_FONTS=0` the editor uses only the project's fonts, which is how the
+- With `FAIRYFLOW_SYSTEM_FONTS=0` the editor uses only the project's fonts, which is how the
   documentation's pictures look the same on any machine.
 
 ## What to commit

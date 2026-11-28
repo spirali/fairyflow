@@ -2,17 +2,17 @@
 
 mod support;
 
-use ff2_core::{ElementId, ElementKind, Path, Placement, Property};
-use ff2_server::protocol::{ClientMessage, ConsoleLineKind, ServerMessage, Tool};
+use fairyflow_core::{ElementId, ElementKind, Path, Placement, Property};
+use fairyflow_server::protocol::{ClientMessage, ConsoleLineKind, ServerMessage, Tool};
 use support::*;
 
-fn project() -> (tempfile::TempDir, ff2_server::session::Session) {
+fn project() -> (tempfile::TempDir, fairyflow_server::session::Session) {
     let dir = tempfile::tempdir().unwrap();
     let session = session_at(&dir.path().join("talk"));
     (dir, session)
 }
 
-fn press(session: &mut ff2_server::session::Session, at: (f64, f64), tool: Tool, snap: bool) {
+fn press(session: &mut fairyflow_server::session::Session, at: (f64, f64), tool: Tool, snap: bool) {
     session.handle(ClientMessage::PointerDown {
         x: at.0,
         y: at.1,
@@ -26,7 +26,7 @@ fn press(session: &mut ff2_server::session::Session, at: (f64, f64), tool: Tool,
 }
 
 fn drag_with(
-    session: &mut ff2_server::session::Session,
+    session: &mut fairyflow_server::session::Session,
     from: (f64, f64),
     to: (f64, f64),
     tool: Tool,
@@ -49,7 +49,7 @@ fn drag_with(
     });
 }
 
-fn arrow(session: &ff2_server::session::Session, id: &str) -> (Placement, Path) {
+fn arrow(session: &fairyflow_server::session::Session, id: &str) -> (Placement, Path) {
     let scene = session.document().scene(session.current_scene()).unwrap();
     let element = scene.element(&ElementId::parse(id).unwrap()).unwrap();
     let ElementKind::Path(arrow) = element.kind() else {
@@ -58,7 +58,7 @@ fn arrow(session: &ff2_server::session::Session, id: &str) -> (Placement, Path) 
     (element.placement().clone(), arrow.clone())
 }
 
-fn echoes(session: &mut ff2_server::session::Session) -> Vec<String> {
+fn echoes(session: &mut fairyflow_server::session::Session) -> Vec<String> {
     session
         .take_outbound()
         .into_iter()
@@ -100,7 +100,7 @@ fn without_ctrl_ends_near_anchors_stay_points() {
 }
 
 /// An arrow from (100, 400) to rect1's left, selected.
-fn attached_arrow(session: &mut ff2_server::session::Session) {
+fn attached_arrow(session: &mut fairyflow_server::session::Session) {
     draw(session, 600.0, 350.0); // rect1: 600..700, 350..450
     drag_with(session, (100.0, 400.0), (598.0, 400.0), Tool::Arrow, true);
     session.take_outbound();
@@ -147,18 +147,18 @@ fn a_selected_arrow_sends_its_overlay() {
 
 /// A path's curve on the slide now, before trimming for heads: its stored nodes through the
 /// path's frame (research R-02), in slide coordinates.
-fn slide_segments(session: &ff2_server::session::Session, id: &str) -> Vec<kurbo::CubicBez> {
+fn slide_segments(session: &fairyflow_server::session::Session, id: &str) -> Vec<kurbo::CubicBez> {
     let scene = session.document().scene(session.current_scene()).unwrap();
-    let resolved = ff2_core::evaluate(
+    let resolved = fairyflow_core::evaluate(
         scene,
         session.document().settings(),
         0,
         0.0,
-        &ff2_core::NullMeasurer,
+        &fairyflow_core::NullMeasurer,
     );
     let id_value = ElementId::parse(id).unwrap();
     let element = resolved.get(&id_value).unwrap();
-    let ff2_core::ResolvedKind::Path {
+    let fairyflow_core::ResolvedKind::Path {
         ends: Some(ends), ..
     } = &element.kind
     else {
@@ -168,9 +168,9 @@ fn slide_segments(session: &ff2_server::session::Session, id: &str) -> Vec<kurbo
         panic!("{id} is not a path");
     };
     let nodes = path.shape().nodes();
-    let point = |n: &ff2_core::Node| kurbo::Point::new(n.x().to_f64(), n.y().to_f64());
+    let point = |n: &fairyflow_core::Node| kurbo::Point::new(n.x().to_f64(), n.y().to_f64());
     let frame = if ends.pinned {
-        ff2_core::path_end::stored_frame(
+        fairyflow_core::path_end::stored_frame(
             (point(&nodes[0]), point(&nodes[nodes.len() - 1])),
             (
                 kurbo::Point::new(ends.chord.0.0, ends.chord.0.1),
@@ -190,7 +190,7 @@ fn close_to(a: kurbo::Point, b: kurbo::Point, what: &str) {
     assert!((a - b).hypot() < 0.02, "{what}: {a:?} is not {b:?}");
 }
 
-fn shown_node_edit(session: &mut ff2_server::session::Session) -> Option<Option<String>> {
+fn shown_node_edit(session: &mut fairyflow_server::session::Session) -> Option<Option<String>> {
     session
         .take_outbound()
         .into_iter()
@@ -224,8 +224,8 @@ fn the_node_tool_bends_a_segment_dragged_by_its_middle() {
     assert_eq!(
         start,
         Placement::at(
-            ff2_core::Coord::from_pixels(100),
-            ff2_core::Coord::from_pixels(400)
+            fairyflow_core::Coord::from_pixels(100),
+            fairyflow_core::Coord::from_pixels(400)
         )
     );
     let segment = slide_segments(&session, "path1")[0];
@@ -407,7 +407,10 @@ fn the_select_tool_moves_a_free_paths_end_node_alone() {
 
 // ---- User Story 3: the pen and node editing -------------------------------
 
-fn path_shape(session: &ff2_server::session::Session, id: &str) -> (Placement, ff2_core::Shape) {
+fn path_shape(
+    session: &fairyflow_server::session::Session,
+    id: &str,
+) -> (Placement, fairyflow_core::Shape) {
     let scene = session.document().scene(session.current_scene()).unwrap();
     let element = scene.element(&ElementId::parse(id).unwrap()).unwrap();
     let ElementKind::Path(path) = element.kind() else {
@@ -416,16 +419,16 @@ fn path_shape(session: &ff2_server::session::Session, id: &str) -> (Placement, f
     (element.placement().clone(), path.shape().clone())
 }
 
-fn click(session: &mut ff2_server::session::Session, at: (f64, f64), tool: Tool) {
+fn click(session: &mut fairyflow_server::session::Session, at: (f64, f64), tool: Tool) {
     drag_with(session, at, at, tool, false);
 }
 
-fn px(v: i32) -> ff2_core::Coord {
-    ff2_core::Coord::from_pixels(v)
+fn px(v: i32) -> fairyflow_core::Coord {
+    fairyflow_core::Coord::from_pixels(v)
 }
 
 /// A closed triangle drawn with the pen: corners at (100, 100), (300, 100), (200, 300).
-fn pen_triangle(session: &mut ff2_server::session::Session) {
+fn pen_triangle(session: &mut fairyflow_server::session::Session) {
     click(session, (100.0, 100.0), Tool::Pen);
     click(session, (300.0, 100.0), Tool::Pen);
     click(session, (200.0, 300.0), Tool::Pen);
@@ -480,7 +483,7 @@ fn finishing_with_fewer_than_two_nodes_draws_nothing() {
     assert!(element_ids(&session).is_empty());
 }
 
-fn enter_node_edit(session: &mut ff2_server::session::Session, id: &str) {
+fn enter_node_edit(session: &mut fairyflow_server::session::Session, id: &str) {
     session.handle(ClientMessage::NodeEdit {
         id: Some(id.to_string()),
     });
@@ -661,11 +664,11 @@ fn the_node_tool_selects_a_rectangle_without_handles() {
 
 #[test]
 fn releasing_an_arrow_end_over_an_element_attaches_it_by_an_expression() {
-    use ff2_server::console::{ConsoleJob, ConsoleReply};
+    use fairyflow_server::console::{ConsoleJob, ConsoleReply};
     let (_dir, mut session) = project();
     session.take_console_jobs();
     session.console_reply(ConsoleReply::Trust(
-        ff2_server::console::TrustStatus::NoCode { known: false },
+        fairyflow_server::console::TrustStatus::NoCode { known: false },
     ));
     draw(&mut session, 600.0, 350.0); // rect1: 600..700, 350..450
     drag_with(

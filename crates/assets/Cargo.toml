@@ -1,5 +1,5 @@
 [package]
-name = "ff2-assets"
+name = "fairyflow-assets"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -26,7 +26,7 @@ needs_systemd = pytest.mark.skipif(not _systemd_scopes(), reason="no systemd use
 
 
 def capped(*command: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-    full = {k: v for k, v in os.environ.items() if k != "FF2_CAPPED"}
+    full = {k: v for k, v in os.environ.items() if k != "FAIRYFLOW_CAPPED"}
     full.update(env or {})
     return subprocess.run(
         [str(SCRIPT), *command], capture_output=True, text=True, env=full, timeout=60
@@ -46,17 +46,17 @@ def test_reports_memory_limit():
         "python3",
         "-c",
         "b=[bytearray(10**7) for _ in range(1000)]",
-        env={"FF2_TEST_MEMORY": "200M"},
+        env={"FAIRYFLOW_TEST_MEMORY": "200M"},
     )
     assert result.returncode != 0
     assert "reached its memory limit (200M)" in result.stderr
-    assert "FF2_TEST_MEMORY" in result.stderr
+    assert "FAIRYFLOW_TEST_MEMORY" in result.stderr
 
 
 @needs_systemd
 def test_nested_call_does_not_create_scope():
     own = Path("/proc/self/cgroup").read_text()
-    result = capped("cat", "/proc/self/cgroup", env={"FF2_CAPPED": "1"})
+    result = capped("cat", "/proc/self/cgroup", env={"FAIRYFLOW_CAPPED": "1"})
     assert result.stdout == own
 
 

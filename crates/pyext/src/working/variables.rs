@@ -21,9 +21,9 @@ impl ConsoleDocument {
             .iter()
             .map(|(name, var)| {
                 let kind = match &var.value {
-                    ff2_core::VarValue::Const(_) => "const",
-                    ff2_core::VarValue::Keys(_) => "keys",
-                    ff2_core::VarValue::Expr(_) => "expr",
+                    fairyflow_core::VarValue::Const(_) => "const",
+                    fairyflow_core::VarValue::Keys(_) => "keys",
+                    fairyflow_core::VarValue::Expr(_) => "expr",
                 };
                 (name.clone(), var.ty.name().to_string(), kind.to_string())
             })
@@ -57,7 +57,7 @@ impl ConsoleDocument {
         json: &str,
         owner: Option<&str>,
     ) -> PyResult<()> {
-        let var: ff2_core::Variable = serde_json::from_str(json).map_err(value_error)?;
+        let var: fairyflow_core::Variable = serde_json::from_str(json).map_err(value_error)?;
         self.apply(Op::SetVariable {
             scene: scene_id(scene)?,
             owner: owner.map(element_id).transpose()?,
@@ -93,7 +93,7 @@ impl ConsoleDocument {
         let owner = owner.map(element_id).transpose()?;
         let (segment, ms) = self.at_for(&scene_value);
         let target = self.scene(&scene_value)?;
-        let value = ff2_core::eval::evaluate_variable_with(
+        let value = fairyflow_core::eval::evaluate_variable_with(
             target,
             self.working.document().settings(),
             segment,
@@ -129,7 +129,7 @@ impl ConsoleDocument {
                 .vars(),
         };
         let check = |ty| {
-            ff2_core::expr::scope::check_variable_with_functions(
+            fairyflow_core::expr::scope::check_variable_with_functions(
                 target,
                 self.working.document().settings(),
                 owner_id.as_ref(),
@@ -145,7 +145,7 @@ impl ConsoleDocument {
                 check(existing.ty).map_err(|e| check_error(text, e))?,
             ),
             None => {
-                use ff2_core::VarType::*;
+                use fairyflow_core::VarType::*;
                 let mut found = None;
                 let mut first_error = None;
                 for ty in [Number, Point, Bool, Str, Color] {
@@ -166,11 +166,11 @@ impl ConsoleDocument {
                 }
             }
         };
-        let first = ff2_core::Variable {
+        let first = fairyflow_core::Variable {
             ty,
-            value: ff2_core::VarValue::Expr(expr.clone()),
+            value: fairyflow_core::VarValue::Expr(expr.clone()),
         };
-        let op = |var: ff2_core::Variable| Op::SetVariable {
+        let op = |var: fairyflow_core::Variable| Op::SetVariable {
             scene: scene_value.clone(),
             owner: owner_id,
             name: name.to_string(),
@@ -182,7 +182,7 @@ impl ConsoleDocument {
             .preview_scene(&scene_value, &[op(first.clone())])
             .map_err(py_error)?;
         let (segment, ms) = self.at_for(&scene_value);
-        let value = ff2_core::eval::evaluate_variable_with(
+        let value = fairyflow_core::eval::evaluate_variable_with(
             &preview,
             self.working.document().settings(),
             segment,
@@ -197,9 +197,9 @@ impl ConsoleDocument {
             Some(value) => expr.with_fallback(value),
             None => expr,
         };
-        self.apply(op(ff2_core::Variable {
+        self.apply(op(fairyflow_core::Variable {
             ty,
-            value: ff2_core::VarValue::Expr(expr),
+            value: fairyflow_core::VarValue::Expr(expr),
         }))?;
         Ok(text.to_string())
     }
@@ -242,17 +242,17 @@ impl ConsoleDocument {
             .get(index)
             .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
             .id();
-        let at = ff2_core::timeline::round_to_frame(ms.unwrap_or(playhead_ms));
+        let at = fairyflow_core::timeline::round_to_frame(ms.unwrap_or(playhead_ms));
         let mut keys = match &var.value {
-            ff2_core::VarValue::Keys(keys) => keys.clone(),
+            fairyflow_core::VarValue::Keys(keys) => keys.clone(),
             // The value it has now is kept as the first key, so keying adds a change.
-            ff2_core::VarValue::Const(old) => vec![Key {
+            fairyflow_core::VarValue::Const(old) => vec![Key {
                 seg: *target.segments()[0].id(),
                 at: 0,
                 v: old.clone(),
                 ease: Ease::Linear,
             }],
-            ff2_core::VarValue::Expr(_) => {
+            fairyflow_core::VarValue::Expr(_) => {
                 return Err(PyValueError::new_err(format!(
                     "{name} is bound to an expression; unbind it first"
                 )));
@@ -266,7 +266,7 @@ impl ConsoleDocument {
             ease: easing(ease)?,
         });
         keys.sort_by_key(|k| (target.segment_index(&k.seg).unwrap_or(0), k.at));
-        let existing = matches!(var.value, ff2_core::VarValue::Keys(_));
+        let existing = matches!(var.value, fairyflow_core::VarValue::Keys(_));
         if existing {
             self.apply(Op::SetVariableTrack {
                 scene: scene_value,
@@ -279,9 +279,9 @@ impl ConsoleDocument {
                 scene: scene_value,
                 owner: owner_id,
                 name: name.to_string(),
-                var: Some(ff2_core::Variable {
+                var: Some(fairyflow_core::Variable {
                     ty: var.ty,
-                    value: ff2_core::VarValue::Keys(keys),
+                    value: fairyflow_core::VarValue::Keys(keys),
                 }),
             })
         }
@@ -314,7 +314,7 @@ impl ConsoleDocument {
         let var = vars
             .get(name)
             .ok_or_else(|| PyLookupError::new_err(format!("no variable called {name}")))?;
-        let ff2_core::VarValue::Keys(keys) = &var.value else {
+        let fairyflow_core::VarValue::Keys(keys) = &var.value else {
             return Err(PyValueError::new_err(format!("{name} has no keys")));
         };
         let seg = *target
@@ -322,7 +322,7 @@ impl ConsoleDocument {
             .get(segment)
             .ok_or_else(|| PyValueError::new_err("that segment does not exist"))?
             .id();
-        let at = ff2_core::timeline::round_to_frame(ms);
+        let at = fairyflow_core::timeline::round_to_frame(ms);
         let mut keys = keys.clone();
         let Some(index) = keys.iter().position(|k| k.seg == seg && k.at == at) else {
             return Err(PyLookupError::new_err("there is no key there"));
@@ -338,14 +338,14 @@ impl ConsoleDocument {
             // Without keys it holds the value it had at the last one.
             let last = var.clone();
             let value = match &last.value {
-                ff2_core::VarValue::Keys(old) => old.first().map(|k| k.v.clone()),
+                fairyflow_core::VarValue::Keys(old) => old.first().map(|k| k.v.clone()),
                 _ => None,
             };
             return self.apply(Op::SetVariable {
                 scene: scene_value,
                 owner: owner_id,
                 name: name.to_string(),
-                var: value.map(|v| ff2_core::Variable::constant(var.ty, v)),
+                var: value.map(|v| fairyflow_core::Variable::constant(var.ty, v)),
             });
         }
         self.apply(Op::SetVariableTrack {

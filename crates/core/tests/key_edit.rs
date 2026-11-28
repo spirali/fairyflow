@@ -1,7 +1,7 @@
 //! Editing existing keyframes, as the timeline does.
 
-use ff2_core::key_edit::{KeyEdit, KeyPick, apply};
-use ff2_core::{
+use fairyflow_core::key_edit::{KeyEdit, KeyPick, apply};
+use fairyflow_core::{
     Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Op, OpError, Placement,
     Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Value,
 };
@@ -418,7 +418,7 @@ fn a_hold_without_an_earlier_key_is_refused() {
 
 // ---- keys of variables (feature 017) -----------------------------------------------
 
-use ff2_core::{Group, VarType, VarValue, Variable};
+use fairyflow_core::{Group, VarType, VarValue, Variable};
 
 fn clock(keys: Vec<Key>) -> Scene {
     let holder = Element::new(
@@ -451,9 +451,9 @@ fn var_pick(segment: u64, at: u32) -> KeyPick {
 
 fn keys_after(scene: &Scene, ops: Vec<Op>) -> Vec<(u64, u32, f64)> {
     let mut doc = Document::new(Settings::default(), vec![scene.clone()]).unwrap();
-    let mut history = ff2_core::History::new();
+    let mut history = fairyflow_core::History::new();
     history
-        .commit(&mut doc, ff2_core::Transaction::new(ops))
+        .commit(&mut doc, fairyflow_core::Transaction::new(ops))
         .unwrap();
     let holder = doc.scenes()[0]
         .element(&ElementId::new("group", 1))

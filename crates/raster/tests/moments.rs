@@ -4,11 +4,11 @@
 #[allow(dead_code)]
 mod golden;
 
-use ff2_core::{
+use fairyflow_core::{
     Color, Coord, Ease, Element, ElementId, ElementKind, Key, Placement, Property, Ratio, Rect,
     Scene, SceneId, Segment, SegmentId, Settings, Value, evaluate,
 };
-use ff2_raster::render;
+use fairyflow_raster::render;
 use golden::test_context;
 
 fn key(at: u32, value: f64) -> Key {
@@ -65,7 +65,7 @@ fn a_moment_is_identical_forwards_backwards_and_out_of_order() {
 
 #[test]
 fn a_shape_halfway_through_its_animation() {
-    use ff2_core::{Node, Path, Shape, Stroke};
+    use fairyflow_core::{Node, Path, Shape, Stroke};
     use std::sync::Arc;
     let c = |v: i32| Coord::from_pixels(v);
     let triangle = |top: i32, width: i32| {

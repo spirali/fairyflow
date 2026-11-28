@@ -2,13 +2,13 @@
 
 mod support;
 
-use ff2_core::ElementId;
-use ff2_core::eval::evaluate;
-use ff2_raster::image_cache::{CachedImageKind, cached, image_load_count};
-use ff2_server::image_reload::{Loaded, load_blocking};
-use ff2_server::protocol::{ClientMessage, FileStatusRow, ServerMessage, Tool};
-use ff2_server::session::Session;
-use ff2_server::thumbnails::ThumbnailWorker;
+use fairyflow_core::ElementId;
+use fairyflow_core::eval::evaluate;
+use fairyflow_raster::image_cache::{CachedImageKind, cached, image_load_count};
+use fairyflow_server::image_reload::{Loaded, load_blocking};
+use fairyflow_server::protocol::{ClientMessage, FileStatusRow, ServerMessage, Tool};
+use fairyflow_server::session::Session;
+use fairyflow_server::thumbnails::ThumbnailWorker;
 use image::{Rgba, RgbaImage};
 use std::fs;
 use std::io::Write;
@@ -56,7 +56,7 @@ fn first_pixel(session: &Session, path: &Path) -> [u8; 4] {
     }
 }
 
-fn evaluate_current(session: &Session) -> ff2_core::eval::ResolvedScene {
+fn evaluate_current(session: &Session) -> fairyflow_core::eval::ResolvedScene {
     let scene = session.document().scene(session.current_scene()).unwrap();
     evaluate(
         scene,
@@ -67,7 +67,7 @@ fn evaluate_current(session: &Session) -> ff2_core::eval::ResolvedScene {
     )
 }
 
-fn bounds(session: &Session, id: &str) -> ff2_core::eval::Bounds {
+fn bounds(session: &Session, id: &str) -> fairyflow_core::eval::Bounds {
     evaluate_current(session)
         .bounds_of(&ElementId::parse(id).unwrap())
         .unwrap()
@@ -145,7 +145,7 @@ fn a_file_used_in_ten_scenes_is_read_once_and_thumbnails_update() {
     for scene in session.document().scenes() {
         evaluate(scene, session.document().settings(), 0, 0.0, &*context);
     }
-    let mut worker = ff2_server::thumbnails::ThumbnailWorker::default();
+    let mut worker = fairyflow_server::thumbnails::ThumbnailWorker::default();
     for job in session.take_thumbnail_jobs(std::time::Instant::now() + Duration::from_secs(5)) {
         worker.changed(&job);
     }

@@ -3,13 +3,13 @@
 
 mod support;
 
-use ff2_core::expr::Expr;
-use ff2_core::{Coord, ElementId, Op, PropKey, Ratio, Value};
-use ff2_server::protocol::{ConsoleLineKind, ServerMessage, Tool};
+use fairyflow_core::expr::Expr;
+use fairyflow_core::{Coord, ElementId, Op, PropKey, Ratio, Value};
+use fairyflow_server::protocol::{ConsoleLineKind, ServerMessage, Tool};
 use support::*;
 
 fn bind(
-    session: &mut ff2_server::session::Session,
+    session: &mut fairyflow_server::session::Session,
     id: &str,
     key: PropKey,
     text: &str,
@@ -27,7 +27,7 @@ fn bind(
         .unwrap();
 }
 
-fn text_of(session: &ff2_server::session::Session, id: &str, key: PropKey) -> Option<String> {
+fn text_of(session: &fairyflow_server::session::Session, id: &str, key: PropKey) -> Option<String> {
     let scene = session.document().scene(session.current_scene()).unwrap();
     scene
         .element(&ElementId::parse(id).unwrap())?
@@ -39,7 +39,7 @@ fn number(v: f64) -> Value {
     Value::Number(Ratio::from_f64(v).unwrap())
 }
 
-fn echoes(session: &mut ff2_server::session::Session) -> Vec<String> {
+fn echoes(session: &mut fairyflow_server::session::Session) -> Vec<String> {
     session
         .take_outbound()
         .into_iter()
@@ -122,15 +122,15 @@ fn a_driven_axis_does_not_move() {
 
 #[test]
 fn a_key_can_be_added_to_a_variable_row_and_deleted_again() {
-    use ff2_core::{Ease, Group, Key, SegmentId, VarType, VarValue, Variable};
-    use ff2_server::protocol::{ClientMessage, KeyPickRow};
+    use fairyflow_core::{Ease, Group, Key, SegmentId, VarType, VarValue, Variable};
+    use fairyflow_server::protocol::{ClientMessage, KeyPickRow};
     let dir = tempfile::tempdir().unwrap();
     let mut session = session_at(&dir.path().join("talk"));
     let scene = session.current_scene().clone();
-    let group = ff2_core::Element::new(
+    let group = fairyflow_core::Element::new(
         ElementId::new("group", 1),
-        ff2_core::Placement::origin(),
-        ff2_core::ElementKind::Group(Group::default()),
+        fairyflow_core::Placement::origin(),
+        fairyflow_core::ElementKind::Group(Group::default()),
     )
     .with_var(
         "hours",
@@ -169,7 +169,7 @@ fn a_key_can_be_added_to_a_variable_row_and_deleted_again() {
         segment: segment.clone(),
         ms: 500.0,
     });
-    let count = |session: &ff2_server::session::Session| {
+    let count = |session: &fairyflow_server::session::Session| {
         let holder = session
             .document()
             .scene(session.current_scene())

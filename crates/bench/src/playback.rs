@@ -1,11 +1,11 @@
 //! Whether a segment can play at 30 frames per second: a rich slide with ten
 //! elements animating far apart, through the real evaluator and renderer.
 
-use ff2_core::{
+use fairyflow_core::{
     Code, Color, Coord, Ease, Element, ElementId, ElementKind, Image, Key, Placement, Property,
     Ratio, Rect, ResolvedScene, Scene, SceneId, SegmentId, Settings, Text, Value, evaluate,
 };
-use ff2_raster::{Region, RenderContext, render};
+use fairyflow_raster::{Region, RenderContext, render};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -60,11 +60,11 @@ pub(crate) fn scene(fixtures: &Path) -> Scene {
             ElementKind::Code(Code::new(
                 code,
                 "rust",
-                ff2_core::model::BUILTIN_THEME,
-                ff2_core::TextStyle {
+                fairyflow_core::model::BUILTIN_THEME,
+                fairyflow_core::TextStyle {
                     font: "DejaVu Sans Mono".to_string(),
                     size: px(26),
-                    ..ff2_core::style::code_text_style()
+                    ..fairyflow_core::style::code_text_style()
                 },
             )),
         ),
@@ -175,9 +175,9 @@ pub fn run(fixtures: PathBuf) -> serde_json::Value {
 }
 
 /// The benchmark texts' style: the fixture font, as the project defaults would give.
-fn text_style() -> ff2_core::TextStyle {
-    ff2_core::TextStyle {
+fn text_style() -> fairyflow_core::TextStyle {
+    fairyflow_core::TextStyle {
         font: "DejaVu Sans".to_string(),
-        ..ff2_core::TextStyle::default()
+        ..fairyflow_core::TextStyle::default()
     }
 }

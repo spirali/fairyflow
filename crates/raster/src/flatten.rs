@@ -216,7 +216,7 @@ mod tests {
             alpha: 1.0,
             dash: std::sync::Arc::from([]),
             dash_offset: 0.0,
-            line_cap: ff2_core::LineCap::Flat,
+            line_cap: fairyflow_core::LineCap::Flat,
         }
     }
 

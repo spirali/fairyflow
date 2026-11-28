@@ -1,9 +1,9 @@
 //! The faces text is laid out with, and a context built from them alone (feature 014, R-06,
 //! R-07).
 
-use ff2_core::FontSettings;
-use ff2_raster::{Color, Paint, TextAlign};
-use ff2_raster::{
+use fairyflow_core::FontSettings;
+use fairyflow_raster::{Color, Paint, TextAlign};
+use fairyflow_raster::{
     Inheritable, LaidOutText, RenderContext, TextChild, TextSpan, TextStyle, layout_text,
 };
 use std::collections::BTreeMap;

@@ -7,8 +7,8 @@ import { echoes, run, selectInTree, start, value } from "./support/panel";
 
 const STACK = `from typing import Annotated
 
-@ff2.component
-def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff2.range(0, 80)] = 10.0):
+@ff.component
+def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff.range(0, 80)] = 10.0):
     y = 0
     for i, item in enumerate(items):
         c.add(Rect(w=c.w, h=40, name=f"cell{i}"), at=(0, y))

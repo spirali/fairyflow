@@ -18,7 +18,7 @@ clock.vars.hours = 3
 ## Creating and changing
 
 - `clock.vars.hours = 3` makes a number; the type comes from the value. `True`, `"text"`,
-  `(10, 20)` and `ff2.color("#f80")` make a bool, a string, a point and a color.
+  `(10, 20)` and `ff.color("#f80")` make a bool, a string, a point and a color.
 - `clock.vars.hours.key(6, ease="ease_in_out")` keys it at the playhead, like `el.key(...)`.
 - `clock.vars.double = clock.ref.vars.hours * 2` binds it.
 - `list(clock.vars)`, `"hours" in clock.vars`, `del clock.vars.hours`.

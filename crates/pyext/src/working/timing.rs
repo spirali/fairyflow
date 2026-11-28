@@ -75,7 +75,7 @@ impl ConsoleDocument {
         }
         let at = ms.unwrap_or(playhead_ms);
         let ops = if insert {
-            ff2_core::timeline::insert_time(
+            fairyflow_core::timeline::insert_time(
                 target,
                 &self.working.document().settings().constants,
                 index,
@@ -83,7 +83,7 @@ impl ConsoleDocument {
                 amount_ms,
             )
         } else {
-            ff2_core::timeline::remove_time(target, index, at, amount_ms)
+            fairyflow_core::timeline::remove_time(target, index, at, amount_ms)
         }
         .map_err(py_error)?;
         let changed = !ops.is_empty();

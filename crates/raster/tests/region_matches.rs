@@ -4,11 +4,11 @@
 #[allow(dead_code)]
 mod golden;
 
-use ff2_core::{
+use fairyflow_core::{
     Code, Color, Coord, Element, ElementId, ElementKind, Ellipse, Group, Path, Placement, Ratio,
     Rect, ResolvedScene, Scene, SceneId, Settings, Stroke, Text, Transform, evaluate,
 };
-use ff2_raster::{Region, frame_size, render};
+use fairyflow_raster::{Region, frame_size, render};
 use golden::test_context;
 
 const WIDTH: u32 = 960;
@@ -127,7 +127,7 @@ fn text_and_code() {
         ElementKind::Code(Code::new(
             "fn main() {}\nlet x = 1;",
             "rust",
-            ff2_core::model::BUILTIN_THEME,
+            fairyflow_core::model::BUILTIN_THEME,
             golden::code_style(),
         )),
     );

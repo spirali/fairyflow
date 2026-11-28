@@ -39,7 +39,7 @@ export interface Editor {
 }
 
 export function tempProject(): string {
-  return join(mkdtempSync(join(tmpdir(), "ff2-e2e-")), "talk");
+  return join(mkdtempSync(join(tmpdir(), "fairyflow-e2e-")), "talk");
 }
 
 /** Copies a fixture project folder to a temporary location. */
@@ -49,13 +49,13 @@ export function projectFromFixture(name: string): string {
   return target;
 }
 
-/** Runs `ff2 open <project> --no-browser` and resolves with the printed URL. */
+/** Runs `fairyflow open <project> --no-browser` and resolves with the printed URL. */
 export function launch(
   project: string = tempProject(),
   environment: Record<string, string> = {},
 ): Promise<Editor> {
   const child: ChildProcess = spawn(
-    join(repoRoot, ".venv/bin/ff2"),
+    join(repoRoot, ".venv/bin/fairyflow"),
     ["open", project, "--no-browser", "--yes"],
     {
       stdio: ["ignore", "pipe", "inherit"],

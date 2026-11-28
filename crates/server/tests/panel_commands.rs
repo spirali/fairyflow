@@ -2,10 +2,14 @@
 
 mod support;
 
-use ff2_core::{IdAllocator, Op};
-use ff2_server::console::{CommandRequest, CommandResult, CommandStatus, ConsoleJob, ConsoleReply};
-use ff2_server::protocol::{Change, ClientMessage, ConsoleLineKind, EditValue, ServerMessage};
-use ff2_server::session::Session;
+use fairyflow_core::{IdAllocator, Op};
+use fairyflow_server::console::{
+    CommandRequest, CommandResult, CommandStatus, ConsoleJob, ConsoleReply,
+};
+use fairyflow_server::protocol::{
+    Change, ClientMessage, ConsoleLineKind, EditValue, ServerMessage,
+};
+use fairyflow_server::session::Session;
 use support::*;
 
 fn setup() -> (tempfile::TempDir, Session) {
@@ -13,7 +17,7 @@ fn setup() -> (tempfile::TempDir, Session) {
     let mut session = session_at(&dir.path().join("talk"));
     session.take_console_jobs();
     session.console_reply(ConsoleReply::Trust(
-        ff2_server::console::TrustStatus::NoCode { known: false },
+        fairyflow_server::console::TrustStatus::NoCode { known: false },
     ));
     draw(&mut session, 100.0, 100.0);
     draw(&mut session, 500.0, 100.0);
@@ -279,11 +283,11 @@ fn a_change_while_a_command_runs_is_refused_with_the_busy_message() {
     });
     s.take_console_jobs();
     let error = command(&mut s, &["rect1"], set("w", EditValue::Number(300.0))).unwrap_err();
-    assert_eq!(error, ff2_server::console::BUSY);
+    assert_eq!(error, fairyflow_server::console::BUSY);
 }
 
 fn add_text(session: &mut Session) {
-    use ff2_core::{Coord, Element, ElementId, ElementKind, Placement, Text, TextStyle};
+    use fairyflow_core::{Coord, Element, ElementId, ElementKind, Placement, Text, TextStyle};
     let scene = session.current_scene().clone();
     session
         .commit_for_tests(vec![Op::InsertElement {
@@ -498,8 +502,8 @@ fn keys_are_added_and_removed_at_the_playhead() {
 
 #[test]
 fn a_key_under_the_playhead_is_removed_by_its_moment() {
-    use ff2_core::track::{Key, Property, Value};
-    use ff2_core::{Ease, ElementId, Ratio};
+    use fairyflow_core::track::{Key, Property, Value};
+    use fairyflow_core::{Ease, ElementId, Ratio};
     let (_dir, mut s) = setup();
     let scene = s.current_scene().clone();
     let segment = s.document().scene(&scene).unwrap().segments()[0]
@@ -527,7 +531,7 @@ fn a_key_under_the_playhead_is_removed_by_its_moment() {
 
 #[test]
 fn the_stretch_toggle_becomes_a_console_command() {
-    use ff2_core::{Coord, Element, ElementId, ElementKind, Image, Placement};
+    use fairyflow_core::{Coord, Element, ElementId, ElementKind, Image, Placement};
     let (_dir, mut s) = setup();
     let scene = s.current_scene().clone();
     s.commit_for_tests(vec![Op::InsertElement {
@@ -555,7 +559,7 @@ fn the_stretch_toggle_becomes_a_console_command() {
 
 #[test]
 fn making_a_size_automatic_sets_none_and_a_rectangle_refuses() {
-    use ff2_core::{Coord, Element, ElementId, ElementKind, Image, Placement};
+    use fairyflow_core::{Coord, Element, ElementId, ElementKind, Image, Placement};
     let (_dir, mut s) = setup();
     let scene = s.current_scene().clone();
     s.commit_for_tests(vec![Op::InsertElement {
@@ -586,7 +590,7 @@ fn making_a_size_automatic_sets_none_and_a_rectangle_refuses() {
 
 /// A row of two rectangles, 40 and 10 tall, where the second is stretched when `stretched`.
 fn add_row(session: &mut Session, stretched: bool) {
-    use ff2_core::{
+    use fairyflow_core::{
         Color, Coord, Direction, Element, ElementId, ElementKind, Expr, Group, Placement, PropKey,
         Ratio, Rect,
     };

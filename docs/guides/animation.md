@@ -121,7 +121,7 @@ one cue move together. An empty segment grows to the default transition length.
 With Rec off, a change on a keyframe alters only that keyframe, a change elsewhere on an animated
 property shifts its whole track, and a change to a property with no keyframes simply sets it.
 
-```ff2-shot crop="timeline" show_code="false"
+```fairyflow-shot crop="timeline" show_code="false"
 box = Rect(x=200, y=420, w=240, h=240, name="box")
 cue()
 box.key(x=200, opacity=0.2, at=0)

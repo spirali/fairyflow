@@ -4,12 +4,12 @@
 use crate::external_editor::Origin;
 use crate::protocol::NoticeLevel;
 use crate::session::Session;
-use ff2_assets::kra_write::write_drawing;
-use ff2_core::ids::is_available_for_new_name;
-use ff2_core::model::{Element, ElementKind, Image};
-use ff2_core::{Coord, Op, OpError, Placement, Scene, Settings};
-use ff2_raster::RenderContext;
-use ff2_raster::image_cache::image_file;
+use fairyflow_assets::kra_write::write_drawing;
+use fairyflow_core::ids::is_available_for_new_name;
+use fairyflow_core::model::{Element, ElementKind, Image};
+use fairyflow_core::{Coord, Op, OpError, Placement, Scene, Settings};
+use fairyflow_raster::RenderContext;
+use fairyflow_raster::image_cache::image_file;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;

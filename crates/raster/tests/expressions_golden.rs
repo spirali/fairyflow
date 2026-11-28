@@ -5,13 +5,13 @@
 #[allow(dead_code)]
 mod golden;
 
-use ff2_core::expr::Expr;
-use ff2_core::{
+use fairyflow_core::expr::Expr;
+use fairyflow_core::{
     Color, Coord, Ease, Element, ElementId, ElementKind, Ellipse, Group, Image, Key, Node, Path,
     Placement, PropKey, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Shape, Stroke,
     Text, Transform, Value, VarType, VarValue, Variable, evaluate,
 };
-use ff2_raster::render;
+use fairyflow_raster::render;
 use golden::{assert_golden, test_context};
 
 fn c(v: i32) -> Coord {
@@ -65,7 +65,7 @@ fn clock() -> Element {
         Placement::at(c(150), c(430)),
         ElementKind::Text(Text::new(
             "{hours:.0f}:00",
-            ff2_core::TextStyle {
+            fairyflow_core::TextStyle {
                 size: c(40),
                 ..golden::text_style()
             },
@@ -153,14 +153,14 @@ fn arrow() -> Element {
             vec![Node::corner(c(0), c(0)), Node::corner(c(10), c(10))],
             false,
         ),
-        None::<ff2_core::ColorRef>,
+        None::<fairyflow_core::ColorRef>,
         stroke(),
     )
     .with_heads(
-        ff2_core::path_end::Head::none(),
-        ff2_core::path_end::Head::triangle(),
+        fairyflow_core::path_end::Head::none(),
+        fairyflow_core::path_end::Head::triangle(),
     )
-    .with_end(Some(ff2_core::path_end::PathEnd::at(c(10), c(10))));
+    .with_end(Some(fairyflow_core::path_end::PathEnd::at(c(10), c(10))));
     let arrow = Element::new(
         ElementId::new("path", 1),
         Placement::at(c(0), c(0)),
@@ -254,7 +254,7 @@ fn riding() -> Scene {
                 ],
                 false,
             ),
-            None::<ff2_core::ColorRef>,
+            None::<fairyflow_core::ColorRef>,
             stroke(),
         )),
     )
@@ -271,7 +271,7 @@ fn riding() -> Scene {
         )
         .with_name("dot")
         .with_transform(
-            Transform::identity().with_origin(Some(ff2_core::Origin::Fraction(
+            Transform::identity().with_origin(Some(fairyflow_core::Origin::Fraction(
                 Ratio::from_f64(0.5).unwrap(),
                 Ratio::from_f64(0.5).unwrap(),
             ))),
@@ -373,20 +373,22 @@ fn a_caption_follows_the_bottom_of_an_image() {
 /// `double(x)` is `2 * x`, standing in for a Python function.
 struct Double;
 
-impl ff2_core::Calls for Double {
+impl fairyflow_core::Calls for Double {
     fn call(
         &self,
-        _: &ff2_core::CallSite,
+        _: &fairyflow_core::CallSite,
         name: &str,
-        args: &[ff2_core::expr::EvalValue],
-        _: ff2_core::Moment,
-        _: &mut dyn ff2_core::Reader,
-    ) -> Result<ff2_core::expr::EvalValue, ff2_core::expr::Problem> {
+        args: &[fairyflow_core::expr::EvalValue],
+        _: fairyflow_core::Moment,
+        _: &mut dyn fairyflow_core::Reader,
+    ) -> Result<fairyflow_core::expr::EvalValue, fairyflow_core::expr::Problem> {
         match (name, args) {
-            ("double", [ff2_core::expr::EvalValue::Number(n)]) => {
-                Ok(ff2_core::expr::EvalValue::Number(n * 2.0))
+            ("double", [fairyflow_core::expr::EvalValue::Number(n)]) => {
+                Ok(fairyflow_core::expr::EvalValue::Number(n * 2.0))
             }
-            _ => Err(ff2_core::expr::Problem::MissingFunction(name.to_string())),
+            _ => Err(fairyflow_core::expr::Problem::MissingFunction(
+                name.to_string(),
+            )),
         }
     }
     fn has(&self, name: &str) -> bool {
@@ -409,7 +411,7 @@ fn function_scene() -> Scene {
         .with_name(name)
     };
     let driver = swatch(2, "driver", 0, 300, [90, 90, 110]).with_track(
-        ff2_core::Property::X,
+        fairyflow_core::Property::X,
         vec![
             Key {
                 seg: SegmentId::new(1),
@@ -440,16 +442,16 @@ fn function_scene() -> Scene {
 
 #[test]
 fn a_function_bound_property_renders_from_its_bake_at_a_cue() {
-    use ff2_core::bake::{BakedCalls, bake_scene};
+    use fairyflow_core::bake::{BakedCalls, bake_scene};
     let context = test_context();
     let settings = Settings::default();
     let scene = function_scene();
-    let place = ff2_core::Place::alone(&scene);
+    let place = fairyflow_core::Place::alone(&scene);
     let (baked, report) = bake_scene(&scene, &settings, &context, &Double, &place, &mut |_, _| {});
     assert!(report.failures.is_empty(), "{:?}", report.failures);
     let baked_calls = BakedCalls { baked: &baked };
     let resolved =
-        ff2_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &baked_calls, &place);
+        fairyflow_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &baked_calls, &place);
     assert!(
         resolved.diagnostics.is_empty(),
         "{:?}",
@@ -459,7 +461,8 @@ fn a_function_bound_property_renders_from_its_bake_at_a_cue() {
     let mover = resolved.get(&ElementId::new("rect", 1)).unwrap();
     assert_eq!(mover.local.x, 340.0);
     // The live host gives the same picture.
-    let live = ff2_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &Double, &place);
+    let live =
+        fairyflow_core::evaluate_with(&scene, &settings, 0, 500.0, &context, &Double, &place);
     assert_eq!(live, resolved);
     assert_golden(
         "function_bake_middle",

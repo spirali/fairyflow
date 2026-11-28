@@ -1,7 +1,7 @@
 //! A place in the whole talk (feature 014, R-12, R-13): stops, and Next, Back and the jumps
 //! across scene edges, at every stop of a three-scene talk (SC-005).
 
-use ff2_core::{
+use fairyflow_core::{
     BACK_AGAIN_MS, Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Moved,
     Placement, Property, Ratio, Rect, Scene, SceneId, Segment, SegmentId, Settings, Stop,
     TalkPosition, Tick, Value, stops,

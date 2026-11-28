@@ -2,9 +2,9 @@
 
 mod support;
 
-use ff2_core::ElementKind;
-use ff2_server::protocol::{ClientMessage, ServerMessage, Tool};
-use ff2_server::session::Session;
+use fairyflow_core::ElementKind;
+use fairyflow_server::protocol::{ClientMessage, ServerMessage, Tool};
+use fairyflow_server::session::Session;
 use support::*;
 
 fn project() -> (tempfile::TempDir, Session) {
@@ -34,7 +34,7 @@ fn drag_with(s: &mut Session, tool: Tool, from: (f64, f64), to: (f64, f64), cons
     });
 }
 
-fn first(s: &Session) -> ff2_core::Element {
+fn first(s: &Session) -> fairyflow_core::Element {
     s.document().scene(s.current_scene()).unwrap().elements()[0].clone()
 }
 
@@ -177,7 +177,7 @@ fn echoes(out: &[ServerMessage]) -> Vec<String> {
     out.iter()
         .filter_map(|m| match m {
             ServerMessage::ConsoleLine {
-                kind: ff2_server::protocol::ConsoleLineKind::Echo,
+                kind: fairyflow_server::protocol::ConsoleLineKind::Echo,
                 text,
                 ..
             } => Some(text.clone()),
@@ -235,13 +235,13 @@ fn drawn_shapes_take_their_styles_dashes_and_line_ends() {
     let (_dir, mut s) = project();
     let mut settings = s.document().settings().clone();
     for (_, style) in &mut settings.styles {
-        style.props.stroke_width = Some(ff2_core::NumberRef::Literal(
-            ff2_core::Coord::from_pixels(2),
+        style.props.stroke_width = Some(fairyflow_core::NumberRef::Literal(
+            fairyflow_core::Coord::from_pixels(2),
         ));
-        style.props.dash = Some(ff2_core::DashRef::Literal(pixels(&[8, 4])));
-        style.props.line_cap = Some(ff2_core::LineCap::Round);
+        style.props.dash = Some(fairyflow_core::DashRef::Literal(pixels(&[8, 4])));
+        style.props.line_cap = Some(fairyflow_core::LineCap::Round);
     }
-    s.commit_for_tests(vec![ff2_core::Op::SetProjectSettings { settings }])
+    s.commit_for_tests(vec![fairyflow_core::Op::SetProjectSettings { settings }])
         .unwrap();
     for (tool, y) in [
         (Tool::Rect, 100.0),
@@ -255,6 +255,6 @@ fn drawn_shapes_take_their_styles_dashes_and_line_ends() {
     for element in scene.elements() {
         let stroke = element.kind().stroke().expect("an outline");
         assert_eq!(stroke.dash, pixels(&[8, 4]), "{}", element.id());
-        assert_eq!(stroke.line_cap, ff2_core::LineCap::Round);
+        assert_eq!(stroke.line_cap, fairyflow_core::LineCap::Round);
     }
 }

@@ -63,7 +63,7 @@ impl Session {
                     moved
                         .zip(scene)
                         .and_then(|(slide, scene)| {
-                            ff2_core::timeline::move_pinned_nodes(
+                            fairyflow_core::timeline::move_pinned_nodes(
                                 scene, original, &resolved, &slide,
                             )
                             .map_err(|error| hint = Some(error.to_string()))

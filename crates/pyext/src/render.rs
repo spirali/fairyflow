@@ -1,6 +1,6 @@
 //! Renders moments of a saved project, for the documentation tooling.
 
-use ff2_server::moments::{RenderMomentsError, render_moments as render};
+use fairyflow_server::moments::{RenderMomentsError, render_moments as render};
 use pyo3::exceptions::{PyLookupError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;

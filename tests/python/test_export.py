@@ -175,7 +175,7 @@ def test_an_untrusted_prologue_means_its_functions_are_missing(opened):
 
 def test_a_function_registered_from_the_console_is_baked(opened):
     project = opened("export_extras", trust=False)
-    project.console.ok("@ff2.function\ndef wave(phase, n):\n    return phase + n\n")
+    project.console.ok("@ff.function\ndef wave(phase, n):\n    return phase + n\n")
     report = output(project.console.ok("export_package()"))[0]
     assert report.endswith(" function calls baked"), report
 
@@ -183,7 +183,7 @@ def test_a_function_registered_from_the_console_is_baked(opened):
 def test_constant_inputs_run_a_function_once(opened):
     project = opened("export_extras", trust=False)
     project.console.ok(
-        "ran = []\n@ff2.function\ndef wave(phase, n):\n    ran.append(phase)\n    return 5\n"
+        "ran = []\n@ff.function\ndef wave(phase, n):\n    ran.append(phase)\n    return 5\n"
     )
     # A binding whose inputs stay the same for the whole scene.
     waves = project.root / "scenes" / "waves.json"
@@ -226,7 +226,7 @@ def test_typing_an_export_does_not_run_it(opened):
 def test_an_interrupted_export_writes_nothing(opened):
     project = opened("export_extras", trust=False)
     project.console.ok(
-        "import time\n@ff2.function\ndef wave(phase, n):\n    time.sleep(0.1)\n    return phase\n"
+        "import time\n@ff.function\ndef wave(phase, n):\n    time.sleep(0.1)\n    return phase\n"
     )
     project.console.send(type="console_run", text="export_package()")
     deadline = time.monotonic() + 5
@@ -305,28 +305,28 @@ def test_a_pdf_bakes_functions_and_makes_no_undo_step(opened):
 # ---- ff2 play --------------------------------------------------------------
 
 
-def ff2_play(*arguments) -> subprocess.CompletedProcess:
+def fairyflow_play(*arguments) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", "ff2", "play", *map(str, arguments)],
+        [sys.executable, "-m", "fairyflow", "play", *map(str, arguments)],
         capture_output=True,
         text=True,
         timeout=30,
     )
 
 
-def test_ff2_play_reports_bad_arguments_and_opens_no_window(opened):
+def test_fairyflow_play_reports_bad_arguments_and_opens_no_window(opened):
     project = opened()
     project.console.ok("export_package()")
     package = project.root / "export" / "export_talk.ff2pkg"
     for scene in (9, 0, -1):
-        result = ff2_play(package, "--scene", scene)
+        result = fairyflow_play(package, "--scene", scene)
         assert result.returncode == 2, result.stderr
         assert result.stderr.strip() == f"ff2: --scene must be 1 to 3, got {scene}"
     missing = project.root / "no.ff2pkg"
-    result = ff2_play(missing)
+    result = fairyflow_play(missing)
     assert result.returncode == 2
     assert result.stderr.startswith(f"ff2: cannot open {missing}: ")
-    result = ff2_play(project.root / "project.toml", "--twin")
+    result = fairyflow_play(project.root / "project.toml", "--twin")
     assert result.returncode == 2
     assert result.stderr.strip() == f"ff2: {project.root / 'project.toml'} is not a valid package"
 
@@ -336,8 +336,8 @@ def test_a_stale_component_is_exported_as_stored_with_a_warning(tmp_path):
     package, and the report says so."""
     project, data = tmp_path / "talk", tmp_path / "data"
     source = (
-        "import ff2\nfrom ff2 import Rect\n"
-        "@ff2.component\n"
+        "import fairyflow as ff\nfrom fairyflow import Rect\n"
+        "@ff.component\n"
         "def block(c, n: float = 2):\n"
         "    for i in range(int(n)):\n"
         "        c.add(Rect(w=c.w, h={h}, name=f'cell{{i}}'), at=(0, i * 100))\n"

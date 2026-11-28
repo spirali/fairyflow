@@ -2,7 +2,7 @@
 //! (feature 014, contracts/player-cli.md and R-19).
 
 use crate::talk::LoadedTalk;
-use ff2_core::{Stop, TalkPosition};
+use fairyflow_core::{Stop, TalkPosition};
 
 /// How long the first press of Q waits for the second.
 pub const QUIT_WITHIN_MS: f64 = 2000.0;
@@ -115,7 +115,7 @@ impl Player {
         if expired {
             self.quit_armed_until = None;
         }
-        let moved = self.position.tick(self.talk.scenes(), now_ms) != ff2_core::Tick::Idle;
+        let moved = self.position.tick(self.talk.scenes(), now_ms) != fairyflow_core::Tick::Idle;
         expired || moved
     }
 

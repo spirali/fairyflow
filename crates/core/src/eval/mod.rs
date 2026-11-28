@@ -49,7 +49,7 @@ const MAX_RECTS_BEFORE_JOINING: usize = 64;
 
 /// Where an image is drawn inside a box at the origin: `(x, y, w, h)`. Unless `stretch`, the
 /// image is as large as fits and centered. Must match the `keep_aspect` placement in
-/// `render_image` (ff2-raster).
+/// `render_image` (fairyflow-raster).
 pub fn fit_rect(
     box_w: f64,
     box_h: f64,

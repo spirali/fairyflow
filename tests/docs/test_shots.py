@@ -1,7 +1,7 @@
 """Editor screenshots come from the real editor, captured by headless chromium."""
 
-from ff2_docs import cache
-from ff2_docs.examples import prepare_one
+from fairyflow_docs import cache
+from fairyflow_docs.examples import prepare_one
 
 
 def test_a_cropped_shot_is_the_size_of_that_area(docs_root):
@@ -36,7 +36,7 @@ def test_an_unknown_region_is_an_option_failure(docs_root):
 
 
 def test_a_region_missing_from_the_page_is_a_capture_failure(docs_root, monkeypatch):
-    from ff2_docs import options
+    from fairyflow_docs import options
 
     monkeypatch.setattr(options, "REGIONS", (*options.REGIONS, "nowhere"))
     outcome = prepare_one("shot", "Rect()", {"crop": "nowhere"})

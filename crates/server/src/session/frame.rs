@@ -69,7 +69,7 @@ impl Session {
             at,
             self.outside_inputs(),
             || {
-                ff2_core::evaluate_with(
+                fairyflow_core::evaluate_with(
                     scene,
                     self.document.settings(),
                     at.0,
@@ -86,7 +86,7 @@ impl Session {
     /// have been loaded from disk, and the registered functions' generation.
     pub(super) fn outside_inputs(&self) -> (u64, u64) {
         (
-            ff2_raster::image_cache::image_load_count(&self.context),
+            fairyflow_raster::image_cache::image_load_count(&self.context),
             self.calls.generation(),
         )
     }
@@ -107,7 +107,7 @@ impl Session {
             at,
             self.outside_inputs(),
             || {
-                ff2_core::evaluate_with(
+                fairyflow_core::evaluate_with(
                     scene,
                     self.document.settings(),
                     at.0,

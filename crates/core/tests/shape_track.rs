@@ -1,8 +1,8 @@
 //! Shapes as keyframed values: sampling, validation and the editing rules.
 
-use ff2_core::eval::NullMeasurer;
-use ff2_core::timeline::{EditContext, edit_properties};
-use ff2_core::{
+use fairyflow_core::eval::NullMeasurer;
+use fairyflow_core::timeline::{EditContext, edit_properties};
+use fairyflow_core::{
     Color, Coord, Document, Ease, Element, ElementId, ElementKind, Key, Node, OpError, Path,
     Placement, Property, ResolvedKind, Scene, SceneId, Segment, SegmentId, Settings, Shape,
     Transaction, Value, evaluate,
@@ -40,7 +40,7 @@ fn path(keys: Vec<Key>) -> Element {
         ElementKind::Path(Path::new(
             line(0.0),
             None,
-            Some(ff2_core::Stroke::solid(
+            Some(fairyflow_core::Stroke::solid(
                 Color::from_rgba8(255, 255, 255, 255),
                 c(2.0),
             )),
@@ -106,7 +106,7 @@ fn a_shape_key_on_another_kind_is_refused() {
     let rect = Element::new(
         ElementId::new("rect", 1),
         Placement::origin(),
-        ElementKind::Rect(ff2_core::Rect::new(
+        ElementKind::Rect(fairyflow_core::Rect::new(
             (c(10.0), c(10.0)),
             Color::from_rgba8(0, 0, 0, 255),
             None,
@@ -122,7 +122,7 @@ fn a_shape_key_on_another_kind_is_refused() {
 
 fn edit(element: Element, value: Shape, at: f64, record: bool) -> (Document, Option<String>) {
     let mut doc = document(element).unwrap();
-    let settings = ff2_core::Settings::default();
+    let settings = fairyflow_core::Settings::default();
     let context = EditContext {
         playhead: (0, at),
         record,

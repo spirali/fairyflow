@@ -1,8 +1,8 @@
 //! Files an SVG links to: resolved from the SVG's folder, recorded for export, and served from a
 //! table where the file system is not used (feature 014, R-05a).
 
-use ff2_raster::RenderContext;
-use ff2_raster::image_cache::{self, CachedImageKind};
+use fairyflow_raster::RenderContext;
+use fairyflow_raster::image_cache::{self, CachedImageKind};
 use std::collections::BTreeMap;
 use std::path::Path;
 

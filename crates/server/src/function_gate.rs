@@ -5,9 +5,9 @@
 //! first. A refusal changes nothing and leaves no undo step.
 
 use crate::session::Session;
-use ff2_core::eval::check_entries;
-use ff2_core::model::VarValue;
-use ff2_core::{ElementId, Moment, Op, OpError, SceneId, SiteOwner};
+use fairyflow_core::eval::check_entries;
+use fairyflow_core::model::VarValue;
+use fairyflow_core::{ElementId, Moment, Op, OpError, SceneId, SiteOwner};
 use std::collections::BTreeMap;
 
 /// The bindings the ops add or change that call functions, by scene.
@@ -123,7 +123,7 @@ impl Session {
     }
 
     /// `element.property` with the element's name, for a message.
-    fn owner_name(&self, scene: &ff2_core::Scene, owner: &SiteOwner) -> String {
+    fn owner_name(&self, scene: &fairyflow_core::Scene, owner: &SiteOwner) -> String {
         let named = |id: &ElementId| {
             scene
                 .element(id)

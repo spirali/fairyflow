@@ -49,6 +49,9 @@ export function projectFromFixture(name: string): string {
   return target;
 }
 
+/** The header and event lines of `fairyflow open`, and the empty lines between them. */
+const DISPLAY = /^( *(Fairy|Flow|Project|Editor|Address|Stopped\.|\d\d:\d\d:\d\d)( .*)?)?$/;
+
 /** Runs `fairyflow open <project> --no-browser` and resolves with the printed URL. */
 export function launch(
   project: string = tempProject(),
@@ -59,13 +62,23 @@ export function launch(
     // A new project is dark here: the tests that look at colors are written for it.
     ["open", project, "--no-browser", "--yes", "--theme", "dark"],
     {
-      stdio: ["ignore", "pipe", "inherit"],
-      // Never the user's own data folder (trusted projects are recorded there).
-      env: { ...process.env, XDG_DATA_HOME: join(dirname(project), "data"), ...environment },
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        // Playwright forces colour; the plain display is what the filter below knows.
+        FORCE_COLOR: "",
+        // Never the user's own data folder (trusted projects are recorded there).
+        XDG_DATA_HOME: join(dirname(project), "data"),
+        ...environment,
+      },
     },
   );
   running.add(child);
   child.once("exit", () => running.delete(child));
+  // Warnings and tracebacks reach the test's output; the terminal display would bury them.
+  createInterface({ input: child.stderr! }).on("line", (line) => {
+    if (!DISPLAY.test(line)) process.stderr.write(`${line}\n`);
+  });
   return new Promise((resolvePromise, reject) => {
     const lines = createInterface({ input: child.stdout! });
     const earlyExit = (code: number | null) => reject(new Error(`editor exited early: ${code}`));

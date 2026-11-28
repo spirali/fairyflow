@@ -34,15 +34,10 @@ async function inkAlong(page: Page, y: number): Promise<number> {
   return count;
 }
 
-test("the tab is named after the project", async ({ page }) => {
-  const editor = await launch(tempProject());
-  await open(page, editor);
-  // The fixture's project folder is `talk`.
-  await expect(page).toHaveTitle("talk — FairyFlow");
-});
-
 test("double-clicking text opens the editor and typing updates the canvas", async ({ page }) => {
   await start(page, 'Text("short", x=100, y=100)');
+  // The tab is named after the project, whose folder is `talk`.
+  await expect(page).toHaveTitle("talk — FairyFlow");
   await doubleClick(page, 130, 130);
   await expect(panel(page)).toBeVisible();
   await expect(text(page)).toHaveText("short");

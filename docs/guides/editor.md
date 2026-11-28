@@ -8,9 +8,10 @@ icon: lucide/layout-dashboard
 fairyflow open my_talk
 ```
 
-opens the editor in a browser window, served by the `fairyflow` process. Stop it with Ctrl+C in the
-terminal. Closing the window leaves it running, and running the command again reopens the window.
-A project opened in a second window takes over, and the first window says so.
+opens the editor in a browser window, served by the `fairyflow` process. Stop it with Q or Ctrl+C in
+the terminal (see [what the terminal shows](../getstarted.md#open-a-project)). Closing the window
+leaves it running, and running the command again reopens the window. A project opened in a second
+window takes over, and the first window says so.
 
 ```fairyflow-shot show_code="false"
 Text("<text size='88' weight='bold'>The editor</text>", x=160, y=140)

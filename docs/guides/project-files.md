@@ -168,9 +168,9 @@ console reads them as `project.constants`, and they can be changed only in `proj
 
 `fairyflow open` on a folder without a project asks before creating one, and asks for a theme:
 
-- **dark** (the default): a dark background with white text;
-- **light**: a white background with black shapes, outlines and text, and code highlighting meant
-  for a light background.
+- **light** (the default): a white background with black shapes, outlines and text, and code
+  highlighting meant for a light background;
+- **dark**: a dark background with white text.
 
 Without a terminal, pass `--yes` to create the project without asking. `--theme dark` or
 `--theme light` picks the theme without asking.

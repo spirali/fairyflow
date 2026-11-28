@@ -27,10 +27,35 @@ fairyflow open my_talk
 ```
 
 This opens the project in a browser window. If the folder has no project yet, it first asks
-whether to create one and whether it should be dark or light (see
+whether to create one and whether it should be light, the default, or dark (see
 [Creating a project](guides/project-files.md#creating-a-project)).
-Stop the editor with Ctrl+C in the terminal. Closing the window leaves it running, and running
-the command again opens the window again.
+
+The terminal then says what is running, and adds a line for each thing the editor does:
+
+```text
+  Fairy
+     Flow  2.0.0
+
+  Project  ~/talks/my_talk
+  Editor   started a new process (pid 41823); it stops when you quit here
+  Address  http://127.0.0.1:43123/#secret=…
+  o open in browser · q quit · Ctrl+C quit
+  ──────────────────────────────────────────
+  14:02:07  browser connected (editor)
+  14:02:11  saved 2 files (×5)
+  14:03:40  problem: prologue.py line 4: NameError: name 'Rectt' is not defined
+  14:05:02  browser disconnected (editor)
+```
+
+Press O to open the window again and Q to stop the editor. Ctrl+C stops it too. Closing the
+window leaves it running. Saves that follow each other share a line, which counts them.
+
+Running the command again while the editor runs opens another window on it and returns at once.
+Its terminal says `reusing the process already running for this project (pid 41823)`.
+
+When the output is not a terminal, or `NO_COLOR` is set, the same lines are printed as plain text
+and the keys are off. With `--no-browser`, no window opens, and when standard output is piped or
+redirected the address is printed there, alone on its line, for scripts to read.
 
 Edits are saved automatically. There is no Save command.
 

@@ -47,6 +47,8 @@ def start_editor(
     environment = dict(os.environ)
     # Never the user's own data folder (trusted projects are recorded there).
     environment["XDG_DATA_HOME"] = str(data_home or project.parent / "data")
+    # Plain output, whatever the shell running the tests forces.
+    environment["FORCE_COLOR"] = ""
     environment.update(extra_environment or {})
     # A file, not a pipe: nothing reads while the editor runs, and a full pipe would stop it.
     stderr_path = project.parent / f"{project.name}-stderr.txt"

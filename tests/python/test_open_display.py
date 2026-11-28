@@ -223,30 +223,18 @@ def test_quitting_during_a_console_command_restores_the_terminal(tmp_path):
         session.close()
 
 
-def test_keys_are_read_one_by_one_again_after_the_job_was_stopped(tmp_path):
-    session = Session(tmp_path / "talk", tmp_path / "data")
-    try:
-        session.wait_for("Ctrl+C")
-        session.wait_for_echo(False)
-        # As a shell does around Ctrl+Z and `fg`.
-        os.kill(session.pid, signal.SIGSTOP)
-        settings = termios.tcgetattr(session.terminal)
-        settings[3] |= termios.ECHO | termios.ICANON
-        termios.tcsetattr(session.terminal, termios.TCSANOW, settings)
-        os.kill(session.pid, signal.SIGCONT)
-        session.wait_for_echo(False)
-        session.press(b"q")
-        session.wait_for("Stopped.")
-        assert session.exit_code() == 0
-    finally:
-        session.close()
-
-
 @pytest.mark.parametrize("key", [b"q", b"\x03"], ids=["q", "ctrl-c"])
 def test_keys_stop_the_editor_and_restore_the_terminal(tmp_path, key):
     session = Session(tmp_path / "talk", tmp_path / "data")
     try:
         session.wait_for("Ctrl+C")
+        session.wait_for_echo(False)
+        # As a shell does around Ctrl+Z and `fg`: keys are read one by one again afterwards.
+        os.kill(session.pid, signal.SIGSTOP)
+        settings = termios.tcgetattr(session.terminal)
+        settings[3] |= termios.ECHO | termios.ICANON
+        termios.tcsetattr(session.terminal, termios.TCSANOW, settings)
+        os.kill(session.pid, signal.SIGCONT)
         session.wait_for_echo(False)
         session.press(b"o")
         session.press(key)

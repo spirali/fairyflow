@@ -12,7 +12,7 @@ and place its content by alignment.
 
 A group's box is the box around its children, and it can be read in expressions like any element.
 
-```ff2
+```fairyflow
 a = Rect(x=300, y=360, w=240, h=240)
 b = Ellipse(x=600, y=360, w=240, h=240, fill="#f5c542")
 pair = Group(a, b, name="pair")
@@ -33,11 +33,11 @@ in the element tree to reach it. For children that a Python function builds, see
 They are groups with a `direction`; `Col(...)` is short for `Column(...)`. Like everything created
 without a position, they are centered on the slide:
 
-```ff2
+```fairyflow
 Column(Text("<text size='72'>Hello</text>"), Text("<text size='72'>World</text>"), gap=20)
 ```
 
-```ff2
+```fairyflow
 items = [Text(f"<text size='52'>Point {n}</text>") for n in (1, 2, 3)]
 bullets = Column(*items, gap=30, x=200, y=240, align="start", name="bullets")
 bullets.add(Text("<text size='52' color='#f5c542'>A late addition</text>"), index=1)
@@ -52,7 +52,7 @@ bullets.add(Text("<text size='52' color='#f5c542'>A late addition</text>"), inde
 | `add(element, index=None)` | Add a child at the end or at a position |
 | `move_child(element, index)` | Reorder a child |
 
-```ff2
+```fairyflow
 Row(*[Rect(w=160, h=120 + 60 * i) for i in range(4)], align="end", gap=24)
 ```
 
@@ -69,7 +69,7 @@ center and 1 the right or bottom edge.
 In a free group without a fixed size, automatically placed children overlay each other inside the
 box around the group's other children, so they share one center:
 
-```ff2
+```fairyflow
 Group(Text("<text size='120' color='#2a2b3d'>BACK</text>"), Text("<text size='56'>front</text>"))
 ```
 
@@ -82,7 +82,7 @@ With `w` and `h`, a group has a box of its own size, which does not depend on it
 is aligned inside it, `padding` slide pixels in from the edges, and stays there when the box moves
 or resizes:
 
-```ff2
+```fairyflow
 card = Group(Rect(w="fill", h="fill", fill="#2a2b3d"),
              Group(Text("<text size='56'>Top left</text>"), w="fill", h="fill", padding=40,
                    align=(0, 0)),
@@ -104,7 +104,7 @@ Rectangles, ellipses, images and groups can be sized relative to the usable area
 its box without padding: `rel(0.5)` is half of it, `rel(1, -40)` all of it but 40 pixels, and
 `"fill"` all of it. At the top level they are relative to the slide.
 
-```ff2
+```fairyflow
 panel = Group(Rect(w=rel(1), h=80, fill="#e0a050"),
               Rect(w=rel(0.5), h=80, fill="#50a0e0"),
               w=1200, h=400, padding=40)
@@ -115,7 +115,7 @@ is made from its children, so the command fails with a cycle error. Give the gro
 size the background from the content: `bg.w = label.ref.w + 48`. Relative sizes leave the padding
 out, so put the padding on an inner group:
 
-```ff2
+```fairyflow
 Group(Rect(w="fill", h="fill", fill="#2a2b3d"),
       Group(Text("<text size='56'>A label with padding</text>"), padding=24),
       w=800, h=200)
@@ -129,7 +129,7 @@ is measured by adding its children up.
 With `reserve` on, a row or column keeps room for every child that exists at any time in the scene,
 so revealing items one by one never moves the ones already shown:
 
-```ff2 show="cues"
+```fairyflow show="cues"
 items = [Text(f"<text size='52'>Step {n}</text>") for n in (1, 2, 3)]
 steps = Column(*items, gap=30)
 steps.children.stagger_births(start=1, cues=True)

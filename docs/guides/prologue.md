@@ -20,7 +20,7 @@ def callout(text, target, gap=20):
 
 The names the prologue defines at the top level, such as `callout`, are available in the console:
 
-```ff2 prologue="callout.py"
+```fairyflow prologue="callout.py"
 box = Rect(x=300, y=360, w=420, h=260)
 callout("a box", box)
 circle = Ellipse(x=300, y=720, w=200, h=200, fill="#56b6c2")
@@ -29,7 +29,7 @@ callout("a circle", circle, gap=60)
 
 ## Importing console names
 
-The console has its names without any import. Project code imports the ones it uses from `ff2`:
+The console has its names without any import. Project code imports the ones it uses from `fairyflow`:
 
 ```python title="prologue.py"
 import fairyflow as ff
@@ -37,8 +37,8 @@ from fairyflow import Rect, Text, scene, expr
 ```
 
 `scene`, `sel`, `project` and the others always mean the current scene, selection and project when
-a helper uses them, not those of the moment the file loaded. `import ff2` gives the decorators and
-types, such as `@ff.component`, `@ff.function`, `ff.range` and `ff.Color`.
+a helper uses them, not those of the moment the file loaded. `import fairyflow as ff` gives the
+decorators and types, such as `@ff.component`, `@ff.function`, `ff.range` and `ff.Color`.
 
 A name used without its import stops the load, and the error shows the line to add:
 
@@ -109,7 +109,7 @@ folder, takes its place for the project's code. The editor warns about it at eac
 
 ## Your code editor
 
-Code editors that read Python type information complete the `ff2` names, show their parameters and
+Code editors that read Python type information complete the `fairyflow` names, show their parameters and
 documentation, and mark a misspelled parameter. For editors that use Pyright (VS Code, Neovim, Zed,
 Helix), run this once, or choose **Set up code editor** in the command palette:
 
@@ -117,7 +117,7 @@ Helix), run this once, or choose **Set up code editor** in the command palette:
 project.setup_code_editor()
 ```
 
-It writes `pyrightconfig.json` in the project, which says where the `ff2` package is on this
+It writes `pyrightconfig.json` in the project, which says where the `fairyflow` package is on this
 computer, and changes nothing else. PyCharm needs no file: give it the Python environment the
 editor is installed in. Annotate a generator's first parameter as `c: ff.GenContext` to complete
 `c.w`, `c.add()` and `c.port()`.

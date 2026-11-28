@@ -131,7 +131,7 @@ CONSTRUCTORS = ("Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Ima
 
 
 def console_pages() -> list[Page]:
-    """The reference layout for ff2's console API."""
+    """The reference layout for FairyFlow's console API."""
     from fairyflow.console import api, runtime
 
     top = {

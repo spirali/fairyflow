@@ -5,7 +5,7 @@ icon: lucide/package
 # Export and play
 
 An exported talk plays on any computer, without the project and without Python. There are two
-outputs: a **package** that the ff2 player plays, and a **PDF** for handouts and organizers.
+outputs: a **package** that the FairyFlow player plays, and a **PDF** for handouts and organizers.
 Exporting changes nothing in the project and is not an undo step.
 
 ## Export a package
@@ -89,12 +89,12 @@ date is exported as stored, with a warning.
 ## Play a package
 
 ```bash
-ff2 play export/my_talk.ff2pkg              # one window
-ff2 play export/my_talk.ff2pkg --twin       # a projector window and a presenter window
-ff2 play export/my_talk.ff2pkg --scene 3    # start at the third scene
+fairyflow play export/my_talk.ff2pkg              # one window
+fairyflow play export/my_talk.ff2pkg --twin       # a projector window and a presenter window
+fairyflow play export/my_talk.ff2pkg --scene 3    # start at the third scene
 ```
 
-`ff2 play` comes with the editor. For a computer without Python, build the player on its own with
+`fairyflow play` comes with the editor. For a computer without Python, build the player on its own with
 `cargo build -p fairyflow-player --release` and run `fairyflow-player` with the same arguments.
 
 The player opens in a window: move it to the screen you want and press F5 for full screen. It
@@ -125,7 +125,7 @@ With `--twin` there are two windows that always show the same moment, and the ke
   quit" hint appears only here.
 
 Until the first release, a package plays only in a player of the same version. Export it again
-after updating ff.
+after updating FairyFlow.
 
 ## Export a PDF
 

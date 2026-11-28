@@ -7,7 +7,7 @@ icon: lucide/type
 A text element is written as markup: plain words, `<text>` spans for style, and tags that mark
 parts you want to point at.
 
-```ff2
+```fairyflow
 Text("Plain and <text color='#f5c542' size='72' weight='bold'>styled</text> words", x=160, y=200)
 Text("<text size='64'>Big, <text italic='true'>italic</text> and <text font='DejaVu Sans Mono'>mono</text></text>", x=160, y=400)
 ```
@@ -36,7 +36,7 @@ exactly as written, `<text …>` included, while `«name:…»` tags still work.
 any spans. They are handy for restyling an existing text without touching its markup, and the
 Properties panel shows and edits them too:
 
-```ff2
+```fairyflow
 t = Text("Hello <text color='#f5c542'>world</text>", x=160, y=300)
 t.color = "#88ccff"
 t.size = 96
@@ -54,7 +54,7 @@ text that does not set that property itself. `t.inherit("size")` takes it from t
 
 Lines break only where you put a newline. There is no automatic wrapping.
 
-```ff2
+```fairyflow
 Text("""<text size='56'>First line
 Second line
 Third, a little longer line</text>""", x=160, y=240)
@@ -65,7 +65,7 @@ Third, a little longer line</text>""", x=160, y=240)
 `«name:…»` marks a part of the text as a tag. The tag does not show, but its box can be pointed
 at, placed against and highlighted:
 
-```ff2
+```fairyflow
 quote = Text("<text size='64'>Simple is better than «key:complex».</text>", x=160, y=300)
 note = Text("<text size='40' color='#f5c542'>↑ this word</text>")
 note.top = quote.ref.tag("key").bottom + 20

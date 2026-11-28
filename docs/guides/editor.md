@@ -5,10 +5,10 @@ icon: lucide/layout-dashboard
 # The editor
 
 ```bash
-ff2 open my_talk
+fairyflow open my_talk
 ```
 
-opens the editor in a browser window, served by the `ff2` process. Stop it with Ctrl+C in the
+opens the editor in a browser window, served by the `fairyflow` process. Stop it with Ctrl+C in the
 terminal. Closing the window leaves it running, and running the command again reopens the window.
 A project opened in a second window takes over, and the first window says so.
 
@@ -180,7 +180,7 @@ sharing means editing one in Krita changes both. The console takes the same answ
 From the console, `duplicate()`, `copy()`, `cut()` and `copy_to(scene)` work on one element or a
 collection, and `paste()` pastes the clipboard:
 
-```ff2
+```fairyflow
 a = Rect(x=300, y=360, w=240, h=240, name="box")
 a.duplicate().move(300, 0)
 other = project.add_scene("elsewhere")
@@ -274,7 +274,7 @@ box.select()
 The console members the panel uses are the same ones you type. For example, typing `=box.right + 40`
 in the x field of a label runs:
 
-```ff2
+```fairyflow
 box = Rect(x=160, y=200, w=420, h=260, name="box")
 label = Text("Hello")
 label.left = box.ref.right + 40

@@ -12,7 +12,7 @@ Click **New drawing** in the toolbar, or type:
 bird = Drawing("bird")
 ```
 
-ff2 creates an empty `assets/bird.kra`, places it in the middle of the slide and opens it in
+FairyFlow creates an empty `assets/bird.kra`, places it in the middle of the slide and opens it in
 Krita. Paint, press Ctrl+S in Krita, and the slide updates. Double-click the drawing later to edit
 it again.
 
@@ -20,7 +20,7 @@ it again.
 
 Here the drawing is already painted (the documentation uses a sample file in place of Krita):
 
-```ff2
+```fairyflow
 Text("<text size='72' weight='bold'>Drawn in Krita</text>", x=140, y=110)
 bird = Image("assets/bird.kra", x=760, y=360, w=400, name="bird")
 ```
@@ -28,7 +28,7 @@ bird = Image("assets/bird.kra", x=760, y=360, w=400, name="bird")
 A drawing is an ordinary image element: it moves, appears and animates like anything else. Make
 it fly in on the next click:
 
-```ff2 animate hl_lines="3 4 5"
+```fairyflow animate hl_lines="3 4 5"
 Text("<text size='72' weight='bold'>Drawn in Krita</text>", x=140, y=110)
 bird = Image("assets/bird.kra", x=760, y=360, w=400, name="bird")
 cue()

@@ -16,7 +16,7 @@ def parser() -> argparse.ArgumentParser:
     common.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2),
                         help="editors to run at once")
     common.add_argument("--verbose", action="store_true", help="print each example as it runs")
-    result = argparse.ArgumentParser(prog="fairyflow-docs", description="Builds the ff2 documentation")
+    result = argparse.ArgumentParser(prog="fairyflow-docs", description="Builds the FairyFlow documentation")
     commands = result.add_subparsers(dest="command", required=True)
     commands.add_parser("build", parents=[common], help="render examples, then build the site into site/")
     commands.add_parser("serve", parents=[common], help="render examples, then serve the site with live reload")

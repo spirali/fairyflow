@@ -1,4 +1,4 @@
-"""Options of ``ff2`` and ``fairyflow-shot`` fences (contracts/fences.md)."""
+"""Options of ``fairyflow`` and ``fairyflow-shot`` fences (contracts/fences.md)."""
 
 from __future__ import annotations
 

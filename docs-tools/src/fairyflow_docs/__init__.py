@@ -1,1 +1,1 @@
-"""Builds the ff2 documentation and runs its live examples."""
+"""Builds the FairyFlow documentation and runs its live examples."""

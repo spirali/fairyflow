@@ -11,7 +11,7 @@ project.add_scene("why").open()
 A *column* lays out its children top to bottom (a *row* does it left to right), with a gap between
 them. Add a bullet and the others make room.
 
-```ff2
+```fairyflow
 Text("<text size='72' weight='bold'>Why slides need cues</text>", x=140, y=110)
 points = [
     Text("<text size='48'>• Pause where you want</text>"),
@@ -28,7 +28,7 @@ A *cue* is a point where playback stops and waits for a click. Cues split the sc
 
 `stagger_births` makes the bullets appear one per segment, adding the cues it needs:
 
-```ff2 show="cues" hl_lines="8 9"
+```fairyflow show="cues" hl_lines="8 9"
 Text("<text size='72' weight='bold'>Why slides need cues</text>", x=140, y=110)
 points = [
     Text("<text size='48'>• Pause where you want</text>"),

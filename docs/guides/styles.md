@@ -26,7 +26,7 @@ A new project holds all five with the values of its theme. They are ordinary sty
 change how new and existing elements look. They cannot be renamed or deleted; if you remove one
 from `project.toml` by hand, the editor's built-in values are used and Problems says so.
 
-```ff2
+```fairyflow
 Text("Every text without a style", x=160, y=200)
 project.styles.text.size = 80
 project.styles.shape.corner_radius = 40
@@ -38,7 +38,7 @@ Rect(x=160, y=400, w=420, h=260)
 Set up one element the way you want it, then make a style of it. In the Properties panel, choose
 **New style from selection…** in the Style tab. From the console:
 
-```ff2
+```fairyflow
 first = Line(x=160, y=300, x2=900, y2=300, stroke="#5fd38d", stroke_width=8)
 project.styles.from_element(first, "connector")
 Line(x=160, y=500, x2=900, y2=500, style="connector")
@@ -50,7 +50,7 @@ Its `base` is the element's earlier style, if that was not the built-in one.
 
 You can also write a style out:
 
-```ff2
+```fairyflow
 project.styles.new("card", base="shape", fill="#3f424d", stroke_color="white", stroke_width=3)
 Rect(x=160, y=300, w=600, h=360, style="card")
 ```
@@ -79,7 +79,7 @@ it from the style again, and **Reset all to style** does that for every property
 style keeps what is set on the element. With several elements selected, the Style field shows
 `mixed` when they differ, and picking a style gives it to all of them.
 
-```ff2
+```fairyflow
 project.styles.new("hot", stroke_color="#e06c75", stroke_width=10)
 a = Line(x=160, y=300, x2=900, y2=300, stroke_width=24)
 a.style = "hot"
@@ -116,7 +116,7 @@ is set on the element moves into the style.
 
 A style can name one other style as its `base`, and takes from it every property it does not set:
 
-```ff2
+```fairyflow
 project.styles.new("connector", stroke_color="#5fd38d", stroke_width=8)
 project.styles.new("optional", base="connector", dash=[24, 12])
 Line(x=160, y=300, x2=1700, y2=300, style="connector")

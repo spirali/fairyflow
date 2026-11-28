@@ -8,7 +8,7 @@ A group can hold named values, **variables**, that expressions inside it read by
 is a number, a color, a bool, a string or a point, and it can be constant, keyed in the timeline or
 bound to an expression of its own.
 
-```ff2
+```fairyflow
 clock = Group(Rect(w=300, h=300, x=0, y=0, name="face"),
               Text("<text size='40'>{hours:.0f}:00</text>", name="readout"),
               name="clock", x=200, y=200)

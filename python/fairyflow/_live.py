@@ -1,9 +1,9 @@
-"""The console names project code imports from `ff2` (feature 029, research R-06).
+"""The console names project code imports from `fairyflow` (feature 029, research R-06).
 
 `scene`, `sel`, `Rect` and the rest are made for each command, generator run and code load. A
 name imported once, when code loaded, must still mean the current one, so what is imported is a
 stand-in that looks the name up every time it is used. This module imports nothing of the
-editor, so `import ff2` stays light.
+editor, so `import fairyflow` stays light.
 """
 
 import operator

@@ -7,7 +7,7 @@ icon: lucide/link
 A property can follow something else. Bind it to an **expression** and it is worked out again
 whenever anything it reads changes: another element's position, a size, a variable, the playhead.
 
-```ff2
+```fairyflow
 box = Rect(x=300, y=360, w=420, h=260, name="box")
 label = Text("<text size='48'>label</text>", name="label")
 label.left = box.ref.right + 30
@@ -171,7 +171,7 @@ function fails anywhere in the scene, playback does not start and the problem li
 
 An arrow end is bound like anything else, and `edge_toward` keeps it clear of both outlines:
 
-```ff2
+```fairyflow
 box = Rect(x=200, y=400, w=240, h=140, name="box")
 disc = Ellipse(x=900, y=360, w=220, h=220, fill="#f5c542", name="disc")
 link = Arrow((0, 0), (10, 10), name="link")

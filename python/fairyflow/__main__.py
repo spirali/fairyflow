@@ -1,17 +1,20 @@
-"""The `ff2` command."""
+"""The `fairyflow` command."""
 
 import argparse
 import sys
 import webbrowser
 from pathlib import Path
 
-from fairyflow._native import init_project, play, serve
+from fairyflow._native import VERSION, init_project, play, serve
 
 THEMES = ("dark", "light")
 
 
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(prog="ff2", description="Slide editor")
+    result = argparse.ArgumentParser(
+        prog="fairyflow", description="FairyFlow: animated presentation slides"
+    )
+    result.add_argument("--version", action="version", version=f"FairyFlow {VERSION}")
     commands = result.add_subparsers(dest="command", required=True)
     open_command = commands.add_parser("open", help="open or create a project")
     open_command.add_argument("folder", type=Path)
@@ -58,12 +61,12 @@ def create_if_missing(folder: Path, yes: bool, theme: str | None) -> bool:
     if (folder / "project.toml").exists():
         return True
     if folder.exists() and not folder.is_dir():
-        print(f"ff2: {folder} is not a folder", file=sys.stderr)
+        print(f"fairyflow: {folder} is not a folder", file=sys.stderr)
         return False
     if not yes:
         if not sys.stdin.isatty():
             print(
-                f"ff2: there is no project in {folder}; pass --yes to create one",
+                f"fairyflow: there is no project in {folder}; pass --yes to create one",
                 file=sys.stderr,
             )
             return False
@@ -78,7 +81,7 @@ def create_if_missing(folder: Path, yes: bool, theme: str | None) -> bool:
     try:
         init_project(folder, theme)
     except (RuntimeError, ValueError) as error:
-        print(f"ff2: {error}", file=sys.stderr)
+        print(f"fairyflow: {error}", file=sys.stderr)
         return False
     print(f"Created a {theme} project in {folder}.", file=sys.stderr, flush=True)
     return True
@@ -91,10 +94,10 @@ def play_package(package: Path, twin: bool, scene: int | None) -> int:
     try:
         play(package, twin, scene)
     except ValueError as error:
-        print(f"ff2: {error}", file=sys.stderr)
+        print(f"fairyflow: {error}", file=sys.stderr)
         return 2
     except RuntimeError as error:
-        print(f"ff2: {error}", file=sys.stderr)
+        print(f"fairyflow: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
@@ -119,7 +122,7 @@ def main() -> int:
     try:
         serve(args.folder, web_dist, on_ready)
     except RuntimeError as error:
-        print(f"ff2: {error}", file=sys.stderr)
+        print(f"fairyflow: {error}", file=sys.stderr)
         return 1
     return 0
 

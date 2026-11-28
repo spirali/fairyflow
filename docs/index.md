@@ -2,17 +2,13 @@
 icon: lucide/sparkles
 ---
 
-# About ff2
+# About FairyFlow
 
 <p align="center">
-  <img src="assets/logo.png" alt="ff2 logo" width="380"/>
+  <img src="assets/logo.png" alt="FairyFlow logo" width="380"/>
 </p>
 
-!!! todo "Placeholder logo and name"
-    The logo is borrowed from FairyFlow, and `ff2` is a temporary name. Both change once the
-    project has its own.
-
-**ff2** is an editor for animated presentation slides. You build slides with the mouse, and a
+**FairyFlow 2** is an editor for animated presentation slides. You build slides with the mouse, and a
 Python console does the precise and repetitive edits: "ten evenly spaced boxes", "move
 everything on the right 200 px". Cues pause the animation, code slides are first-class, and
 hand-drawn images go through Krita. The slides themselves are a document you edit, never a
@@ -46,5 +42,5 @@ below. While you type, the elements a command would affect glow on the canvas.*
 ## Where to go next
 
 - [Philosophy](philosophy.md): why the document, not a script, is the source of truth.
-- [Get started](getstarted.md): install ff2 and make a first slide.
+- [Get started](getstarted.md): install FairyFlow and make a first slide.
 - [Tutorial](tutorial/index.md): build a small talk step by step.

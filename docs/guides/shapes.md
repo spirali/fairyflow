@@ -9,7 +9,7 @@ alpha), and sizes are slide pixels on the 1920×1080 slide.
 
 ## Rectangles and ellipses
 
-```ff2
+```fairyflow
 Rect(x=160, y=200, w=420, h=260)
 Rect(x=660, y=200, w=420, h=260, fill="#f5c542", corner_radius=40)
 r = Rect(x=1160, y=200, w=420, h=260, stroke="#f5c542", stroke_width=8)
@@ -27,7 +27,7 @@ Any color can also be a [color constant](project-files.md#constants) by name, su
 
 ## Lines
 
-```ff2
+```fairyflow
 Line(x=160, y=300, x2=1700, y2=300, stroke="white", stroke_width=4)
 Line(x=160, y=500, x2=900, y2=900, stroke="#f5c542", stroke_width=12)
 ```
@@ -40,7 +40,7 @@ is a path, so `l.end_head = "triangle"` turns it into an arrow; see [Paths and a
 An outline or a line can be dashed. `dash` is a list of lengths in slide pixels: a dash, a gap, a
 dash, and so on, repeated along the outline.
 
-```ff2
+```fairyflow
 Rect(x=160, y=200, w=420, h=260, fill="transparent", stroke="white", stroke_width=4, dash=[12, 6])
 Ellipse(x=660, y=200, w=420, h=260, fill="transparent", stroke="#f5c542", stroke_width=4,
         dash=[12, 6, 2, 6])
@@ -53,7 +53,7 @@ Line(x=160, y=880, x2=1760, y2=880, stroke="#e06c75", stroke_width=8, dash=[32, 
 
 On an element that exists, set `dash`, `dash_offset` and `line_cap`:
 
-```ff2
+```fairyflow
 box = Rect(x=560, y=300, w=800, h=480, fill="transparent", stroke="white", stroke_width=6)
 box.dash = [40, 20]
 box.dash_offset = 20          # start 20 pixels into the pattern
@@ -81,7 +81,7 @@ time you choose it; dotted and dash-dot also set round ends.
 
 ## Changing shapes
 
-```ff2
+```fairyflow
 box = Rect(x=160, y=300, w=400, h=240)
 box.w = 900
 box.fill = "#56b6c2"
@@ -99,7 +99,7 @@ set one of the two and leave the other to the [style](styles.md). `fill`, `strok
 
 A loop makes plain elements. To change the result, undo and run it again:
 
-```ff2
+```fairyflow
 for i in range(8):
     Ellipse(x=160 + i * 200, y=440, w=160, h=160, fill=f"hsl({i * 40}, 70%, 65%)")
 ```

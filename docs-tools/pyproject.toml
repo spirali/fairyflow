@@ -1,7 +1,7 @@
 [project]
 name = "fairyflow-docs"
 version = "0.1.0"
-description = "Builds the ff2 documentation and runs its live examples."
+description = "Builds the FairyFlow documentation and runs its live examples."
 authors = [{ name = "Ada Bohm" }]
 requires-python = ">=3.12"
 dependencies = [

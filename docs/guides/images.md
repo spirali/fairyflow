@@ -8,7 +8,7 @@ icon: lucide/image
 
 PNG, SVG and Krita (`.kra`) files can be placed on a slide:
 
-```ff2
+```fairyflow
 Image("assets/photo.png", x=160, y=200, w=480)
 Image("assets/shape.svg", x=760, y=200, w=400)
 Image("assets/bird.kra", x=1260, y=200, w=480)
@@ -65,7 +65,7 @@ kra = ["flatpak", "run", "org.kde.krita"]
 
 or from the console: `project.editors = {"svg": "inkscape"}`. A program named this way can run
 anything, so the editor asks before starting it the first time. Answers are kept on your computer in
-`~/.config/ff2/allowed-editors.toml`, outside the project.
+`~/.config/fairyflow/allowed-editors.toml`, outside the project.
 
 Krita installed as a snap can only open files in your home folder (not hidden folders) and on
 removable drives, and the editor says so instead of starting it.

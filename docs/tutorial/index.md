@@ -16,7 +16,7 @@ This tutorial builds a short talk of four slides, one per part:
 Each part adds a scene to the same project. Open it first:
 
 ```bash
-ff2 open tutorial_talk
+fairyflow open tutorial_talk
 ```
 
 Everything is typed into the console at the bottom left. Type a command, then press Shift+Enter

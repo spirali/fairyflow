@@ -10,7 +10,7 @@ move things or run the command again. For layouts that keep themselves up to dat
 
 ## Align
 
-```ff2
+```fairyflow
 boxes = [Rect(x=200 + i * 420, y=200 + i * 90, w=300, h=160 + i * 40) for i in range(4)]
 scene.pick("rect1", "rect2", "rect3", "rect4").align("top")
 ```
@@ -20,7 +20,7 @@ scene.pick("rect1", "rect2", "rect3", "rect4").align("top")
 
 ## Distribute
 
-```ff2
+```fairyflow
 for x, w in ((200, 120), (380, 300), (900, 160), (1500, 220)):
     Rect(x=x, y=420, w=w, h=200)
 scene.elements.distribute_h()
@@ -31,7 +31,7 @@ fixed gap instead. `distribute_v()` does the same vertically.
 
 ## Center on the slide
 
-```ff2
+```fairyflow
 title = Text("<text size='96' weight='bold'>Centered</text>")
 title.center_on_slide()
 ```
@@ -45,7 +45,7 @@ slide, use [`align_to()`](expressions.md): `title.align_to(x=0.75)`.
 A child of a row or column can take the whole room across it. In the panel, choose **stretch**
 next to *across*; from the console set the size across to `"fill"`:
 
-```ff2
+```fairyflow
 row = Row(Rect(w=100, h=40), Rect(w=100, h=10), gap=10)
 row.children[1].h = "fill"
 ```
@@ -61,13 +61,13 @@ keeps the size the child has.
 
 `grid()` copies a template into a grid:
 
-```ff2
+```fairyflow
 grid(Rect(w=200, h=200, corner_radius=20), cols=6, rows=3, gap=40, at=(160, 120))
 ```
 
 `arrange_grid()` arranges existing elements into a grid, in reading order:
 
-```ff2
+```fairyflow
 for i in range(7):
     Ellipse(x=100 + i * 37, y=60 + (i % 3) * 300, w=180, h=180, fill="#56b6c2")
 scene.elements.arrange_grid(cols=4, gap=50, at=(300, 220))

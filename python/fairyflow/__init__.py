@@ -1,7 +1,7 @@
-"""Slide editor. `ff2` is a temporary name until the project is named.
+"""FairyFlow: animated presentation slides.
 
 Project code imports the console's names from here (feature 029): `from fairyflow import Rect, scene`.
-The names of the console's `ff2` are here too: `import ff2` then `@ff.component`.
+The names of the console's `ff` are here too: `import fairyflow as ff` then `@ff.component`.
 """
 
 # One stand-in for each name. (`fairyflow._live` is the module that defines them.)
@@ -9,6 +9,10 @@ _proxies: dict = {}
 
 
 def __getattr__(name: str):
+    if name == "__version__":
+        from fairyflow._native import VERSION
+
+        return VERSION
     # Nothing of the editor is loaded until a name is asked for. Private names and the
     # subpackages are the import system's business.
     if name.startswith("_") or name in ("console", "web"):

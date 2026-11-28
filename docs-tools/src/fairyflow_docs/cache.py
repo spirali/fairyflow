@@ -29,7 +29,7 @@ def tool_identity() -> str:
     """Changes whenever the installed editor changes: native code, Python console or web UI."""
     spec = importlib.util.find_spec("fairyflow")
     if spec is None or spec.origin is None:
-        raise RuntimeError("the ff2 package is not installed; run scripts/dev_install.sh")
+        raise RuntimeError("the fairyflow package is not installed; run scripts/dev_install.sh")
     package = Path(spec.origin).parent
     digest = hashlib.sha256()
     for native in sorted(package.glob("_native*.so")):

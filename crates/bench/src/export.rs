@@ -213,7 +213,7 @@ pub fn run(fixtures: &Path) -> Result<Json> {
     let pdf = export_pdf(&request)?;
     let pdf_s = start.elapsed().as_secs_f64();
 
-    // Reading the file, loading the talk and drawing its first frame, as `ff2 play` does
+    // Reading the file, loading the talk and drawing its first frame, as `fairyflow play` does
     // before the window shows the slide.
     let start = Instant::now();
     let talk = LoadedTalk::from_bytes(&std::fs::read(&package.path)?)?;

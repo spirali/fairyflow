@@ -35,6 +35,6 @@ def test_location_names_page_line_and_index():
 
 def test_generated_reference_is_skipped(tmp_path):
     (tmp_path / "reference").mkdir()
-    (tmp_path / "reference" / "a.md").write_text("```ff2\nRect()\n```\n")
-    (tmp_path / "b.md").write_text("```ff2\nRect()\n```\n")
+    (tmp_path / "reference" / "a.md").write_text("```fairyflow\nRect()\n```\n")
+    (tmp_path / "b.md").write_text("```fairyflow\nRect()\n```\n")
     assert [e.page for e in find_examples(tmp_path)] == ["b.md"]

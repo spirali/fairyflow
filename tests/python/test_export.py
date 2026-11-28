@@ -1,4 +1,4 @@
-"""Feature 014: `export_package()`, `export_pdf()` and `ff2 play`."""
+"""Feature 014: `export_package()`, `export_pdf()` and `fairyflow play`."""
 
 import json
 import re
@@ -302,7 +302,7 @@ def test_a_pdf_bakes_functions_and_makes_no_undo_step(opened):
     assert project.console.value("'added' in [e.name for e in scene.elements]") == "False"
 
 
-# ---- ff2 play --------------------------------------------------------------
+# ---- fairyflow play ----------------------------------------------------------
 
 
 def fairyflow_play(*arguments) -> subprocess.CompletedProcess:
@@ -321,14 +321,14 @@ def test_fairyflow_play_reports_bad_arguments_and_opens_no_window(opened):
     for scene in (9, 0, -1):
         result = fairyflow_play(package, "--scene", scene)
         assert result.returncode == 2, result.stderr
-        assert result.stderr.strip() == f"ff2: --scene must be 1 to 3, got {scene}"
+        assert result.stderr.strip() == f"fairyflow: --scene must be 1 to 3, got {scene}"
     missing = project.root / "no.ff2pkg"
     result = fairyflow_play(missing)
     assert result.returncode == 2
-    assert result.stderr.startswith(f"ff2: cannot open {missing}: ")
+    assert result.stderr.startswith(f"fairyflow: cannot open {missing}: ")
     result = fairyflow_play(project.root / "project.toml", "--twin")
     assert result.returncode == 2
-    assert result.stderr.strip() == f"ff2: {project.root / 'project.toml'} is not a valid package"
+    assert result.stderr.strip() == f"fairyflow: {project.root / 'project.toml'} is not a valid package"
 
 
 def test_a_stale_component_is_exported_as_stored_with_a_warning(tmp_path):

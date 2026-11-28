@@ -107,9 +107,9 @@ impl App {
                 PhysicalSize::new(size.width / 2, size.height / 2)
             });
         let title = match role {
-            Role::Single => format!("{} \u{2014} ff2", self.name),
-            Role::Projector => format!("{} \u{2014} ff2 projector", self.name),
-            Role::Presenter => format!("{} \u{2014} ff2 presenter", self.name),
+            Role::Single => format!("{} \u{2014} FairyFlow", self.name),
+            Role::Projector => format!("{} \u{2014} FairyFlow projector", self.name),
+            Role::Presenter => format!("{} \u{2014} FairyFlow presenter", self.name),
         };
         let offset = 60 + 80 * index as i32;
         let attributes = Window::default_attributes()

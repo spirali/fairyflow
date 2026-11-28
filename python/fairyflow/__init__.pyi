@@ -7,6 +7,8 @@ from typing import Any, TypeVar, overload
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 
+__version__: str
+
 class Point:
     """A point `(x, y)` in slide pixels. It unpacks (`x, y = p`), equals a tuple of the same numbers,
     and adds, subtracts and scales like a vector: `box.top_right + (8, -8)`, `2 * p`."""
@@ -1086,8 +1088,8 @@ class Project:
         """The project's scenes, in order, by position or name."""
     def setup_code_editor(self) -> None:
         """Writes `pyrightconfig.json` in the project, so that code editors that use Pyright (VS
-        Code, Neovim, Zed, Helix) find the `ff2` package and complete its names. Nothing else is
-        written, running it again changes nothing, and an existing file with other content is
+        Code, Neovim, Zed, Helix) find the `fairyflow` package and complete its names. Nothing else
+        is written, running it again changes nothing, and an existing file with other content is
         left as it is."""
     @property
     def styles(self) -> Styles:

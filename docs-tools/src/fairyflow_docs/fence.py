@@ -1,4 +1,4 @@
-"""pymdownx.superfences handlers for ``ff2`` and ``fairyflow-shot`` blocks."""
+"""pymdownx.superfences handlers for ``fairyflow`` and ``fairyflow-shot`` blocks."""
 
 from __future__ import annotations
 

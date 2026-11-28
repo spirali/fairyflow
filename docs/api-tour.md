@@ -12,7 +12,7 @@ name and argument, see the [API reference](reference/index.md).
 Constructors create an element in the current scene and return it. Positions and sizes are slide
 pixels; what you leave out comes from the element's [style](guides/styles.md).
 
-```ff2
+```fairyflow
 Rect(x=160, y=160, w=360, h=220, corner_radius=20)
 Ellipse(x=600, y=160, w=220, h=220, fill="#f5c542")
 Line(x=900, y=160, x2=1300, y2=380, stroke="white", stroke_width=6)
@@ -29,7 +29,7 @@ Reference: [top-level names](reference/names.md).
 
 Every element is an object with properties. Reading and setting them works like plain Python:
 
-```ff2
+```fairyflow
 box = Rect(x=160, y=300, w=360, h=220)
 box.x += 400
 box.w = box.w * 2
@@ -46,7 +46,7 @@ Reference: [Element](reference/element.md).
 `scene.find()` returns the elements that match a test, and setting a member on a collection sets it on
 every element:
 
-```ff2
+```fairyflow
 for i in range(10):
     Ellipse(x=120 + i * 170, y=440, w=140, h=140)
 right = scene.find(lambda e: e.x > 960)
@@ -68,7 +68,7 @@ Reference: [Collections](reference/collection.md), [Scene](reference/scene.md).
 
 Anchors place one element relative to another, and keep it there:
 
-```ff2
+```fairyflow
 box = Rect(x=300, y=360, w=420, h=260)
 label = Text("<text size='44'>stays to the right</text>")
 label.left = box.ref.right + 30
@@ -79,7 +79,7 @@ Reference: [Anchor](reference/anchor.md), [Expressions guide](guides/expressions
 
 ## Layout commands
 
-```ff2
+```fairyflow
 for i in range(6):
     Rect(x=150 + i * 90, y=200 + (i % 3) * 170, w=120 + i * 20, h=120)
 boxes = scene.elements
@@ -87,7 +87,7 @@ boxes.align("left")
 boxes.distribute_v(gap=30)
 ```
 
-```ff2
+```fairyflow
 grid(Ellipse(w=120, h=120, fill="#56b6c2"), cols=8, rows=3, gap=60, at=(220, 200))
 ```
 
@@ -96,7 +96,7 @@ Reference: [`align`](reference/collection.md#collection-align),
 
 ## Cues and lifetimes
 
-```ff2 show="cues"
+```fairyflow show="cues"
 title = Text("<text size='72' weight='bold'>Three reasons</text>", x=160, y=120)
 reasons = [Text(f"<text size='52'>{n}. {r}</text>", x=200, y=300 + i * 100)
            for i, (n, r) in enumerate([(1, "Clarity"), (2, "Pacing"), (3, "Focus")])]
@@ -108,7 +108,7 @@ Reference: [`cue`](reference/names.md#names-cue), [`born`](reference/element.md#
 
 ## Keyframes
 
-```ff2 animate
+```fairyflow animate
 ball = Ellipse(x=160, y=700, w=160, h=160, fill="#f5c542")
 cue()
 ball.key(x=160, y=700, at=0)
@@ -134,7 +134,7 @@ Reference: [Project](reference/project.md), [Scenes](reference/scenes.md).
 
 Helpers in the project's `prologue.py` are part of the console:
 
-```ff2 prologue="callout.py"
+```fairyflow prologue="callout.py"
 box = Rect(x=300, y=360, w=420, h=260)
 callout("look here", box)
 ```

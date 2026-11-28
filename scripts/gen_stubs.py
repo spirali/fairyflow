@@ -25,6 +25,8 @@ from collections.abc import Callable, Iterator
 from typing import Any, TypeVar, overload
 
 _F = TypeVar("_F", bound=Callable[..., Any])
+
+__version__: str
 '''
 
 # The classes whose objects project code works with, in the order they are written.
@@ -273,14 +275,14 @@ def _console_names() -> dict[str, str]:
     found["ExportError"] = (
         f"class ExportError(builtins.Exception):{_body(error.__doc__, '')}"
     )
-    # `Node` and `Collection` are classes, declared with the others; `ff2` is this module.
+    # `Node` and `Collection` are classes, declared with the others; `ff` is this module.
     missing = set(_CONSOLE_NAMES) - set(found) - {"Node", "Collection", "ff"}
     assert not missing, f"no declaration for {sorted(missing)}"
     return found
 
 
 def _namespace_members(declared: set[str]) -> dict[str, str]:
-    """The declaration of each member of the console's `ff2`."""
+    """The declaration of each member of the console's `ff`."""
     namespace = type(expr.ff)
     found = {}
     for name in sorted(vars(namespace)):

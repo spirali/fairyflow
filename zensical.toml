@@ -1,10 +1,9 @@
-# Documentation site for ff. Build it with `uv run fairyflow-docs build`, preview it
-# with `uv run fairyflow-docs serve`. Based on FairyFlow's documentation setup.
+# Documentation site for FairyFlow. Build it with `uv run fairyflow-docs build`, preview it
+# with `uv run fairyflow-docs serve`. Based on FairyFlow 1's documentation setup.
 
 [project]
-# TODO: working name. Change it here and in the pages when the name is chosen.
-site_name = "ff2 Documentation"
-site_description = "Documentation for ff2, an editor for animated presentation slides"
+site_name = "FairyFlow Documentation"
+site_description = "Documentation for FairyFlow, an editor for animated presentation slides"
 site_author = "Ada Bohm"
 copyright = """
 Copyright &copy; 2026 Ada Bohm
@@ -79,7 +78,6 @@ extra_javascript = ["javascripts/fairyflow-player.js"]
 
 [project.theme]
 language = "en"
-# TODO: placeholder logo, borrowed from FairyFlow.
 logo = "assets/logo.png"
 favicon = "assets/logo.png"
 features = [
@@ -112,7 +110,7 @@ toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
 
 # Listing markdown_extensions replaces Zensical's defaults, so every extension
-# the theme uses is listed, plus the ff2 example fences.
+# the theme uses is listed, plus the fairyflow example fences.
 [project.markdown_extensions]
 abbr = {}
 admonition = {}
@@ -150,7 +148,7 @@ pygments_lang_class = true
 [project.markdown_extensions.pymdownx.superfences]
 custom_fences = [
     {name = "mermaid", class = "mermaid"},
-    {name = "ff2", class = "ff2", format = "fairyflow_docs.fence.fairyflow_fence", validator = "fairyflow_docs.fence.fairyflow_validator"},
+    {name = "fairyflow", class = "fairyflow", format = "fairyflow_docs.fence.fairyflow_fence", validator = "fairyflow_docs.fence.fairyflow_validator"},
     {name = "fairyflow-shot", class = "fairyflow-shot", format = "fairyflow_docs.fence.fairyflow_shot_fence", validator = "fairyflow_docs.fence.fairyflow_validator"},
 ]
 

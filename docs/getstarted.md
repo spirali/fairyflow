@@ -6,12 +6,12 @@ icon: lucide/rocket
 
 ## Install
 
-ff2 runs on Linux, and Wayland is the supported desktop. Building it needs Rust, Node 20.19 or
+FairyFlow runs on Linux, and Wayland is the supported desktop. Building it needs Rust, Node 20.19 or
 newer, Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone <repository-url> ff2   # the public URL comes with the first release
-cd ff2
+git clone <repository-url> fairyflow   # the public URL comes with the first release
+cd fairyflow
 scripts/build_package.sh
 uv tool install target/wheels/fairyflow-*.whl
 ```
@@ -23,7 +23,7 @@ uv tool install target/wheels/fairyflow-*.whl
 ## Open a project
 
 ```bash
-ff2 open my_talk
+fairyflow open my_talk
 ```
 
 This opens the project in a browser window. If the folder has no project yet, it first asks
@@ -37,7 +37,7 @@ Edits are saved automatically. There is no Save command.
 ## A tour of the editor
 
 ```fairyflow-shot show_code="false"
-Text("<text size='88' weight='bold'>Hello, ff2</text>", x=160, y=140, name="title")
+Text("<text size='88' weight='bold'>Hello, FairyFlow</text>", x=160, y=140, name="title")
 box = Rect(x=160, y=420, w=420, h=260, corner_radius=20)
 Ellipse(x=700, y=420, w=260, h=260, fill="#f5c542")
 cue()
@@ -56,7 +56,7 @@ box.select()
 
 Pick the rectangle tool (R) and drag on the canvas, or type in the console and press Shift+Enter:
 
-```ff2
+```fairyflow
 title = Text("<text size='96' weight='bold'>My first slide</text>", x=160, y=140)
 Rect(x=160, y=380, w=500, h=300, corner_radius=24)
 ```
@@ -71,7 +71,7 @@ rect1.w = 900
 
 Within one command, use the value a constructor returns:
 
-```ff2
+```fairyflow
 title = Text("<text size='96' weight='bold'>My first slide</text>", x=160, y=140)
 box = Rect(x=160, y=380, w=500, h=300, corner_radius=24)
 box.fill = "#f5c542"

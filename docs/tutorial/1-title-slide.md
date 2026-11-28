@@ -11,7 +11,7 @@ scene.name = "title"
 Text is written as markup: plain words, with `<text>` spans for size, color, font, weight and
 italics.
 
-```ff2
+```fairyflow
 title = Text("<text size='110' weight='bold'>Animated slides</text>", name="title")
 title.center_on_slide(keep=True)
 ```
@@ -24,7 +24,7 @@ of the slide, so it stays centered if you later change the words.
 
 Place the subtitle relative to the title instead of at fixed coordinates:
 
-```ff2 hl_lines="4 5"
+```fairyflow hl_lines="4 5"
 title = Text("<text size='110' weight='bold'>Animated slides</text>", name="title")
 title.center_on_slide(keep=True)
 
@@ -40,7 +40,7 @@ on the canvas and the subtitle comes along.
 
 A thin line under the subtitle, placed the same way:
 
-```ff2 hl_lines="7 8"
+```fairyflow hl_lines="7 8"
 title = Text("<text size='110' weight='bold'>Animated slides</text>", name="title")
 title.center_on_slide(keep=True)
 

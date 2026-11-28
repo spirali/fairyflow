@@ -4,7 +4,7 @@ icon: lucide/film
 
 # Animation
 
-Animation in ff2 has two layers: **cues and lifetimes** decide what exists on each click, and
+Animation in FairyFlow has two layers: **cues and lifetimes** decide what exists on each click, and
 **keyframes** animate properties within a segment.
 
 ## Cues and segments
@@ -27,7 +27,7 @@ An element exists in a range of segments. Outside it, it is not drawn, and its r
 tree is dimmed. In the editor, the lifetime of the selected element shows as a bar under the
 [segment strip](editor.md#the-segment-strip)'s thumbnails; drag its ends to change it.
 
-```ff2 show="cues"
+```fairyflow show="cues"
 Text("<text size='64'>Always here</text>", x=200, y=200)
 cue()
 cue()
@@ -50,7 +50,7 @@ sel.stagger_births(cues=True)        # one per segment
 
 Keyframes change a property within a segment. Times are in seconds from the segment's start:
 
-```ff2 animate
+```fairyflow animate
 box = Rect(x=200, y=420, w=240, h=240)
 cue()
 box.key(x=200, at=0)
@@ -78,7 +78,7 @@ Animating the `dash_offset` of a [dashed](shapes.md#dashes-and-line-ends) outlin
 travel along it, which shows a direction or a flow. A growing offset moves them towards the path's
 start, so key it downwards to move them the other way:
 
-```ff2 animate
+```fairyflow animate
 a = Arrow((300, 540), (1620, 540), stroke_width=10, dash=[40, 20])
 cue()
 a.key(dash_offset=0, at=0, ease="linear")

@@ -106,14 +106,14 @@ class Project:
 
     def setup_code_editor(self) -> None:
         """Writes `pyrightconfig.json` in the project, so that code editors that use Pyright (VS
-        Code, Neovim, Zed, Helix) find the `ff2` package and complete its names. Nothing else is
-        written, running it again changes nothing, and an existing file with other content is
+        Code, Neovim, Zed, Helix) find the `fairyflow` package and complete its names. Nothing else
+        is written, running it again changes nothing, and an existing file with other content is
         left as it is.
         """
         if self._ctx.dry_run:
             return
         folder = _Path(self._ctx.doc.project_root())
-        # The folder that holds the `ff2` package.
+        # The folder that holds the `fairyflow` package.
         package = _Path(__file__).resolve().parents[3]
         wanted = {
             "extraPaths": [str(package)],
@@ -134,7 +134,7 @@ class Project:
             return
         print(
             "Wrote pyrightconfig.json: code editors that use Pyright (VS Code, Neovim, Zed, "
-            "Helix) now\nfind the ff2 package. Running this again changes nothing."
+            "Helix) now\nfind the fairyflow package. Running this again changes nothing."
         )
 
     @_labelled("project.add_scene()")
@@ -225,7 +225,7 @@ def bindings(ctx: Context) -> dict:
     return names
 
 
-# Every name the console binds, which project code imports from `ff2` (feature 029, R-06).
+# Every name the console binds, which project code imports from `fairyflow` (feature 029, R-06).
 _CONSOLE_NAMES = frozenset({
     "scene", "sel", "project", "slide", "playhead", "cue", "paste", "grid", "Node",
     "Collection", "expr", "ff", "fill", "rel", "Rect", "Ellipse", "Line", "Arrow", "Path",
@@ -234,7 +234,7 @@ _CONSOLE_NAMES = frozenset({
 })
 
 # The names of the command, generator or load that is running, which the names imported from
-# `ff2` look up each time they are used.
+# `fairyflow` look up each time they are used.
 _CURRENT: dict = {}
 
 
@@ -255,7 +255,7 @@ def _set_current(names: dict) -> None:
 
 
 def _unwrap(value):
-    """The object behind a name imported from `ff2`; any other value as it is."""
+    """The object behind a name imported from `fairyflow`; any other value as it is."""
     return value._live_target() if type(value) is _Live else value
 
 

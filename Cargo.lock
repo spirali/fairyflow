@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-assets"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "image",
  "thiserror 2.0.21",
@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-bench"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-core"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "csscolorparser",
  "insta",
@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-export"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "fairyflow-assets",
  "fairyflow-core",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-package"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "fairyflow-core",
  "insta",
@@ -825,7 +825,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-pdf"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "fairyflow-core",
  "fairyflow-export",
@@ -842,7 +842,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-player"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "fairyflow-core",
  "fairyflow-export",
@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-project"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "fairyflow-core",
  "getrandom 0.3.4",
@@ -876,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-pyext"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "fairyflow-core",
  "fairyflow-export",
@@ -891,7 +891,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-raster"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "csscolorparser",
  "fairyflow-assets",
@@ -915,7 +915,7 @@ dependencies = [
 
 [[package]]
 name = "fairyflow-server"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "axum",
  "fairyflow-assets",
@@ -4048,7 +4048,7 @@ dependencies = [
 
 [[package]]
 name = "wasm-bits"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "fairyflow-core",
 ]

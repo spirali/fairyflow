@@ -166,7 +166,7 @@ console reads them as `project.constants`, and they can be changed only in `proj
 
 ## Creating a project
 
-`ff2 open` on a folder without a project asks before creating one, and asks for a theme:
+`fairyflow open` on a folder without a project asks before creating one, and asks for a theme:
 
 - **dark** (the default): a dark background with white text;
 - **light**: a white background with black shapes, outlines and text, and code highlighting meant

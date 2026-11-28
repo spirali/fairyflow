@@ -4,10 +4,10 @@ icon: lucide/compass
 
 # Philosophy
 
-ff2 grew out of [FairyFlow](https://github.com/spirali/fairyflow), where a Python script *is*
+FairyFlow 2 grew out of [FairyFlow 1](https://github.com/spirali/fairyflow), where a Python script *is*
 the scene. That model is powerful for generated animations, but most talks are made of slides
 you would rather arrange by hand: move this box a bit, line these three up, reveal that arrow on
-the next click. ff2 turns the model around.
+the next click. FairyFlow 2 turns the model around.
 
 ## The document is the source of truth
 
@@ -53,10 +53,10 @@ The canvas, the thumbnails, the pictures in this documentation, the player and e
 export use one evaluator and one renderer. There is no second drawing path that could disagree
 with the editor.
 
-## Krita draws, ff2 composes
+## Krita draws, FairyFlow composes
 
 Hand-drawn pictures are made in Krita, which is far better at painting than any slide editor
-could be. ff2's job is to make the round trip feel instant: create a drawing, paint, save, and the
+could be. FairyFlow's job is to make the round trip feel instant: create a drawing, paint, save, and the
 slide updates. Raster images are then placed, animated and revealed like any other element.
 
 ## Friendly to git
@@ -70,9 +70,9 @@ Scene files are written by the editor, not by hand, but they live in git with yo
 - `project.toml` can be edited by hand, and the editor keeps your comments.
 - A `git checkout` while the editor is open loads like any other change, and can be undone.
 
-## How it differs from FairyFlow
+## How it differs from FairyFlow 1
 
-| | FairyFlow | ff2 |
+| | FairyFlow 1 | FairyFlow 2 |
 |---|---|---|
 | Source of truth | A Python script per scene | The document; Python edits it |
 | Making a slide | Write code, press Ctrl+Enter | Draw and drag, or type a command |
@@ -80,8 +80,8 @@ Scene files are written by the editor, not by hand, but they live in git with yo
 | Repeating structure | Loops in the scene | A loop in the console creates plain elements |
 | Drawing | Layered SVG and ORA files | Krita, reloaded on every save |
 
-FairyFlow is still the better choice when an animation is *computed*: algorithm visualizations,
-data-driven charts, or anything you want to regenerate from parameters. ff2 is for talks you
+FairyFlow 1 is still the better choice when an animation is *computed*: algorithm visualizations,
+data-driven charts, or anything you want to regenerate from parameters. FairyFlow 2 is for talks you
 compose by hand, with the console as a power tool.
 
 A finished talk is [exported](guides/export.md) to a package that a standalone player plays, with

@@ -4,7 +4,7 @@ icon: lucide/spline
 
 # Paths and arrows
 
-Arrows that point at things are one of the main reasons ff2 exists, together with code slides.
+Arrows that point at things are one of the main reasons FairyFlow exists, together with code slides.
 An arrow's end can be attached to an element, a tag in text or code, or a code line, so it follows
 whatever it points at.
 
@@ -16,7 +16,7 @@ something. `element.kind` reads `"path"` for all of them.
 
 ## Arrows
 
-```ff2
+```fairyflow
 box = Rect(x=1200, y=360, w=420, h=260, fill="#56b6c2")
 code1 = Code("def f():\n    «ret:return» 42", "python", x=160, y=420, size=48)
 Arrow((0, 0), (10, 10), stroke_width=4, name="note")
@@ -30,7 +30,7 @@ or corner, such as `box.left`, goes exactly there, plus any offset you add with 
 
 Move the box and the arrow follows it:
 
-```ff2
+```fairyflow
 box = Rect(x=1200, y=200, w=420, h=260, fill="#56b6c2")
 a = Arrow((300, 540), box.center, stroke_width=4)
 box.move(0, 400)
@@ -57,7 +57,7 @@ first.
 
 ## Heads and curves
 
-```ff2
+```fairyflow
 styles = ["none", "triangle", "chevron", "dot"]
 for i, style in enumerate(styles):
     y = 300 + i * 180
@@ -73,7 +73,7 @@ does not set from `arrow`. Set heads on any path with `a.end_head = "chevron"` o
 the stroke's color, so a path without a stroke shows none, and setting one needs a stroke. Only open paths draw them; a closed path
 keeps its heads for when it is opened again. On a short arrow, the heads shrink together to fit.
 
-```ff2
+```fairyflow
 l = Line(300, 540, 1600, 540, stroke_width=6)
 l.end_head = "triangle"
 ```
@@ -84,7 +84,7 @@ turns as they move.
 
 ## Dashed lines and arrows
 
-```ff2
+```fairyflow
 Arrow((260, 360), (1660, 360), stroke_width=6, dash=[24, 12], start_head="dot")
 Path([(0, 300), Node(250, 0, out=(140, 0), smooth=True), (500, 300)],
      x=700, y=520, stroke="#f5c542", stroke_width=16, dash=[1, 32], line_cap="round")
@@ -97,7 +97,7 @@ head covers the path's end, so `line_cap` shows only at ends without one.
 
 ## Bézier paths
 
-```ff2
+```fairyflow
 Path([(0, 300), Node(250, 0, out=(140, 0), smooth=True), (500, 300)],
      x=200, y=300, stroke="#f5c542", stroke_width=8)
 Path([(0, 0), (400, 0), (200, 360)], closed=True, x=1100, y=300, fill="#968ae0")
@@ -151,7 +151,7 @@ with a new offset.
 A path's whole shape is one animatable property, `shape`. Every node moves together
 between keyframes, with the keyframe's easing:
 
-```ff2 animate
+```fairyflow animate
 p = Path([(0, 300), Node(300, 0, out=(160, 0), smooth=True), (600, 300)],
          x=660, y=360, closed=True, fill="#968ae0")
 cue()

@@ -39,7 +39,7 @@ Every element gets a short, automatic ID by kind: `rect3`, `text1`, `img2`. The 
 and is unique within its scene. A name is optional: it is only there when you give one, and an
 element without a name is shown and reached by its ID. In the console you can use either:
 
-```ff2
+```fairyflow
 box = Rect(x=200, y=300, w=400, h=240, name="box")
 Text("<text size='56'>rect1 is also called box</text>", x=700, y=380)
 ```
@@ -52,7 +52,7 @@ A **cue** is a point where playback pauses and waits for a click. Cues split the
 into **segments**, numbered from 1. A segment is the unit of playback: Next plays the current
 segment to its cue, Back plays it in reverse.
 
-```ff2 show="cues"
+```fairyflow show="cues"
 Text("<text size='64'>Before the cue</text>", x=200, y=300)
 cue("more")
 later = Text("<text size='64' color='#f5c542'>After the cue</text>", x=200, y=500)
@@ -79,7 +79,7 @@ Within a segment, properties animate with **keyframes**: values at times measure
 from the start of that segment. Lengthening one segment's animation never moves the keyframes of
 another; later segments simply start later.
 
-```ff2 animate
+```fairyflow animate
 box = Rect(x=200, y=400, w=240, h=240)
 cue()
 box.key(x=200, at=0)
@@ -94,7 +94,7 @@ A property can be defined by an expression instead of as a fixed number: it read
 or group variables and is worked out again when they change. Anchors name points on an element's
 box: `center`, `left`, `right`, `top`, `bottom` and the four corners.
 
-```ff2
+```fairyflow
 box = Rect(x=300, y=360, w=420, h=260, name="box")
 label = Text("<text size='48'>follows the box</text>", name="label")
 label.left = box.ref.right + 30

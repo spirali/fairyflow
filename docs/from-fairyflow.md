@@ -2,15 +2,15 @@
 icon: lucide/arrow-right-left
 ---
 
-# Coming from FairyFlow
+# Coming from FairyFlow 1
 
-ff2 borrows a lot from FairyFlow, the renderer and the player in particular, but turns its central
-idea around: a scene is a document you edit, not a script you run. See [Philosophy](philosophy.md)
-for why.
+FairyFlow 2 borrows a lot from FairyFlow 1, the previous major version, the renderer and the player
+in particular, but turns its central idea around: a scene is a document you edit, not a script you
+run. See [Philosophy](philosophy.md) for why.
 
 ## Concepts side by side
 
-| FairyFlow | ff2 |
+| FairyFlow 1 | FairyFlow 2 |
 |---|---|
 | A `.ffpy` script per scene | A scene file, edited in the editor and the console |
 | Evaluate the script with Ctrl+Enter | Every edit applies at once, and is one undo step |
@@ -24,18 +24,18 @@ for why.
 | `prologue.py` included in every scene | `prologue.py` adds console helpers, and never runs at playback |
 | Sequences of scenes | The scene order in `project.toml` |
 
-## A FairyFlow scene, the ff2 way
+## A FairyFlow 1 scene, the FairyFlow 2 way
 
-```python title="FairyFlow"
+```python title="FairyFlow 1"
 with Scene():
     title = stext("Hello world!").align(0.5, 0.4)
     cue()
     stext("Second point").align(0.5, 0.6)
 ```
 
-In ff2 you would draw the same slide, or type once:
+In FairyFlow 2 you would draw the same slide, or type once:
 
-```ff2 show="cues"
+```fairyflow show="cues"
 title = Text("<text size='96'>Hello world!</text>")
 title.center = slide.ref.center + (0, -100)
 cue()
@@ -47,13 +47,13 @@ second.born = 2
 The result is stored as data. Typing the same commands again would add a second copy, not refresh
 the first.
 
-## When to stay with FairyFlow
+## When to stay with FairyFlow 1
 
-FairyFlow remains the better tool when an animation is computed rather than composed: algorithm
+FairyFlow 1 remains the better tool when an animation is computed rather than composed: algorithm
 visualizations, data-driven charts, anything you want to regenerate from parameters.
 
-A talk is [exported](guides/export.md) to a package for ff2's own player, with a twin view, or to
+A talk is [exported](guides/export.md) to a package for FairyFlow 2's own player, with a twin view, or to
 a PDF.
 
 !!! todo "Not here yet"
-    Video export, tables, gradients, and FairyFlow's camera have no equivalent yet.
+    Video export, tables, gradients, and FairyFlow 1's camera have no equivalent yet.

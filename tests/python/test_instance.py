@@ -17,6 +17,17 @@ def run_cli(*arguments):
     )
 
 
+def test_version_flag():
+    from fairyflow import _native
+
+    result = subprocess.run(
+        [sys.executable, "-m", "fairyflow", "--version"], capture_output=True, text=True, timeout=30
+    )
+    assert result.returncode == 0
+    assert result.stdout == f"FairyFlow {_native.VERSION}\n"
+    assert _native.VERSION.startswith("2.")
+
+
 def test_second_launch_reuses_the_running_editor(editor):
     second = run_cli(editor.project)
     assert second.returncode == 0

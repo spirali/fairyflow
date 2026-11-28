@@ -9,7 +9,7 @@ project.add_scene("code").open()
 `Code` highlights source code. A *tag*, written `«name:…»`, marks a part you want to point at
 later. It does not show on the slide, and `<` and `>` in the code mean nothing special.
 
-```ff2
+```fairyflow
 code = Code("""def area(w, h):
     «ret:return» w * h
 
@@ -20,7 +20,7 @@ print(area(3, 4))""", language="python", x=200, y=260, size=64, name="code")
 
 A translucent rectangle placed on line 2 by an expression, born in the second segment:
 
-```ff2 show="cues" hl_lines="6 7 8 9 10"
+```fairyflow show="cues" hl_lines="6 7 8 9 10"
 code = Code("""def area(w, h):
     «ret:return» w * h
 
@@ -38,7 +38,7 @@ highlight is placed by an expression, it stays on the line if you move the code.
 
 ## A note attached to a token
 
-```ff2 show="cues" hl_lines="12 13 14 15 16"
+```fairyflow show="cues" hl_lines="12 13 14 15 16"
 code = Code("""def area(w, h):
     «ret:return» w * h
 

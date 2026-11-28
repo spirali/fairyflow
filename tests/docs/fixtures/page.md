@@ -1,6 +1,6 @@
 # Fixture page
 
-```ff2
+```fairyflow
 Rect(x=1)
 ```
 
@@ -16,12 +16,12 @@ Rect(x=2)
     ```
 
 ````markdown
-```ff2
+```fairyflow
 Rect(x=3)
 ```
 ````
 
-```ff2 show="cues" hl_lines="1"
+```fairyflow show="cues" hl_lines="1"
 Rect(x=4)   
 cue()
 ```

@@ -238,6 +238,7 @@ fn call_builtin(py: Python<'_>, name: &str, args: Vec<Bound<'_, PyAny>>) -> PyRe
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add("VERSION", env!("CARGO_PKG_VERSION"))?;
     module.add(
         "BUILTIN_FUNCTIONS",
         fairyflow_core::expr::parser::FUNCTIONS.to_vec(),

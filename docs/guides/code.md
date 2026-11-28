@@ -4,10 +4,10 @@ icon: lucide/code
 
 # Code slides
 
-Code slides are one of the main reasons ff2 exists: highlighted code, with parts you can point at,
+Code slides are one of the main reasons FairyFlow exists: highlighted code, with parts you can point at,
 annotate and reveal.
 
-```ff2
+```fairyflow
 Code("""fn main() {
     let names = vec!["Ada", "Grace"];
     for name in &names {
@@ -29,7 +29,7 @@ In code, tags have a meaning: `«name:…»` marks a part, and `<` and `>` are w
 are, so generics and HTML need no escaping. By default that is all (see
 [Styling parts of code](#styling-parts-of-code) for the one other thing).
 
-```ff2
+```fairyflow
 code = Code("""fn first<T: Clone>(items: &[T]) -> T {
     items[0].«clone:clone»()
 }""", language="rust", x=160, y=300, size=60)
@@ -45,7 +45,7 @@ replaces the highlighting field by field, so a span that only sets `weight` keep
 color, and one that sets `weight='300'` or `italic='false'` takes away what the theme made bold
 or italic.
 
-```ff2
+```fairyflow
 code = Code("""fn <text weight="800" color="#ff6b6b">main</text>() {
     let v: Vec<u8> = vec![];
 }""", language="rust", x=160, y=300, size=60)
@@ -61,7 +61,7 @@ source with one is refused. In the panel, **markup** in the Text tab switches th
 
 Lines are addressable without tags, numbered from 1:
 
-```ff2
+```fairyflow
 code = Code("""total = 0
 for x in range(10):
     total += x
@@ -78,7 +78,7 @@ anchors, like tags.
 
 Combine parts with cues and lifetimes (see [Animation](animation.md)) to walk through code:
 
-```ff2 show="cues"
+```fairyflow show="cues"
 code = Code("""def area(w, h):
     «ret:return» w * h""", language="python", x=160, y=300, size=64)
 cue()

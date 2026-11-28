@@ -381,6 +381,18 @@ def test_reading_a_big_group_and_editing_many_elements(console):
     assert console.value("big.rect1000.fill") != "'#ff0000ff'"
 
 
+def test_the_console_namespace_is_ff():
+    """`from fairyflow import ff`, and the namespace's members straight from the package."""
+    import fairyflow
+    from fairyflow import Rect, ff
+    from fairyflow.console.expr import ff as namespace
+
+    assert ff is namespace
+    assert str(ff.color("#ff0000")) == "#ff0000"
+    assert fairyflow.color == ff.color
+    assert Rect is fairyflow.Rect
+
+
 # The names `fairyflow.console.api` offers, captured before the module became a package (feature 024,
 # FR-024): the split must not take one away or add one.
 PUBLIC_NAMES = [

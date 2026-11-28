@@ -4,7 +4,7 @@ icon: lucide/pen-tool
 
 # Writing this documentation
 
-This page is for people who write ff2's documentation. Pages are Markdown in `docs/`, built with
+This page is for people who write FairyFlow's documentation. Pages are Markdown in `docs/`, built with
 [Zensical](https://zensical.org) from `zensical.toml`. Pictures of slides and of the editor are never
 made by hand: they are generated from the examples in the pages, by the real editor, every time the
 site is built.
@@ -31,10 +31,10 @@ Screenshots need Playwright's chromium, installed once with
 
 ## Three kinds of code block
 
-### Slide examples: `ff2`
+### Slide examples: `fairyflow`
 
 ````markdown
-```ff2
+```fairyflow
 title = Text("<text size='96'>Hello</text>")
 title.center_on_slide()
 ```
@@ -130,4 +130,4 @@ marker, run `grep -rn '!!! todo' docs`, or look at the summary `fairyflow-docs c
 
 !!! todo "Publishing"
     A CI job will build the site and publish it on GitHub Pages. It will set `FAIRYFLOW_DOCS_BASE_URL` to
-    the site's path (such as `/ff2`) so generated pictures load under that prefix.
+    the site's path (such as `/fairyflow`) so generated pictures load under that prefix.

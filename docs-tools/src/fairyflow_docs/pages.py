@@ -8,7 +8,7 @@ from pathlib import Path
 
 from pymdownx.superfences import RE_OPTIONS
 
-KINDS = {"ff2": "slide", "fairyflow-shot": "shot"}
+KINDS = {"fairyflow": "slide", "fairyflow-shot": "shot"}
 _OPEN = re.compile(r"^(?P<indent>[ \t>]*)(?P<fence>`{3,}|~{3,})[ \t]*(?P<lang>[\w#.+-]*)(?P<rest>.*)$")
 
 

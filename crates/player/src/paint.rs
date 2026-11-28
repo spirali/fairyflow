@@ -5,7 +5,7 @@ use crate::presenter::{Align, Item, PADDING, Rect, Rgba, STATUS_SIZE, SURFACE, T
 use crate::talk::LoadedTalk;
 use fairyflow_core::Stop;
 use fairyflow_raster::build::{self, RectStyle, TextOptions};
-use fairyflow_raster::{Color, Node, NodeKind, RenderContext, render_scene};
+use fairyflow_raster::{Color, Node, NodeKind, RenderContext, copy_pixels, render_scene};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
@@ -36,19 +36,6 @@ pub struct Painter {
     lines: HashMap<LineKey, Arc<Pixmap>>,
     /// While a window is being resized, the preview is stretched from the last one drawn.
     pub resizing: bool,
-}
-
-/// Puts an opaque `image` on the canvas at `(x, y)`, row by row: much faster than blending,
-/// which an animation's every frame would otherwise pay for.
-fn copy(canvas: &mut Pixmap, image: &Pixmap, x: u32, y: u32) {
-    let width = image.width().min(canvas.width().saturating_sub(x)) as usize * 4;
-    let rows = image.height().min(canvas.height().saturating_sub(y)) as usize;
-    let (from, to) = (image.width() as usize * 4, canvas.width() as usize * 4);
-    let start = y as usize * to + x as usize * 4;
-    for row in 0..rows {
-        canvas.data_mut()[start + row * to..][..width]
-            .copy_from_slice(&image.data()[row * from..][..width]);
-    }
 }
 
 fn color([r, g, b, a]: Rgba) -> Color {
@@ -287,7 +274,8 @@ impl Painter {
                     } else {
                         self.still(talk, at, (slide.w, slide.h))
                     };
-                    copy(&mut canvas, &image, slide.x, slide.y);
+                    // The slide is opaque here, and every frame of an animation passes this way.
+                    copy_pixels(&mut canvas, &image, slide.x, slide.y);
                 }
                 Item::Next { area, at } => self.preview(&mut canvas, talk, *area, *at),
                 Item::Fill { area, color } => Painter::fill(&mut canvas, *area, *color),

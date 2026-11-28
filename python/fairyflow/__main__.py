@@ -46,6 +46,12 @@ def parser() -> argparse.ArgumentParser:
     play_command.add_argument(
         "--scene", type=int, metavar="N", help="start at scene N, counting from 1"
     )
+    play_command.add_argument(
+        "--segment",
+        type=int,
+        metavar="N",
+        help="start at segment N of that scene, counting from 1",
+    )
     return result
 
 
@@ -95,12 +101,12 @@ def create_if_missing(folder: Path, yes: bool, theme: str | None) -> bool:
     return True
 
 
-def play_package(package: Path, twin: bool, scene: int | None) -> int:
-    """Plays a package. Returns the exit code: 2 for a package or scene that cannot be
+def play_package(package: Path, twin: bool, scene: int | None, segment: int | None) -> int:
+    """Plays a package. Returns the exit code: 2 for a package, scene or segment that cannot be
     played, and 1 when showing it fails.
     """
     try:
-        play(package, twin, scene)
+        play(package, twin, scene, segment)
     except ValueError as error:
         print(f"fairyflow: {error}", file=sys.stderr)
         return 2
@@ -164,7 +170,7 @@ def open_project(folder: Path, no_browser: bool) -> int:
 def main() -> int:
     args = parser().parse_args()
     if args.command == "play":
-        return play_package(args.package, args.twin, args.scene)
+        return play_package(args.package, args.twin, args.scene, args.segment)
     if not create_if_missing(args.folder, args.yes, args.theme):
         return 1
     return open_project(args.folder, args.no_browser)

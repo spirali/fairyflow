@@ -30,6 +30,7 @@ pub mod layout_actions;
 pub mod layout_overlay;
 pub mod logging;
 pub mod moments;
+pub mod native_player;
 mod node_edit;
 pub mod panel;
 mod panel_gesture;
@@ -78,6 +79,8 @@ pub enum RunError {
 
 pub struct RunOptions {
     pub project: PathBuf,
+    /// The command that plays a package: its program and first arguments.
+    pub player: Vec<std::ffi::OsString>,
     pub web_dist: PathBuf,
     /// Hears what the editor does, once it runs.
     pub events: Option<EventSink>,
@@ -163,6 +166,7 @@ pub fn run<B: ConsoleBackend>(
         let before_forced_exit = options.before_forced_exit;
         run_session(
             session,
+            options.player,
             backend,
             events,
             received,
@@ -187,6 +191,7 @@ async fn sleep_until(deadline: Option<Instant>) {
 /// Handles events one at a time until a stop signal arrives, then saves.
 async fn run_session<B: ConsoleBackend>(
     mut session: Session,
+    player_command: Vec<std::ffi::OsString>,
     backend: B,
     events: mpsc::UnboundedSender<Event>,
     mut received: mpsc::UnboundedReceiver<Event>,
@@ -254,6 +259,9 @@ async fn run_session<B: ConsoleBackend>(
     let generator_worker = generator_worker::GeneratorWorker::spawn(move |done| {
         let _ = generated_events.send(Event::Generated(Box::new(done)));
     });
+
+    let players = native_player::Players::default();
+    let mut player_launches = 0;
 
     let interrupter = backend.interrupter();
     let console_events = events.clone();
@@ -376,6 +384,7 @@ async fn run_session<B: ConsoleBackend>(
                     Event::Console(reply) => session.console_reply(reply),
                     Event::Generated(done) => session.generated(*done),
                     Event::Baked(done) => session.bake_finished(*done),
+                    Event::Player(report) => session.player_report(report),
                     Event::StaleChecked(done) => session.stale_checked(*done),
                     Event::Thumbnail(message) => {
                         if let Some((_, sender)) = &client {
@@ -419,6 +428,17 @@ async fn run_session<B: ConsoleBackend>(
             let events = events.clone();
             std::thread::spawn(move || {
                 let _ = events.send(Event::Baked(Box::new(job.run())));
+            });
+        }
+        if let Some(job) = session.take_player_job() {
+            player_launches += 1;
+            let (events, players, command) =
+                (events.clone(), players.clone(), player_command.clone());
+            let number = player_launches;
+            std::thread::spawn(move || {
+                players.play(job, &command, number, |report| {
+                    let _ = events.send(Event::Player(report));
+                });
             });
         }
         for job in session.take_stale_jobs() {
@@ -465,6 +485,7 @@ async fn run_session<B: ConsoleBackend>(
             }
         }
     }
+    players.release();
     let saved = match session.flush() {
         Ok(()) => true,
         Err(error) => {

@@ -36,7 +36,16 @@ fn serve(
     let before_forced_exit = events
         .as_ref()
         .map(|_| -> ForcedExit { Box::new(move |saved| terminal.restore_and_say_stopped(saved)) });
+    // The native player runs in a process of its own, as its windows need a main thread.
+    let python: PathBuf = py.import("sys")?.getattr("executable")?.extract()?;
+    let player = [
+        python.into(),
+        "-m".into(),
+        "fairyflow".into(),
+        "play".into(),
+    ];
     let options = RunOptions {
+        player: player.to_vec(),
         project,
         web_dist,
         events: events.map(|feed| feed.sink()),
@@ -55,14 +64,21 @@ fn serve(
 }
 
 /// Plays the package at `path` until the author quits (feature 014, R-18). It must be called
-/// on the main thread. With `twin`, in a projector and a presenter window; it starts at scene
-/// `scene`, counted from 1. Raises `ValueError` for a package or scene that cannot be played,
+/// on the main thread. With `twin`, in a projector and a presenter window; it starts at segment
+/// `segment` of scene `scene`, both counted from 1. Raises `ValueError` for a package, scene or
+/// segment that cannot be played,
 /// before any window opens, and `RuntimeError` if showing the talk fails.
 #[pyfunction]
-#[pyo3(signature = (path, twin = false, scene = None))]
-fn play(py: Python<'_>, path: PathBuf, twin: bool, scene: Option<i64>) -> PyResult<()> {
+#[pyo3(signature = (path, twin = false, scene = None, segment = None))]
+fn play(
+    py: Python<'_>,
+    path: PathBuf,
+    twin: bool,
+    scene: Option<i64>,
+    segment: Option<i64>,
+) -> PyResult<()> {
     logging::init();
-    py.detach(|| fairyflow_player::run(&path, twin, scene))
+    py.detach(|| fairyflow_player::run(&path, twin, scene, segment))
         .map_err(|error| match error.exit_code() {
             2 => pyo3::exceptions::PyValueError::new_err(error.to_string()),
             _ => PyRuntimeError::new_err(error.to_string()),

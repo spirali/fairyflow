@@ -19,7 +19,7 @@ use resvg::usvg;
 use std::sync::Arc;
 use tiny_skia::{
     FillRule, FilterQuality, GradientStop, LinearGradient, Mask, Paint, PathBuilder, Pixmap,
-    PixmapPaint, Point, Rect, Shader, SpreadMode, Stroke, Transform,
+    PixmapPaint, PixmapRef, Point, Rect, Shader, SpreadMode, Stroke, Transform,
 };
 
 // ── Color conversion ──────────────────────────────────────────────────────────
@@ -29,11 +29,25 @@ fn color_to_skia(c: &Color) -> tiny_skia::Color {
     tiny_skia::Color::from_rgba(r, g, b, a).unwrap_or(tiny_skia::Color::BLACK)
 }
 
-// ── RawPixmap → tiny-skia Pixmap ─────────────────────────────────────────────
+// ── RawPixmap → tiny-skia ────────────────────────────────────────────────────
 
-fn raw_to_pixmap(raw: &RawPixmap) -> Option<Pixmap> {
-    let size = tiny_skia::IntSize::from_wh(raw.width, raw.height)?;
-    Pixmap::from_vec(raw.data.clone(), size)
+/// The cached pixels as tiny-skia draws from them, without copying them: a frame drawn in
+/// bands draws each image once for every band.
+fn raw_as_pixmap(raw: &RawPixmap) -> Option<PixmapRef<'_>> {
+    PixmapRef::from_bytes(&raw.data, raw.width, raw.height)
+}
+
+/// Whether a `width` by `height` picture placed by `transform` can reach a pixel of `target`,
+/// which may be one band of a frame.
+fn reaches(target: &Pixmap, width: f32, height: f32, transform: Transform) -> bool {
+    let mut corners = [(0.0, 0.0), (width, 0.0), (0.0, height), (width, height)]
+        .map(|(x, y)| tiny_skia::Point::from_xy(x, y));
+    transform.map_points(&mut corners);
+    // A pixel to spare, for the soft edge of a resampled picture.
+    let spans = |values: [f32; 4], size: u32| {
+        values.iter().any(|v| *v > -1.0) && values.iter().any(|v| *v < size as f32 + 1.0)
+    };
+    spans(corners.map(|p| p.x), target.width()) && spans(corners.map(|p| p.y), target.height())
 }
 
 // ── RasterRenderer ───────────────────────────────────────────────────────────
@@ -541,17 +555,35 @@ pub fn render_scene_fitted(
     }
     let mut canvas = Pixmap::new(target_w, target_h).expect("invalid target resolution");
     canvas.fill(tiny_skia::Color::BLACK);
-    let x = ((target_w - rw) / 2) as i32;
-    let y = ((target_h - rh) / 2) as i32;
-    canvas.draw_pixmap(
-        x,
-        y,
-        rendered.as_ref(),
-        &PixmapPaint::default(),
-        Transform::identity(),
-        None,
-    );
+    let x = (target_w - rw) / 2;
+    let y = (target_h - rh) / 2;
+    if scene.fill_color.to_rgba_f32().3 >= 1.0 {
+        // An opaque slide hides what is under it, and copying it is much faster than blending.
+        copy_pixels(&mut canvas, &rendered, x, y);
+    } else {
+        canvas.draw_pixmap(
+            x as i32,
+            y as i32,
+            rendered.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    }
     canvas
+}
+
+/// Replaces the pixels of `canvas` with those of `image`, placed at `(x, y)`, row by row. What
+/// reaches past the canvas is left out.
+pub fn copy_pixels(canvas: &mut Pixmap, image: &Pixmap, x: u32, y: u32) {
+    let width = image.width().min(canvas.width().saturating_sub(x)) as usize * 4;
+    let rows = image.height().min(canvas.height().saturating_sub(y)) as usize;
+    let (from, to) = (image.width() as usize * 4, canvas.width() as usize * 4);
+    let start = y as usize * to + x as usize * 4;
+    for row in 0..rows {
+        canvas.data_mut()[start + row * to..][..width]
+            .copy_from_slice(&image.data()[row * from..][..width]);
+    }
 }
 
 /// The least height of a band, below which splitting costs more than it saves.
@@ -902,40 +934,21 @@ fn render_raster_pixmap(
     effective_alpha: f32,
     mask: Option<&Mask>,
 ) {
-    let Some(src_pixmap) = raw_to_pixmap(src) else {
+    let Some(src_pixmap) = raw_as_pixmap(src) else {
         return;
     };
+    let transform = Transform::from_scale(placement.sx, placement.sy)
+        .post_translate(placement.offset_x, placement.offset_y)
+        .post_concat(node_transform);
+    if !reaches(pixmap, src.width as f32, src.height as f32, transform) {
+        return;
+    }
     let paint = PixmapPaint {
         quality: FilterQuality::Bilinear,
+        opacity: effective_alpha.clamp(0.0, 1.0),
         ..Default::default()
     };
-    if (effective_alpha - 1.0).abs() < 1e-6 {
-        let transform = Transform::from_scale(placement.sx, placement.sy)
-            .post_translate(placement.offset_x, placement.offset_y)
-            .post_concat(node_transform);
-        pixmap.draw_pixmap(0, 0, src_pixmap.as_ref(), &paint, transform, mask);
-    } else {
-        let w_u32 = placement.dest_w.ceil() as u32;
-        let h_u32 = placement.dest_h.ceil() as u32;
-        let Some(mut img_pixmap) = Pixmap::new(w_u32.max(1), h_u32.max(1)) else {
-            return;
-        };
-        let inner_transform = Transform::from_scale(placement.sx, placement.sy)
-            .post_translate(placement.offset_x, placement.offset_y);
-        img_pixmap.draw_pixmap(0, 0, src_pixmap.as_ref(), &paint, inner_transform, None);
-        let composite_paint = PixmapPaint {
-            opacity: effective_alpha.clamp(0.0, 1.0),
-            ..Default::default()
-        };
-        pixmap.draw_pixmap(
-            0,
-            0,
-            img_pixmap.as_ref(),
-            &composite_paint,
-            node_transform,
-            mask,
-        );
-    }
+    pixmap.draw_pixmap(0, 0, src_pixmap, &paint, transform, mask);
 }
 
 fn render_svg_tree(
@@ -956,6 +969,10 @@ fn render_svg_tree(
     } else {
         let w_u32 = placement.dest_w.ceil() as u32;
         let h_u32 = placement.dest_h.ceil() as u32;
+        // What is composited ends at the box, so outside it there is nothing to draw.
+        if !reaches(pixmap, w_u32 as f32, h_u32 as f32, node_transform) {
+            return;
+        }
         let Some(mut img_pixmap) = Pixmap::new(w_u32.max(1), h_u32.max(1)) else {
             return;
         };
@@ -986,6 +1003,10 @@ pub(crate) fn render_image(
     let dest_w = spec.size.width as f32;
     let dest_h = spec.size.height as f32;
     if dest_w <= 0.0 || dest_h <= 0.0 || cached.width <= 0.0 || cached.height <= 0.0 {
+        return;
+    }
+    // A fully transparent image paints nothing, whatever its layers say.
+    if effective_alpha <= 0.0 {
         return;
     }
 

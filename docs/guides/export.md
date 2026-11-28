@@ -92,6 +92,7 @@ date is exported as stored, with a warning.
 fairyflow play export/my_talk.ffpkg               # one window
 fairyflow play export/my_talk.ffpkg --twin        # a projector window and a presenter window
 fairyflow play export/my_talk.ffpkg --scene 3     # start at the third scene
+fairyflow play export/my_talk.ffpkg --scene 3 --segment 2   # at its second segment
 ```
 
 `fairyflow play` comes with the editor. For a computer without Python, build the player on its own with

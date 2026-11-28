@@ -260,6 +260,8 @@ pub enum ClientMessage {
     Present {
         from: crate::present_protocol::PresentStart,
     },
+    /// Plays the talk in the native player, from the playhead's segment.
+    PresentNative,
     /// Adds a key repeating the previous key's value, so the property stays still until then.
     KeyHoldHere {
         element: String,

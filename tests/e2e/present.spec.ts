@@ -4,8 +4,8 @@ import { echoCount } from "./support/panel";
 import { run, start, value } from "./support/timeline";
 
 /** Two scenes: `timing` with three segments, then `after` with one. */
-async function talk(page: Page) {
-  const editor = await start(page);
+async function talk(page: Page, environment: Record<string, string> = {}) {
+  const editor = await start(page, environment);
   await run(
     page,
     [
@@ -36,34 +36,57 @@ const title = (present: Page) => expect.poll(() => present.title());
 /** The window's title at a place in the talk, whose project folder is `talk`. */
 const at = (place: string) => `talk · ${place} — FairyFlow Present`;
 
-test("Present opens a window at the playhead's segment, and the menu changes the start", async ({ page }) => {
+test("Present opens a window at the playhead's segment", async ({ page }) => {
   await talk(page);
   // The playhead is in segment 2 of timing.
   await run(page, 'scene_ref = project.scenes["timing"]; scene_ref.open(); playhead.segment = 2');
-  const present = await openPresent(page, () => page.getByTestId("present-button").getByRole("button").first().click());
+  const button = page.getByTestId("present-button").getByRole("button").first();
+  const present = await openPresent(page, () => button.click());
   await title(present).toBe(at("timing · seg 2/3"));
-
-  await page.getByLabel("Present options").click();
-  await page.getByRole("menuitemradio", { name: "Start from current scene" }).click();
-  await title(present).toBe(at("timing · seg 1/3"));
-  await expect(page.getByTestId("present-button").getByRole("button").first()).toHaveText("Present scene");
-
-  await page.getByLabel("Present options").click();
-  await page.getByRole("menuitemradio", { name: "Start from the beginning" }).click();
-  await expect(page.getByTestId("present-button").getByRole("button").first()).toHaveText("Present all");
-  // The main button repeats the last start, in the same window.
-  await page.getByTestId("present-button").getByRole("button").first().click();
-  await title(present).toBe(at("timing · seg 1/3"));
+  // The main button repeats it in the same window.
+  await run(page, "playhead.segment = 3");
+  await button.click();
+  await title(present).toBe(at("timing · seg 3/3"));
   expect(page.context().pages()).toHaveLength(2);
+});
+
+test("the menu changes what the Present button does, without presenting", async ({ page }) => {
+  await talk(page);
+  const button = page.getByTestId("present-button").getByRole("button").first();
+  await expect(button).toHaveText("Present");
+  // The arrow is drawn at its full size.
+  expect((await page.getByLabel("Present options").locator("svg").boundingBox())?.width).toBe(12);
+
+  await page.getByLabel("Present options").click();
+  await expect(page.getByRole("menuitemradio")).toHaveText([
+    /Browser, from current segment/,
+    /Native player, from current segment/,
+  ]);
+  await page.getByRole("menuitemradio", { name: /Native player/ }).click();
+  await expect(button).toHaveText("Present in player");
+  await expect(button).toHaveAttribute("title", "Present in the native player from current segment");
+
+  await page.getByLabel("Present options").click();
+  await page.getByRole("menuitemradio", { name: /Browser/ }).click();
+  await expect(button).toHaveText("Present");
+  await expect(button).toHaveAttribute("title", "Present in the browser from current segment");
+  expect(page.context().pages()).toHaveLength(1);
+});
+
+test("the native player is started with the talk, and a failure is shown", async ({ page }) => {
+  // Without a display the player starts and cannot open its window, so no window appears.
+  await talk(page, { DISPLAY: "", WAYLAND_DISPLAY: "", WAYLAND_SOCKET: "" });
+  await page.getByLabel("Present options").click();
+  await page.getByRole("menuitemradio", { name: /Native player/ }).click();
+  await page.getByTestId("present-button").getByRole("button").first().click();
+  await expect(page.getByText(/Cannot play in the native player: .*cannot show the talk/).first()).toBeVisible();
+  expect(page.context().pages()).toHaveLength(1);
 });
 
 test("keys play through the talk and across scenes", async ({ page }) => {
   await talk(page);
-  await run(page, 'project.scenes["timing"].open()');
-  await page.getByLabel("Present options").click();
-  const present = await openPresent(page, () =>
-    page.getByRole("menuitemradio", { name: "Start from current scene" }).click(),
-  );
+  await run(page, 'scene_ref = project.scenes["timing"]; scene_ref.open(); playhead.segment = 1');
+  const present = await openPresent(page, () => page.getByTestId("present-button").getByRole("button").first().click());
   await title(present).toBe(at("timing · seg 1/3"));
   await present.keyboard.press("ArrowRight");
   await present.waitForTimeout(700);

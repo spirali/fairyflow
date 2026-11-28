@@ -39,8 +39,8 @@ pub use transform::{
 };
 
 pub use render::{
-    ImagePlacement, RasterRenderer, Region, render_scene, render_scene_fitted, span_transform,
-    text_fit_scale,
+    ImagePlacement, RasterRenderer, Region, copy_pixels, render_scene, render_scene_fitted,
+    span_transform, text_fit_scale,
 };
 
 #[cfg(feature = "native")]

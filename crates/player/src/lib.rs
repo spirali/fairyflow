@@ -17,8 +17,9 @@ pub use talk::LoadedTalk;
 use std::path::Path;
 use winit::event_loop::EventLoop;
 
-/// Reads a package and checks the scene to start at, counted from 1, opening no window.
-pub fn load(path: &Path, scene: Option<i64>) -> Result<Player, PlayerError> {
+/// Reads a package and checks the scene and the segment of it to start at, both counted from 1,
+/// opening no window.
+pub fn load(path: &Path, scene: Option<i64>, segment: Option<i64>) -> Result<Player, PlayerError> {
     let bytes = std::fs::read(path).map_err(|error| PlayerError::Open {
         path: path.to_path_buf(),
         message: error.to_string(),
@@ -35,14 +36,27 @@ pub fn load(path: &Path, scene: Option<i64>) -> Result<Player, PlayerError> {
         .ok()
         .filter(|n| (1..=count).contains(n))
         .ok_or(PlayerError::SceneRange { count, got })?;
-    Ok(Player::new(talk, index - 1))
+    let count = talk.scenes()[index - 1].segments().len();
+    let got = segment.unwrap_or(1);
+    let segment = usize::try_from(got)
+        .ok()
+        .filter(|n| (1..=count).contains(n))
+        .ok_or(PlayerError::SegmentRange { count, got })?;
+    let mut player = Player::new(talk, index - 1);
+    player.start_at_segment(segment - 1);
+    Ok(player)
 }
 
 /// Plays the package at `path` until the author quits. With `twin`, in a projector and a
-/// presenter window. It starts at scene `scene`, counted from 1, or at the first. It must be
-/// called on the main thread.
-pub fn run(path: &Path, twin: bool, scene: Option<i64>) -> Result<(), PlayerError> {
-    let player = load(path, scene)?;
+/// presenter window. It starts at segment `segment` of scene `scene`, both counted from 1, or
+/// at the first of each. It must be called on the main thread.
+pub fn run(
+    path: &Path,
+    twin: bool,
+    scene: Option<i64>,
+    segment: Option<i64>,
+) -> Result<(), PlayerError> {
+    let player = load(path, scene, segment)?;
     let roles: &[Role] = if twin {
         &[Role::Projector, Role::Presenter]
     } else {

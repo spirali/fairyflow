@@ -921,6 +921,7 @@ dependencies = [
  "axum",
  "fairyflow-assets",
  "fairyflow-core",
+ "fairyflow-export",
  "fairyflow-project",
  "fairyflow-raster",
  "image",

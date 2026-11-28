@@ -15,6 +15,8 @@ pub enum PlayerError {
     Package(#[from] PackageError),
     #[error("--scene must be 1 to {count}, got {got}")]
     SceneRange { count: usize, got: i64 },
+    #[error("--segment must be 1 to {count}, got {got}")]
+    SegmentRange { count: usize, got: i64 },
     /// A window could not be opened or drawn to.
     #[error("cannot show the talk: {0}")]
     Render(String),

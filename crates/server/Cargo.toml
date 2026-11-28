@@ -13,6 +13,8 @@ kurbo = { workspace = true }
 fairyflow-core = { workspace = true }
 fairyflow-project = { workspace = true }
 fairyflow-assets = { workspace = true }
+fairyflow-export = { workspace = true }
+tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 fairyflow-raster = { path = "../raster", features = ["native"] }
 axum = { workspace = true }
@@ -28,7 +30,6 @@ ts-rs = "12"
 toml_edit = "0.25"
 
 [dev-dependencies]
-tempfile = "3"
 kurbo = { workspace = true }
 zip = { version = "8", default-features = false, features = ["deflate"] }
 # Already in the tree through axum; drives the /import route in tests.

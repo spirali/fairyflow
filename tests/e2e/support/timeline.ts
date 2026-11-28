@@ -29,8 +29,8 @@ export async function value(page: Page, expression: string) {
   return log(page).locator('[data-kind="output"]').last();
 }
 
-export async function start(page: Page) {
-  const editor = await launch(tempProject());
+export async function start(page: Page, environment: Record<string, string> = {}) {
+  const editor = await launch(tempProject(), environment);
   await open(page, editor);
   return editor;
 }

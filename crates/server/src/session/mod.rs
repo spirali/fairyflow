@@ -87,6 +87,9 @@ pub struct Session {
     pub(crate) stale: crate::stale::StaleState,
     /// Bakes of scenes that call functions, for Play and Present (feature 021).
     pub(crate) baking: crate::baking::Baking,
+    /// A talk waiting to be played in the native player, and whether one is being prepared.
+    player_job: Option<crate::native_player::PlayerJob>,
+    player_preparing: bool,
     /// The generation of `calls` the session last drew with.
     pub(crate) calls_generation: u64,
     pub(crate) editor: Option<crate::editor::EditorSession>,
@@ -286,6 +289,8 @@ impl Session {
             function_outdated: Default::default(),
             stale: Default::default(),
             baking: Default::default(),
+            player_job: None,
+            player_preparing: false,
             calls_generation: 0,
             editor: None,
             timeline,
@@ -652,6 +657,7 @@ impl Session {
                     self.start_present(from);
                 }
             }
+            ClientMessage::PresentNative => self.present_native(),
             ClientMessage::KeyGestureCancel => self.key_gesture_cancel(),
             ClientMessage::BornHere { fade } => self.born_here(fade),
             ClientMessage::NewDrawing { name, w, h } => self.new_drawing(name, w, h),
@@ -919,6 +925,7 @@ fn stops_playback(message: &ClientMessage) -> bool {
             | ClientMessage::Select { .. }
             | ClientMessage::SetRecord { .. }
             | ClientMessage::Present { .. }
+            | ClientMessage::PresentNative
     )
 }
 

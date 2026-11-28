@@ -9,17 +9,27 @@ plays, as the audience will see it, without exporting anything first.
 
 ## Starting
 
-The Present button is a split button. Its main part repeats the last way you started; the arrow
-beside it chooses another:
+Presenting starts at the beginning of the playhead's segment, in the current scene. The Present
+button is a split button. The arrow beside it chooses where to present; choosing only changes what
+the main part does, and its label says which is chosen:
 
-| Option | Starts at |
-|---|---|
-| Start from current segment (the default) | The start of the playhead's segment, in the current scene |
-| Start from current scene | The start of the current scene |
-| Start from the beginning | The start of the first scene |
+| Option | Main button | Presents in |
+|---|---|---|
+| Browser, from current segment (the default) | **Present** | A browser window |
+| Native player, from current segment | **Present in player** | The [native player](#in-the-native-player) |
 
-Presenting has no keyboard shortcut. If the window is already open, it is reused and moves to the
-new start. On Wayland, move the window to the screen you want yourself, then make it full screen.
+Presenting has no keyboard shortcut. If the browser window is already open, it is reused and moves
+to the new start. On Wayland, move the window to the screen you want yourself, then make it full
+screen. The sections below describe the browser window unless they say otherwise.
+
+## In the native player
+
+**Present in player** exports the talk as it is now to a temporary package, as
+[export](export.md) does, and opens it in the player, with the
+[player's keys](export.md#play-a-package). The same things that stop an export, such as a missing
+image or a failing function, stop it here, and the editor says why. The player does not follow
+later edits: press the button again, and a new player replaces the old one. Closing the editor
+leaves the player open.
 
 ## In the window
 
@@ -42,7 +52,7 @@ selection, and it is not an undo step. Closing the editor closes the window.
 
 To give the talk without the editor, [export it and play the package](export.md#play-a-package).
 The player has these playback rules, and a twin view with a projector window and a presenter
-window.
+window (from the command line).
 
 !!! todo "Extras"
     Speaker notes, a presenter timer, a blackout key and a laser pointer come later.

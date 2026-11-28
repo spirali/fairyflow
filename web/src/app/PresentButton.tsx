@@ -1,29 +1,14 @@
-import { CaretDownIcon, FilmStripIcon, PlayIcon, SkipBackIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, GlobeIcon, MonitorPlayIcon, PlayIcon } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 import { useState } from "react";
 import { secret, send } from "../connection/client";
-import type { PresentStart } from "../connection/generated/PresentStart";
 
-const STORAGE_KEY = "fairyflow-present-from";
+const STORAGE_KEY = "fairyflow-present-in";
 
-const OPTIONS: { from: PresentStart; menu: string; label: string; title: string; icon: typeof PlayIcon }[] = [
-  { from: "segment", menu: "Start from current segment", label: "Present", title: "Present from current segment", icon: PlayIcon },
-  { from: "scene", menu: "Start from current scene", label: "Present scene", title: "Present from current scene", icon: FilmStripIcon },
-  { from: "beginning", menu: "Start from the beginning", label: "Present all", title: "Present from the beginning", icon: SkipBackIcon },
-];
+type Target = "browser" | "player";
 
-function remembered(): PresentStart {
-  try {
-    const value = sessionStorage.getItem(STORAGE_KEY);
-    if (value === "segment" || value === "scene" || value === "beginning") return value;
-  } catch {
-    // Without storage the default is used.
-  }
-  return "segment";
-}
-
-/** Opens (or reuses) the present window and moves it to the chosen start (feature 013, R-18). */
-export function present(from: PresentStart): void {
+/** Opens (or reuses) the present window and moves it to the playhead's segment (feature 013, R-18). */
+function presentInBrowser(): void {
   const key = secret();
   if (!key) return;
   // Opened in the click itself, as browsers block pop-ups opened later. The name reuses an open one.
@@ -31,37 +16,65 @@ export function present(from: PresentStart): void {
   // with the same address only the `#secret` part would differ, which browsers treat as a jump
   // within the page, and a window left without a connection would stay blank.
   window.open(`/?view=present&open=${Date.now()}#secret=${key}`, "fairyflow-present");
-  send({ type: "present", from });
+  send({ type: "present", from: "segment" });
 }
 
-/** The Present split button: the main part repeats the last start used (design addendum). */
+const OPTIONS: { target: Target; menu: string; label: string; title: string; icon: typeof PlayIcon; run: () => void }[] = [
+  {
+    target: "browser",
+    menu: "Browser, from current segment",
+    label: "Present",
+    title: "Present in the browser from current segment",
+    icon: GlobeIcon,
+    run: presentInBrowser,
+  },
+  {
+    target: "player",
+    menu: "Native player, from current segment",
+    label: "Present in player",
+    title: "Present in the native player from current segment",
+    icon: MonitorPlayIcon,
+    run: () => send({ type: "present_native" }),
+  },
+];
+
+function remembered(): Target {
+  try {
+    if (sessionStorage.getItem(STORAGE_KEY) === "player") return "player";
+  } catch {
+    // Without storage the default is used.
+  }
+  return "browser";
+}
+
+/** The Present split button: the menu chooses where to present, and the main part does it. */
 export function PresentButton() {
-  const [from, setFrom] = useState<PresentStart>(remembered);
-  const current = OPTIONS.find((o) => o.from === from) ?? OPTIONS[0];
-  const choose = (next: PresentStart) => {
-    setFrom(next);
+  const [target, setTarget] = useState<Target>(remembered);
+  const current = OPTIONS.find((o) => o.target === target) ?? OPTIONS[0];
+  const choose = (next: Target) => {
+    setTarget(next);
     try {
       sessionStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Remembered for this page only.
     }
-    present(next);
   };
   return (
     <div className="flex h-[28px] items-stretch" data-testid="present-button">
       <button
         type="button"
         title={current.title}
-        onClick={() => present(from)}
+        onClick={current.run}
         className="btn btn-primary h-[28px] rounded-r-none py-0 pr-[10px] pl-[12px] text-[12.5px]"
       >
         <PlayIcon size={14} />
         {current.label}
       </button>
       <DropdownMenu.Root>
+        {/* `p-0!`: the unlayered `.btn` padding beats plain utilities and would squeeze out the icon. */}
         <DropdownMenu.Trigger
           aria-label="Present options"
-          className="btn btn-primary h-[28px] w-[22px] rounded-l-none border-l-accent-700 p-0"
+          className="btn btn-primary h-[28px] w-[22px] rounded-l-none border-l-accent-700 p-0!"
         >
           <CaretDownIcon size={12} />
         </DropdownMenu.Trigger>
@@ -69,11 +82,11 @@ export function PresentButton() {
           <DropdownMenu.Content
             align="end"
             sideOffset={4}
-            className="z-40 w-[220px] rounded-lg bg-surface p-1 text-[12.5px]"
+            className="z-40 whitespace-nowrap rounded-lg bg-surface p-1 text-[12.5px]"
             style={{ boxShadow: "var(--shadow-lg)" }}
           >
-            <DropdownMenu.RadioGroup value={from} onValueChange={(value) => choose(value as PresentStart)}>
-              {OPTIONS.map(({ from: option, menu, icon: Icon }) => (
+            <DropdownMenu.RadioGroup value={target} onValueChange={(value) => choose(value as Target)}>
+              {OPTIONS.map(({ target: option, menu, icon: Icon }) => (
                 <DropdownMenu.RadioItem
                   key={option}
                   value={option}

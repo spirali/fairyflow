@@ -61,6 +61,12 @@ impl Player {
         }
     }
 
+    /// Moves to the start of the current scene's segment at `segment`, counted from 0.
+    pub fn start_at_segment(&mut self, segment: usize) {
+        let scene = &self.talk.scenes()[self.position.scene];
+        self.position.timeline.seek(scene, segment, 0.0);
+    }
+
     /// Handles a key pressed at `now_ms`. `repeat` marks the events of a key held down.
     pub fn handle_key(
         &mut self,

@@ -118,6 +118,32 @@ fn turned() -> Vec<Element> {
     elements
 }
 
+/// Photos at `opacity`, turned to different angles, down the slide and past its edges, so most
+/// bands miss most of them.
+fn photos(opacity: f64) -> Vec<Element> {
+    let image = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/content/gradient.png");
+    [(-150, -60), (600, 300), (1750, 500), (200, 980)]
+        .into_iter()
+        .enumerate()
+        .map(|(n, (x, y))| {
+            element(
+                "img",
+                200 + n as u64,
+                x,
+                y,
+                ElementKind::Image(Image::new(image.to_string_lossy(), Some(px(320)), None)),
+            )
+            .with_transform(Transform::new(
+                ratio(1.0),
+                ratio(1.0),
+                Coord::from_f64(31.0 * n as f64).unwrap(),
+                ratio(opacity),
+            ))
+        })
+        .collect()
+}
+
 fn frames(elements: Vec<Element>, width: u32, height: u32) -> (Pixmap, Pixmap) {
     let context = test_context();
     let settings = Settings::default();
@@ -174,6 +200,70 @@ fn turned_shapes_match() {
     for (width, height) in SIZES {
         let (whole, bands) = frames(turned(), width, height);
         assert_same(&whole, &bands, &format!("{width}x{height}"));
+    }
+}
+
+#[test]
+fn faded_and_opaque_photos_match() {
+    for opacity in [0.4, 1.0] {
+        for (width, height) in SIZES {
+            let (whole, bands) = frames(photos(opacity), width, height);
+            // A turned picture's edge is not smoothed, so an edge pixel falls wholly inside or
+            // outside it: only how many differ is limited. A missed band would be thousands.
+            let count = whole
+                .data()
+                .chunks(4)
+                .zip(bands.data().chunks(4))
+                .filter(|(x, y)| x.iter().zip(*y).any(|(x, y)| x.abs_diff(*y) > 2))
+                .count();
+            assert!(
+                count <= 20,
+                "{width}x{height} at {opacity}: {count} pixels differ"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_photo_fades_towards_what_is_under_it() {
+    let at = |opacity| frames(photos(opacity), 1920, 1080).1;
+    let (none, hidden) = (frames(Vec::new(), 1920, 1080).1, at(0.0));
+    assert!(
+        hidden.data() == none.data(),
+        "a hidden photo paints nothing"
+    );
+    let (half, full) = (at(0.5), at(1.0));
+    assert!(full.data() != none.data());
+    for ((half, full), under) in half.data().iter().zip(full.data()).zip(none.data()) {
+        let middle = (u16::from(*full) + u16::from(*under)) / 2;
+        assert!(u16::from(*half).abs_diff(middle) <= 2);
+    }
+}
+
+#[test]
+fn a_still_of_another_shape_has_the_slide_on_black() {
+    let context = test_context();
+    // An opaque slide is copied into place and a see-through one blended: both over black.
+    for (background, middle) in [("#ff0000ff", [255, 0, 0]), ("#ff000080", [128, 0, 0])] {
+        let settings = Settings {
+            background: fairyflow_core::Color::parse(background).unwrap().into(),
+            ..Settings::default()
+        };
+        let scene = Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), Vec::new());
+        let resolved = evaluate(&scene, &settings, 0, 0.0, &context);
+        let display = display_scene(&context, &resolved, &settings);
+        let still = render_scene_fitted(&context, &display, 400, 400);
+        // The slide is 400 x 225, from row 87.
+        for (y, color) in [(86, [0; 3]), (87, middle), (311, middle), (312, [0; 3])] {
+            for x in [0, 399] {
+                let p = still.pixel(x, y).unwrap();
+                assert_eq!(
+                    [p.red(), p.green(), p.blue(), p.alpha()],
+                    [color[0], color[1], color[2], 255],
+                    "{background} at {x},{y}"
+                );
+            }
+        }
     }
 }
 

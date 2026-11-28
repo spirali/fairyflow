@@ -114,6 +114,44 @@ impl Session {
             .start(&self.document, from, &self.current_scene, segment);
     }
 
+    /// Asks for the talk as it is now to be played in the native player, from the playhead's
+    /// segment. A second request while one is being prepared is dropped.
+    pub(crate) fn present_native(&mut self) {
+        if self.player_preparing {
+            return;
+        }
+        let Some(scene) = self
+            .document
+            .scenes()
+            .iter()
+            .position(|s| *s.id() == self.current_scene)
+        else {
+            return;
+        };
+        self.player_preparing = true;
+        self.player_job = Some(crate::native_player::PlayerJob {
+            document: self.document.clone(),
+            root: self.files.root().to_path_buf(),
+            calls: self.calls.clone(),
+            scene,
+            segment: self.timeline.index(),
+        });
+        self.notice(NoticeLevel::Info, "Opening the native player\u{2026}", None);
+    }
+
+    /// The talk to export and play, if one was asked for.
+    pub fn take_player_job(&mut self) -> Option<crate::native_player::PlayerJob> {
+        self.player_job.take()
+    }
+
+    pub fn player_report(&mut self, report: crate::native_player::PlayerReport) {
+        self.player_preparing = false;
+        if let crate::native_player::PlayerReport::Failed(reason) = report {
+            let text = format!("Cannot play in the native player: {reason}");
+            self.notice(NoticeLevel::Warning, &text, None);
+        }
+    }
+
     pub(crate) fn playback_now(&mut self, command: fn(&mut Timeline, &Scene, f64)) {
         let scene = self
             .document

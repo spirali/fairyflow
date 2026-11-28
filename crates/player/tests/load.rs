@@ -151,26 +151,48 @@ fn the_start_is_checked_before_any_window_opens() {
     let project = Project::talk();
     let path = project.export().unwrap().path;
     assert_eq!(
-        fairyflow_player::load(&path, None).unwrap().position.scene,
+        fairyflow_player::load(&path, None, None)
+            .unwrap()
+            .position
+            .scene,
         0
     );
     assert_eq!(
-        fairyflow_player::load(&path, Some(3))
+        fairyflow_player::load(&path, Some(3), None)
             .unwrap()
             .position
             .scene,
         2
     );
     for scene in [-1, 0, 4, 9] {
-        let error = fairyflow_player::load(&path, Some(scene)).err().unwrap();
+        let error = fairyflow_player::load(&path, Some(scene), None)
+            .err()
+            .unwrap();
         assert!(matches!(error, PlayerError::SceneRange { .. }));
         assert_eq!(
             error.to_string(),
             format!("--scene must be 1 to 3, got {scene}")
         );
     }
+    let player = fairyflow_player::load(&path, Some(1), Some(1)).unwrap();
+    assert_eq!(player.frame_moment().segment, 0);
+    let count = player.talk.scenes()[0].segments().len();
+    let player = fairyflow_player::load(&path, Some(1), Some(count as i64)).unwrap();
+    assert_eq!(
+        (player.frame_moment().segment, player.frame_moment().ms),
+        (count - 1, 0.0)
+    );
+    for segment in [0, count as i64 + 1] {
+        let error = fairyflow_player::load(&path, Some(1), Some(segment))
+            .err()
+            .unwrap();
+        assert_eq!(
+            error.to_string(),
+            format!("--segment must be 1 to {count}, got {segment}")
+        );
+    }
     let nowhere = project.root.join("no.ffpkg");
-    let error = fairyflow_player::load(&nowhere, None)
+    let error = fairyflow_player::load(&nowhere, None, None)
         .err()
         .unwrap()
         .to_string();
@@ -180,7 +202,7 @@ fn the_start_is_checked_before_any_window_opens() {
     );
     let text = project.root.join("project.toml");
     assert_eq!(
-        fairyflow_player::load(&text, None)
+        fairyflow_player::load(&text, None, None)
             .err()
             .unwrap()
             .to_string(),

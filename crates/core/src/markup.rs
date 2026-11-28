@@ -412,6 +412,38 @@ pub fn substitute(
     unescape: bool,
     resolve: &mut dyn FnMut(&str, Option<&str>) -> Option<String>,
 ) -> String {
+    scan(source, unescape, false, resolve)
+}
+
+/// Rewrites the expression of each `{expression}` / `{expression:format}` group, finding the
+/// groups exactly as `substitute` does. `rewrite` gives the group's new expression, or `None`
+/// when the braces are not a substitution (they stay text, and what follows is looked at
+/// again). Escapes, formats and everything outside the groups are kept as written. `None`
+/// when nothing changed.
+pub fn rewrite_substitutions(
+    source: &str,
+    unescape: bool,
+    rewrite: &mut dyn FnMut(&str) -> Option<String>,
+) -> Option<String> {
+    let out = scan(source, unescape, true, &mut |expression, format| {
+        let expression = rewrite(expression)?;
+        Some(match format {
+            Some(format) => format!("{{{expression}:{format}}}"),
+            None => format!("{{{expression}}}"),
+        })
+    });
+    (out != source).then_some(out)
+}
+
+/// Finds the substitution groups of `source` for `substitute` and `rewrite_substitutions`:
+/// `resolve` answers a group with its replacement, or `None` when it is not a substitution.
+/// With `keep_escapes`, a doubled brace is written back doubled instead of as one brace.
+fn scan(
+    source: &str,
+    unescape: bool,
+    keep_escapes: bool,
+    resolve: &mut dyn FnMut(&str, Option<&str>) -> Option<String>,
+) -> String {
     let mut out = String::with_capacity(source.len());
     let mut rest = source;
     while let Some(at) = rest.find(['{', '}']) {
@@ -419,7 +451,7 @@ pub fn substitute(
         let here = &rest[at..];
         let brace = here.as_bytes()[0];
         if unescape && here.len() > 1 && here.as_bytes()[1] == brace {
-            out.push(char::from(brace));
+            out.push_str(if keep_escapes { &here[..2] } else { &here[..1] });
             rest = &here[2..];
             continue;
         }
@@ -514,5 +546,36 @@ mod substitute_tests {
             "fn main() {} {other} {"
         );
         assert_eq!(run("a } b", true), "a } b");
+    }
+
+    fn rename(source: &str, unescape: bool) -> Option<String> {
+        rewrite_substitutions(source, unescape, &mut |expression| {
+            let trimmed = expression.trim();
+            if trimmed.contains(' ') || trimmed.contains('(') {
+                return None;
+            }
+            Some(expression.replace("box", "card"))
+        })
+    }
+
+    #[test]
+    fn rewriting_finds_the_groups_that_substitution_finds() {
+        assert_eq!(
+            rename("{box.w} and {box.h:.2f}", true).as_deref(),
+            Some("{card.w} and {card.h:.2f}")
+        );
+        // An escape before a group: the group is still found and the escape kept.
+        assert_eq!(
+            rename("Type {{ then {box.w}", true).as_deref(),
+            Some("Type {{ then {card.w}")
+        );
+        // A group inside braces that are code is still found.
+        assert_eq!(
+            rename("if (ok) { draw({box.w}); }", false).as_deref(),
+            Some("if (ok) { draw({card.w}); }")
+        );
+        // A block over several lines is not a substitution.
+        assert_eq!(rename("fn f() {\n    box\n}", false), None);
+        assert_eq!(rename("{other}", true), None);
     }
 }

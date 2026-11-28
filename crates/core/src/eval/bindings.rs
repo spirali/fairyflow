@@ -336,11 +336,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             return self.shown.get(&node).cloned();
         }
         let element = self.nodes[node].element;
-        let (source, is_text) = match element.kind() {
-            ElementKind::Text(text) => (text.markup(), true),
-            ElementKind::Code(code) => (code.source(), false),
-            _ => return None,
-        };
+        let source = element.kind().source()?;
+        let is_text = matches!(element.kind(), ElementKind::Text(_));
         if !source.contains('{') {
             self.shown_done[node] = true;
             return None;
@@ -388,13 +385,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         if replaced == source {
             return None;
         }
-        let shown = Arc::new(match element.kind() {
-            ElementKind::Text(text) => Shown::Text(text.with_markup(replaced)),
-            ElementKind::Code(code) => {
-                let mut code = code.clone();
-                code.source = replaced;
-                Shown::Code(code)
-            }
+        let shown = Arc::new(match element.kind().with_source(replaced)? {
+            ElementKind::Text(text) => Shown::Text(text),
+            ElementKind::Code(code) => Shown::Code(code),
             _ => return None,
         });
         self.shown.insert(node, shown.clone());

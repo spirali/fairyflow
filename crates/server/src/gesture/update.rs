@@ -1,6 +1,7 @@
 //! Update of the console document.
 
 use super::*;
+use fairyflow_core::timeline::{move_pinned_nodes, moves_pinned_end};
 
 impl Session {
     pub(super) fn update_gesture(&mut self, x: f64, y: f64) {
@@ -53,28 +54,23 @@ impl Session {
                 indexes,
             } => {
                 let moved = node_edit::moved_nodes(base, indexes, kurbo::Vec2::new(dx, dy));
-                let last = base.nodes().len().saturating_sub(1);
-                let pinned_end = matches!(original.kind(), ElementKind::Path(p) if p.is_pinned())
-                    && indexes.iter().any(|&i| i == 0 || i == last);
-                if pinned_end {
+                match moved {
                     // Only the dragged end moves; the other nodes stay where they are (FR-007a).
-                    let scene = self.document.scene(&self.current_scene);
-                    let resolved = self.resolved_document();
-                    moved
-                        .zip(scene)
-                        .and_then(|(slide, scene)| {
-                            fairyflow_core::timeline::move_pinned_nodes(
-                                scene, original, &resolved, &slide,
-                            )
-                            .map_err(|error| hint = Some(error.to_string()))
-                            .ok()
-                        })
-                        .unwrap_or_default()
-                } else {
-                    moved
+                    Some(slide) if moves_pinned_end(original, base, &slide) => {
+                        let resolved = self.resolved_document();
+                        self.document
+                            .scene(&self.current_scene)
+                            .and_then(|scene| {
+                                move_pinned_nodes(scene, original, &resolved, &slide)
+                                    .map_err(|error| hint = Some(error.to_string()))
+                                    .ok()
+                            })
+                            .unwrap_or_default()
+                    }
+                    moved => moved
                         .and_then(|slide| slide.mapped(frame.inverse()))
                         .and_then(|local| self.shape_ops(original, &local, &mut hint))
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
                 }
             }
             Kind::HandleDrag {

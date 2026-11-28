@@ -9,7 +9,7 @@ from .. import checks, expr as expressions
 from ..expr import Bound, Const, Expr, Keys, fill
 
 from ._common import _element_label, _labelled, _number
-from ._fields import CONTAINERS, GROUPS, RUNS, _BINDABLE, _HALF, _align_value, _dash_field, _dash_offset_field, _field, _font_name, _line_cap_field, _paint_field, _shown_kind, _stroke_field, _stroke_part, _style_field, _with_component_box
+from ._fields import CONTAINERS, GROUPS, RUNS, _BINDABLE, _HALF, _SHAPES, _align_value, _dash_field, _dash_offset_field, _field, _font_name, _line_cap_field, _paint_field, _shown_kind, _stroke_field, _stroke_part, _style_field, _with_component_box
 from .geometry import Part, _BOX_EDGES, _Boxed
 from .members import _ComponentMembers, _KeyMembers, _LifetimeMembers, _PathMembers, _TransformMembers
 
@@ -209,7 +209,7 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
 
     fill = _paint_field(doc='The fill color of a rectangle, ellipse or path, as a CSS color such as `"red"` or `"#968ae0"`.\n`None` means no fill. Animatable with `key()`.')
 
-    stroke = _stroke_field(("rect", "ellipse", "path"), doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and paths (lines and\narrows are paths); without one no heads are drawn.\nThe color and width animate separately as `stroke_color` and `stroke_width`. Its dashes and line ends\nare `dash`, `dash_offset` and `line_cap`; replacing the color and width keeps them, and `None` removes\nthem with the stroke.')
+    stroke = _stroke_field(_SHAPES, doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and paths (lines and\narrows are paths); without one no heads are drawn.\nThe color and width animate separately as `stroke_color` and `stroke_width`. Its dashes and line ends\nare `dash`, `dash_offset` and `line_cap`; replacing the color and width keeps them, and `None` removes\nthem with the stroke.')
 
     stroke_color = _stroke_part("stroke_color", "The outline's color, on its own: setting it leaves the width as it is, and gives an element\nwithout an outline one. `None` is read when there is no outline. Animatable with `key()`.", checks.color, lambda value: value)
 

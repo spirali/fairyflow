@@ -120,7 +120,7 @@ pub fn delete_nodes(
     let mut sorted = indexes.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
-    let pinned = matches!(element.kind(), ElementKind::Path(path) if path.is_pinned());
+    let pinned = element.kind().is_pinned_path();
     let first_goes = sorted.first() == Some(&0);
     reshape_everywhere(scene, element, |shape| {
         let after = sorted
@@ -208,6 +208,20 @@ pub fn unpin(
         id: *element.id(),
         kind: ElementKind::Path(free),
     }])
+}
+
+/// Whether changing a path's shape on the slide from `before` to `after` moves an end of a
+/// pinned path, which `move_pinned_nodes` handles instead of a plain shape change (FR-007a):
+/// the same nodes, with the first or last one moved.
+pub fn moves_pinned_end(element: &Element, before: &Shape, after: &Shape) -> bool {
+    let count = before.nodes().len();
+    if !element.kind().is_pinned_path() || count == 0 || after.nodes().len() != count {
+        return false;
+    }
+    [0, count - 1].iter().any(|&i| {
+        let (a, b) = (&before.nodes()[i], &after.nodes()[i]);
+        (a.x().to_f64() - b.x().to_f64()).hypot(a.y().to_f64() - b.y().to_f64()) > 0.005
+    })
 }
 
 /// The ops giving a pinned path the node positions of `slide_shape`, which is its shape on the

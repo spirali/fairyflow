@@ -3,7 +3,7 @@
 
 use crate::protocol::{NoticeLevel, ServerMessage};
 use crate::session::Session;
-use fairyflow_core::markup::{self, MarkupError};
+use fairyflow_core::markup::MarkupError;
 use fairyflow_core::{Code, ElementId, ElementKind, Op, Scene, Text};
 
 /// How many UTF-16 code units come before a byte offset, which is how the
@@ -45,36 +45,30 @@ pub(crate) struct PendingElement {
 
 /// Whether a text or code kind has nothing in it.
 fn is_empty(kind: &ElementKind) -> bool {
-    source_of(kind).is_none_or(|(source, _)| source.is_empty())
+    kind.source().is_none_or(str::is_empty)
 }
 
+/// The text or code of a kind, and the language of code.
 fn source_of(kind: &ElementKind) -> Option<(&str, Option<&str>)> {
-    match kind {
-        ElementKind::Text(text) => Some((text.markup(), None)),
-        ElementKind::Code(code) => Some((code.source(), Some(code.language()))),
+    let language = match kind {
+        ElementKind::Code(code) => Some(code.language()),
         _ => None,
-    }
+    };
+    Some((kind.source()?, language))
 }
 
+/// The kind with other text or code, everything else kept, checked in the element's own mode
+/// (rich runs are read only when it is rich).
 fn with_source(kind: &ElementKind, source: &str) -> Result<ElementKind, MarkupError> {
-    Ok(match kind {
-        ElementKind::Code(code) => {
-            // Checked in the element's own mode: with runs only when it is rich.
-            let next = code.with_source(source);
-            next.parsed()?;
-            ElementKind::Code(next)
-        }
-        ElementKind::Text(text) => {
-            // The style stays; only the markup changes.
-            let next = text.with_markup(source);
-            next.parsed()?;
-            ElementKind::Text(next)
-        }
-        _ => {
-            markup::parse_text(source)?;
-            ElementKind::Text(Text::new(source, Default::default()))
-        }
-    })
+    let next = kind
+        .with_source(source)
+        .unwrap_or_else(|| ElementKind::Text(Text::new(source, Default::default())));
+    match &next {
+        ElementKind::Code(code) => code.parsed()?,
+        ElementKind::Text(text) => text.parsed()?,
+        _ => unreachable!("with_source gives text or code"),
+    };
+    Ok(next)
 }
 
 fn commit_echo(id: &ElementId, original: &ElementKind, finished: &ElementKind) -> String {
@@ -143,7 +137,7 @@ impl Session {
         self.document
             .scene(&self.current_scene)
             .and_then(|scene| scene.element(id))
-            .is_some_and(|e| matches!(e.kind(), ElementKind::Text(_) | ElementKind::Code(_)))
+            .is_some_and(|e| e.kind().source().is_some())
     }
 
     fn is_image(&self, id: &ElementId) -> bool {

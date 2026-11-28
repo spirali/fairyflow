@@ -446,7 +446,7 @@ fn place_root(
     report: &mut CopyReport,
 ) {
     let position = shifted(clip_root.position, delta);
-    let pinned = matches!(&root.kind, ElementKind::Path(p) if p.is_pinned());
+    let pinned = root.kind.is_pinned_path();
     if target_stack {
         for property in [Property::X, Property::Y] {
             if root.tracks.remove(&property).is_some() {

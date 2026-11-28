@@ -109,14 +109,9 @@ fn children_top_left(
 }
 
 /// Whether `expand()` accepts an element of this kind: one with a size it can fill the slide with.
+/// A component is sized but does not expand: its box is the frame its code draws in.
 pub fn can_expand(kind: &ElementKind) -> bool {
-    matches!(
-        kind,
-        ElementKind::Rect(_)
-            | ElementKind::Ellipse(_)
-            | ElementKind::Image(_)
-            | ElementKind::Group(_)
-    )
+    kind.size().is_some() && !matches!(kind, ElementKind::Component(_))
 }
 
 fn refused(reason: &str) -> OpError {

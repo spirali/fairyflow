@@ -518,24 +518,12 @@ impl ConsoleDocument {
     pub(super) fn set_shape(&mut self, scene: &str, id: &str, shape: &str) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
         let element = self.find(scene, id)?.clone();
-        if let fairyflow_core::ElementKind::Path(path) = element.kind()
-            && path.is_pinned()
-        {
+        if element.kind().is_pinned_path() {
             let on_slide: fairyflow_core::Shape =
                 serde_json::from_str(shape).map_err(value_error)?;
             let current: fairyflow_core::Shape =
                 serde_json::from_str(&self.shape_on_slide(scene, id)?).map_err(value_error)?;
-            let point = |s: &fairyflow_core::Shape, i: usize| {
-                let n = &s.nodes()[i];
-                (n.x().to_f64(), n.y().to_f64())
-            };
-            let count = current.nodes().len();
-            let moved = on_slide.nodes().len() == count
-                && [0, count - 1].iter().any(|&i| {
-                    let (a, b) = (point(&on_slide, i), point(&current, i));
-                    (a.0 - b.0).hypot(a.1 - b.1) > 0.005
-                });
-            if moved {
+            if fairyflow_core::timeline::moves_pinned_end(&element, &current, &on_slide) {
                 let resolved = self.resolved(&scene_value)?;
                 let ops = fairyflow_core::timeline::move_pinned_nodes(
                     self.scene(&scene_value)?,

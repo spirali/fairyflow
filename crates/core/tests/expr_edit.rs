@@ -171,6 +171,29 @@ fn unbinding_stores_the_current_value_and_undo_restores_the_binding() {
 }
 
 #[test]
+fn unbinding_a_size_stores_it_on_every_sized_kind() {
+    let component = Element::new(
+        ElementId::new("component", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Component(fairyflow_core::Component::new("stack", px(300), px(200))),
+    );
+    let mut doc = document(vec![rect(1, "box", 0, 0), component]);
+    let target = ElementId::new("component", 1);
+    let ops = bind(&doc, &target, PropKey::W, "box.w");
+    apply(&mut doc, ops);
+    let current = Current {
+        value: Value::Number(Ratio::from_f64(100.0).unwrap()),
+        position: (0.0, 0.0),
+        bounds: (0.0, 0.0, 100.0, 200.0),
+    };
+    let ops = unbind_ops(&doc.scenes()[0], &target, PropKey::W, &current).unwrap();
+    apply(&mut doc, ops);
+    let element = doc.scenes()[0].element(&target).unwrap();
+    assert!(element.expr(PropKey::W).is_none());
+    assert_eq!(element.kind().size(), Some((Some(px(100)), Some(px(200)))));
+}
+
+#[test]
 fn references_are_written_as_the_shortest_name_that_reaches_the_element() {
     let doc = document(vec![
         group(
@@ -277,6 +300,41 @@ fn renaming_rewrites_siblings_nested_groups_and_nothing_else() {
         "{:?}",
         resolved.diagnostics
     );
+}
+
+#[test]
+fn renaming_rewrites_substitutions_where_evaluation_finds_them() {
+    let code = Element::new(
+        ElementId::new("code", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Code(fairyflow_core::Code::new(
+            "if (ok) { draw({box.w}); }\nfn f() {\n    box\n}",
+            "rust",
+            "InspiredGitHub",
+            Default::default(),
+        )),
+    );
+    let text = Element::new(
+        ElementId::new("text", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Text(fairyflow_core::Text::new(
+            "Type {{ then {box.w:.1f}",
+            Default::default(),
+        )),
+    );
+    let mut doc = document(vec![rect(1, "box", 0, 0), code, text]);
+    let ops = rename_ops(&doc.scenes()[0], &RenameTarget::Element(id(1)), "card").unwrap();
+    apply(&mut doc, ops);
+    let source = |kind: &str| {
+        let element = doc.scenes()[0].element(&ElementId::new(kind, 1)).unwrap();
+        element.kind().source().unwrap().to_string()
+    };
+    // A block over several lines is code, not a substitution, and stays as written.
+    assert_eq!(
+        source("code"),
+        "if (ok) { draw({card.w}); }\nfn f() {\n    box\n}"
+    );
+    assert_eq!(source("text"), "Type {{ then {card.w:.1f}");
 }
 
 #[test]

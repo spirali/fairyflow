@@ -495,10 +495,7 @@ impl Element {
             (Some(Origin::Start), _) => return bad("`start` is the origin of open paths only"),
             _ => {}
         }
-        if let ElementKind::Path(path) = &self.kind
-            && path.is_pinned()
-            && matches!(self.placement, Placement::Auto { .. })
-        {
+        if self.kind.is_pinned_path() && matches!(self.placement, Placement::Auto { .. }) {
             return bad("a path with an end needs a position for its start");
         }
         Ok(())

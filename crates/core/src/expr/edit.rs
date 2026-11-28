@@ -223,51 +223,20 @@ pub fn unbind_ops(
         }
         PropKey::W | PropKey::H => {
             let n = coord(number_of(&current.value)?.max(0.01))?;
-            let is_w = key == PropKey::W;
-            let kind = match target.kind() {
-                ElementKind::Rect(r) => {
-                    let mut r = r.clone();
-                    if is_w {
-                        r.w = n
-                    } else {
-                        r.h = n
-                    }
-                    ElementKind::Rect(r)
-                }
-                ElementKind::Ellipse(e) => {
-                    let mut e = e.clone();
-                    if is_w {
-                        e.w = n
-                    } else {
-                        e.h = n
-                    }
-                    ElementKind::Ellipse(e)
-                }
-                ElementKind::Image(i) => {
-                    let mut i = i.clone();
-                    if is_w {
-                        i.w = Some(n)
-                    } else {
-                        i.h = Some(n)
-                    }
-                    ElementKind::Image(i)
-                }
-                ElementKind::Group(g) => {
-                    let mut g = g.clone();
-                    if is_w {
-                        g.w = Some(n)
-                    } else {
-                        g.h = Some(n)
-                    }
-                    ElementKind::Group(g)
-                }
-                other => {
-                    return Err(OpError::PropertyNotOnKind(
-                        key.name().to_string(),
-                        other.name().to_string(),
-                    ));
-                }
+            let kind = target.kind();
+            let Some((w, h)) = kind.size() else {
+                return Err(OpError::PropertyNotOnKind(
+                    key.name().to_string(),
+                    kind.name().to_string(),
+                ));
             };
+            let (w, h) = if key == PropKey::W {
+                (Some(n), h)
+            } else {
+                (w, Some(n))
+            };
+            let member = if key == PropKey::W { "w" } else { "h" };
+            let kind = kind.with_size_checked(member, w, h)?;
             ops.push(Op::SetElementKind {
                 scene: sid,
                 id,
@@ -760,14 +729,14 @@ fn rewrite_ops(
     };
     let whole = new_name.is_none();
     let mut ops: Vec<Op> = Vec::new();
-    let work = |scope: Option<&ElementId>, text: &str| -> Option<String> {
-        let ast = super::parse_ast(text).ok()?;
+    // The text with every span naming the target replaced, or `None` when it names none.
+    let rewrite = |scope: Option<&ElementId>, text: &str, ast: &super::ast::Ast| {
         let mut spans = Vec::new();
-        name_spans(scene, scope, &ast, target, whole, &mut spans);
-        if spans.is_empty() {
-            return None;
-        }
-        Some(splice(text, &mut spans, &replacement))
+        name_spans(scene, scope, ast, target, whole, &mut spans);
+        (!spans.is_empty()).then(|| splice(text, &mut spans, &replacement))
+    };
+    let work = |scope: Option<&ElementId>, text: &str| -> Option<String> {
+        rewrite(scope, text, &super::parse_ast(text).ok()?)
     };
     let scene_id = scene.id().clone();
     let visit_element = |element: &Element, parent: Option<&ElementId>, ops: &mut Vec<Op>| {
@@ -800,64 +769,21 @@ fn rewrite_ops(
             }
         }
         // Text and code: `{expression}` substitutions.
-        let source = match element.kind() {
-            ElementKind::Text(t) => Some(t.markup().to_string()),
-            ElementKind::Code(c) => Some(c.source().to_string()),
-            _ => None,
-        };
-        if let Some(source) = source
+        // The groups are found as evaluation finds them (`markup::substitute`).
+        if let Some(source) = element.kind().source()
             && source.contains('{')
         {
-            let mut out = String::new();
-            let mut rest = source.as_str();
-            let mut any = false;
-            while let Some(open) = rest.find('{') {
-                out.push_str(&rest[..open]);
-                let here = &rest[open..];
-                let Some(close) = here.find('}') else {
-                    break;
-                };
-                let inner = &here[1..close];
-                let (expression, format) = match inner.rfind(':') {
-                    Some(c)
-                        if inner[c + 1..].chars().all(|ch| {
-                            ch.is_ascii_digit() || ch == '.' || ch == 'f' || ch == 'd'
-                        }) && !inner[c + 1..].is_empty() =>
-                    {
-                        (&inner[..c], Some(&inner[c..]))
-                    }
-                    _ => (inner, None),
-                };
-                match work(parent, expression) {
-                    Some(new_text) => {
-                        any = true;
-                        out.push('{');
-                        out.push_str(&new_text);
-                        out.push_str(format.unwrap_or(""));
-                        out.push('}');
-                    }
-                    None => out.push_str(&here[..=close]),
-                }
-                rest = &here[close + 1..];
-            }
-            out.push_str(rest);
-            if any {
-                let kind = match element.kind() {
-                    ElementKind::Text(t) => Some(ElementKind::Text(t.with_markup(out))),
-                    ElementKind::Code(c) => {
-                        let mut c = c.clone();
-                        c.source = out;
-                        Some(ElementKind::Code(c))
-                    }
-                    _ => None,
-                };
-                if let Some(kind) = kind {
-                    ops.push(Op::SetElementKind {
-                        scene: scene_id.clone(),
-                        id: *element.id(),
-                        kind,
-                    });
-                }
+            let is_text = matches!(element.kind(), ElementKind::Text(_));
+            let rewritten = crate::markup::rewrite_substitutions(source, is_text, &mut |text| {
+                let ast = super::parse_ast(text).ok()?;
+                Some(rewrite(parent, text, &ast).unwrap_or_else(|| text.to_string()))
+            });
+            if let Some(kind) = rewritten.and_then(|out| element.kind().with_source(out)) {
+                ops.push(Op::SetElementKind {
+                    scene: scene_id.clone(),
+                    id: *element.id(),
+                    kind,
+                });
             }
         }
     };

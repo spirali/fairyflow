@@ -156,6 +156,30 @@ impl ElementKind {
         Some(kind)
     }
 
+    /// Whether this is a path pinned between a start and an end point (an arrow).
+    pub fn is_pinned_path(&self) -> bool {
+        matches!(self, ElementKind::Path(p) if p.is_pinned())
+    }
+
+    /// The markup of a text element or the source of a code element.
+    pub fn source(&self) -> Option<&str> {
+        match self {
+            ElementKind::Text(t) => Some(t.markup()),
+            ElementKind::Code(c) => Some(c.source()),
+            _ => None,
+        }
+    }
+
+    /// This kind with other markup or source, everything else kept; `None` for a kind
+    /// without one.
+    pub fn with_source(&self, source: impl Into<String>) -> Option<ElementKind> {
+        match self {
+            ElementKind::Text(t) => Some(ElementKind::Text(t.with_markup(source))),
+            ElementKind::Code(c) => Some(ElementKind::Code(c.with_source(source))),
+            _ => None,
+        }
+    }
+
     /// What the author calls the element: a group with a direction is a row or a column.
     pub fn shown_name(&self) -> &'static str {
         match self {

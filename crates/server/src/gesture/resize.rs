@@ -84,16 +84,8 @@ impl Session {
         }
         let scene = self.displayed_scene();
         let element = scene.element(id)?;
-        if !matches!(
-            element.kind(),
-            ElementKind::Rect(_)
-                | ElementKind::Ellipse(_)
-                | ElementKind::Image(_)
-                | ElementKind::Group(_)
-                | ElementKind::Component(_)
-        ) {
-            return None;
-        }
+        // Handles for the kinds with a size; text and code are measured, a path has nodes.
+        element.kind().size()?;
         let current = resolved.get(id)?;
         let b = current.local_bounds;
         let mut handles = [[0.0; 2]; 8];

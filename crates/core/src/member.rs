@@ -369,9 +369,7 @@ impl MemberSpec {
             return false;
         }
         match (self.key, self.property) {
-            (Some(PropKey::EndX | PropKey::EndY | PropKey::End), _) => {
-                matches!(kind, ElementKind::Path(path) if path.is_pinned())
-            }
+            (Some(PropKey::EndX | PropKey::EndY | PropKey::End), _) => kind.is_pinned_path(),
             _ => true,
         }
     }

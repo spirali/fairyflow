@@ -102,6 +102,10 @@ _MEMBERS = {member["name"]: member for member in _native.members()}
 _BINDABLE = tuple(name for name, member in _MEMBERS.items() if member["bindable"])
 
 
+# The kinds with a fill and a stroke, from the member table.
+_SHAPES = tuple(_MEMBERS["fill"]["kinds"])
+
+
 RUNS = ("row", "column")
 
 
@@ -192,7 +196,7 @@ def _choice_check(options):
 
 
 def _paint_field(doc: str | None = None):
-    kinds = ("rect", "ellipse", "path")
+    kinds = _SHAPES
 
     def getter(self):
         data = self._data_of(kinds, "fill")
@@ -221,7 +225,7 @@ def _paint_field(doc: str | None = None):
 
 def _stroke_part(name: str, doc: str, check, read):
     """The outline's color or width on its own, so the other one stays inherited."""
-    kinds = ("rect", "ellipse", "path")
+    kinds = _SHAPES
 
     def getter(self):
         stroke = self._data_of(kinds, name).get("stroke")
@@ -271,7 +275,7 @@ def _line_cap(member: str, argument: str | None, value) -> str:
 
 def _stroke_of(element, member: str) -> dict:
     """An element's stroke, which `dash`, `dash_offset` and `line_cap` are members of."""
-    stroke = element._data_of(("rect", "ellipse", "path"), member).get("stroke")
+    stroke = element._data_of(_SHAPES, member).get("stroke")
     if stroke is None:
         raise ValueError(
             f"{element._id}.{member}: {element._id} has no stroke; set {element._id}.stroke first"
@@ -284,7 +288,7 @@ def _stroke_member(name: str, doc: str, read, check):
     `read` gives the shown value and `check` the stored one."""
 
     def getter(self):
-        stroke = self._data_of(("rect", "ellipse", "path"), name).get("stroke")
+        stroke = self._data_of(_SHAPES, name).get("stroke")
         names = ["stroke_color", "stroke_width"]
         if stroke is None and not self._ctx.doc.is_animated(self._scene, self._id, names):
             return None

@@ -27,27 +27,6 @@ fn ids(targets: &[String]) -> Result<Vec<ElementId>, String> {
         .collect()
 }
 
-/// The member names the core sets, as it holds them.
-fn static_member(member: &str) -> Option<&'static str> {
-    const PANEL_ONLY: &[&str] = &[
-        "scale",
-        "align",
-        "corner_radius",
-        "padding",
-        "font",
-        "color",
-        "size",
-        "weight",
-        "italic",
-        "stretch",
-    ];
-    PANEL_ONLY
-        .iter()
-        .copied()
-        .find(|m| *m == member)
-        .or_else(|| fairyflow_core::member::by_name(member).map(|m| m.name))
-}
-
 fn member_value(value: &EditValue) -> MemberValue {
     match value {
         EditValue::Bool(on) => MemberValue::Bool(*on),
@@ -182,7 +161,7 @@ impl Session {
         resolved: &ResolvedScene,
     ) -> Option<(Scene, Option<String>, Vec<fairyflow_core::Op>)> {
         let scene = self.current();
-        let member = static_member(member)?;
+        let member = fairyflow_core::edit::member_name(member)?;
         let context = SetContext {
             playhead: (self.timeline.index(), self.timeline.ms()),
             record: self.timeline.record,

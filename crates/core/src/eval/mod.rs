@@ -174,9 +174,7 @@ impl Animated {
             pivot_fraction,
             pivot: None,
             // A pinned path turns about its start, so it never needs its size here.
-            needs_size: turns
-                && !bound_pivot
-                && !matches!(element.kind(), ElementKind::Path(path) if path.is_pinned()),
+            needs_size: turns && !bound_pivot && !element.kind().is_pinned_path(),
             end_x: value(Property::EndX).and_then(|v| v.as_number()),
             end_y: value(Property::EndY).and_then(|v| v.as_number()),
             fill: color(Property::Fill),

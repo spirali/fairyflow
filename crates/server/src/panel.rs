@@ -134,20 +134,7 @@ fn is_length(member: &str) -> bool {
 const TEXTS: &[&str] = &["font", "theme", "language", "path"];
 /// The member name as the core's errors carry it.
 fn static_member(member: &str) -> &'static str {
-    [
-        "size",
-        "font",
-        "theme",
-        "color",
-        "weight",
-        "w",
-        "h",
-        "start_head",
-        "end_head",
-    ]
-    .into_iter()
-    .find(|m| *m == member)
-    .unwrap_or("value")
+    fairyflow_core::edit::member_name(member).unwrap_or("value")
 }
 
 fn wrong(member: &str, what: &str) -> String {
@@ -404,14 +391,11 @@ fn set_command(
             || matches!(value, EditValue::Text(t) if t.trim().is_empty()))
     {
         // Only some kinds can have an automatic size (feature 022, FR-001).
+        let spec = fairyflow_core::member::by_name(member).expect("w and h are members");
         for id in ids {
             let kind = find(context, id)?.kind();
-            match kind {
-                ElementKind::Rect(_) | ElementKind::Ellipse(_) | ElementKind::Component(_) => {
-                    let member = if member == "w" { "w" } else { "h" };
-                    return Err(OpError::automatic_size(member, kind.name()).to_string());
-                }
-                _ => {}
+            if spec.kinds.contains(kind) && !spec.automatic.contains(kind) {
+                return Err(OpError::automatic_size(spec.name, kind.name()).to_string());
             }
         }
     }

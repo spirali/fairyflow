@@ -514,6 +514,19 @@ fn changed_own(
     Ok(Some(own))
 }
 
+/// The members `set_member` takes besides the member table and the style properties: both
+/// axes of the scale or a group's alignment together, and an image's stretch.
+const COMBINED_MEMBERS: &[&str] = &["scale", "align", "stretch"];
+
+/// `name` as `set_member` and the core's errors take it, or `None` for a member it does not
+/// set.
+pub fn member_name(name: &str) -> Option<&'static str> {
+    crate::member::by_name(name)
+        .map(|m| m.name)
+        .or_else(|| crate::style::property_name(name))
+        .or_else(|| COMBINED_MEMBERS.iter().copied().find(|m| *m == name))
+}
+
 /// The ops that set `member` of each of `ids` to `value`, by the editing rules (a keyed member
 /// edits its track, with record on a key is made at the playhead). A target that cannot take the
 /// value is skipped and reported, and the others are still changed (FR-013). The call is the

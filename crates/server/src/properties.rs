@@ -444,7 +444,7 @@ fn child_placement(scene: &Scene, element: &Element) -> Option<ChildPlacement> {
     let Some(parent) = parent_of(scene, element.id()) else {
         // At the top level the parent is the slide, which always has a size. Arrows are placed
         // by their ends instead.
-        if matches!(element.kind(), ElementKind::Path(p) if p.is_pinned()) {
+        if element.kind().is_pinned_path() {
             return None;
         }
         return Some(ChildPlacement {
@@ -1070,11 +1070,7 @@ fn single_view(ctx: &Ctx<'_>, element: &Element) -> SingleView {
     let scene = ctx.scene();
     let (rows, position) = element_rows(ctx, element);
     let rows = sourced_rows(ctx, element, rows);
-    let source = match element.kind() {
-        ElementKind::Text(text) => Some(text.markup().to_string()),
-        ElementKind::Code(code) => Some(code.source().to_string()),
-        _ => None,
-    };
+    let source = element.kind().source().map(str::to_string);
     let resolved = ctx.input.resolved.get(element.id());
     let px = resolved
         .map(|r| (r.local_bounds.w, r.local_bounds.h))

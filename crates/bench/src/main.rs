@@ -6,8 +6,9 @@
 //! `--slide500 [--compare <before.json>]` runs the editor interactions on a 500-element slide
 //! (feature 024).
 //!
-//! `--player [--twin]` plays the feature 005 playback slide through the native player's drawing,
-//! without windows (feature 014).
+//! `--player [--twin] [--paced]` plays the feature 005 playback slide through the native player's
+//! drawing, without windows (feature 014). With `--paced` it draws one frame each 1/60 s, as a
+//! window does, instead of back to back; idle cores between frames change the timings.
 //!
 //! `--encode` times drawing a 1920-pixel frame against encoding it as the browser's messages.
 //!
@@ -360,7 +361,11 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     if args.iter().any(|a| a == "--player") {
-        let report = player::run(&fixtures(), args.iter().any(|a| a == "--twin"))?;
+        let report = player::run(
+            &fixtures(),
+            args.iter().any(|a| a == "--twin"),
+            args.iter().any(|a| a == "--paced"),
+        )?;
         println!("{report:#}");
         if let Some(path) = args
             .iter()

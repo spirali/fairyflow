@@ -98,6 +98,7 @@ export async function importFile(file: File): Promise<ImportResult> {
   }
 }
 let elementMessages = 0;
+let viewport: Extract<ClientMessage, { type: "viewport" }> | null = null;
 let frameListener: (frame: Frame) => void = () => {};
 const pendingGeometry = new Map<number, FrameGeometry>();
 
@@ -106,6 +107,8 @@ export function onFrame(listener: (frame: Frame) => void): void {
 }
 
 export function send(message: ClientMessage): void {
+  // The size is not an edit: each new connection is told the latest one when it opens.
+  if (message.type === "viewport") viewport = message;
   // Nothing is sent while the connection is lost: it would not be saved (FR-027).
   if (useEditor.getState().connection !== "open") return;
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -500,6 +503,7 @@ export function connect(secret: string): void {
     opened = true;
     everOpened = true;
     useEditor.setState({ connection: "open", lostReason: null });
+    if (viewport) send(viewport);
     startHeartbeat(ws);
   };
   ws.onclose = () => {

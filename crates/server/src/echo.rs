@@ -4,7 +4,7 @@ use crate::python::literal;
 use fairyflow_core::edit::{CallArg, CallTarget, CallValue, ConsoleCall};
 use fairyflow_core::key_edit::{KeyEdit, KeyPick};
 use fairyflow_core::number::seconds;
-use fairyflow_core::{Coord, Ease, ElementId, Lifetime, Property, Scene};
+use fairyflow_core::{Coord, Ease, ElementId, Lifetime, PropKey, Property, Scene};
 
 /// A console call as Python text. Total: every target and argument has a rendering, and text goes
 /// through `literal`, so what is echoed runs and gives back the same values (feature 024).
@@ -98,17 +98,17 @@ pub fn text_in(
     language: Option<&str>,
     style: Option<&str>,
 ) -> String {
-    let style = style.map_or_else(String::new, |name| format!(", style={}", literal(name)));
+    // The run places it, so the call has no position.
+    let (x, y) = (Coord::ZERO, Coord::ZERO);
     let made = match language {
-        None => format!("Text({}{style})", literal(source)),
-        Some("text") => format!("Code({}{style})", literal(source)),
-        Some(language) => format!(
-            "Code({}, language={}{style})",
-            literal(source),
-            literal(language)
-        ),
+        None => fairyflow_core::edit::text_call(source, x, y, style),
+        Some(language) => fairyflow_core::edit::code_call(source, language, x, y, style),
     };
-    format!("{group}.add({made}, {index})")
+    render(&fairyflow_core::edit::add_call(
+        &group.to_string(),
+        made.without(&["x", "y"]),
+        index,
+    ))
 }
 
 /// `Text("Hello", x=120, y=80)` for the text tool, with `style=` for a chosen style.
@@ -121,6 +121,11 @@ pub fn code(source: &str, language: &str, x: Coord, y: Coord, style: Option<&str
     render(&fairyflow_core::edit::code_call(
         source, language, x, y, style,
     ))
+}
+
+/// `rect1.x = expr("box1.right + 10")`.
+pub fn set_expression(id: &ElementId, key: PropKey, text: &str) -> String {
+    format!("{id}.{} = expr({})", key.name(), literal(text))
 }
 
 pub fn rename_element(id: &ElementId, name: Option<&str>) -> String {
@@ -659,6 +664,32 @@ fn variable_key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String
 mod render_tests {
     use super::*;
     use fairyflow_core::edit::{CallArg, CallTarget, CallValue, ConsoleCall};
+
+    #[test]
+    fn a_text_or_code_in_a_run_has_no_position() {
+        let group = ElementId::new("column", 1);
+        assert_eq!(
+            text_in(&group, 0, "Hi \"you\"", None, None),
+            "column1.add(Text(\"Hi \\\"you\\\"\"), 0)"
+        );
+        assert_eq!(
+            text_in(&group, 1, "x = 1", Some("text"), Some("mono")),
+            "column1.add(Code(\"x = 1\", style=\"mono\"), 1)"
+        );
+        assert_eq!(
+            text_in(&group, 2, "x = 1", Some("python"), None),
+            "column1.add(Code(\"x = 1\", language=\"python\"), 2)"
+        );
+    }
+
+    #[test]
+    fn an_expression_is_written_as_python_reads_it() {
+        // Rust's own escape, `\u{a0}`, is a syntax error in Python.
+        assert_eq!(
+            set_expression(&ElementId::new("rect", 1), PropKey::X, "\"\u{a0}\""),
+            "rect1.x = expr(\"\\\"\u{a0}\\\"\")"
+        );
+    }
 
     fn arg(value: CallValue) -> CallArg {
         CallArg::Positional(value)

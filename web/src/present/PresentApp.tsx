@@ -72,12 +72,7 @@ export function PresentApp({ secret }: { secret: string }) {
 
   useEffect(() => {
     if (slide.width <= 1) return;
-    const sendSize = () =>
-      connection.current?.send({ type: "viewport", width: slide.width, height: slide.height, dpr: window.devicePixelRatio || 1 });
-    sendSize();
-    // The socket may still be opening on the first size.
-    const retry = window.setTimeout(sendSize, 300);
-    return () => window.clearTimeout(retry);
+    connection.current?.send({ type: "viewport", width: slide.width, height: slide.height, dpr: window.devicePixelRatio || 1 });
   }, [slide]);
 
   useEffect(() => {

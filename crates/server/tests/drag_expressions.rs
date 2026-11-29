@@ -74,12 +74,8 @@ fn dragging_a_bound_element_changes_its_offset() {
         text_of(&session, "rect2", PropKey::Y).as_deref(),
         Some("rect1.y + 330")
     );
-    assert_eq!(
-        echoes(&mut session),
-        vec!["rect2.y = expr(\"rect1.y + 330\")".to_string()]
-    );
-    // The free axis still moves as a placement.
-    let _ = Coord::ZERO;
+    // The console's `move` changes the offset the same way.
+    assert_eq!(echoes(&mut session), vec!["rect2.move(0, 30)".to_string()]);
 }
 
 #[test]

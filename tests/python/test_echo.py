@@ -106,6 +106,116 @@ def test_echo_equals_the_gui_edit(tmp_path, case):
     assert actual == expected, echoes[0]
 
 
+# What is made, what is selected and where the drag starts. `mark` is at (500, 500), 50 by 50.
+BOUND_MOVES = {
+    # A character Python and Rust escape differently, inside a string of the rewritten binding.
+    "text in the binding": (
+        """r = Rect(x=100, y=100, w=100, h=100)
+r.x = expr('if("\\u00a0" == "", 0, 100) + 0')""",
+        ["rect2"],
+        (150, 150),
+    ),
+    "an offset and a free axis": (
+        "r = Rect(x=100, y=100, w=100, h=100); r.x = expr('mark.x - 400')",
+        ["rect2"],
+        (150, 150),
+    ),
+    "a driven axis and a free one": (
+        "r = Rect(x=100, y=100, w=100, h=100); r.x = expr('mark.x / 5')",
+        ["rect2"],
+        (150, 150),
+    ),
+    "a bound and a free element": (
+        "r = Rect(x=100, y=100, w=100, h=100); r.x = expr('mark.x - 400')\n"
+        "Rect(x=700, y=100, w=100, h=100)",
+        ["rect2", "rect3"],
+        (150, 150),
+    ),
+    "in a turned group": (
+        "r = Rect(w=100, h=100); g = Group(r, x=400, y=300, w=400, h=400)\n"
+        "r.place(400, 300); g.rotation = 90; r.x = expr('mark.x - 500')",
+        ["rect2"],
+        (750, 50),
+    ),
+    "an arrow with an attached end": (
+        "p = Arrow((100, 100), (300, 100)); p.end = mark.ref.left_center",
+        ["path1"],
+        (300, 312),
+    ),
+    "an arrow with a bound start": (
+        "p = Arrow((100, 100), (300, 100)); p.start = expr('mark.top_left + (-400, -400)')",
+        ["path1"],
+        (200, 100),
+    ),
+    "an arrow with both ends bound, and a rectangle": (
+        "p = Arrow((100, 100), (300, 100)); p.start = expr('mark.top_left + (-400, -400)')\n"
+        "p.end = expr('mark.top_left + (-200, -400)')\n"
+        "Rect(x=700, y=100, w=100, h=100)",
+        ["path1", "rect2"],
+        (200, 100),
+    ),
+    "an element and one bound to it": (
+        "r = Rect(x=100, y=100, w=100, h=100)\nRect(x=0, y=300, w=100, h=100).x = expr('ids.rect2.x + 200')",
+        ["rect2", "rect3"],
+        (150, 150),
+    ),
+    "an animated arrow": (
+        "p = Arrow((100, 100), (300, 100)); p.key('x', 'end_x', at=0); cue()\n"
+        "p.key('x', 'end_x', at=0.5); playhead.go(2, 0.5)",
+        ["path1"],
+        (200, 100),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", BOUND_MOVES)
+def test_the_echo_of_a_move_with_bindings_replays_to_the_same_document(console, case):
+    setup, selected, (x, y) = BOUND_MOVES[case]
+    console.ok("mark = Rect(x=500, y=500, w=50, h=50); mark.name = 'mark'")
+    console.ok(setup)
+    document = f"[scene._ctx.doc.element_json(scene.id, i) for i in {['rect1', *selected]}]"
+    before = console.value(document)
+    console.send(type="select", ids=selected)
+    console.messages.clear()
+    gui_drag(console, (x, y), (x + 100, y + 80))
+    while not echo_lines(console):
+        console._next(5)
+    [echo] = echo_lines(console)
+    ids = ", ".join(f'"{i}"' for i in selected)
+    target = selected[0] if len(selected) == 1 else f"scene.pick({ids})"
+    assert echo == f"{target}.move(100, 80)"
+    by_canvas = console.value(document)
+    assert by_canvas != before, "the drag changed nothing"
+    console.ok("undo()")
+    assert console.value(document) == before
+    console.ok(echo)
+    assert console.value(document) == by_canvas, echo
+
+
+def test_a_ctrl_drag_of_a_bound_element_moves_the_copy_as_it_showed(console):
+    console.ok("mark = Rect(x=500, y=500, w=50, h=50); mark.name = 'mark'")
+    console.ok("r = Rect(x=100, y=100, w=100, h=100); r.x = expr('mark.x - 400')")
+    console.send(type="viewport", width=1920, height=1080, dpr=1)
+    console.send(type="select", ids=["rect2"])
+    console.messages.clear()
+    console.send(type="pointer_down", x=150, y=150, tool="select", extend=False)
+    console.send(type="pointer_move", x=250, y=230, snap=True)
+    # The preview leaves the original where it is: only the copy is shown moved.
+    shown = console.wait_for("geometry")
+    while not shown["overlay"] or not shown["overlay"]["moving"]:
+        shown = console.wait_for("geometry")
+    [original] = [b for b in shown["bounds"] if b["id"] == "rect2"]
+    assert (original["x"], original["y"]) == (100, 100)
+    console.send(type="pointer_up", x=250, y=230, snap=True)
+    while not echo_lines(console):
+        console._next(5)
+    assert echo_lines(console) == ["rect2.duplicate().move(100, 80)"]
+    # The copy is made by a console command, which has to finish first.
+    while console.wait_for("console_state")["state"] != "idle":
+        pass
+    assert console.value("[(e.x, e.y) for e in scene.elements][1:]") == "[(100, 100), (200, 180)]"
+
+
 def test_examples_of_echo_text(console):
     console.ok("Rect(x=100, y=100, w=100, h=100); Rect(x=400, y=100, w=100, h=100)")
     console.messages.clear()

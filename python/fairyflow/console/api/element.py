@@ -444,17 +444,16 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
 
     @_labelled(_element_label("move", True))
     def move(self, dx, dy) -> None:
-        """Moves the element by `dx`, `dy` slide pixels. On an element bound to an expression, it changes
-        the number at the end of the expression, so the element still follows its target.
+        """Moves the element by `dx`, `dy` slide pixels, as dragging it on the canvas does.
+
+        Where an expression holds the position, the move changes the number at the end of the
+        expression, so the element still follows its target: `title.y + 50` moved down by 30
+        becomes `title.y + 80`. An expression with no such number is left as it is, and the element
+        stays on that axis. A pinned path moves whole, except an end that an expression holds.
         """
         checks.number(f"{self._id}.move()", "dx", dx)
         checks.number(f"{self._id}.move()", "dy", dy)
-        data = self._data()
-        self._ctx.doc.move_by(self._scene, self._id, dx, dy)
-        # A pinned path moves whole: a fixed end goes with its start.
-        if data["kind"] == "path" and data.get("end") is not None:
-            ex, ey = self._ctx.doc.arrow_points(self._scene, self._id)[1]
-            self.end = (ex + dx, ey + dy)
+        self._ctx.doc.move_by(self._scene, [self._id], dx, dy)
         self._ctx.touch(self._scene, self._id, "moved")
 
     @_labelled(_element_label("expand", True))
@@ -615,7 +614,7 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
         goal_y = target_box[1] + (y if y is not None else 0) * (target_box[3] - box[3])
         dx = goal_x - box[0] if x is not None else 0
         dy = goal_y - box[1] if y is not None else 0
-        self._ctx.doc.move_by(self._scene, self._id, dx, dy)
+        self._ctx.doc.move_by(self._scene, [self._id], dx, dy)
         self._ctx.touch(self._scene, self._id, "moved")
 
     @property

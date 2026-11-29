@@ -3,7 +3,7 @@
 //! The server computes the handle points and the new size; the browser only draws squares. The
 //! opposite side stays where it was on the slide: after the size changes, whatever shift that
 //! needs goes through `move_ops`, so static, animated and expression-bound positions follow the
-//! move rules exactly.
+//! move rules exactly, and the echo writes it as `move()`.
 
 use super::{CLICK_THRESHOLD, MoveItem, move_items};
 use crate::echo;
@@ -64,8 +64,6 @@ pub(super) struct Resized {
     pub sizes: (Option<f64>, Option<f64>),
     /// How far the element moved on the slide to keep its fixed side.
     pub shift: (f64, f64),
-    /// Whether the shift was made by rewriting position expressions.
-    pub shift_by_expression: bool,
 }
 
 impl Session {
@@ -127,12 +125,10 @@ impl Session {
         let fixed = current
             .transform
             .apply(b.x + fixed_fraction.0 * b.w, b.y + fixed_fraction.1 * b.h);
-        let at = (self.timeline.index(), self.timeline.ms());
         let (mut items, _) = move_items(
             scene,
             &resolved,
             std::slice::from_ref(&id),
-            at,
             self.timeline.record,
         );
         let (aspect, auto) = match element.kind() {
@@ -282,14 +278,8 @@ impl Session {
             edit.moved_ms = animated.moved_ms;
         }
         let mut shift = (0.0, 0.0);
-        let mut shift_by_expression = false;
         if edit.ops.is_empty() {
-            return Some(Resized {
-                edit,
-                sizes,
-                shift,
-                shift_by_expression,
-            });
+            return Some(Resized { edit, sizes, shift });
         }
         // Keep the opposite side where it was: see where it lands once the size changed.
         if let Some(item) = &drag.move_item {
@@ -306,11 +296,12 @@ impl Session {
             );
             shift = (drag.fixed.0 - landed.0, drag.fixed.1 - landed.1);
             if shift.0.abs() > 1e-6 || shift.1.abs() > 1e-6 {
-                let moved = self.move_ops(std::slice::from_ref(item), shift.0, shift.1, preview)?;
-                shift_by_expression = moved
-                    .ops
-                    .iter()
-                    .any(|op| matches!(op, Op::SetExpression { .. }));
+                // It moves from where the new size puts it, as the echoed `move` does.
+                let item = MoveItem {
+                    local: (current.local.x, current.local.y),
+                    ..item.clone()
+                };
+                let moved = self.move_ops(&after, std::slice::from_ref(&item), shift, preview)?;
                 edit.ops.extend(moved.ops);
                 edit.moved_ms = edit.moved_ms.or(moved.moved_ms);
                 if edit.hint.is_none() {
@@ -320,12 +311,7 @@ impl Session {
                 shift = (0.0, 0.0);
             }
         }
-        Some(Resized {
-            edit,
-            sizes,
-            shift,
-            shift_by_expression,
-        })
+        Some(Resized { edit, sizes, shift })
     }
 
     /// The element's kind with new stored sizes. A group sized by its children gets both (FR-029).
@@ -383,7 +369,8 @@ impl ResizeDrag {
 }
 
 /// The console equivalent of a finished resize: the sizes in slide pixels, which the `w` and
-/// `h` setters take, then rewritten expressions, then the shift that kept the far side still.
+/// `h` setters take, then rewritten size expressions, then the shift that kept the far side
+/// still, which rewrites position expressions itself.
 pub(super) fn resize_echo(drag: &ResizeDrag, done: &Resized) -> String {
     let mut parts: Vec<String> = Vec::new();
     let id = &drag.id;
@@ -402,19 +389,15 @@ pub(super) fn resize_echo(drag: &ResizeDrag, done: &Resized) -> String {
     for op in &done.edit.ops {
         if let Op::SetExpression {
             element,
-            key,
+            key: key @ (PropKey::W | PropKey::H),
             expr: Some(expr),
             ..
         } = op
         {
-            parts.push(format!(
-                "{element}.{} = expr({:?})",
-                key.name(),
-                expr.text()
-            ));
+            parts.push(echo::set_expression(element, *key, expr.text()));
         }
     }
-    if !done.shift_by_expression && (done.shift.0 != 0.0 || done.shift.1 != 0.0) {
+    if done.shift != (0.0, 0.0) {
         let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
         parts.push(echo::move_elements(
             std::slice::from_ref(id),

@@ -153,8 +153,10 @@ export function rowActions(row: PropertyRow, ctx: RowContext): MenuItem[] {
     canBindTo,
     binding: row.binding,
   };
+  // One expression on the row itself drives all its parts, so the menu is the row's own.
+  const boundWhole = row.binding?.key === row.member;
   let items: MenuItem[];
-  if (row.parts.length > 0) {
+  if (row.parts.length > 0 && !boundWhole) {
     items = partsOr(row, (value) => {
       const part = row.parts.find((p) => p.member === value.member);
       if (!part) return [];

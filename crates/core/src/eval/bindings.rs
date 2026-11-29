@@ -860,6 +860,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     _ => Err(Problem::Type("`tag` takes a name".to_string())),
                 };
             }
+            ("line", false) => {
+                return match args {
+                    [EvalValue::Number(n)] => {
+                        Ok(EvalValue::Part(node, Part::Lines(*n as u32, *n as u32)))
+                    }
+                    _ => Err(Problem::Type("`line` takes a number".to_string())),
+                };
+            }
             ("lines", false) => {
                 return match args {
                     [EvalValue::Number(a), EvalValue::Number(b)] => {

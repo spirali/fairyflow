@@ -99,6 +99,27 @@ describe("rowActions", () => {
     expect(items[1].items[0].member).toBe("stroke_width");
   });
 
+  it("gives a row bound as a whole its own menu, not one per part", () => {
+    const binding = { key: "end", text: "a.center", error: null, source: "rect1", note: null, location: null };
+    const part = { member: "end", source: "bound" as RowSource, keyable: false, bindable: false, styled: false };
+    const items = rowActions(
+      row({
+        member: "end",
+        source: "bound",
+        sources: ["bound"],
+        binding,
+        any_bound: true,
+        keyable: false,
+        parts: [
+          { ...part, label: "x", inherited_from: null },
+          { ...part, label: "y", inherited_from: null },
+        ],
+      }),
+      ctx,
+    );
+    expect(ids(items)).toEqual(["edit-expression", "unbind", "select-source"]);
+  });
+
   it("keeps only what is valid for every source of a selection", () => {
     const mixed = (sources: RowSource[]) => ids(rowActions(row({ source: "mixed", sources, member: "w" }), ctx));
     expect(mixed(["static", "interpolated"])).toEqual(["add-key"]);

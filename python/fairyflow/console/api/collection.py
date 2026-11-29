@@ -195,12 +195,20 @@ class Collection:
         for element in self._elements:
             element.inherit(*members)
 
+    @_labelled("Collection.move()")
     def move(self, dx, dy) -> None:
-        """Moves every element by `dx`, `dy` slide pixels."""
+        """Moves every element by `dx`, `dy` slide pixels, as `Element.move()` does. An element
+        whose expression reads where another of them is follows it, so it moves once.
+        """
         checks.number("Collection.move()", "dx", dx)
         checks.number("Collection.move()", "dy", dy)
+        scenes: dict[str, list[str]] = {}
         for element in self._elements:
-            element.move(dx, dy)
+            scenes.setdefault(element._scene, []).append(element._id)
+        for scene, ids in scenes.items():
+            self._ctx.doc.move_by(scene, ids, dx, dy)
+            for element in ids:
+                self._ctx.touch(scene, element, "moved")
 
     def delete(self) -> None:
         """Deletes every element."""

@@ -13,22 +13,28 @@ impl Session {
         let Some(gesture) = self.gesture.take() else {
             return;
         };
+        // The preview ends with the gesture, so every release draws again.
+        self.request_frame();
         // The commit regenerates from the final value itself, and reports a failure once.
         let _ = self.end_live_drag();
         if !gesture.active
             && let Some(id) = &gesture.deselect_on_click
         {
             self.selection.retain(|s| s != id);
-            self.publish_state();
-            return self.request_frame();
+            return self.publish_state();
         }
+        // Whether the drag previewed an edit for the release to make.
+        let changed = gesture.active && !gesture.ops.is_empty();
         match gesture.kind {
+            // A click, or a drag that previewed nothing, edits nothing. An arrow in particular
+            // needs a direction.
+            Kind::DrawArrow { .. }
+            | Kind::NodeDrag { .. }
+            | Kind::HandleDrag { .. }
+            | Kind::Bend { .. }
+            | Kind::DragEnd { .. }
+                if !changed => {}
             Kind::DrawArrow { start, end } => {
-                if !gesture.active || gesture.ops.is_empty() {
-                    // A click draws nothing: an arrow needs a direction.
-                    self.request_frame();
-                    return;
-                }
                 let Some(Op::InsertElement { element, .. }) = gesture.ops.first() else {
                     return;
                 };
@@ -40,17 +46,7 @@ impl Session {
                     });
                 let (from, to) = (start.expression(), end.expression());
                 let text = format!("Arrow({from}, {to}{style})");
-                match self.commit(gesture.ops) {
-                    Ok(()) => {
-                        self.echo(text);
-                        self.remember_element_id(&id);
-                        self.tool_finished(&id, Tool::Arrow);
-                        self.selection = vec![id];
-                        self.publish_state();
-                        self.request_frame();
-                    }
-                    Err(error) => self.refuse("pointer_up", error),
-                }
+                self.commit_drawn(gesture.ops, text, id, Tool::Arrow);
             }
             Kind::Place { tool } => {
                 let (left, top) = if gesture.active {
@@ -74,19 +70,9 @@ impl Session {
             Kind::NodeDrag {
                 original, indexes, ..
             } => {
-                if !gesture.active || gesture.ops.is_empty() {
-                    self.request_frame();
-                    return;
-                }
                 let delta = (x - gesture.start.0, y - gesture.start.1);
                 let text = node_edit::move_echo(original.id(), &indexes, delta);
-                match self.commit(gesture.ops) {
-                    Ok(()) => {
-                        self.echo(text);
-                        self.request_frame();
-                    }
-                    Err(error) => self.refuse("pointer_up", error),
-                }
+                self.commit_release(gesture.ops, text);
             }
             Kind::HandleDrag {
                 original,
@@ -95,10 +81,6 @@ impl Session {
                 side,
                 ..
             } => {
-                if !gesture.active || gesture.ops.is_empty() {
-                    self.request_frame();
-                    return;
-                }
                 let handle = base.nodes()[index].clone();
                 let start = match side {
                     HandleSide::In => handle.in_handle(),
@@ -110,18 +92,10 @@ impl Session {
                     Coord::from_f64(sy + y - gesture.start.1).unwrap_or(Coord::ZERO),
                 );
                 let text = node_edit::handle_echo(original.id(), index, side, Some(moved));
-                match self.commit(gesture.ops) {
-                    Ok(()) => {
-                        self.echo(text);
-                        self.request_frame();
-                    }
-                    Err(error) => self.refuse("pointer_up", error),
-                }
+                self.commit_release(gesture.ops, text);
             }
-            Kind::SelectBox { .. } => {
-                // A click on empty canvas already cleared the selection when it was pressed.
-                self.request_frame();
-            }
+            // A click on empty canvas already cleared the selection when it was pressed.
+            Kind::SelectBox { .. } => {}
             Kind::Marquee => {
                 if !gesture.active {
                     // A click away from the shape ends node editing.
@@ -149,7 +123,6 @@ impl Session {
                         editing.selected = inside;
                     }
                 }
-                self.request_frame();
             }
             Kind::Bend {
                 id,
@@ -158,21 +131,11 @@ impl Session {
                 bent: Some(bent),
                 ..
             } => {
-                if !gesture.active || gesture.ops.is_empty() {
-                    self.request_frame();
-                    return;
-                }
                 // Handles are echoed in slide units, as the console shows them.
                 let text = path_ends::bend_echo(&id, &bent, segment, to_slide);
-                match self.commit(gesture.ops) {
-                    Ok(()) => {
-                        self.echo(text);
-                        self.request_frame();
-                    }
-                    Err(error) => self.refuse("pointer_up", error),
-                }
+                self.commit_release(gesture.ops, text);
             }
-            Kind::Bend { .. } => self.request_frame(),
+            Kind::Bend { .. } => {}
             Kind::DragEnd {
                 id,
                 side,
@@ -180,10 +143,6 @@ impl Session {
                 choice,
                 ..
             } => {
-                if !gesture.active || gesture.ops.is_empty() {
-                    self.request_frame();
-                    return;
-                }
                 let name = match side {
                     ArrowSide::Start => "start",
                     ArrowSide::End => "end",
@@ -192,6 +151,21 @@ impl Session {
                 // Released over another element: the end follows it, 8 px short of its outline
                 // (feature 017, FR-045); one command, so one undo step.
                 if let Some(text) = self.attach_command(&id, side, (x, y)) {
+                    let request = self.server_request();
+                    self.run_gui_command(text, request, crate::console::GuiAfter::default());
+                    return;
+                }
+                // Dragged off its element, with the other end aiming at that element: the other
+                // end turns to this one; one command, so one undo step.
+                if let Some((key, expression)) = self.follow_dragged(&original, side) {
+                    let other = match key {
+                        PropKey::Pos => "start",
+                        _ => "end",
+                    };
+                    let text = format!(
+                        "{id}.{name} = {value}\n{id}.{other} = expr({})",
+                        crate::python::literal(&expression)
+                    );
                     let request = self.server_request();
                     self.run_gui_command(text, request, crate::console::GuiAfter::default());
                     return;
@@ -206,13 +180,7 @@ impl Session {
                     ),
                     None => format!("{id}.{name} = {value}"),
                 };
-                match self.commit(gesture.ops) {
-                    Ok(()) => {
-                        self.echo(text);
-                        self.request_frame();
-                    }
-                    Err(error) => self.refuse("pointer_up", error),
-                }
+                self.commit_release(gesture.ops, text);
             }
             Kind::Child {
                 id,
@@ -223,7 +191,7 @@ impl Session {
             } => {
                 self.send(ServerMessage::EditHint { text: None });
                 if !gesture.active {
-                    return self.request_frame();
+                    return;
                 }
                 // Ctrl: the copy is reordered or taken out, and the original stays (R-12).
                 let copying = gesture.snap;
@@ -240,7 +208,7 @@ impl Session {
                 let text = match drop {
                     Some(target) => {
                         if !copying && current == Some(target.index) {
-                            return self.request_frame();
+                            return;
                         }
                         // The index counts the group without the dragged element, but with the
                         // original still in it the copy's slot is one further past it.
@@ -280,7 +248,6 @@ impl Session {
                     let request = self.server_request();
                     self.run_gui_command(text, request, Default::default());
                 }
-                self.request_frame();
             }
             Kind::Move {
                 items,
@@ -320,7 +287,7 @@ impl Session {
                     } else {
                         self.run_copy_command(lines(None));
                     }
-                    return self.request_frame();
+                    return;
                 }
                 let text = ids
                     .iter()
@@ -343,7 +310,6 @@ impl Session {
                         ..Default::default()
                     },
                 );
-                self.request_frame();
             }
             Kind::Move { items, .. } if gesture.active && gesture.snap => {
                 // Ctrl: the copies are made where the pointer was released (R-12).
@@ -363,68 +329,42 @@ impl Session {
                 } else {
                     self.run_copy_command(echo::duplicate_and_move(&ids, None, dx, dy));
                 }
-                self.request_frame();
             }
             Kind::Move { items, .. } => {
-                if gesture.active && !gesture.ops.is_empty() {
+                if changed {
                     self.send(ServerMessage::EditHint { text: None });
                     let (dx, dy) = (x - gesture.start.0, y - gesture.start.1);
                     let mut ops = gesture.ops;
                     let mut moved_ms = None;
                     // While dragging, a transition is shown in place. Now it is made.
                     if items.iter().any(|item| item.animated) {
-                        let Some(edit) = self.move_ops(&items, dx, dy, false) else {
+                        let edit = self.move_ops(self.current(), &items, (dx, dy), false);
+                        let Some(edit) = edit else {
                             return;
                         };
                         ops = edit.ops;
                         moved_ms = edit.moved_ms;
                     }
-                    let expressions: Vec<String> = ops
-                        .iter()
-                        .filter_map(|op| match op {
-                            Op::SetExpression {
-                                element,
-                                key,
-                                expr: Some(expr),
-                                ..
-                            } => Some(format!(
-                                "{element}.{} = expr({:?})",
-                                key.name(),
-                                expr.text()
-                            )),
-                            _ => None,
-                        })
-                        .collect();
-                    let text = if expressions.is_empty() {
-                        move_echo(&items, gesture.start, (x, y))
-                    } else {
-                        expressions.join("\n")
-                    };
-                    match self.commit(ops) {
-                        Ok(()) => {
-                            self.echo(text);
-                            if let Some(ms) = moved_ms {
-                                self.move_playhead_within_segment(ms);
-                            }
-                        }
-                        Err(error) => self.refuse("pointer_up", error),
+                    let text = move_echo(&items, (dx, dy));
+                    if self.commit_release(ops, text)
+                        && let Some(ms) = moved_ms
+                    {
+                        self.move_playhead_within_segment(ms);
                     }
-                } else {
-                    self.request_frame();
                 }
             }
             Kind::Resize(drag) => {
                 self.send(ServerMessage::EditHint { text: None });
-                if !gesture.active || gesture.ops.is_empty() {
-                    return self.request_frame();
+                if !changed {
+                    return;
                 }
                 let delta = (x - gesture.start.0, y - gesture.start.1);
                 // The final ops: a transition is made now, where the preview showed it in place.
                 let Some(done) = self.resize_ops(&drag, delta, gesture.constrain, false) else {
-                    return self.request_frame();
+                    return;
                 };
                 if done.edit.ops.is_empty() {
-                    return self.request_frame();
+                    return;
                 }
                 let text = resize_echo(&drag, &done);
                 let moved_ms = done.edit.moved_ms;
@@ -441,7 +381,6 @@ impl Session {
                     }
                     Err(error) => self.refuse("pointer_up", error),
                 }
-                self.request_frame();
             }
             Kind::Draw { shape } => {
                 // A click makes the shape at its default size (FR-003), where the pointer was
@@ -459,18 +398,32 @@ impl Session {
                 let id = *element.id();
                 // The ops and their echo are committed together: a draw is never dropped.
                 let text = crate::echo::render(&call);
-                match self.commit(ops) {
-                    Ok(()) => {
-                        self.echo(text);
-                        self.remember_element_id(&id);
-                        self.tool_finished(&id, shape.tool());
-                        self.selection = vec![id];
-                        self.publish_state();
-                        self.request_frame();
-                    }
-                    Err(error) => self.refuse("pointer_up", error),
-                }
+                self.commit_drawn(ops, text, id, shape.tool());
             }
+        }
+    }
+
+    /// Commits what a release made and echoes it, or refuses the release. True when committed.
+    fn commit_release(&mut self, ops: Vec<Op>, text: String) -> bool {
+        match self.commit(ops) {
+            Ok(()) => {
+                self.echo(text);
+                true
+            }
+            Err(error) => {
+                self.refuse("pointer_up", error);
+                false
+            }
+        }
+    }
+
+    /// `commit_release` for ops that draw the element `id`, which then becomes the selection.
+    fn commit_drawn(&mut self, ops: Vec<Op>, text: String, id: ElementId, tool: Tool) {
+        if self.commit_release(ops, text) {
+            self.remember_element_id(&id);
+            self.tool_finished(&id, tool);
+            self.selection = vec![id];
+            self.publish_state();
         }
     }
 }

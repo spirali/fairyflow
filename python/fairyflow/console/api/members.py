@@ -135,16 +135,18 @@ class _PathMembers:
             raise TypeError(f"{self._id}.start: must be a point (x, y), got {value!r}")
         checks.number(f"{self._id}.start", "x", value[0])
         checks.number(f"{self._id}.start", "y", value[1])
+        # A plain point replaces whatever the start was attached to.
+        self._release_position()
         sx, sy = self._ctx.doc.arrow_points(self._scene, self._id)[0]
         if "end" in data:
             # The end stays where it is: only the start moves, and the body follows.
             end = self._ctx.doc.arrow_points(self._scene, self._id)[1]
             self.place(*self._ctx.doc.slide_to_parent(self._scene, self._id, *value))
             nx, ny = self._ctx.doc.arrow_points(self._scene, self._id)[0]
-            self._ctx.doc.move_by(self._scene, self._id, value[0] - nx, value[1] - ny)
+            self._ctx.doc.move_by(self._scene, [self._id], value[0] - nx, value[1] - ny)
             self._set_end_point(end)
         else:
-            self._ctx.doc.move_by(self._scene, self._id, value[0] - sx, value[1] - sy)
+            self._ctx.doc.move_by(self._scene, [self._id], value[0] - sx, value[1] - sy)
         self._ctx.touch(self._scene, self._id, "moved")
 
     @property
@@ -248,6 +250,9 @@ class _PathMembers:
         ex, ey = self._ctx.doc.arrow_points(self._scene, self._id)[1]
         target = (ex if x is None else x, ey if y is None else y)
         if "end" in data:
+            # A plain number replaces whatever the end was attached to.
+            for key in ("end", "end_x", "end_y"):
+                self._release(key)
             self._set_end_point(target)
             return
         nodes = self.nodes
@@ -345,11 +350,15 @@ class _TransformMembers:
             self._bind("pos", value)
             return
         x, y = checks.point(f"{self._id}.pos", None, value)
+        self._release_position()
+        self.place(x, y)
+
+    def _release_position(self) -> None:
+        """Before a plain point replaces the position: drops an expression on an axis or on both."""
         self._release("x")
         self._release("y")
         if self._ctx.doc.definition(self._scene, self._id, "pos")[0] == "expr":
             self._ctx.doc.unbind(self._scene, self._id, "pos")
-        self.place(x, y)
 
     @property
     def x(self):

@@ -20,6 +20,7 @@ pub mod layout;
 pub mod markup;
 pub mod member;
 pub mod model;
+pub mod moving;
 pub mod number;
 pub mod op;
 pub mod palette;

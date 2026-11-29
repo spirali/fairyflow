@@ -14,11 +14,15 @@ export function connectPresent(secret: string, handlers: PresentHandlers) {
   socket.binaryType = "arraybuffer";
   let opened = false;
   let closing = false;
+  // The size is asked for before the socket opens: the latest one is sent when it does.
+  let viewport: PresentClientMessage | null = null;
   const send = (message: PresentClientMessage) => {
+    if (message.type === "viewport") viewport = message;
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
   socket.onopen = () => {
     opened = true;
+    if (viewport) send(viewport);
   };
   socket.onmessage = (event) => {
     if (closing) return;

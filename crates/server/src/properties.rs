@@ -930,11 +930,14 @@ fn part_specs(member: &str) -> Vec<PartSpec> {
 }
 
 fn parts_of(ctx: &PanelInput<'_>, element: &Element, member: &str) -> Vec<RowPart> {
+    // An expression on the row's own member, such as an attached `end`, drives every part.
+    let whole = fairyflow_core::member::by_name(member).and_then(|m| m.key);
     part_specs(member)
         .iter()
         .map(|(part, label, properties, key)| {
             let (state, _) = ctx.state(element, properties);
-            let source = match key.filter(|k| element.expr(*k).is_some()) {
+            let bound = key.iter().copied().chain(whole);
+            let source = match bound.into_iter().find(|k| element.expr(*k).is_some()) {
                 Some(key) if expression_problem(ctx, element, key).is_some() => {
                     RowSource::BoundError
                 }

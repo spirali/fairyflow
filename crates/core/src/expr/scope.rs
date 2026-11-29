@@ -81,7 +81,7 @@ fn member_type(base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
         | "top_center" | "top_right" | "left_center" | "center" | "right_center"
         | "bottom_left" | "bottom_center" | "bottom_right" => Ty::Point,
         "fill" | "stroke_color" => Ty::Color,
-        "tag" | "lines" => Ty::Part,
+        "tag" | "line" | "lines" => Ty::Part,
         "content" => Ty::Element,
         "vars" | "params" | "ports" => Ty::Any,
         // A child of a group; its kind is not known here.
@@ -383,72 +383,135 @@ pub fn relativize(scene: &Scene, reader: &ElementId, text: &str) -> Result<Strin
 /// element each dotted reference reaches (`card.title.y` reads `title`). Names that do not
 /// resolve, and `self`, `parent` and `slide`, read nothing.
 pub fn references(scene: &Scene, element: &ElementId) -> Vec<(PropKey, ElementId)> {
-    use super::ast::Node;
     let Some(owner) = scene.element(element) else {
         return Vec::new();
     };
-    let scope = scene
-        .locate(element)
-        .and_then(|(parent, _)| parent.map(|p| *p.id()));
     let mut found = Vec::new();
     for (key, expr) in owner.exprs() {
         let mut here: Vec<ElementId> = Vec::new();
-        // A member chain is handled from its outermost member, so each chain counts once.
-        fn visit(
-            ast: &super::ast::Ast,
-            scene: &Scene,
-            scope: Option<&ElementId>,
-            found: &mut Vec<ElementId>,
-        ) {
-            // Peel members off to the base name, remembering them from the inside out.
-            let mut chain: Vec<&str> = Vec::new();
-            let mut base = ast;
-            while let Node::Member(inner, name, _) = &base.node {
-                chain.push(name);
-                base = inner;
-            }
-            chain.reverse();
-            match &base.node {
-                Node::Name(name) => {
-                    let (first, chain) = if name == IDS {
-                        match chain.split_first() {
-                            Some((id, rest)) => (
-                                ElementId::parse(id).ok().and_then(|id| scene.element(&id)),
-                                rest.to_vec(),
-                            ),
-                            None => (None, Vec::new()),
-                        }
-                    } else {
-                        (resolve_first(scene, scope, name), chain)
-                    };
-                    if let Some(mut at) = first {
-                        for member in chain {
-                            match at.children().iter().find(|c| c.name() == Some(member)) {
-                                Some(next) => at = next,
-                                None => break,
-                            }
-                        }
-                        if !found.contains(at.id()) {
-                            found.push(*at.id());
-                        }
-                    }
-                }
-                Node::Point(a, b) | Node::Binary(_, a, b) => {
-                    visit(a, scene, scope, found);
-                    visit(b, scene, scope, found);
-                }
-                Node::Unary(_, a) => visit(a, scene, scope, found),
-                Node::Call(callee, args) => {
-                    visit(callee, scene, scope, found);
-                    for arg in args {
-                        visit(arg, scene, scope, found);
-                    }
-                }
-                _ => {}
+        for (id, _) in reads(scene, element, expr.ast()) {
+            if !here.contains(&id) {
+                here.push(id);
             }
         }
-        visit(expr.ast(), scene, scope.as_ref(), &mut here);
         found.extend(here.into_iter().map(|id| (*key, id)));
     }
+    found
+}
+
+/// The members that say where an element is on the slide, or lead to a part that does.
+const PLACES: &[&str] = &[
+    "x",
+    "y",
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "center_x",
+    "center_y",
+    "baseline",
+    "pos",
+    "start",
+    "end",
+    "at",
+    "edge_toward",
+    "point",
+    "top_left",
+    "top_center",
+    "top_right",
+    "left_center",
+    "center",
+    "right_center",
+    "bottom_left",
+    "bottom_center",
+    "bottom_right",
+    "tag",
+    "line",
+    "lines",
+    "content",
+];
+
+/// The elements whose place on the slide the expression of `element`'s `key` reads. Reading a
+/// size, a style or a variable reads no place.
+pub(crate) fn positions_read(scene: &Scene, element: &ElementId, key: PropKey) -> Vec<ElementId> {
+    let Some(expr) = scene.element(element).and_then(|e| e.expr(key)) else {
+        return Vec::new();
+    };
+    reads(scene, element, expr.ast())
+        .into_iter()
+        .filter(|(_, member)| member.as_deref().is_none_or(|m| PLACES.contains(&m)))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Every element reference in `ast`, read from `reader`'s scope, with the member read of it.
+fn reads(
+    scene: &Scene,
+    reader: &ElementId,
+    ast: &super::ast::Ast,
+) -> Vec<(ElementId, Option<String>)> {
+    use super::ast::Node;
+    // A member chain is handled from its outermost member, so each chain counts once.
+    fn visit(
+        ast: &super::ast::Ast,
+        scene: &Scene,
+        scope: Option<&ElementId>,
+        found: &mut Vec<(ElementId, Option<String>)>,
+    ) {
+        // Peel members off to the base name, remembering them from the inside out.
+        let mut chain: Vec<&str> = Vec::new();
+        let mut base = ast;
+        while let Node::Member(inner, name, _) = &base.node {
+            chain.push(name);
+            base = inner;
+        }
+        chain.reverse();
+        match &base.node {
+            Node::Name(name) => {
+                let (first, chain) = if name == IDS {
+                    match chain.split_first() {
+                        Some((id, rest)) => (
+                            ElementId::parse(id).ok().and_then(|id| scene.element(&id)),
+                            rest.to_vec(),
+                        ),
+                        None => (None, Vec::new()),
+                    }
+                } else {
+                    (resolve_first(scene, scope, name), chain)
+                };
+                if let Some(mut at) = first {
+                    let mut members = chain.into_iter();
+                    let mut read = None;
+                    for member in members.by_ref() {
+                        match at.children().iter().find(|c| c.name() == Some(member)) {
+                            Some(next) => at = next,
+                            None => {
+                                read = Some(member.to_string());
+                                break;
+                            }
+                        }
+                    }
+                    found.push((*at.id(), read));
+                }
+            }
+            Node::Point(a, b) | Node::Binary(_, a, b) => {
+                visit(a, scene, scope, found);
+                visit(b, scene, scope, found);
+            }
+            Node::Unary(_, a) => visit(a, scene, scope, found),
+            Node::Call(callee, args) => {
+                visit(callee, scene, scope, found);
+                for arg in args {
+                    visit(arg, scene, scope, found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let scope = scene
+        .locate(reader)
+        .and_then(|(parent, _)| parent.map(|p| *p.id()));
+    let mut found = Vec::new();
+    visit(ast, scene, scope.as_ref(), &mut found);
     found
 }

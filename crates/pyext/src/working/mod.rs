@@ -14,6 +14,7 @@ pub use export::ExportError;
 use fairyflow_core::Calls;
 use fairyflow_core::PropKey;
 use fairyflow_core::ids::is_available_for_new_name;
+use fairyflow_core::moving::{Mover, move_elements};
 use fairyflow_core::timeline::{
     EditContext, add_cue, born_here, delete_cue, edit_properties, set_key_ops, value_at,
 };

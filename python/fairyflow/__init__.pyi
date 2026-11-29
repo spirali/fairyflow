@@ -376,8 +376,12 @@ class Element:
     @markup.setter
     def markup(self, value: Any) -> None: ...
     def move(self, dx, dy) -> None:
-        """Moves the element by `dx`, `dy` slide pixels. On an element bound to an expression, it changes
-        the number at the end of the expression, so the element still follows its target."""
+        """Moves the element by `dx`, `dy` slide pixels, as dragging it on the canvas does.
+
+        Where an expression holds the position, the move changes the number at the end of the
+        expression, so the element still follows its target: `title.y + 50` moved down by 30
+        becomes `title.y + 80`. An expression with no such number is left as it is, and the element
+        stays on that axis. A pinned path moves whole, except an end that an expression holds."""
     def move_child(self, element: Element, index: builtins.int) -> None:
         """Moves a child of this group to position `index`, counted from 0, which changes its place
         in a row or column and its painting order in any group."""
@@ -798,7 +802,8 @@ class Collection:
         """Sets the same keyframes on every element. Takes the arguments of `Element.key()`, so
         `sel.key("x", at=0.3)` keys each element's own x at 0.3 s."""
     def move(self, dx, dy) -> None:
-        """Moves every element by `dx`, `dy` slide pixels."""
+        """Moves every element by `dx`, `dy` slide pixels, as `Element.move()` does. An element
+        whose expression reads where another of them is follows it, so it moves once."""
     def select(self) -> None:
         """Selects these elements on the canvas when the command finishes."""
     def send_backward(self) -> None:

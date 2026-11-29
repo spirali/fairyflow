@@ -101,7 +101,6 @@ test("Arrow to token tags the selection and points at it, as one undo step", asy
   await expect(await value(page, "len(scene.elements)")).toHaveText("1");
 });
 
-// Known bug: this test fails until the bug is fixed.
 test("an attached arrow end can be unbound from its row's menu", async ({ page }) => {
   const editor = await launch(tempProject());
   await open(page, editor);

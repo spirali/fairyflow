@@ -592,31 +592,41 @@ impl ConsoleDocument {
         })
     }
 
-    /// Moves by a distance on the slide.
-    pub(super) fn move_by(&mut self, scene: &str, id: &str, dx: f64, dy: f64) -> PyResult<()> {
+    /// Moves elements of a scene together by a distance on the slide, as a drag on the canvas
+    /// does.
+    pub(super) fn move_by(
+        &mut self,
+        scene: &str,
+        ids: Vec<String>,
+        dx: f64,
+        dy: f64,
+    ) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
-        let id_value = element_id(id)?;
-        self.refuse_in_run(&scene_value, &id_value)?;
         let resolved = self.resolved(&scene_value)?;
-        let (local_dx, local_dy) = resolved.delta_to_parent(&id_value, dx, dy);
-        if self.position_is_animated(&scene_value, &id_value)? {
-            return self.move_animated(&scene_value, &id_value, local_dx, local_dy);
+        let mut movers = Vec::with_capacity(ids.len());
+        for id in &ids {
+            let id_value = element_id(id)?;
+            self.refuse_in_run(&scene_value, &id_value)?;
+            let current = resolved
+                .get(&id_value)
+                .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+            movers.push(Mover {
+                id: id_value,
+                delta: resolved.delta_to_parent(&id_value, dx, dy),
+                shown: (current.local.x, current.local.y),
+            });
         }
-        let placement = match self.find(scene, id)?.placement().clone() {
-            Placement::Absolute { x, y } => {
-                Placement::at(coord(x.to_f64() + local_dx)?, coord(y.to_f64() + local_dy)?)
-            }
-            // An automatically placed element stays where it is now, plus the move.
-            Placement::Auto { .. } => {
-                let local = resolved.get(&id_value).map(|e| e.local);
-                let (x, y) = local.map_or((0.0, 0.0), |l| (l.x, l.y));
-                Placement::at(coord(x + local_dx)?, coord(y + local_dy)?)
-            }
-        };
-        self.apply(Op::SetPlacement {
-            scene: scene_value,
-            id: id_value,
-            placement,
-        })
+        let moved = move_elements(
+            self.scene(&scene_value)?,
+            &movers,
+            self.at_for(&scene_value),
+            self.record,
+        )
+        .map_err(py_error)?;
+        self.apply_all(moved.ops)?;
+        if moved.keys.is_empty() {
+            return Ok(());
+        }
+        self.edit_values(&scene_value, moved.keys)
     }
 }

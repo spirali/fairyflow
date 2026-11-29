@@ -8,7 +8,7 @@ use crate::console::GuiAfter;
 use crate::echo;
 use crate::protocol::{CopyDrawingsChoice, ReorderStep, ServerMessage};
 use crate::session::Session;
-use fairyflow_core::{Element, ElementId, ElementKind, Scene};
+use fairyflow_core::{ElementId, Scene};
 use std::collections::HashSet;
 
 /// An action waiting for the answer to "own files or share?". The text is the command with the
@@ -19,13 +19,6 @@ pub(crate) struct PendingCopy {
     pub share: String,
 }
 
-fn is_drawing(element: &Element) -> bool {
-    matches!(
-        element.kind(),
-        ElementKind::Image(image) if image.path().to_ascii_lowercase().ends_with(".kra")
-    )
-}
-
 /// How many drawings lie in the subtrees of `ids`, each counted once.
 pub(crate) fn drawing_count(scene: &Scene, ids: &[ElementId]) -> u32 {
     let mut seen = HashSet::new();
@@ -33,7 +26,7 @@ pub(crate) fn drawing_count(scene: &Scene, ids: &[ElementId]) -> u32 {
     for id in ids {
         if let Some(element) = scene.element(id) {
             element.walk(&mut |e| {
-                if seen.insert(*e.id()) && is_drawing(e) {
+                if seen.insert(*e.id()) && e.is_drawing() {
                     count += 1;
                 }
             });
@@ -76,7 +69,7 @@ impl Session {
                 .iter()
                 .map(|root| {
                     let mut n = 0;
-                    root.element.walk(&mut |e| n += u32::from(is_drawing(e)));
+                    root.element.walk(&mut |e| n += u32::from(e.is_drawing()));
                     n
                 })
                 .sum();

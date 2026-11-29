@@ -185,13 +185,6 @@ fn shifted((x, y): (Coord, Coord), (dx, dy): (f64, f64)) -> (Coord, Coord) {
     (coord(x.to_f64() + dx), coord(y.to_f64() + dy))
 }
 
-fn is_drawing(element: &Element) -> bool {
-    matches!(
-        element.kind(),
-        ElementKind::Image(image) if image.path().to_ascii_lowercase().ends_with(".kra")
-    )
-}
-
 fn walk_mut(element: &mut Element, visit: &mut impl FnMut(&mut Element)) {
     visit(element);
     for child in &mut element.children {
@@ -230,7 +223,7 @@ pub fn snapshot(
     let mut clip_roots = Vec::new();
     let mut has_drawings = false;
     for root in kept {
-        root.walk(&mut |e| has_drawings |= is_drawing(e));
+        root.walk(&mut |e| has_drawings |= e.is_drawing());
         let (parent, _) = scene
             .locate(root.id())
             .ok_or_else(|| OpError::UnknownElement(root.id().to_string()))?;
@@ -404,7 +397,7 @@ pub fn instantiate(
     if options.drawings == DrawingsChoice::Copy {
         for root in &mut roots {
             walk_mut(root, &mut |e| {
-                if is_drawing(e)
+                if e.is_drawing()
                     && let ElementKind::Image(image) = &e.kind
                 {
                     drawing_paths.push(image.path.clone());
@@ -426,7 +419,7 @@ pub fn rewrite_drawing_paths(roots: &mut [Element], new_paths: &[String]) {
     let mut next = new_paths.iter();
     for root in roots {
         walk_mut(root, &mut |e| {
-            if is_drawing(e)
+            if e.is_drawing()
                 && let ElementKind::Image(image) = &mut e.kind
                 && let Some(path) = next.next()
             {

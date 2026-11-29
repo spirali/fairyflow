@@ -62,7 +62,7 @@ Typing an expression into it binds them all.
   `top_left`, `top_right`, `bottom_left`, `bottom_right`, `left_center`, `right_center`,
   `top_center`, `bottom_center`. They are in the reader's own coordinates.
 - `point(fx, fy)` by fractions of the box, `edge_toward(p, gap)` for where a line toward `p`
-  leaves the outline, a tag's or line's box: `code1.tag("ret").right`, `code1.lines(3, 3).bottom`.
+  leaves the outline, a tag's or line's box: `code1.tag("ret").right`, `code1.line(3).bottom`.
 - Open paths: `start`, `end`, `at(t)` and `tangent(t)` for a point `t` of the way along.
 - `slide`, `parent`, `self`, the project's constants and the group variables ([Variables](variables.md)).
 
@@ -113,11 +113,17 @@ label = Text("{deck.scene + 1} / {deck.scenes}")
 
 `deck` is a reserved name, like `scene`: no element can be called that. So is `ids`.
 
-## Dragging a bound element
+## Moving a bound element
 
-Dragging changes the number at the end of the expression: `title.y + 50` dragged down 30 becomes
-`title.y + 80`; a plain reference such as `box.right` gets an offset. A property that is a formula
-(`cx + r * cos(a)`) cannot move that way, so it stays put and the editor says it is driven.
+Dragging on the canvas and `move()` in the console work the same way. They change the number at the
+end of the expression: `title.y + 50` moved down 30 becomes `title.y + 80`; a plain reference such
+as `box.right` gets an offset. A property that is a formula (`cx + r * cos(a)`) cannot move that
+way, so it stays put, and during a drag the editor says it is driven.
+
+When you move several elements together, one whose expression reads where another of them is
+already follows it. Its expression stays as it is, so it moves once.
+
+`place()` and assigning a position are different: they set the position itself.
 
 ## Cycles and missing names
 

@@ -202,7 +202,7 @@ def test_bind_to_keeps_the_place_and_follows_the_edge(console):
     assert console.value("label.definition('x')") == 'Expr("slide.right - 1820")'
 
 
-# ---- known bugs: this test fails until the bug is fixed ----------------------------
+# ---- parts ---------------------------------------------------------------------------
 
 
 def test_one_line_of_code_can_be_pointed_at(console):

@@ -139,21 +139,6 @@ export function FrameView() {
     }
   }, [slide]);
 
-  // A new connection needs the size again.
-  const scenesLoaded = useEditor((s) => s.scenes.length > 0);
-  useEffect(() => {
-    if (scenesLoaded && slide.width > 1) {
-      send({
-        type: "viewport",
-        width: slide.width,
-        height: slide.height,
-        dpr: window.devicePixelRatio || 1,
-      });
-    }
-    // Only when the first state arrives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scenesLoaded]);
-
   useEffect(() => {
     onFrame((frame) => {
       const canvas = canvasRef.current;

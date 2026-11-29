@@ -41,7 +41,15 @@ pub const FUNCTIONS: &[&str] = &[
 ];
 
 /// Methods callable after a dot.
-pub const METHODS: &[&str] = &["tag", "lines", "at", "tangent", "edge_toward", "point"];
+pub const METHODS: &[&str] = &[
+    "tag",
+    "line",
+    "lines",
+    "at",
+    "tangent",
+    "edge_toward",
+    "point",
+];
 
 const KEYWORDS: &[&str] = &["and", "or", "not", "true", "false"];
 

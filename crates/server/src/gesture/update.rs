@@ -170,7 +170,8 @@ impl Session {
                     hint = edit.hint;
                     edit.ops
                 } else {
-                    let Some(edit) = self.move_ops(items, dx, dy, true) else {
+                    let edit = self.move_ops(self.current(), items, (dx, dy), true);
+                    let Some(edit) = edit else {
                         return;
                     };
                     hint = edit.hint;

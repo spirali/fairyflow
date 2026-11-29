@@ -69,3 +69,39 @@ test("a server that stops answering is noticed, and reconnecting restores the ed
     await editor.stop();
   }
 });
+
+test("a window resized while the connection is lost is drawn at its new size", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__fairyflowHeartbeat = { intervalMs: 200, timeoutMs: 800 };
+  });
+  const editor = await launch();
+  // The canvas the server drew, and the one the window's size asks for, in device pixels.
+  const widths = () =>
+    page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>("[data-testid=slide-canvas]")!;
+      return {
+        drawn: canvas.width,
+        wanted: Math.round(canvas.getBoundingClientRect().width * window.devicePixelRatio),
+      };
+    });
+  const drawnAtItsSize = () => expect.poll(async () => {
+    const { drawn, wanted } = await widths();
+    return Math.abs(drawn - wanted) <= 1;
+  }).toBe(true);
+  try {
+    await open(page, editor);
+    await drawnAtItsSize();
+    const before = (await widths()).wanted;
+    editor.pause();
+    await expect(page.getByTestId("connection-lost")).toBeVisible({ timeout: 5_000 });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect.poll(async () => (await widths()).wanted).toBeLessThan(before);
+    editor.resume();
+    await page.getByTestId("connection-lost").getByRole("button", { name: "Reconnect" }).click();
+    await expect(page.getByTestId("connection-lost")).toHaveCount(0);
+    await drawnAtItsSize();
+  } finally {
+    editor.resume();
+    await editor.stop();
+  }
+});

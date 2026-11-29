@@ -390,9 +390,7 @@ impl Session {
             .document
             .scene(&self.current_scene)
             .expect("the current scene exists");
-        let at = (self.timeline.index(), self.timeline.ms());
-        let (items, stacked) =
-            move_items(scene, resolved, &self.selection, at, self.timeline.record);
+        let (items, stacked) = move_items(scene, resolved, &self.selection, self.timeline.record);
         if stacked && items.is_empty() {
             // One child of a row or column: reordered or taken out (research R-11).
             if let [id] = self.selection.as_slice()

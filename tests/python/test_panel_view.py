@@ -261,7 +261,7 @@ def test_a_mixed_selection_has_no_text_tab(console):
     assert view["tabs"]
 
 
-# ---- known bugs: this test fails until the bug is fixed ----------------------------
+# ---- attached arrow ends -------------------------------------------------------------
 
 
 def test_an_attached_arrow_end_is_shown_as_bound(console):

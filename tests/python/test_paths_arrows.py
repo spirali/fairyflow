@@ -389,7 +389,7 @@ def test_arrow_to_points_at_a_tag_as_the_editor_button_does(console):
     assert point(console, "a.end") == pytest.approx((left + 300, middle), abs=0.1)
 
 
-# ---- known bugs: these tests fail until the bugs are fixed -------------------------
+# ---- changing an attached end --------------------------------------------------------
 
 
 def test_assigning_a_point_to_an_attached_start_moves_it_there(console):
@@ -440,3 +440,57 @@ def test_moving_an_end_to_another_element_turns_the_other_end_toward_it(console)
     release_end(console, "a", point(console, "a.end"), (1500, 950))
     assert "rect2" in console.value("a.definition('end')")
     assert point(console, "a.start") == pytest.approx(toward(1500, 950), abs=0.2)
+
+
+@pytest.mark.parametrize("member, moved", [("x2", (100, 150)), ("y2", (800, 100))])
+def test_assigning_a_coordinate_to_an_attached_end_moves_it_there(console, member, moved):
+    console.ok("box = Rect(x=800, y=100, w=200, h=100)")
+    console.ok("a = Arrow((100, 300), (400, 700))")
+    console.ok("a.end = box.ref.left_center")
+    console.ok(f"a.{member} = 100")
+    assert point(console, "a.end") == moved
+    console.ok("box.move(50, 50)")
+    assert point(console, "a.end") == moved, "the end is free of the box"
+    console.ok("undo()")
+    console.ok("undo()")
+    assert point(console, "a.end") == (800, 150)
+
+
+@pytest.mark.parametrize("side", ["start", "end"])
+def test_dragging_an_end_off_its_element_turns_the_other_end_toward_it(console, side):
+    centers = {"start": (300, 540), "end": (1500, 540)}
+    other = "end" if side == "start" else "start"
+    console.ok("left = Ellipse(x=200, y=440, w=200, h=200)")
+    console.ok("right = Ellipse(x=1400, y=440, w=200, h=200)")
+    console.ok("a = Arrow((600, 500), (900, 600))")
+    # The end attached second aims at the center of the element of the first.
+    for attached in (side, other):
+        release_end(console, "a", point(console, f"a.{attached}"), centers[attached])
+    before = (point(console, "a.start"), point(console, "a.end"))
+
+    target = (900, 100)
+    release_end(console, "a", point(console, f"a.{side}"), target)
+    (echo,) = [m["text"] for m in console.messages if m.get("kind") == "echo"]
+    assert point(console, f"a.{side}") == target
+    # The other end stops 8 pixels outside its circle, facing the dragged end.
+    x, y = centers[other]
+    length = math.dist((x, y), target)
+    facing = (x + 108 * (target[0] - x) / length, y + 108 * (target[1] - y) / length)
+    assert point(console, f"a.{other}") == pytest.approx(facing, abs=0.2)
+    after = (point(console, "a.start"), point(console, "a.end"))
+
+    # One undo step, and the echo does the same.
+    console.ok("undo()")
+    assert (point(console, "a.start"), point(console, "a.end")) == before
+    console.ok(echo)
+    assert (point(console, "a.start"), point(console, "a.end")) == after
+
+
+def test_moving_an_arrow_leaves_an_attached_end_attached(console):
+    console.ok("box = Rect(x=500, y=500, w=50, h=50); p = Arrow((100, 100), (300, 100))")
+    console.ok("p.end = box.ref.left_center")
+    console.ok("p.move(100, 80)")
+    assert console.value("p.start") == "Point(200, 180)"
+    assert console.value("p.end") == "Point(500, 525)"
+    console.ok("box.move(10, 0)")
+    assert console.value("p.end") == "Point(510, 525)"

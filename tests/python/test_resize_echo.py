@@ -63,6 +63,23 @@ CASES = {
     "top left": ("r = Rect(x=100, y=100, w=100, h=100)", "rect1", "tl", -20, -30),
     "rotated": ("r = Rect(x=400, y=300, w=100, h=100); r.rotation = 30", "rect1", "tl", -40, -25),
     "fill plus 20": ('r = Rect(x=100, y=100, w=100, h=50); r.w = "fill"', "rect1", "r", 20, 0),
+    # A character Python and Rust escape differently, inside a string of the rewritten binding.
+    "bound width with a no-break space": (
+        "r = Rect(x=100, y=100, w=100, h=50)\nr.w = expr('if(\"\\u00a0\" == \"\", 0, 100) + 0')",
+        "rect1",
+        "r",
+        50,
+        0,
+    ),
+    # The top left corner stays put by moving the element: one axis bound, the other free.
+    "bound x, from the top left": (
+        "r = Rect(x=100, y=100, w=100, h=100)\nRect(x=500, y=500, w=50, h=50).name = 'mark'\n"
+        "r.x = expr('mark.x - 400')",
+        "rect1",
+        "tl",
+        -20,
+        -30,
+    ),
     "keyed group": (
         "g = Group(Rect(w=100, h=50), x=100, y=100, w=100, h=50); cue()\n"
         "g.key(w=100, at=0, segment=2)\ng.key(w=200, at=1, segment=2)\nplayhead.go(2, 0.5)",

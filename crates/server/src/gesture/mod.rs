@@ -13,10 +13,11 @@ use crate::path_ends::{self, EndChoice, SNAP_PIXELS};
 use crate::protocol::{ArrowSide, ElementBounds, OverlayAnchor, ServerMessage, Tool};
 use crate::session::Session;
 use fairyflow_core::eval::Affine;
-use fairyflow_core::timeline::{Edit, EditContext, edit_properties, value_at};
+use fairyflow_core::moving::{Mover, move_elements};
+use fairyflow_core::timeline::{Edit, EditContext, edit_properties};
 use fairyflow_core::{
-    Coord, Element, ElementId, ElementKind, Op, Placement, Property, Ratio, ResolvedScene, Scene,
-    Value,
+    Coord, Element, ElementId, ElementKind, Expr, Op, Placement, PropKey, Property, Ratio,
+    ResolvedScene, Scene, Value,
 };
 
 /// A pointer movement under this many screen pixels is a click.
@@ -35,14 +36,8 @@ struct MoveItem {
     local: (f64, f64),
     /// Converts a distance on the slide to the parent's coordinates.
     to_parent: Affine,
-    /// The placement's two numbers at the playhead.
-    slot: (f64, f64),
     /// Whether its position goes through the rules for animated properties.
     animated: bool,
-    /// A pinned path whose end is a fixed point, which moves with its start.
-    arrow: Option<fairyflow_core::Path>,
-    /// That end's two numbers at the playhead.
-    end_slot: (f64, f64),
 }
 
 /// What a draw gesture makes (research R-05).
@@ -273,7 +268,6 @@ fn move_items(
     scene: &Scene,
     resolved: &ResolvedScene,
     selection: &[ElementId],
-    at: (usize, f64),
     record: bool,
 ) -> (Vec<MoveItem>, bool) {
     let mut stacked = false;
@@ -297,67 +291,14 @@ fn move_items(
         let Some(to_parent) = resolved.parent_transform(current).inverse() else {
             continue;
         };
-        let slot_of = |property| {
-            value_at(scene, element, property, at, &[])
-                .as_number()
-                .unwrap_or_default()
-        };
-        let has_track = element.has_position_track();
-        // An automatically placed element has no stored position: it is where it is shown.
-        let shown = matches!(element.placement(), Placement::Auto { .. }) && !has_track;
-        let slot = if shown {
-            (current.local.x, current.local.y)
-        } else {
-            (slot_of(Property::X), slot_of(Property::Y))
-        };
-        let arrow = match element.kind() {
-            ElementKind::Path(arrow) if arrow.end().is_some() => Some(arrow.clone()),
-            _ => None,
-        };
         items.push(MoveItem {
-            arrow,
-            end_slot: (slot_of(Property::EndX), slot_of(Property::EndY)),
-            slot,
-            animated: record || has_track,
+            animated: record || element.has_position_track(),
             id: *id,
             local: (current.local.x, current.local.y),
             to_parent,
         });
     }
     (items, stacked)
-}
-
-/// The op with its element ID replaced, for the ops a move makes.
-fn with_id_of(op: Op, ids: &std::collections::HashMap<ElementId, ElementId>) -> Op {
-    let map = |id: ElementId| ids.get(&id).cloned().unwrap_or(id);
-    match op {
-        Op::SetPlacement {
-            scene,
-            id,
-            placement,
-        } => Op::SetPlacement {
-            scene,
-            id: map(id),
-            placement,
-        },
-        Op::SetElementKind { scene, id, kind } => Op::SetElementKind {
-            scene,
-            id: map(id),
-            kind,
-        },
-        Op::SetTrack {
-            scene,
-            id,
-            property,
-            track,
-        } => Op::SetTrack {
-            scene,
-            id: map(id),
-            property,
-            track,
-        },
-        other => other,
-    }
 }
 
 impl Session {
@@ -390,128 +331,65 @@ impl Session {
                 element: root.clone(),
             });
         }
-        let moved = self.move_ops(items, dx, dy, true)?;
+        // The copies move as `duplicate().move()` moves them, from what they hold themselves.
+        let copied = self
+            .document
+            .preview_scene(&self.current_scene, &edit.ops)
+            .ok()?;
+        let copies: Vec<MoveItem> = items
+            .iter()
+            .filter_map(|item| {
+                let id = *made.id_map.get(&item.id)?;
+                Some(MoveItem { id, ..item.clone() })
+            })
+            .collect();
+        let moved = self.move_ops(&copied, &copies, (dx, dy), true)?;
         edit.hint = moved.hint;
         edit.moved_ms = moved.moved_ms;
-        edit.ops
-            .extend(moved.ops.into_iter().map(|op| with_id_of(op, &made.id_map)));
+        edit.ops.extend(moved.ops);
         Some(edit)
     }
 
-    /// The ops for moving items by a distance on the slide. Animated positions
-    /// follow the editing rules, and the rest change their placement.
-    fn move_ops(&self, items: &[MoveItem], dx: f64, dy: f64, preview: bool) -> Option<Edit> {
-        let mut edit = Edit::default();
-        let mut edits = Vec::new();
-        for item in items {
-            if item.animated {
-                let (local_dx, local_dy) = local_delta(item, dx, dy);
-                let mut axis = |property, value: f64, delta: f64| {
-                    if delta != 0.0 {
-                        let number = Ratio::from_f64(value).ok()?;
-                        edits.push((item.id, property, Value::Number(number)));
-                    }
-                    Some(())
-                };
-                axis(Property::X, item.slot.0 + local_dx, local_dx)?;
-                axis(Property::Y, item.slot.1 + local_dy, local_dy)?;
-                if item.arrow.is_some() {
-                    axis(Property::EndX, item.end_slot.0 + local_dx, local_dx)?;
-                    axis(Property::EndY, item.end_slot.1 + local_dy, local_dy)?;
-                }
-            } else {
-                let (local_dx, local_dy) = local_delta(item, dx, dy);
-                let mut placement_dx = local_dx;
-                let mut placement_dy = local_dy;
-                let mut driven: Vec<&str> = Vec::new();
-                if let Some(element) = self
-                    .document
-                    .scene(&self.current_scene)
-                    .and_then(|scene| scene.element(&item.id))
-                {
-                    use fairyflow_core::PropKey;
-                    use fairyflow_core::expr::edit::{DragOffset, drag_offset};
-                    let handled = |key: PropKey, delta: (f64, f64), ops: &mut Vec<Op>| {
-                        let expr = element.expr(key)?;
-                        match drag_offset(expr, key, delta) {
-                            DragOffset::Rewritten(next) => ops.push(Op::SetExpression {
-                                scene: self.current_scene.clone(),
-                                element: item.id,
-                                key,
-                                expr: Some(next),
-                            }),
-                            DragOffset::Driven => {}
-                        }
-                        Some(matches!(drag_offset(expr, key, delta), DragOffset::Driven))
-                    };
-                    if element.expr(PropKey::Pos).is_some() {
-                        if handled(PropKey::Pos, (local_dx, local_dy), &mut edit.ops) == Some(true)
-                        {
-                            driven.extend(["x", "y"]);
-                        }
-                        placement_dx = 0.0;
-                        placement_dy = 0.0;
-                    } else {
-                        if element.expr(PropKey::X).is_some() {
-                            if handled(PropKey::X, (local_dx, 0.0), &mut edit.ops) == Some(true) {
-                                driven.push("x");
-                            }
-                            placement_dx = 0.0;
-                        }
-                        if element.expr(PropKey::Y).is_some() {
-                            if handled(PropKey::Y, (local_dy, 0.0), &mut edit.ops) == Some(true) {
-                                driven.push("y");
-                            }
-                            placement_dy = 0.0;
-                        }
-                    }
-                }
-                if !driven.is_empty() {
-                    edit.hint = Some(format!(
-                        "{} {} driven by an expression",
-                        driven.join(" and "),
-                        if driven.len() == 1 { "is" } else { "are" }
-                    ));
-                }
-                if placement_dx != 0.0 || placement_dy != 0.0 {
-                    edit.ops.push(Op::SetPlacement {
-                        scene: self.current_scene.clone(),
-                        id: item.id,
-                        placement: Placement::at(
-                            Coord::from_f64(item.local.0 + placement_dx).ok()?,
-                            Coord::from_f64(item.local.1 + placement_dy).ok()?,
-                        ),
-                    });
-                }
-                if let Some(arrow) = &item.arrow
-                    && let Some(end) = arrow.end()
-                {
-                    let (x, y) = (end.x, end.y);
-                    let (local_dx, local_dy) = local_delta(item, dx, dy);
-                    let mut moved = arrow.clone();
-                    moved.set_end(Some(fairyflow_core::PathEnd::at(
-                        Coord::from_f64(x.to_f64() + local_dx).ok()?,
-                        Coord::from_f64(y.to_f64() + local_dy).ok()?,
-                    )));
-                    edit.ops.push(Op::SetElementKind {
-                        scene: self.current_scene.clone(),
-                        id: item.id,
-                        kind: ElementKind::Path(moved),
-                    });
-                }
-            }
+    /// The ops for moving items of `scene` by a distance on the slide, as the console's `move`
+    /// moves them.
+    fn move_ops(
+        &self,
+        scene: &Scene,
+        items: &[MoveItem],
+        (dx, dy): (f64, f64),
+        preview: bool,
+    ) -> Option<Edit> {
+        let movers: Vec<Mover> = items
+            .iter()
+            .map(|item| Mover {
+                id: item.id,
+                delta: local_delta(item, dx, dy),
+                shown: item.local,
+            })
+            .collect();
+        let at = (self.timeline.index(), self.timeline.ms());
+        let moved = move_elements(scene, &movers, at, self.timeline.record).ok()?;
+        let mut edit = Edit {
+            ops: moved.ops,
+            ..Edit::default()
+        };
+        if !moved.driven.is_empty() {
+            edit.hint = Some(format!(
+                "{} {} driven by an expression",
+                moved.driven.join(" and "),
+                if moved.driven.len() == 1 { "is" } else { "are" }
+            ));
         }
-        if !edits.is_empty() {
-            let scene = self.document.scene(&self.current_scene)?;
+        if !moved.keys.is_empty() {
             let resolved = self.resolved();
             let context = EditContext {
-                playhead: (self.timeline.index(), self.timeline.ms()),
+                playhead: at,
                 record: self.timeline.record,
                 settings: self.document.settings(),
                 preview,
                 resolved: Some(&resolved),
             };
-            let animated = edit_properties(scene, &edits, context).ok()?;
+            let animated = edit_properties(scene, &moved.keys, context).ok()?;
             edit.ops.extend(animated.ops);
             edit.hint = animated.hint;
             edit.moved_ms = animated.moved_ms;
@@ -550,7 +428,34 @@ impl Session {
             ArrowSide::Start => (Property::X, Property::Y),
             ArrowSide::End => (Property::EndX, Property::EndY),
         };
-        let scene = self.document.scene(&self.current_scene)?;
+        let keys = match side {
+            ArrowSide::Start => [PropKey::Pos, PropKey::X, PropKey::Y],
+            ArrowSide::End => [PropKey::End, PropKey::EndX, PropKey::EndY],
+        };
+        // An attached end lets go: its expressions go before the point is set.
+        let mut ops: Vec<Op> = keys
+            .into_iter()
+            .filter(|key| original.expr(*key).is_some())
+            .map(|key| Op::SetExpression {
+                scene: self.current_scene.clone(),
+                element: *original.id(),
+                key,
+                expr: None,
+            })
+            .collect();
+        if let Some((key, text)) = self.follow_dragged(original, side) {
+            ops.push(Op::SetExpression {
+                scene: self.current_scene.clone(),
+                element: *original.id(),
+                key,
+                expr: Some(Expr::parse(&text, key).ok()?),
+            });
+        }
+        let scene = &self
+            .document
+            .preview_scene(&self.current_scene, &ops)
+            .ok()?;
+        let original = scene.element(original.id())?;
         let at = (self.timeline.index(), self.timeline.ms());
         let animated =
             self.timeline.record || original.track(px).is_some() || original.track(py).is_some();
@@ -571,16 +476,17 @@ impl Session {
             };
             let edit = edit_properties(scene, &edits, context).ok()?;
             *hint = edit.hint;
-            return Some(edit.ops);
+            ops.extend(edit.ops);
+            return Some(ops);
         }
         let (x, y) = numbers?;
-        path_ends::set_end_op(
+        ops.push(path_ends::set_end_op(
             &self.current_scene,
             original,
             side,
             (Coord::from_f64(x).ok()?, Coord::from_f64(y).ok()?),
-        )
-        .map(|op| vec![op])
+        )?);
+        Some(ops)
     }
 }
 
@@ -590,13 +496,30 @@ fn local_delta(item: &MoveItem, dx: f64, dy: f64) -> (f64, f64) {
 }
 
 /// The echo of a committed move: every element moved by the same distance on the slide.
-fn move_echo(items: &[MoveItem], start: (f64, f64), end: (f64, f64)) -> String {
+fn move_echo(items: &[MoveItem], (dx, dy): (f64, f64)) -> String {
     let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
     let ids: Vec<ElementId> = items.iter().map(|item| item.id).collect();
-    echo::move_elements(&ids, coord(end.0 - start.0), coord(end.1 - start.1))
+    echo::move_elements(&ids, coord(dx), coord(dy))
 }
 
 impl Session {
+    /// What the other end reads once `side` is dragged off its element to a point: it aims at
+    /// that point. The key and text of its new expression, if it aimed at that element.
+    fn follow_dragged(&self, arrow: &Element, side: ArrowSide) -> Option<(PropKey, String)> {
+        let scene = self.document.scene(&self.current_scene)?;
+        let (this_key, other, other_key) = match side {
+            ArrowSide::Start => (PropKey::Pos, "end", PropKey::End),
+            ArrowSide::End => (PropKey::End, "start", PropKey::Pos),
+        };
+        let this = match other {
+            "end" => "start",
+            _ => "end",
+        };
+        let mine = path_ends::reference_path(scene, arrow.id());
+        let text = retargeted(arrow, this_key, other_key, &format!("{mine}.{this}"))?;
+        Some((other_key, text))
+    }
+
     /// The console command that attaches `side` of the open path `id` to the element under
     /// `point`, if there is one that is not the path, one of its ancestors or a group.
     fn attach_command(&self, id: &ElementId, side: ArrowSide, point: (f64, f64)) -> Option<String> {
@@ -629,9 +552,9 @@ impl Session {
         let handle = path_ends::console_path(scene, id);
         let mine = path_ends::reference_path(scene, id);
         let them = path_ends::reference_path(scene, &target);
-        let (this, other, other_key) = match side {
-            ArrowSide::Start => ("start", "end", fairyflow_core::PropKey::End),
-            ArrowSide::End => ("end", "start", fairyflow_core::PropKey::Pos),
+        let (this, this_key, other, other_key) = match side {
+            ArrowSide::Start => ("start", PropKey::Pos, "end", PropKey::End),
+            ArrowSide::End => ("end", PropKey::End, "start", PropKey::Pos),
         };
         // Toward the center of what the other end is attached to, else toward that end.
         let toward = arrow
@@ -639,7 +562,11 @@ impl Session {
             .and_then(|e| e.text().split_once(".edge_toward("))
             .map(|(whom, _)| format!("{whom}.center"))
             .unwrap_or_else(|| format!("{mine}.{other}"));
-        let attach = format!("{handle}.{this} = expr(\"{them}.edge_toward({toward}, 8)\")");
+        let mut attach = format!("{handle}.{this} = expr(\"{them}.edge_toward({toward}, 8)\")");
+        if let Some(text) = retargeted(arrow, this_key, other_key, &format!("{them}.center")) {
+            let text = crate::python::literal(&text);
+            attach.push_str(&format!("\n{handle}.{other} = expr({text})"));
+        }
         // A free path has no end to bind, and moves as one piece, so neither end can aim at the
         // other: its end is fixed where it is first.
         Some(if path.is_pinned() {
@@ -648,6 +575,20 @@ impl Session {
             format!("{handle}.end = {handle}.end\n{attach}")
         })
     }
+}
+
+/// The other end's expression once the end bound by `this_key` leaves its element: one that
+/// aims at that element's center aims at `aim` instead. `None` when nothing has to change.
+fn retargeted(arrow: &Element, this_key: PropKey, other_key: PropKey, aim: &str) -> Option<String> {
+    let (left, _) = arrow.expr(this_key)?.text().split_once(".edge_toward(")?;
+    let old = format!("{left}.center");
+    let (whom, rest) = arrow
+        .expr(other_key)?
+        .text()
+        .split_once(&format!(".edge_toward({old},"))?;
+    // An end never aims at the center of its own element.
+    (aim != old && aim != format!("{whom}.center"))
+        .then(|| format!("{whom}.edge_toward({aim},{rest}"))
 }
 
 /// The node a free open path's `side` is: its first or last. `None` for a pinned path, whose

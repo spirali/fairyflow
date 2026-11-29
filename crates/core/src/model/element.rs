@@ -389,6 +389,14 @@ impl Element {
         }
     }
 
+    /// Whether this is an image of a drawing, a `.kra` file, which a copy can share or copy.
+    pub fn is_drawing(&self) -> bool {
+        matches!(
+            &self.kind,
+            ElementKind::Image(image) if image.path().to_ascii_lowercase().ends_with(".kra")
+        )
+    }
+
     pub(super) fn contains(&self, id: &ElementId) -> bool {
         &self.id == id || self.children.iter().any(|c| c.contains(id))
     }

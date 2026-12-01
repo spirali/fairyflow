@@ -2,9 +2,9 @@
 //! so what is measured is exactly what is drawn.
 
 use crate::{Color, Inheritable, Paint, RenderContext, TextAlign, TextChild, TextSpan, TextStyle};
-use fairyflow_core::eval::{Bounds, Diagnostic, Measurer, TagMetrics, TextMetrics};
+use fairyflow_core::eval::{Bounds, Diagnostic, MathMetrics, Measurer, TagMetrics, TextMetrics};
 use fairyflow_core::markup::{Parsed, RunStyle};
-use fairyflow_core::{Code, ColorRef, Coord, Settings, Text};
+use fairyflow_core::{Code, ColorRef, Coord, Math, Settings, Text};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -576,6 +576,27 @@ impl Measurer for RenderContext {
 
     fn code(&self, code: &Code, settings: &Settings) -> Arc<TextMetrics> {
         self.prepared_code(code, settings).metrics.clone()
+    }
+
+    fn math(&self, math: &Math, _settings: &Settings) -> Arc<MathMetrics> {
+        let size = math.style.size.to_f64();
+        Arc::new(match &*self.formula(&math.source) {
+            Ok(formula) => MathMetrics {
+                w: formula.typeset.width * size,
+                h: formula.typeset.height * size,
+                baseline: formula.typeset.baseline * size,
+                error: None,
+            },
+            Err(error) => {
+                let (w, h) = crate::formula::PLACEHOLDER_EM;
+                MathMetrics {
+                    w: w * size,
+                    h: h * size,
+                    baseline: h * size,
+                    error: Some(error.into()),
+                }
+            }
+        })
     }
 
     fn image_size(&self, path: &str) -> Result<(f64, f64), String> {

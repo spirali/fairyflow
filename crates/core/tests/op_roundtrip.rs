@@ -439,6 +439,19 @@ fn plain_kind() -> impl Strategy<Value = ElementKind> {
             None,
             Coord::ZERO,
         ))),
+        // Core does not typeset, so any source must round-trip (feature 031, FR-030).
+        (
+            prop_oneof![
+                Just(String::new()),
+                Just("x^2 + sqrt(y)".to_string()),
+                Just("a \\ \"b\" {c}\n&= \u{3b1}$".to_string()),
+                any::<String>(),
+            ],
+            any_text_style()
+        )
+            .prop_map(
+                |(source, style)| ElementKind::Math(fairyflow_core::Math::new(source, style))
+            ),
         Just(ElementKind::Image(Image::new("a.png", None, None))),
         any::<bool>().prop_map(|stretch| ElementKind::Image(
             Image::new(

@@ -116,7 +116,7 @@ fn a_package_that_cannot_be_played_is_refused_with_the_reason() {
     let (_project, bytes) = talk_package();
     assert!(
         refusal(&manifest(&bytes, |m| m["format_version"] = 1.into()))
-            .starts_with("this package is format 1; this player plays format 2 only")
+            .starts_with("this package is format 1; this player plays format 3 only")
     );
     assert!(
         refusal(&manifest(&bytes, |m| m["schema_version"] = 3.into()))

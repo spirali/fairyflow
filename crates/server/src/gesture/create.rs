@@ -3,18 +3,20 @@
 use super::*;
 
 impl Session {
-    /// Opens a pending editor for a new text or code element at a point (research R-04).
+    /// Opens a pending editor for a new text, code or math element at a point (research R-04).
     pub(super) fn start_new_text(&mut self, tool: Tool, left: f64, top: f64) {
         let (Ok(x), Ok(y)) = (Coord::from_f64(left), Coord::from_f64(top)) else {
             return;
         };
         // The pending element shows the look the created element will get from its style.
         let settings = self.document.settings();
-        let blank = if tool == Tool::Code {
-            let (theme, style) = ("", fairyflow_core::style::code_text_style());
-            ElementKind::Code(fairyflow_core::Code::new("", "text", theme, style))
-        } else {
-            ElementKind::Text(fairyflow_core::Text::new("", Default::default()))
+        let blank = match tool {
+            Tool::Code => {
+                let (theme, style) = ("", fairyflow_core::style::code_text_style());
+                ElementKind::Code(fairyflow_core::Code::new("", "text", theme, style))
+            }
+            Tool::Math => ElementKind::Math(fairyflow_core::Math::new("", Default::default())),
+            _ => ElementKind::Text(fairyflow_core::Text::new("", Default::default())),
         };
         let shown = fairyflow_core::edit::new_element(
             settings,

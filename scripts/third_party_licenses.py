@@ -188,6 +188,9 @@ def render() -> str:
         "with the npm packages as `@fontsource/inter` and `@fontsource/jetbrains-mono`.",
         "The player embeds Inter Regular (SIL Open Font License 1.1, Copyright (c) 2016 The Inter",
         "Project Authors); its license text is in `crates/player/assets/OFL.txt`.",
+        "Formulas are typeset with New Computer Modern Math Regular, which the wheel embeds (GUST",
+        "Font License, Copyright (C) 2019-2026 Antonis Tsolomitis); its license text is in",
+        "`crates/math/assets/GUST-FONT-LICENSE.txt`.",
         "",
     ]
     for title, packages in (("Rust crates", rust_packages()), ("npm packages", npm_packages())):

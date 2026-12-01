@@ -166,7 +166,8 @@ pub fn node_z_level(node: &Node) -> f64 {
         | NodeKind::Rect { node_box, .. }
         | NodeKind::Ellipse { node_box, .. }
         | NodeKind::Image { node_box, .. }
-        | NodeKind::Text { node_box, .. } => *node_box.z_level.value(),
+        | NodeKind::Text { node_box, .. }
+        | NodeKind::Formula { node_box, .. } => *node_box.z_level.value(),
         NodeKind::Path { z_level, .. } => *z_level.value(),
     }
 }

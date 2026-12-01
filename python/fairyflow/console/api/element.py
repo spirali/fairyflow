@@ -30,6 +30,10 @@ _APPEARANCE = (
 )
 
 
+def _no_math_member(member: str) -> str:
+    return f"{member}: math elements have no {member}"
+
+
 def _shown_value(value):
     """A property set on an element, as the console shows it."""
     if checks.is_number(value):
@@ -59,6 +63,8 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
         data = self._data()
         kind = _shown_kind(data)
         if kind not in kinds and data["kind"] not in kinds:
+            if kind == "math":
+                raise AttributeError(_no_math_member(member))
             raise AttributeError(f"a {kind} has no {member}")
         return data
 
@@ -195,7 +201,7 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
     def _styled(self, member: str) -> dict:
         """The element's data, refusing images and containers, which have no style."""
         data = self._data()
-        if data["kind"] not in ("rect", "ellipse", "path", "text", "code"):
+        if data["kind"] not in ("rect", "ellipse", "path", "text", "code", "math"):
             raise AttributeError(f"{self._id}.{member}: {_shown_kind(data)}s have no style")
         return data
 
@@ -223,7 +229,7 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
 
     markup = _field("markup", ("text",), doc="A text element's markup: words, `<text color=… size=… font=… weight=… italic=…>` spans and\n`«name:…»` tags. Write `\\<`, `\\«` and `\\»` for the characters themselves.", check=checks.text)
 
-    source = _field("source", ("code",), doc="A code element's source code, with `«name:…»` tags marking parts to point at.", check=checks.text)
+    source = _field("source", ("code", "math"), doc="A code element's source code, with `«name:…»` tags marking parts to point at. A math\nelement's formula in Typst math syntax, used as written; source that does not typeset is refused.", check=checks.text)
 
     language = _field("language", ("code",), doc="A code element's language for highlighting, such as `python` or `rust`, or `text` for none.", check=checks.text)
 
@@ -231,13 +237,27 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
 
     font = _style_field("font", ("text", "code"), doc="The font family of a text or code element, such as `\"DejaVu Sans\"`, or a generic family\n(`sans-serif`, `monospace`, …) that `[fonts]` can map to a font. Spans in a text's\nmarkup override it.", check=_font_name)
 
-    size = _with_component_box(_style_field("size", ("text", "code"), doc="The font size of a text or code element in slide pixels. Spans in a text's markup override it.", check=checks.positive))
+    size = _with_component_box(_style_field("size", ("text", "code", "math"), doc="The font size of a text, code or math element in slide pixels. Spans in a text's markup override it.", check=checks.positive))
 
     weight = _style_field("weight", ("text", "code"), doc='The font weight of a text or code element, from 1 to 1000: 400 is normal and 700 bold, and\n`"normal"` and `"bold"` may be given by name. Spans in a text\'s markup override it.', check=checks.weight)
 
     italic = _style_field("italic", ("text", "code"), doc="Whether a text or code element is italic, `True` or `False`. Spans in a text's markup override it.", check=checks.boolean)
 
-    color = _style_field("color", ("text", "code"), doc='The color of a text or code element, as a CSS color such as `"red"` or `"#f5c542"`. Spans in a\ntext\'s markup override it. In code, highlighting colors win: the color applies where the theme\ngives none, such as plain-text code.', check=checks.color)
+    color = _style_field("color", ("text", "code", "math"), doc='The color of a text, code or math element, as a CSS color such as `"red"` or `"#f5c542"`. Spans in a\ntext\'s markup override it, as colors set in a formula\'s source do. In code, highlighting colors\nwin: the color applies where the theme gives none, such as plain-text code.', check=checks.color)
+
+    @property
+    def baseline(self):
+        """The y position of a formula's main baseline (its first line's) on the slide. Math
+        elements and tags have one; in an expression, use `el.ref.baseline`."""
+        self._data_of(("math",), "baseline")
+        return _number(self._ctx.doc.formula_baseline(self._scene, self._id)[0])
+
+    @property
+    def ascent(self):
+        """The distance from the top of a formula down to its baseline, in slide pixels.
+        `m.y = t.ref.tag("x").baseline - m.ref.ascent` puts it on a text's baseline."""
+        self._data_of(("math",), "ascent")
+        return _number(self._ctx.doc.formula_baseline(self._scene, self._id)[1])
 
     path = _field("path", ("image",), doc="An image's file, relative to the project folder or absolute. PNG, SVG and Krita files work.", check=checks.text)
 
@@ -369,6 +389,9 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
         if not name.startswith("_") and name not in ("children",):
             try:
                 kind = self._data()["kind"]
+                # A member another kind has: say so, rather than that there is no such name.
+                if kind == "math" and isinstance(getattr(type(self), name, None), property):
+                    raise AttributeError(_no_math_member(name))
                 if kind in CONTAINERS:
                     children = self.children
                     for child in children:

@@ -34,6 +34,13 @@ impl Measurer for Fake {
     fn code(&self, _: &Code, _: &fairyflow_core::Settings) -> Arc<TextMetrics> {
         Arc::default()
     }
+    fn math(
+        &self,
+        _: &fairyflow_core::Math,
+        _: &fairyflow_core::Settings,
+    ) -> Arc<fairyflow_core::MathMetrics> {
+        Arc::default()
+    }
     fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
         Ok((10.0, 10.0))
     }

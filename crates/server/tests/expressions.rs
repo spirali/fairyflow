@@ -140,7 +140,6 @@ fn the_overlay_draws_what_the_selection_reads_and_what_reads_it() {
             .find(|r| r.target.as_ref().is_some_and(|t| t.id == other) || r.id == other)
             .unwrap_or_else(|| panic!("a line for {selected}: {:?}", overlay.relations));
         assert_eq!(line.follower, follower);
-        assert!(line.label.contains("title.y + 50"), "{}", line.label);
     }
 }
 

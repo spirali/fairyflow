@@ -14,6 +14,7 @@ fairyflow-core = { workspace = true }
 fairyflow-project = { workspace = true }
 fairyflow-assets = { workspace = true }
 fairyflow-export = { workspace = true }
+fairyflow-math = { workspace = true }
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 fairyflow-raster = { path = "../raster", features = ["native"] }

@@ -11,8 +11,8 @@ use crate::transform::{
     AffineTransform, gradient_line_endpoints, positional_transform, transform_node_box,
 };
 use crate::{
-    Color, ImageLayer, Node, NodeKind, Paint as RcPaint, PathCommand, Position, Scene, Size, Style,
-    TextChild, TextSpan,
+    Color, FormulaPaint, ImageLayer, Node, NodeKind, Paint as RcPaint, PathCommand, Position,
+    Scene, Size, Style, TextChild, TextSpan,
 };
 use crate::{NodeBox, highlight};
 use resvg::usvg;
@@ -268,6 +268,39 @@ impl RasterRenderer<'_> {
                     reveal,
                     mask,
                 );
+            }
+            NodeKind::Formula {
+                node_box,
+                color,
+                drawing,
+                scale,
+            } => {
+                let transform = transform_nodebox(node_box, parent_transform)
+                    .pre_scale(*scale as f32, *scale as f32);
+                // A band of a frame skips a formula that cannot reach it. Accents may reach
+                // past the box, but not by its height.
+                let (w, h) = (drawing.width as f32, drawing.height as f32);
+                if !reaches_area(pixmap, (-h, -h), (w + h, 2.0 * h), transform) {
+                    return;
+                }
+                let inherited = color.solid_or_first_stop();
+                for part in &drawing.paths {
+                    let color = match &part.paint {
+                        FormulaPaint::Inherit => inherited,
+                        FormulaPaint::Fixed(color) => color,
+                    };
+                    let mut color = color_to_skia(color);
+                    color.set_alpha(color.alpha() * parent_alpha);
+                    let Some(path) = verbs_to_skia_path(&part.verbs) else {
+                        continue;
+                    };
+                    let paint = Paint {
+                        shader: Shader::SolidColor(color),
+                        anti_alias: true,
+                        ..Default::default()
+                    };
+                    pixmap.fill_path(&path, &paint, part.fill_rule, transform, mask);
+                }
             }
             NodeKind::Image {
                 node_box,

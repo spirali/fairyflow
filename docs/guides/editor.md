@@ -74,6 +74,7 @@ exact choices of segments, are in the **Lifetime** tab of the Properties panel.
 | Line | L | Drag from start to end, or click for a 200-unit line. Shift snaps to 45°. |
 | Arrow, path | A, P | Draw arrows and Bézier paths. Lines, arrows and pen paths are all paths; see [Paths and arrows](paths-arrows.md). |
 | Text, code | T, C | Click (or drag a box) and type: the element appears as you type and is kept when you leave the editor. Leaving with nothing typed leaves nothing. Clicking a text with the text tool edits it. |
+| Math | M | Click and type Typst math: the formula appears as you type and is kept when you leave the editor. Leaving with nothing typed leaves nothing. Clicking a formula with the math tool edits it. See [Math](math.md). |
 | Image | I | Opens the image dialog: pick a file from `assets/`, or type a path to a file elsewhere (linked, not copied). Then click to place it at its own size, or drag a box to fit it. |
 
 After one element the tool goes back to select. Press its key twice, or Shift-click its button, to
@@ -239,9 +240,9 @@ box.select()
   the parent less 40 pixels, works too.
 - **Where a value comes from:** the first column of every row shows one glyph. Nothing means a
   plain value (dimmed when it comes from the style); a filled ◆ means the playhead is on a keyframe, and an edit changes that key; a
-  hollow ◆ means it is between keyframes, and an edit shifts the whole track (the hint says by how
-  much); a teal **=** means an expression sets it, and a red **=** that the expression fails and the
-  fallback is shown; **–** means the selected elements, or the parts of a combined row such as
+  hollow ◆ means it is between keyframes, and an edit shifts the whole track; a teal **=** means
+  an expression sets it, and a red **=** that the expression fails and the fallback is shown; **–**
+  means the selected elements, or the parts of a combined row such as
   stroke, differ. With record on, an edit makes a key. Click ◆ for the next keyframe.
 - **The label menu:** click a row's label to change where its value comes from: **Add keyframe
   here** (the first key, too), **Remove key here**, **Hold previous value here**, **Previous key**,

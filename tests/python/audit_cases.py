@@ -116,6 +116,13 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ('Text("a", y={bad})', "y", POSITION),
         ('Text("a", name={bad})', "name", NAME),
     ],
+    "SceneRef.Math()": [
+        ("Math({bad})", "source", TEXT),
+        ('Math("a", x={bad})', "x", POSITION),
+        ('Math("a", y={bad})', "y", POSITION),
+        ('Math("a", name={bad})', "name", NAME),
+        ('Math("a", style={bad})', "style", OPTIONAL_TEXT),
+    ],
     "SceneRef.Code()": [
         ("Code({bad})", "source", TEXT),
         ('Code("a", language={bad})', "language", TEXT),
@@ -555,7 +562,7 @@ NO_ARGUMENTS = {
     "Collection.__iter__()", "Collection.__len__()", "Collection.always()",
     "Collection.delete()", "Collection.select()",
     "Element.ref", "Element.full_name", "Slide.ref", "Element.vars", "Slide.vars", "Project.constants",
-    "Element.overrides", "Project.styles", "Styles.__iter__()", "Styles.__len__()", "Style.name",
+    "Element.overrides", "Element.ascent", "Element.baseline", "Project.styles", "Styles.__iter__()", "Styles.__len__()", "Style.name",
     "Style.chain", "Style.delete()", "Part.baseline", "Part.h", "Part.w", "Part.x", "Part.y",
     *(
         f"{cls}.{name}"

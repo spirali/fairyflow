@@ -4,8 +4,9 @@
 use crate::{MissingItem, MissingKind};
 use fairyflow_core::eval::Diagnostic;
 use fairyflow_core::expr::Problem;
+use fairyflow_core::model::bake_formulas;
 use fairyflow_core::{Calls, Document, ElementKind, Scene, SceneId, evaluate_with};
-use fairyflow_package::{ImageEntry, ImageFormat, content_name};
+use fairyflow_package::{FormulaEntry, ImageEntry, ImageFormat, content_name};
 use fairyflow_raster::{RenderContext, image_cache};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -57,6 +58,89 @@ fn image_paths(scene: &Scene) -> BTreeSet<String> {
         }
     });
     paths
+}
+
+/// The formulas of the talk, as a package stores them, and those without a drawing.
+#[derive(Default)]
+pub(crate) struct Formulas {
+    /// By source.
+    pub by_source: BTreeMap<String, FormulaEntry>,
+    /// Entry name to drawing; sources with the same drawing share one.
+    pub entries: BTreeMap<String, Vec<u8>>,
+    /// Each in the order met, once.
+    pub failed: Vec<FailedFormula>,
+}
+
+/// A formula that does not typeset, at the first scene and element that has it.
+pub(crate) struct FailedFormula {
+    pub scene: String,
+    /// `element NAME: line L, column C: why`.
+    pub problem: String,
+    /// Whether the source always has the problem, rather than this machine at this moment.
+    pub deterministic: bool,
+}
+
+/// Typesets every formula of the talk, each source once, those in components' stored output
+/// over time included.
+pub(crate) fn collect_formulas(
+    document: &Document,
+    context: &RenderContext,
+    interrupted: &dyn Fn() -> bool,
+) -> Formulas {
+    let mut formulas = Formulas::default();
+    let mut seen = BTreeSet::new();
+    for scene in document.scenes() {
+        scene.walk(&mut |element| {
+            let mut visit = |source: &str| {
+                if source.trim().is_empty() || interrupted() || !seen.insert(source.to_string()) {
+                    return;
+                }
+                match &*context.formula(source) {
+                    Ok(formula) => {
+                        let typeset = &formula.typeset;
+                        let bytes = typeset.svg.as_bytes().to_vec();
+                        let file = content_name("formulas", &bytes, "svg");
+                        formulas.entries.insert(file.clone(), bytes);
+                        let entry = FormulaEntry {
+                            file,
+                            width: typeset.width,
+                            height: typeset.height,
+                            baseline: typeset.baseline,
+                        };
+                        formulas.by_source.insert(source.to_string(), entry);
+                    }
+                    Err(error) => {
+                        let again = if error.is_deterministic() {
+                            ""
+                        } else {
+                            " (try exporting again)"
+                        };
+                        formulas.failed.push(FailedFormula {
+                            scene: scene.name().to_string(),
+                            problem: format!(
+                                "element {}: line {}, column {}: {}{again}",
+                                element.label(),
+                                error.line,
+                                error.column,
+                                error.message,
+                            ),
+                            deterministic: error.is_deterministic(),
+                        });
+                    }
+                }
+            };
+            match element.kind() {
+                ElementKind::Math(math) => visit(&math.source),
+                ElementKind::Component(component) => {
+                    if let Some(bake) = &component.bake {
+                        bake_formulas(bake, &mut visit);
+                    }
+                }
+                _ => {}
+            }
+        });
+    }
+    formulas
 }
 
 /// The format of a linked file, from its content.

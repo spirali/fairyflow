@@ -348,10 +348,12 @@ pub fn set_key_ops(
     Ok(ops)
 }
 
-/// The ops for an edit, and a hint when it moves more than the author may expect.
+/// The ops for an edit.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Edit {
     pub ops: Vec<Op>,
+    /// A message to show while the edit is previewed. The editor sets it, such as for an axis
+    /// an expression drives; `edit_properties` leaves it empty.
     pub hint: Option<String>,
     /// Where in its segment the playhead should end up, if the segment grew.
     pub moved_ms: Option<u32>,
@@ -376,12 +378,12 @@ pub fn put_key(scene: &Scene, track: &mut Track, key: Key, keep_ease: bool) {
     }
 }
 
-fn shifted(track: &[Key], from: &Value, to: &Value) -> Option<(Track, f64)> {
+fn shifted(track: &[Key], from: &Value, to: &Value) -> Option<Track> {
     if let (Value::Shape(from), Value::Shape(to)) = (from, to) {
         return shifted_shapes(track, from, to);
     }
     let delta = to.as_number()? - from.as_number()?;
-    let moved = track
+    track
         .iter()
         .map(|k| {
             Some(Key {
@@ -389,14 +391,12 @@ fn shifted(track: &[Key], from: &Value, to: &Value) -> Option<(Track, f64)> {
                 ..k.clone()
             })
         })
-        .collect::<Option<Track>>()?;
-    Some((moved, delta))
+        .collect()
 }
 
 /// Moves every shape key by the per-node change from `from` to `to`, so the
-/// whole animation shifts as numbers do. The delta reported is the largest
-/// node move, rounded.
-fn shifted_shapes(track: &[Key], from: &Shape, to: &Shape) -> Option<(Track, f64)> {
+/// whole animation shifts as numbers do.
+fn shifted_shapes(track: &[Key], from: &Shape, to: &Shape) -> Option<Track> {
     if from.nodes().len() != to.nodes().len() {
         return None;
     }
@@ -406,7 +406,7 @@ fn shifted_shapes(track: &[Key], from: &Shape, to: &Shape) -> Option<(Track, f64
         .zip(to.nodes())
         .map(|(a, b)| ((b.x() - a.x()).to_f64(), (b.y() - a.y()).to_f64()))
         .collect();
-    let moved = track
+    track
         .iter()
         .map(|k| {
             let shape = k.v.as_shape()?;
@@ -415,12 +415,7 @@ fn shifted_shapes(track: &[Key], from: &Shape, to: &Shape) -> Option<(Track, f64
                 ..k.clone()
             })
         })
-        .collect::<Option<Track>>()?;
-    let largest = deltas
-        .iter()
-        .map(|(dx, dy)| dx.hypot(*dy))
-        .fold(0.0, f64::max);
-    Some((moved, (largest * 100.0).round() / 100.0))
+        .collect()
 }
 
 /// The ops for changing properties at the playhead. Canvas drags and console
@@ -483,7 +478,6 @@ pub fn edit_properties(
 
     let mut draft = scene.clone();
     let mut ops = fixed;
-    let mut shifts = ShiftHint::default();
     let current = *scene.segments()[index].id();
 
     for (id, property, value) in edits {
@@ -552,8 +546,7 @@ pub fn edit_properties(
             if let Some(key) = track.iter_mut().find(|k| k.seg == current && k.at == at) {
                 key.v = value.clone();
                 Some(track)
-            } else if let Some((moved, delta)) = shifted(&track, &old, &value) {
-                shifts.shifts.push((property, moved.len(), delta));
+            } else if let Some(moved) = shifted(&track, &old, &value) {
                 Some(moved)
             } else if property == Property::Dash {
                 // Lengths cannot go below 0, so a pattern is not shifted: the edit keys it
@@ -601,40 +594,7 @@ pub fn edit_properties(
     let moved_ms = (transition && end > duration).then_some(end);
     Ok(Edit {
         ops,
-        hint: (!shifts.shifts.is_empty()).then(|| shifts.to_string()),
+        hint: None,
         moved_ms,
     })
-}
-
-/// Edits that moved whole animations instead of one key: which property, how many keys and by
-/// how much. Shown to the author in one sentence that says why and what to do instead
-/// (feature 015, R-20).
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ShiftHint {
-    pub shifts: Vec<(Property, usize, f64)>,
-}
-
-impl std::fmt::Display for ShiftHint {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let parts: Vec<String> = self
-            .shifts
-            .iter()
-            .map(|(property, count, delta)| {
-                let keys = if *count == 1 { "keyframe" } else { "keyframes" };
-                let rounded = (delta * 100.0).round() / 100.0;
-                let sign = if rounded >= 0.0 { "+" } else { "" };
-                format!("{} ({count} {keys}) by {sign}{rounded}", property.name())
-            })
-            .collect();
-        let list = match parts.as_slice() {
-            [] => String::new(),
-            [one] => one.clone(),
-            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-        };
-        write!(
-            f,
-            "Moving all keyframes of {list}, because the playhead is not on a keyframe. \
-             Turn on Record or move the playhead onto a keyframe to change one key."
-        )
-    }
 }

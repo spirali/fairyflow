@@ -65,6 +65,10 @@ pub(super) fn element_view(element: &Element) -> PyResult<Value> {
                 set("theme", code.theme().into());
             }
         }
+        ElementKind::Math(math) => {
+            set("color", json_of!(&math.style.color)?);
+            set("size", json_of!(&math.style.size)?);
+        }
         ElementKind::Image(_) | ElementKind::Group(_) | ElementKind::Component(_) => {}
     }
     Ok(Value::Object(view))

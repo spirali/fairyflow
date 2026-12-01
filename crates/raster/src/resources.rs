@@ -1,4 +1,5 @@
 use crate::fonts::{FontBytes, FontStore, RecordedFont, RecordedResolution, ScriptFallback};
+use crate::formula::FormulaCache;
 use crate::glyph_cache::{FontKey, GlyphCache};
 use crate::image_cache::{ImageCache, RecordedLinks, SvgLinks};
 use crate::measure::PreparedCache;
@@ -28,6 +29,8 @@ pub struct RenderContext {
     pub(crate) images: Mutex<ImageCache>,
     pub(crate) layout: Mutex<TextLayoutEngine>,
     pub(crate) prepared: Mutex<PreparedCache>,
+    /// Shared, so that a typesetter's late result can find the cache while it still exists.
+    pub(crate) formulas: Arc<Mutex<FormulaCache>>,
     /// The faces text was laid out with, and the font recorder.
     pub(crate) fonts: Arc<Mutex<FontStore>>,
     /// What SVG files link to: recorded, or served from a table.
@@ -90,6 +93,7 @@ impl RenderContext {
             images: Mutex::new(ImageCache::default()),
             layout: Mutex::new(layout),
             prepared: Mutex::new(PreparedCache::default()),
+            formulas: Arc::default(),
             fonts,
             svg_links: Mutex::new(SvgLinks::default()),
             project_root: Mutex::new(None),

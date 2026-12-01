@@ -12,6 +12,7 @@ import {
   PuzzlePieceIcon,
   RectangleIcon,
   RowsIcon,
+  SigmaIcon,
   TextTIcon,
 } from "@phosphor-icons/react";
 import {
@@ -45,6 +46,7 @@ export const KIND_ICONS: Record<string, Icon> = {
   path: BezierCurveIcon,
   text: TextTIcon,
   code: CodeIcon,
+  math: SigmaIcon,
   image: ImageIcon,
   group: BoundingBoxIcon,
   row: ColumnsIcon,

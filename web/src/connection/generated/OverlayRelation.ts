@@ -24,10 +24,6 @@ from: [number, number], to: [number, number],
  */
 target: ElementBounds | null, 
 /**
- * The expression, such as `box.right + (40, 0)`.
- */
-label: string, 
-/**
  * It follows something selected, rather than being selected itself.
  */
 follower: boolean, };

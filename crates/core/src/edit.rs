@@ -163,6 +163,16 @@ pub fn code_call(
     ConsoleCall::function("Code", with_style(args, style))
 }
 
+/// `Math("…", x=…, y=…)`.
+pub fn math_call(source: &str, x: Coord, y: Coord, style: Option<&str>) -> ConsoleCall {
+    let args = vec![
+        CallArg::Positional(CallValue::Text(source.to_string())),
+        named("x", x),
+        named("y", y),
+    ];
+    ConsoleCall::function("Math", with_style(args, style))
+}
+
 // ---- Creating elements ------------------------------------------------------------------------
 
 /// A new element with the style `style` (`None` for the built-in style of its kind) and nothing
@@ -309,8 +319,6 @@ pub struct SetContext<'a> {
 #[derive(Debug, Clone)]
 pub struct SetOutcome {
     pub edit: Edit,
-    /// A hint about what the edit does beyond what was asked ("Moving all keyframes of y …").
-    pub hint: Option<String>,
     /// Targets that cannot take the value. They are skipped; the others are still changed.
     pub refused: Vec<(ElementId, OpError)>,
 }
@@ -607,7 +615,6 @@ pub fn set_member(
             .unwrap_or(OpError::InvalidGeometry));
     }
     let mut ops = kinds;
-    let mut hint = None;
     if !edits.is_empty() {
         let context = EditContext {
             playhead: ctx.playhead,
@@ -616,9 +623,7 @@ pub fn set_member(
             preview: ctx.preview,
             resolved: ctx.resolved,
         };
-        let edit = edit_properties(scene, &edits, context)?;
-        hint = edit.hint;
-        ops.extend(edit.ops);
+        ops.extend(edit_properties(scene, &edits, context)?.ops);
     }
     let path = match ids {
         [one] => one.to_string(),
@@ -644,7 +649,6 @@ pub fn set_member(
                 args: vec![CallArg::Positional(argument)],
             },
         },
-        hint,
         refused,
     })
 }

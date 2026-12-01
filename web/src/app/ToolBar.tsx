@@ -19,6 +19,7 @@ import {
   PlayIcon,
   PuzzlePieceIcon,
   RectangleIcon,
+  SigmaIcon,
   TextTIcon,
 } from "@phosphor-icons/react";
 import type { Tool } from "../connection/generated/Tool";
@@ -44,6 +45,7 @@ export const TOOLS: { label: string; icon: Icon; tool: Tool; key: string; consol
   { label: "Path", icon: PenNibIcon, tool: "pen", key: "P", consoleName: "Path()" },
   { label: "Text", icon: TextTIcon, tool: "text", key: "T", consoleName: "Text()" },
   { label: "Code", icon: CodeIcon, tool: "code", key: "C", consoleName: "Code()" },
+  { label: "Math", icon: SigmaIcon, tool: "math", key: "M", consoleName: "Math()" },
   { label: "Image", icon: ImageIcon, tool: "image", key: "I", consoleName: "Image()" },
 ];
 

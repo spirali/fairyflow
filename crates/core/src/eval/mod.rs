@@ -13,12 +13,12 @@ pub use resolved::*;
 mod stroke;
 pub use stroke::ResolvedStroke;
 
-use crate::color::Color;
+use crate::color::{Color, ColorRef};
 use crate::coord::Coord;
 use crate::expr::{EvalValue, Problem};
 use crate::ids::ElementId;
 use crate::model::{
-    Anchor, Code, Direction, Element, ElementKind, Group, LineCap, Part, Placement, Scene,
+    Anchor, Code, Direction, Element, ElementKind, Group, LineCap, Math, Part, Placement, Scene,
     Settings, Stroke, Text,
 };
 use crate::track::{PropKey, Value};
@@ -70,6 +70,8 @@ pub trait Measurer {
     /// Lays out a text with its own style; `settings` resolves project colors.
     fn text(&self, text: &Text, settings: &Settings) -> Arc<TextMetrics>;
     fn code(&self, code: &Code, settings: &Settings) -> Arc<TextMetrics>;
+    /// The size of a formula at its own size.
+    fn math(&self, math: &Math, settings: &Settings) -> Arc<MathMetrics>;
     /// The native size of an image, or why it cannot be read.
     fn image_size(&self, path: &str) -> Result<(f64, f64), String>;
     /// Whether an image has a painted pixel at `(u, v)`, each from 0 to 1
@@ -88,6 +90,9 @@ impl Measurer for NullMeasurer {
     }
     fn code(&self, _code: &Code, _settings: &Settings) -> Arc<TextMetrics> {
         Arc::new(TextMetrics::default())
+    }
+    fn math(&self, _math: &Math, _settings: &Settings) -> Arc<MathMetrics> {
+        Arc::new(MathMetrics::default())
     }
     fn image_size(&self, _path: &str) -> Result<(f64, f64), String> {
         Ok((1.0, 1.0))
@@ -259,6 +264,8 @@ struct Resolver<'a, M: Measurer> {
     local: Vec<Slot<(f64, f64)>>,
     world: Vec<Slot<Affine>>,
     metrics: Vec<Option<Arc<TextMetrics>>>,
+    /// The measured size of each formula, by node.
+    math_metrics: HashMap<usize, Arc<MathMetrics>>,
     /// Where its row or column placed each child that the run lays out, by node.
     stack_positions: Vec<Option<(f64, f64)>>,
     /// Each free group's content box: what its automatically placed children align in.
@@ -369,6 +376,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             local: (0..count).map(|_| Slot::Empty).collect(),
             world: (0..count).map(|_| Slot::Empty).collect(),
             metrics: vec![None; count],
+            math_metrics: HashMap::new(),
             stack_positions: vec![None; count],
             absent: HashSet::new(),
             content: HashMap::new(),
@@ -443,16 +451,43 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 },
                 other => other.clone(),
             }));
+        self.check_color(element.id(), color);
+        self.metrics[node] = Some(measured.clone());
+        Some(measured)
+    }
+
+    fn math_metrics(&mut self, node: usize) -> Option<Arc<MathMetrics>> {
+        if let Some(found) = self.math_metrics.get(&node) {
+            return Some(found.clone());
+        }
+        let element = self.nodes[node].element;
+        let ElementKind::Math(math) = element.kind() else {
+            return None;
+        };
+        let measured = self.measurer.math(math, self.settings);
+        if let Some(error) = &measured.error {
+            self.diagnostics.push(Diagnostic::Math {
+                element: *element.id(),
+                message: error.message.clone(),
+                line: error.line,
+                column: error.column,
+            });
+        }
+        self.check_color(element.id(), &math.style.color);
+        self.math_metrics.insert(node, measured.clone());
+        Some(measured)
+    }
+
+    /// Reports an element's own color when it names none of the project's.
+    fn check_color(&mut self, element: &ElementId, color: &ColorRef) {
         if let Some(name) = color.name()
             && !self.settings.defines(color)
         {
             self.diagnostics.push(Diagnostic::UnknownColor {
-                element: *element.id(),
+                element: *element,
                 name: name.to_string(),
             });
         }
-        self.metrics[node] = Some(measured.clone());
-        Some(measured)
     }
 
     fn image_size(
@@ -504,6 +539,10 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             }
             ElementKind::Text(_) | ElementKind::Code(_) => {
                 let metrics = self.text_metrics(node).unwrap_or_default();
+                Bounds::new(0.0, 0.0, metrics.w, metrics.h)
+            }
+            ElementKind::Math(_) => {
+                let metrics = self.math_metrics(node).unwrap_or_default();
                 Bounds::new(0.0, 0.0, metrics.w, metrics.h)
             }
             ElementKind::Image(image) => {
@@ -1019,6 +1058,14 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                     _ => code.clone(),
                 },
             },
+            ElementKind::Math(math) => {
+                let metrics = self.math_metrics(node).unwrap_or_default();
+                ResolvedKind::Math {
+                    math: math.clone(),
+                    failed: metrics.error.is_some(),
+                    baseline: metrics.baseline,
+                }
+            }
             ElementKind::Image(image) => ResolvedKind::Image {
                 path: image.path().to_string(),
                 found: match self.image_found.get(&node) {
@@ -1108,6 +1155,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             ElementKind::Text(_) | ElementKind::Code(_) => self
                 .text_metrics(node)
                 .map_or(0.0, |metrics| metrics.max_font_size / 4.0),
+            ElementKind::Math(math) => math.style.size.to_f64() / 4.0,
             _ => 0.0,
         }
     }

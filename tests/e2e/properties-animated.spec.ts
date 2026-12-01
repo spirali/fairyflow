@@ -5,7 +5,6 @@ import {
   expectEcho,
   field,
   panelRow,
-  rowHint,
   run,
   selectInTree,
   start,
@@ -21,7 +20,7 @@ async function animated(page: import("@playwright/test").Page) {
   await selectInTree(page, "rect1");
 }
 
-test("between keys, an edit shifts the whole track and says so while typing", async ({ page }) => {
+test("between keys, an edit shifts the whole track", async ({ page }) => {
   const editor = await start(page);
   await animated(page);
   const y = panelRow(page, "y");
@@ -31,7 +30,6 @@ test("between keys, an edit shifts the whole track and says so while typing", as
   await field(page, "y").click();
   await field(page, "y").press("Control+a");
   await field(page, "y").pressSequentially("322");
-  await expect(rowHint(page, "y")).toContainText("Moving all keyframes of y (2 keyframes)");
   await field(page, "y").press("Enter");
   await expectEcho(page, "rect1.y = 322");
   await expect(await value(page, "[k[2] for k in rect1.keys('y')]")).toHaveText("[122, 522]");

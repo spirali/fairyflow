@@ -238,7 +238,7 @@ fn style_rows(
     });
     vec![
         font,
-        number_row("size", "size", "appearance", style.size.to_f64()),
+        size_row_of(style),
         number_row("weight", "weight", "appearance", f64::from(style.weight)),
         row(
             "italic",
@@ -248,15 +248,50 @@ fn style_rows(
                 value: style.italic,
             },
         ),
-        row(
-            "color",
-            "color",
-            "appearance",
-            RowValue::Color {
-                value: color_ref_text(&style.color),
-            },
-        ),
+        color_row(&style.color),
     ]
+}
+
+/// The font size of a text, code or math element.
+fn size_row_of(style: &fairyflow_core::TextStyle) -> PropertyRow {
+    number_row("size", "size", "appearance", style.size.to_f64())
+}
+
+/// The color a text, code or math element is drawn in.
+fn color_row(color: &fairyflow_core::ColorRef) -> PropertyRow {
+    row(
+        "color",
+        "color",
+        "appearance",
+        RowValue::Color {
+            value: color_ref_text(color),
+        },
+    )
+}
+
+/// Why a formula does not typeset, shown under its source (feature 031). A formula can only be
+/// like this when its file says so: edits that do not typeset are refused.
+fn math_error_row(ctx: &PanelInput<'_>, element: &Element) -> Option<PropertyRow> {
+    let problem = ctx.resolved.diagnostics.iter().find_map(|d| match d {
+        Diagnostic::Math {
+            element: id,
+            message,
+            line,
+            column,
+        } if id == element.id() => Some(format!("line {line}, column {column}: {message}")),
+        _ => None,
+    })?;
+    let mut result = row(
+        "error",
+        "error",
+        "appearance",
+        RowValue::Text {
+            value: problem.clone(),
+        },
+    );
+    result.problem = Some(problem);
+    result.editable = false;
+    Some(result)
 }
 
 /// Whether `<text …>` spans in the text or code are read (feature 022).
@@ -612,6 +647,11 @@ fn element_rows(ctx: &PanelInput<'_>, element: &Element) -> (Vec<PropertyRow>, P
             rows.push(language);
             rows.push(rich_row(code.rich()));
         }
+        ElementKind::Math(math) => {
+            rows.push(color_row(&math.style.color));
+            rows.push(size_row_of(&math.style));
+            rows.extend(math_error_row(ctx, element));
+        }
         ElementKind::Path(path) => {
             rows.push(fill_row(ctx, element, path.fill().is_some(), true));
             rows.push(stroke_row(ctx, element, path.stroke().is_some(), true));
@@ -747,11 +787,11 @@ fn element_rows(ctx: &PanelInput<'_>, element: &Element) -> (Vec<PropertyRow>, P
 }
 
 /// The tab a row goes in (research R-11): position, size and transform in Position; fill, stroke,
-/// corners, heads, gaps and text styling in Style; a code element's language in Text; an image's
-/// file in Image.
+/// corners, heads, gaps and text styling in Style; a code element's language and a formula's
+/// error in Text; an image's file in Image.
 fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
     match (member, kind) {
-        ("language" | "rich", _) => PanelTab::Text,
+        ("language" | "rich" | "error", _) => PanelTab::Text,
         ("path" | "stretch", ElementKind::Image(_)) => PanelTab::Image,
         (
             "style" | "fill" | "stroke" | "dash" | "dash_offset" | "line_cap" | "corner_radius"
@@ -759,7 +799,9 @@ fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
             | "theme" | "weight" | "italic",
             _,
         ) => PanelTab::Style,
-        ("size", ElementKind::Text(_) | ElementKind::Code(_)) => PanelTab::Style,
+        ("size", ElementKind::Text(_) | ElementKind::Code(_) | ElementKind::Math(_)) => {
+            PanelTab::Style
+        }
         _ => PanelTab::Position,
     }
 }
@@ -767,7 +809,7 @@ fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
 /// The tabs an element of this kind shows, in order (FR-011).
 fn tabs_of(kind: &ElementKind) -> Vec<PanelTab> {
     match kind {
-        ElementKind::Text(_) | ElementKind::Code(_) => vec![
+        ElementKind::Text(_) | ElementKind::Code(_) | ElementKind::Math(_) => vec![
             PanelTab::Text,
             PanelTab::Position,
             PanelTab::Style,
@@ -1292,7 +1334,10 @@ fn multi_view(ctx: &PanelInput<'_>, elements: &[&Element]) -> MultiView {
     let mut rows = Vec::new();
     if let Some((first, rest)) = all_rows.split_first() {
         for candidate in first {
-            if matches!(candidate.member.as_str(), "x" | "y" | "end" | "pivot") {
+            if matches!(
+                candidate.member.as_str(),
+                "x" | "y" | "end" | "pivot" | "error"
+            ) {
                 continue;
             }
             let others: Option<Vec<&PropertyRow>> = rest

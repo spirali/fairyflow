@@ -20,6 +20,7 @@ EXPECTED = [
     "guides/styles.md",
     "guides/text.md",
     "guides/code.md",
+    "guides/math.md",
     "guides/images.md",
     "guides/groups.md",
     "guides/components.md",

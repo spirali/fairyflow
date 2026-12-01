@@ -32,6 +32,13 @@ pub enum Diagnostic {
         element: ElementId,
         name: String,
     },
+    /// A formula that does not typeset: the element is drawn as a placeholder (feature 031).
+    Math {
+        element: ElementId,
+        message: String,
+        line: u32,
+        column: u32,
+    },
     UnknownLanguage(String),
     UnknownTheme(String),
     MissingImage {
@@ -67,6 +74,7 @@ impl Diagnostic {
             | Diagnostic::EmptySize { element }
             | Diagnostic::UnknownColor { element, .. }
             | Diagnostic::UnknownStyle { element, .. }
+            | Diagnostic::Math { element, .. }
             | Diagnostic::Expression {
                 element: Some(element),
                 ..
@@ -92,6 +100,12 @@ impl fmt::Display for Diagnostic {
             Diagnostic::UnknownStyle { element, name } => {
                 write!(f, "{element}: the project has no style \"{name}\".")
             }
+            Diagnostic::Math {
+                element,
+                message,
+                line,
+                column,
+            } => write!(f, "{element}: line {line}, column {column}: {message}"),
             Diagnostic::UnknownLanguage(name) => {
                 write!(
                     f,
@@ -126,6 +140,25 @@ impl fmt::Display for Diagnostic {
             } => write!(f, "{property}: {problem}"),
         }
     }
+}
+
+/// The measured size of a math element, in slide pixels (feature 031).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MathMetrics {
+    pub w: f64,
+    pub h: f64,
+    /// From the top down to the main baseline.
+    pub baseline: f64,
+    /// Why the formula does not typeset; `w` and `h` are then the placeholder's size.
+    pub error: Option<MathMetricsError>,
+}
+
+/// A typesetting problem, as the evaluator reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MathMetricsError {
+    pub message: String,
+    pub line: u32,
+    pub column: u32,
 }
 
 /// The measured layout of a text or code element.

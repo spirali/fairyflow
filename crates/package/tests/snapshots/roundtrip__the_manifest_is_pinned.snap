@@ -19,7 +19,21 @@ expression: "text_of(&input().write(), \"package.json\")"
       "index": 0
     }
   ],
-  "format_version": 2,
+  "format_version": 3,
+  "formulas": {
+    "a": {
+      "baseline": 0.684,
+      "file": "formulas/33c4b60b8fa86d50.svg",
+      "height": 0.893,
+      "width": 0.529
+    },
+    "b^2": {
+      "baseline": 0.684,
+      "file": "formulas/33c4b60b8fa86d50.svg",
+      "height": 0.893,
+      "width": 1.017
+    }
+  },
   "generator": "fairyflow 2.0.0",
   "generic_families": {
     "sans-serif": "Some Sans"
@@ -94,5 +108,6 @@ expression: "text_of(&input().write(), \"package.json\")"
         }
       ]
     ]
-  }
+  },
+  "typst_version": "0.15.1"
 }

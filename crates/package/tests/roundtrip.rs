@@ -1,4 +1,4 @@
-//! Package format 2: round trip, determinism, layout, the manifest and the reader's refusals
+//! Package format 3: round trip, determinism, layout, the manifest and the reader's refusals
 //! (contracts/package-format.md; FR-009, FR-010, FR-021, FR-034).
 
 use fairyflow_core::bake::{BakedScene, bake_scene};
@@ -7,11 +7,11 @@ use fairyflow_core::expr::{EvalValue, Problem};
 use fairyflow_core::format::{SCHEMA_VERSION, write_scene};
 use fairyflow_core::{
     CallSite, Calls, Color, ColorRef, ConstValue, Coord, Element, ElementId, ElementKind, Expr,
-    Moment, Place, Placement, PropKey, Ratio, Reader, Rect, Scene, SceneId, Settings, Value,
+    Math, Moment, Place, Placement, PropKey, Ratio, Reader, Rect, Scene, SceneId, Settings, Value,
 };
 use fairyflow_package::{
-    Constant, FallbackEntry, FontEntry, ImageEntry, ImageFormat, PackageError, PackageManifest,
-    PackageSettings, SceneEntry, content_name, read, write,
+    Constant, FallbackEntry, FontEntry, FormulaEntry, ImageEntry, ImageFormat, PackageError,
+    PackageManifest, PackageSettings, SceneEntry, content_name, read, write,
 };
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
@@ -55,11 +55,26 @@ fn rect(fill: ColorRef) -> Element {
     .with_name("box")
 }
 
+fn formula(number: u64, source: &str) -> Element {
+    Element::new(
+        ElementId::new("math", number),
+        Placement::origin(),
+        ElementKind::Math(Math::new(source, Default::default())),
+    )
+}
+
 fn plain() -> Scene {
     Scene::new(
         SceneId::parse("intro").unwrap(),
         "intro".to_string(),
-        vec![rect(ColorRef::Named("accent".to_string()))],
+        vec![
+            rect(ColorRef::Named("accent".to_string())),
+            // Listed out of order, one twice, and an empty one that no table lists.
+            formula(1, "b^2"),
+            formula(2, "a"),
+            formula(3, "b^2"),
+            formula(4, ""),
+        ],
     )
 }
 
@@ -111,6 +126,7 @@ struct Input {
     baked: Vec<(SceneId, BakedScene)>,
     images: Vec<(String, Vec<u8>)>,
     fonts: Vec<(String, Vec<u8>)>,
+    formulas: Vec<(String, Vec<u8>)>,
 }
 
 impl Input {
@@ -121,6 +137,7 @@ impl Input {
             &self.baked,
             &self.images,
             &self.fonts,
+            &self.formulas,
         )
     }
 }
@@ -145,6 +162,15 @@ fn input() -> Input {
     let png_name = content_name("images", &png, "png");
     let jpeg_name = content_name("images", &jpeg, "jpeg");
     let font_name = content_name("fonts", &font, "ttf");
+    // Two sources with the same drawing share its file.
+    let drawing = b"<svg viewBox='0 0 1 1'/>".to_vec();
+    let drawing_name = content_name("formulas", &drawing, "svg");
+    let entry = |width: f64| FormulaEntry {
+        file: drawing_name.clone(),
+        width,
+        height: 0.893,
+        baseline: 0.684,
+    };
     let manifest = PackageManifest {
         format_version: fairyflow_package::FORMAT_VERSION,
         schema_version: SCHEMA_VERSION,
@@ -191,6 +217,11 @@ fn input() -> Input {
             locale: None,
             families: vec!["Some Sans".to_string()],
         }],
+        typst_version: "0.15.1".to_string(),
+        formulas: BTreeMap::from([
+            ("b^2".to_string(), entry(1.017)),
+            ("a".to_string(), entry(0.529)),
+        ]),
     };
     Input {
         manifest,
@@ -202,6 +233,7 @@ fn input() -> Input {
         baked: vec![(scenes[1].id().clone(), baked)],
         images: vec![(svg_name, svg), (png_name, png), (jpeg_name, jpeg)],
         fonts: vec![(font_name, font)],
+        formulas: vec![(drawing_name, drawing)],
     }
 }
 
@@ -221,6 +253,23 @@ fn a_package_reads_back_as_written() {
     assert_eq!(baked.sites, input.baked[0].1.sites);
     assert_eq!(package.images, input.images.iter().cloned().collect());
     assert_eq!(package.fonts, input.fonts.iter().cloned().collect());
+    assert_eq!(package.formulas, input.formulas.iter().cloned().collect());
+}
+
+#[test]
+fn a_formula_is_listed_and_its_file_present() {
+    let bytes = input().write();
+    let file = input().formulas[0].0.clone();
+    assert_eq!(
+        read(&rebuilt(&bytes, &file, |_| None)).unwrap_err(),
+        PackageError::Missing(file)
+    );
+    let mut unlisted = input();
+    unlisted.manifest.formulas.remove("a");
+    assert_eq!(
+        read(&unlisted.write()).unwrap_err(),
+        PackageError::Missing("formula \"a\"".to_string())
+    );
 }
 
 #[test]
@@ -350,11 +399,11 @@ fn refusal(bytes: &[u8]) -> String {
 
 #[test]
 fn another_format_version_is_refused() {
-    for version in [1, 0] {
+    for version in [2, 1] {
         assert_eq!(
             refusal(&manifest_with("format_version", version.into())),
             format!(
-                "this package is format {version}; this player plays format 2 only; \
+                "this package is format {version}; this player plays format 3 only; \
                  export it again from its project"
             )
         );

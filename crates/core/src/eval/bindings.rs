@@ -18,6 +18,8 @@ use crate::track::{PropKey, Value, ValueType, sample};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+mod ports;
+
 /// A text or code element as it is drawn: with its substitutions made.
 pub(super) enum Shown {
     Text(crate::model::Text),
@@ -54,25 +56,6 @@ const SIDES: [(&str, Side); 8] = [
     ("center_x", |b| b.center().0),
     ("center_y", |b| b.center().1),
 ];
-
-/// The member that reads a point of a box for a port's anchor.
-fn anchor_member(anchor: crate::model::Anchor) -> &'static str {
-    use crate::model::Anchor;
-    match anchor {
-        Anchor::Center | Anchor::Baseline => "center",
-        Anchor::Left => "left_center",
-        Anchor::Right => "right_center",
-        Anchor::Top => "top_center",
-        Anchor::Bottom => "bottom_center",
-        Anchor::TopLeft => "top_left",
-        Anchor::TopRight => "top_right",
-        Anchor::BottomLeft => "bottom_left",
-        Anchor::BottomRight => "bottom_right",
-        Anchor::Start => "start",
-        Anchor::End => "end",
-        Anchor::Fraction(..) => "center",
-    }
-}
 
 /// A bound property or a variable that is being computed.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -351,7 +334,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             return self.shown.get(&node).cloned();
         }
         let element = self.nodes[node].element;
-        let source = element.kind().source()?;
+        let source = element.kind().substituted_source()?;
         let is_text = matches!(element.kind(), ElementKind::Text(_));
         if !source.contains('{') {
             self.shown_done[node] = true;
@@ -739,11 +722,15 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     fn region(&mut self, base: &EvalValue) -> Result<Region, Problem> {
         match base {
             EvalValue::Element(index) => match node_of(*index) {
-                Some(node) => Ok(Region {
-                    rect: self.size(node),
-                    node: Some(node),
-                    baseline: None,
-                }),
+                Some(node) => {
+                    let rect = self.size(node);
+                    let baseline = self.math_metrics(node).map(|m| rect.y + m.baseline);
+                    Ok(Region {
+                        rect,
+                        node: Some(node),
+                        baseline,
+                    })
+                }
                 None => Ok(Region {
                     rect: self.slide_rect(),
                     node: None,
@@ -1004,6 +991,17 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         match (name, args.len()) {
             ("w", 0) => return Ok(EvalValue::Number(w)),
             ("h", 0) => return Ok(EvalValue::Number(h)),
+            // Like `h`, it follows from the content alone, so a formula's own position may
+            // read it: `r.y = t.tag("x").baseline - r.ascent`.
+            ("ascent", 0) => {
+                let formula = matches!(base, EvalValue::Element(_)) && region.baseline.is_some();
+                return match region.baseline {
+                    Some(baseline) if formula => Ok(EvalValue::Number(baseline - region.rect.y)),
+                    _ => Err(Problem::Domain(
+                        "only a math element has an ascent".to_string(),
+                    )),
+                };
+            }
             _ => {}
         }
         let to = self.space_transform(region.node, context.space);
@@ -1041,7 +1039,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             }
             ("baseline", []) => match region.baseline {
                 Some(baseline) => Ok(EvalValue::Number(to.apply(rect.x, baseline).1)),
-                None => Err(Problem::Domain("only a tag has a baseline".to_string())),
+                None => Err(Problem::Domain(
+                    "only a tag or a math element has a baseline".to_string(),
+                )),
             },
             (anchor, []) => ANCHORS
                 .iter()
@@ -1351,18 +1351,7 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
                                 .ok_or_else(|| Problem::Unresolved(step.clone()))?;
                         }
                         let base = EvalValue::Element(index_of(Some(at)));
-                        match anchor {
-                            crate::model::Anchor::Fraction(fx, fy) => r.box_member(
-                                context,
-                                &base,
-                                "point",
-                                &[
-                                    EvalValue::Number(fx.to_f64()),
-                                    EvalValue::Number(fy.to_f64()),
-                                ],
-                            ),
-                            other => r.box_member(context, &base, anchor_member(*other), &[]),
-                        }
+                        r.anchored(context, &base, *anchor)
                     }
                 }
             }

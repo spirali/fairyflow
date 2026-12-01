@@ -256,6 +256,36 @@ fn every_kind() -> Vec<Element> {
 }
 
 #[test]
+fn math_snapshot_and_round_trip() {
+    use fairyflow_core::{ColorRef, Math, NumberRef, StyleProps};
+    let math = |n, source: &str, style: Option<&str>, own| {
+        Element::linked(
+            ElementId::new("math", n),
+            Placement::at(px(640), px(360)),
+            ElementKind::Math(Math::new(source, Default::default())),
+            style.map(str::to_string),
+            own,
+        )
+    };
+    let overrides = StyleProps {
+        color: Some(ColorRef::Named("accent".to_string())),
+        size: Some(NumberRef::Literal(px(72))),
+        ..StyleProps::default()
+    };
+    // Written verbatim: quotes, Typst's line break, braces, a newline and non-ASCII.
+    let source = "x = \"if\" \\ {y}\n&= \u{3b1}";
+    let text = write_scene(&scene_of(vec![
+        math(1, source, None, StyleProps::default()),
+        math(2, "e^(i pi) + 1 = 0", Some("body"), overrides),
+    ]));
+    insta::assert_snapshot!(text);
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+    let first = &parsed.elements()[0];
+    assert_eq!(first.kind().source(), Some(source));
+}
+
+#[test]
 fn every_kind_snapshot_and_round_trip() {
     let text = write_scene(&scene_of(every_kind()));
     insta::assert_snapshot!(text);

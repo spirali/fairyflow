@@ -43,13 +43,14 @@ const MAX_ELEMENT_NUMBER: u64 = (1 << NUMBER_BITS) - 1;
 
 /// The prefixes element IDs have, in the order IDs sort. An ID stores a position in this list plus
 /// one, so that no ID is zero and an `Option` of one takes no more room than the ID.
-const PREFIXES: [&str; 11] = [
+const PREFIXES: [&str; 12] = [
     "code",
     "column",
     "component",
     "ellipse",
     "group",
     "img",
+    "math",
     "path",
     "rect",
     "row",
@@ -332,6 +333,7 @@ pub const RESERVED: &[&str] = &[
     "dash_offset",
     "line_cap",
     "baseline",
+    "ascent",
     "tag",
     "lines",
     "at",

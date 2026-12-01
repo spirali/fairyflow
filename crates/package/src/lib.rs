@@ -1,6 +1,7 @@
-//! The package format (`.ffpkg`, format 2): a deterministic zip holding a talk's scenes, the
-//! settings evaluation reads, baked function results, images and fonts
-//! (specs/014-export-player/contracts/package-format.md).
+//! The package format (`.ffpkg`, format 3): a deterministic zip holding a talk's scenes, the
+//! settings evaluation reads, baked function results, images, fonts and the drawings of
+//! formulas (specs/014-export-player/contracts/package-format.md, and
+//! specs/031-math-typesetting/contracts/package-format.md for what format 3 adds).
 //!
 //! Reading and writing work in memory, with no file system, threads or clocks, so a web player
 //! can read packages too.
@@ -17,7 +18,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 /// The package format this crate writes, and the only one it reads.
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 const MANIFEST: &str = "package.json";
 const DEFLATE_LEVEL: i64 = 6;
@@ -40,6 +41,10 @@ pub struct PackageManifest {
     /// How each generic family the talk uses resolved.
     pub generic_families: BTreeMap<String, String>,
     pub fallbacks: Vec<FallbackEntry>,
+    /// The version of Typst that made the formulas' drawings. For diagnostics only.
+    pub typst_version: String,
+    /// By formula source as the scenes write it. Empty sources are never listed.
+    pub formulas: BTreeMap<String, FormulaEntry>,
 }
 
 /// What evaluation and rendering read from the project settings, and nothing more. Scenes are
@@ -170,6 +175,17 @@ pub struct ImageEntry {
     pub links: BTreeMap<String, String>,
 }
 
+/// A formula's finished drawing: the SVG the typesetter made, which the player draws.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FormulaEntry {
+    pub file: String,
+    /// In em, as is `height`.
+    pub width: f64,
+    pub height: f64,
+    /// From the top down to the main baseline, in em.
+    pub baseline: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FontEntry {
     pub file: String,
@@ -196,6 +212,8 @@ pub struct Package {
     pub images: BTreeMap<String, Vec<u8>>,
     /// Font files by entry name.
     pub fonts: BTreeMap<String, Vec<u8>>,
+    /// Formula drawings by entry name.
+    pub formulas: BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -252,15 +270,16 @@ fn json(value: &impl Serialize) -> serde_json::Value {
     sorted(serde_json::to_value(value).expect("package data always serializes"))
 }
 
-/// Writes a package. `scenes`, `images` and `fonts` are `(entry name, content)`; each scene's
-/// content is what `fairyflow_core::format::write_scene` gives. The same input always gives the same
-/// bytes.
+/// Writes a package. `scenes`, `images`, `fonts` and `formulas` are `(entry name, content)`;
+/// each scene's content is what `fairyflow_core::format::write_scene` gives. The same input
+/// always gives the same bytes.
 pub fn write(
     manifest: &PackageManifest,
     scenes: &[(String, String)],
     baked: &[(SceneId, BakedScene)],
     images: &[(String, Vec<u8>)],
     fonts: &[(String, Vec<u8>)],
+    formulas: &[(String, Vec<u8>)],
 ) -> Vec<u8> {
     // Sorted by name, and each name once.
     let mut entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
@@ -277,7 +296,7 @@ pub fn write(
         let text = serde_json::to_string(&json(&results)).expect("JSON values serialize");
         entries.insert(baked_name(scene), text.into_bytes());
     }
-    for (name, bytes) in images.iter().chain(fonts) {
+    for (name, bytes) in images.iter().chain(fonts).chain(formulas) {
         entries.insert(name.clone(), bytes.clone());
     }
 
@@ -400,11 +419,32 @@ pub fn read(bytes: &[u8]) -> Result<Package, PackageError> {
             fonts.insert(font.file.clone(), entry(&mut archive, &font.file)?);
         }
     }
+    let mut formulas = BTreeMap::new();
+    for formula in manifest.formulas.values() {
+        if !formulas.contains_key(&formula.file) {
+            formulas.insert(formula.file.clone(), entry(&mut archive, &formula.file)?);
+        }
+    }
+    // A formula that is not listed could not be drawn, since the player does not typeset.
+    for scene in &scenes {
+        let mut absent = None;
+        for element in scene.elements() {
+            element.walk_formulas(&mut |source| {
+                if !source.trim().is_empty() && !manifest.formulas.contains_key(source) {
+                    absent.get_or_insert_with(|| source.to_string());
+                }
+            });
+        }
+        if let Some(source) = absent {
+            return Err(PackageError::Missing(format!("formula \"{source}\"")));
+        }
+    }
     Ok(Package {
         manifest,
         scenes,
         baked,
         images,
         fonts,
+        formulas,
     })
 }

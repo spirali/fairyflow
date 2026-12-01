@@ -17,6 +17,9 @@
 //! `--export` times the package and PDF export of a 30-scene talk, and the player's start on
 //! the package (feature 014).
 //!
+//! `--math` times a frame of 30 formulas against one of 30 texts of the same sizes while one is
+//! dragged (feature 031, SC-003), and fails when the formulas are over 10% slower.
+//!
 //! With `--dirty`, each frame after the first re-renders and sends only the
 //! region that changed.
 //!
@@ -29,6 +32,7 @@ mod encode;
 mod export;
 mod expressions;
 mod layout;
+mod math;
 mod playback;
 mod player;
 mod present;
@@ -241,6 +245,21 @@ fn gate_passed(runs: &[Value]) -> bool {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--math") {
+        let report = math::run(&fixtures().canonicalize()?);
+        println!("{report:#}");
+        if let Some(path) = args
+            .iter()
+            .position(|a| a == "--out")
+            .and_then(|i| args.get(i + 1))
+        {
+            std::fs::write(path, format!("{report:#}\n"))?;
+        }
+        if report["pass"] != true {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--reload") {
         let report = reload::run();
         println!("{report:#}");

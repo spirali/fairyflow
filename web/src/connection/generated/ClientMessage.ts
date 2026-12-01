@@ -39,7 +39,7 @@ alt: boolean, } | { "type": "pointer_up", x: number, y: number, snap: boolean, c
 /**
  * The other targets of a multi-selection, checked with the same text (feature 019).
  */
-others: Array<string>, } | { "type": "panel_edit", request: number, targets: Array<string>, target: PanelTarget, change: Change, } | { "type": "panel_gesture_begin", targets: Array<string>, target: PanelTarget, member: string, } | { "type": "panel_gesture_update", value: EditValue, } | { "type": "panel_gesture_end", request: number, } | { "type": "panel_gesture_cancel" } | { "type": "ping" } | { "type": "property_preview", targets: Array<string>, member: string, value: EditValue, } | { "type": "pick_mode", on: boolean, } | { "type": "go_property_key", id: string, member: string, 
+others: Array<string>, } | { "type": "panel_edit", request: number, targets: Array<string>, target: PanelTarget, change: Change, } | { "type": "panel_gesture_begin", targets: Array<string>, target: PanelTarget, member: string, } | { "type": "panel_gesture_update", value: EditValue, } | { "type": "panel_gesture_end", request: number, } | { "type": "panel_gesture_cancel" } | { "type": "ping" } | { "type": "pick_mode", on: boolean, } | { "type": "go_property_key", id: string, member: string, 
 /**
  * `false` goes to the previous key (feature 019).
  */

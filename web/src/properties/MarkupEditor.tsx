@@ -16,7 +16,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
-import { ArrowUpRightIcon, CodeIcon, TextTIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, CodeIcon, SigmaIcon, TextTIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
@@ -149,7 +149,9 @@ function finish(id: string, type: "editor_commit" | "editor_cancel"): void {
   if (active instanceof HTMLElement && active.closest("[data-testid=markup-editor]")) active.blur();
 }
 
-/** A text or code element shown in the Text tab before its editing session starts. */
+const KIND_ICONS: Record<string, typeof TextTIcon> = { code: CodeIcon, math: SigmaIcon };
+
+/** A text, code or math element shown in the Text tab before its editing session starts. */
 export interface ShownSource {
   id: string;
   kind: string;
@@ -187,9 +189,14 @@ export function MarkupEditor({
     opened.current = session !== null;
     const extensions: Extension[] = [
       history(),
+      // A formula's source is Typst, which has no tags.
+      target.kind === "math"
+        ? []
+        : keymap.of([
+            { key: "Mod-t", run: wrapInTag, preventDefault: true },
+            { key: "Alt-t", run: wrapInTag, preventDefault: true },
+          ]),
       keymap.of([
-        { key: "Mod-t", run: wrapInTag, preventDefault: true },
-        { key: "Alt-t", run: wrapInTag, preventDefault: true },
         {
           key: "Escape",
           run: (editorView) => {
@@ -216,7 +223,7 @@ export function MarkupEditor({
         ...defaultKeymap,
       ]),
       theme,
-      tagHighlight,
+      target.kind === "math" ? [] : tagHighlight,
       problemField,
       target.kind === "code" ? lineNumbers() : [],
       EditorView.lineWrapping,
@@ -283,7 +290,7 @@ export function MarkupEditor({
   }, [session?.id]);
 
   if (!target) return null;
-  const KindIcon = target.kind === "code" ? CodeIcon : TextTIcon;
+  const KindIcon = KIND_ICONS[target.kind] ?? TextTIcon;
   const chooseLanguage = (value: string) => {
     setLanguage(value);
     if (session?.languages.some((known) => known.toLowerCase() === value.toLowerCase())) {
@@ -312,10 +319,12 @@ export function MarkupEditor({
         <KindIcon size={14} className="shrink-0 text-neutral-300" />
         {session?.pending ? (
           <span data-testid="markup-pending" className="min-w-0 flex-1 truncate text-neutral-400">
-            new {session.kind}
+            {session.kind === "math" ? "Math" : `new ${session.kind}`}
           </span>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-neutral-200">{target.id}</span>
+          <span className="min-w-0 flex-1 truncate text-neutral-200">
+            {target.kind === "math" ? `Math · ${target.id}` : target.id}
+          </span>
         )}
       </header>
       {/* Laid out the same with or without focus, so starting to type moves nothing; leaving the

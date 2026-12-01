@@ -37,6 +37,9 @@ Everything the talk needs to look the same elsewhere:
   image, and an SVG is stored unchanged, so it stays sharp at any size;
 - every font face the talk uses, including the faces that fill in characters the chosen font
   lacks. The player never uses the computer's own fonts;
+- a finished drawing of every [formula](math.md). The player only draws it, so a talk looks the
+  same in a later player and needs no typesetter. A formula that does not typeset stops the
+  export, naming its scene and element, as does one that takes too long (try exporting again);
 - the results of the [Python functions](expressions.md#python-functions) that expressions call;
 - [components](components.md) as they are stored in the scene.
 
@@ -139,8 +142,11 @@ export_pdf("handout/talk.pdf")
 
 The PDF has **one page for each stop**, in the talk's order, at the slide's proportions. Each page
 shows the slide as it is when playback waits there, including the values Python functions give.
-Text can be selected and searched, and shapes, text and SVG images stay sharp at any zoom. Missing
-files and failing functions stop it in the same way as a package.
+Text can be selected and searched, and shapes, text, formulas and SVG images stay sharp at any
+zoom. Formulas are drawn as shapes, so their text cannot be selected. Missing files and failing
+functions stop it in the same way as a package. A formula that does not typeset, which only a
+hand-edited file can hold, shows its placeholder and is reported as a warning; one that takes too
+long stops the export.
 
 !!! todo "Font subsetting in packages"
     A package embeds whole font files. Embedding only the characters a talk uses may come later.

@@ -25,6 +25,7 @@ pub enum Tool {
     Pen,
     Text,
     Code,
+    Math,
     Image,
 }
 
@@ -403,12 +404,6 @@ pub enum ClientMessage {
     /// The editor's heartbeat; answered with `Pong` by the session itself, so an answer means the
     /// session is alive (feature 015, R-15).
     Ping,
-    /// Asks for the hint an edit would show, without making it.
-    PropertyPreview {
-        targets: Vec<String>,
-        member: String,
-        value: EditValue,
-    },
     /// While on, canvas clicks answer with `HitResult` (with the part) instead of selecting.
     PickMode {
         on: bool,

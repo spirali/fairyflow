@@ -26,7 +26,7 @@ test("Rec shows and a drag at a cue animates into it and stays", async ({ page }
   await expect(await value(page, "r.x")).toHaveText("350");
 });
 
-test("the hint appears while an edit shifts a whole track", async ({ page }) => {
+test("a drag between keys with record off shifts the whole track", async ({ page }) => {
   await start(page);
   await run(
     page,
@@ -38,7 +38,7 @@ test("the hint appears while an edit shifts a whole track", async ({ page }) => 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 4 });
-  await expect(page.getByTestId("edit-hint")).toContainText("(2 keyframes) by +");
   await page.mouse.up();
+  await expect(await value(page, "[k[2] for k in r.keys('x')]")).toHaveText("[100, 1100]");
   await expect(page.getByTestId("edit-hint")).toHaveCount(0);
 });

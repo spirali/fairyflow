@@ -6,14 +6,11 @@ use crate::session::Session;
 use fairyflow_core::expr::scope::{check_with_functions, references};
 use fairyflow_core::{ElementId, PropKey, ResolvedScene, Scene};
 
-/// One reference an expression makes: the element that reads, the property, the element read
-/// and the expression's text.
+/// One reference an expression makes: the element that reads and the element read.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Reference {
     reader: ElementId,
-    key: PropKey,
     target: ElementId,
-    text: String,
 }
 
 /// Every reference the expressions of `scene` make. It depends on the scene alone, so the
@@ -25,13 +22,13 @@ pub(crate) fn scene_references(scene: &Scene) -> Vec<Reference> {
             return;
         }
         for (key, target) in references(scene, e.id()) {
-            if let Some(expr) = e.expr(key) {
-                found.push(Reference {
-                    reader: *e.id(),
-                    key,
-                    target,
-                    text: expr.text().to_string(),
-                });
+            // Several properties reading the same element are one link.
+            let reference = Reference {
+                reader: *e.id(),
+                target,
+            };
+            if e.expr(key).is_some() && !found.contains(&reference) {
+                found.push(reference);
             }
         }
     });
@@ -39,19 +36,15 @@ pub(crate) fn scene_references(scene: &Scene) -> Vec<Reference> {
 }
 
 /// The lines for what the selection reads, and for what reads the selection: from the middle of
-/// the element read to the middle of the element that reads it, labelled with the expression.
+/// the element read to the middle of the element that reads it. However many properties read
+/// the same element, there is one line.
 pub(crate) fn relations(
     references: &[Reference],
     resolved: &ResolvedScene,
     selection: &[ElementId],
 ) -> Vec<OverlayRelation> {
     let mut lines = Vec::new();
-    for Reference {
-        reader: id,
-        key,
-        target,
-        text,
-    } in references
+    for Reference { reader: id, target } in references
     {
         let selected = selection.contains(id);
         let reads_selection = selection.contains(target);
@@ -75,7 +68,6 @@ pub(crate) fn relations(
                 w: read.w,
                 h: read.h,
             }),
-            label: format!("{}: {text}", key.name()),
             follower: !selected,
         });
     }

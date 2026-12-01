@@ -213,13 +213,18 @@ impl Session {
         for warning in warnings {
             self.notice(NoticeLevel::Warning, &warning, None);
         }
-        self.mark_images_changed();
+        self.mark_resources_changed();
     }
 
-    /// Redraws everything that may show a changed image: the canvas, which
+    /// Draws again with formulas that finished late (feature 031, FR-018).
+    pub(crate) fn formulas_ready(&mut self) {
+        self.mark_resources_changed();
+    }
+
+    /// Redraws everything that may show a changed image or formula: the canvas, which
     /// cannot see new pixels by comparing scenes, and every thumbnail.
-    fn mark_images_changed(&mut self) {
-        // Image sizes are read by layout.
+    fn mark_resources_changed(&mut self) {
+        // Image and formula sizes are read by layout.
         self.eval_cache.invalidate();
         self.diagnostics_dirty = true;
         // Thumbnails are compared by scene, which cannot see new pixels.

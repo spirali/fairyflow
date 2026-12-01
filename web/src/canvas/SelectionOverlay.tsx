@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { Overlay } from "../connection/generated/Overlay";
 import { useEditor } from "../connection/store";
 import { GroupMenu } from "../app/GroupMenu";
-import { BindingLabels, BindingShapes } from "./BindingOverlay";
+import { BindingShapes } from "./BindingOverlay";
 import { LayoutLabels, LayoutShapes } from "./LayoutOverlay";
 import { RESIZE_HANDLES } from "./geometry";
 import { PlaceholderOverlay } from "./PlaceholderOverlay";
@@ -385,9 +385,6 @@ export function SelectionOverlay() {
           />
         ))}
       </svg>
-      {overlay && overlay.relations.length > 0 && (
-        <BindingLabels overlay={overlay} width={width} height={height} />
-      )}
       {overlay?.layout && <LayoutLabels layout={overlay.layout} width={width} height={height} />}
       {overlay && overlay.placeholders.length > 0 && (
         <PlaceholderOverlay overlay={overlay} width={width} height={height} />

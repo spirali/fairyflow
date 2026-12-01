@@ -1,5 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
-import { send } from "../../connection/client";
+import type { KeyboardEvent, ReactNode } from "react";
 import type { Change } from "../../connection/generated/Change";
 import type { EditValue } from "../../connection/generated/EditValue";
 import { useEditor } from "../../connection/store";
@@ -120,9 +119,6 @@ export function NumberField({
     display,
   );
   const gesture = useGesture(targets, target, (request) => dispatch({ type: "commit", request }));
-  const editHint = useEditor((s) => s.editHint);
-  const focused = useRef(false);
-  const preview = useRef<ReturnType<typeof setTimeout> | null>(null);
   const current = () => parseNumber(text) ?? value ?? 0;
   const typing = isExpressionText(text) ? expressionOf(text) : null;
   const checked = useExpressionCheck(targets[0] ?? null, target, typing, targets.slice(1));
@@ -138,16 +134,6 @@ export function NumberField({
     gesture.update(toValue(next));
   };
 
-  const askHint = (typed: string) => {
-    const number = parseNumber(typed);
-    if (number === null || (rowState !== "on_key" && rowState !== "interpolated")) return;
-    if (preview.current) clearTimeout(preview.current);
-    preview.current = setTimeout(
-      () => send({ type: "property_preview", targets, member: target, value: toValue(number) }),
-      100,
-    );
-  };
-
   return (
     <div className="flex min-w-0 flex-col gap-[2px]">
       <div className="flex min-w-0 items-center gap-1">
@@ -161,13 +147,8 @@ export function NumberField({
           value={text}
           title={typingProblem ?? undefined}
           className={`${INPUT} ${inputBorder(problem, rowState)} ${editable ? "" : "text-neutral-400"} ${typing !== null ? "font-mono" : ""}`}
-          onFocus={() => (focused.current = true)}
-          onChange={(event) => {
-            dispatch({ type: "type", text: event.target.value });
-            askHint(event.target.value);
-          }}
+          onChange={(event) => dispatch({ type: "type", text: event.target.value })}
           onBlur={() => {
-            focused.current = false;
             if (gesture.active.current) gesture.end();
             else commit();
           }}
@@ -188,7 +169,7 @@ export function NumberField({
           }}
         />
       </div>
-      <FieldNote error={state.error} hint={result ?? (focused.current && editHint ? editHint : (hint ?? null))} />
+      <FieldNote error={state.error} hint={result ?? hint ?? null} />
     </div>
   );
 }

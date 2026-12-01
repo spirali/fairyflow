@@ -770,7 +770,7 @@ fn rewrite_ops(
         }
         // Text and code: `{expression}` substitutions.
         // The groups are found as evaluation finds them (`markup::substitute`).
-        if let Some(source) = element.kind().source()
+        if let Some(source) = element.kind().substituted_source()
             && source.contains('{')
         {
             let is_text = matches!(element.kind(), ElementKind::Text(_));

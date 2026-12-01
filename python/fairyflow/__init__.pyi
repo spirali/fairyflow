@@ -89,6 +89,14 @@ class Element:
         pixels to the left of the element and level with the tag, and selects it. The code editor's
         Arrow to token button does the same."""
     @property
+    def ascent(self) -> Any:
+        """The distance from the top of a formula down to its baseline, in slide pixels.
+        `m.y = t.ref.tag("x").baseline - m.ref.ascent` puts it on a text's baseline."""
+    @property
+    def baseline(self) -> Any:
+        """The y position of a formula's main baseline (its first line's) on the slide. Math
+        elements and tags have one; in an expression, use `el.ref.baseline`."""
+    @property
     def born(self) -> Any:
         """The segment in which the element appears, as a number from 1, or `None` for the start of
         the scene. Set a number or a cue name."""
@@ -158,9 +166,9 @@ class Element:
     def closed(self, value: Any) -> None: ...
     @property
     def color(self) -> Any:
-        """The color of a text or code element, as a CSS color such as `"red"` or `"#f5c542"`. Spans in a
-        text's markup override it. In code, highlighting colors win: the color applies where the theme
-        gives none, such as plain-text code."""
+        """The color of a text, code or math element, as a CSS color such as `"red"` or `"#f5c542"`. Spans in a
+        text's markup override it, as colors set in a formula's source do. In code, highlighting colors
+        win: the color applies where the theme gives none, such as plain-text code."""
     @color.setter
     def color(self, value: Any) -> None: ...
     def copy(self) -> None:
@@ -525,12 +533,13 @@ class Element:
         keyframe landing on another of the same property replaces it."""
     @property
     def size(self) -> Any:
-        """The font size of a text or code element in slide pixels. Spans in a text's markup override it. For a component: its box as `(w, h)`; assigning it regenerates the children."""
+        """The font size of a text, code or math element in slide pixels. Spans in a text's markup override it. For a component: its box as `(w, h)`; assigning it regenerates the children."""
     @size.setter
     def size(self, value: Any) -> None: ...
     @property
     def source(self) -> Any:
-        """A code element's source code, with `«name:…»` tags marking parts to point at."""
+        """A code element's source code, with `«name:…»` tags marking parts to point at. A math
+        element's formula in Typst math syntax, used as written; source that does not typeset is refused."""
     @source.setter
     def source(self, value: Any) -> None: ...
     @property
@@ -899,6 +908,14 @@ class SceneRef:
         `Rect()`; without it the built-in `line` style applies.
 
         With no `(x, y)`, the line runs from its own origin to `(x2, y2)` and is placed by its parent."""
+    def Math(self, source, x=None, y=None, name=None, style=None) -> Element:
+        """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with
+        its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide
+        at the top level).
+
+        `source` is what goes between `$…$` in a Typst document; write its line break `\\` in a
+        Python string. Source that does not typeset is refused. The color and size come from
+        `style`; without it the built-in `text` style applies."""
     def Path(self, nodes, closed=False, x=None, y=None, fill=None, stroke=None, stroke_width=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
         """Creates a Bézier path through `nodes`, each a point `(x, y)` for a corner or a `Node`.
 
@@ -1577,6 +1594,15 @@ def Line(x=None, y=None, x2=200, y2=0, stroke=None, stroke_width=None, name=None
     `Rect()`; without it the built-in `line` style applies.
 
     With no `(x, y)`, the line runs from its own origin to `(x2, y2)` and is placed by its parent."""
+
+def Math(source, x=None, y=None, name=None, style=None) -> Element:
+    """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with
+    its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide
+    at the top level).
+
+    `source` is what goes between `$…$` in a Typst document; write its line break `\\` in a
+    Python string. Source that does not typeset is refused. The color and size come from
+    `style`; without it the built-in `text` style applies."""
 
 def Path(nodes, closed=False, x=None, y=None, fill=None, stroke=None, stroke_width=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
     """Creates a Bézier path through `nodes`, each a point `(x, y)` for a corner or a `Node`.

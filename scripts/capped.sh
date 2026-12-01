@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs a command with the memory of its whole process tree capped.
-# FAIRYFLOW_TEST_MEMORY sets the cap (any systemd MemoryMax value); the default is 50% of RAM.
+# FAIRYFLOW_TEST_MEMORY sets the cap (any systemd MemoryMax value); the default is 65% of RAM.
 # See specs/018-editor-fixes/contracts/capped-script.md.
 set -euo pipefail
 
@@ -9,7 +9,7 @@ if [ "${FAIRYFLOW_CAPPED:-}" = 1 ]; then
     exec "$@"
 fi
 
-cap="${FAIRYFLOW_TEST_MEMORY:-50%}"
+cap="${FAIRYFLOW_TEST_MEMORY:-65%}"
 
 if ! err="$(systemd-run --user --scope --quiet --collect -p MemoryMax=1G true 2>&1)"; then
     echo "fairyflow: memory cap unavailable (${err%%$'\n'*}); running without it." >&2

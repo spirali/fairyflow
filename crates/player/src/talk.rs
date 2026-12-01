@@ -8,7 +8,7 @@ use fairyflow_core::{
     evaluate_with, stops,
 };
 use fairyflow_package::{Package, PackageError};
-use fairyflow_raster::{RenderContext, display_scene, image_cache};
+use fairyflow_raster::{RenderContext, TypesetFormula, display_scene, image_cache};
 use std::sync::{Arc, Mutex};
 use tiny_skia::Pixmap;
 
@@ -29,7 +29,7 @@ fn damaged(reason: impl Into<String>) -> PlayerError {
     PlayerError::Package(PackageError::Damaged(reason.into()))
 }
 
-/// A context holding the package's fonts and images and nothing else.
+/// A context holding the package's fonts, images and formulas and nothing else.
 fn context_of(package: &Package) -> Result<RenderContext, PlayerError> {
     let manifest = &package.manifest;
     let fonts: Vec<(Vec<u8>, u32)> = manifest
@@ -62,6 +62,20 @@ fn context_of(package: &Package) -> Result<RenderContext, PlayerError> {
         )
         .map_err(|_| damaged(format!("{} cannot be decoded", image.file)))?;
         image_cache::install(&context, &file, decoded);
+    }
+    // The context has no typesetter: formulas are only what the package drew.
+    for (source, formula) in &manifest.formulas {
+        let svg = String::from_utf8(package.formulas[&formula.file].clone())
+            .map_err(|_| damaged(format!("{} is not text", formula.file)))?;
+        let typeset = TypesetFormula {
+            svg,
+            width: formula.width,
+            height: formula.height,
+            baseline: formula.baseline,
+        };
+        context
+            .pin_formula(source.clone(), typeset)
+            .map_err(|_| damaged(format!("{} cannot be drawn", formula.file)))?;
     }
     Ok(context)
 }

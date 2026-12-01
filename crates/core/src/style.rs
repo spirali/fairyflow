@@ -329,9 +329,8 @@ impl StyleProps {
             "start_head" | "start_head_size" | "end_head" | "end_head_size" => {
                 matches!(kind, K::Path(_)) && !closed
             }
-            "font" | "size" | "weight" | "italic" | "color" => {
-                matches!(kind, K::Text(_) | K::Code(_))
-            }
+            "font" | "weight" | "italic" => matches!(kind, K::Text(_) | K::Code(_)),
+            "size" | "color" => matches!(kind, K::Text(_) | K::Code(_) | K::Math(_)),
             "theme" => matches!(kind, K::Code(_)),
             _ => false,
         }
@@ -458,6 +457,7 @@ pub fn builtin_style_for(kind: &ElementKind) -> Option<&'static str> {
         ElementKind::Path(_) => "line",
         ElementKind::Text(_) => "text",
         ElementKind::Code(_) => "code",
+        ElementKind::Math(_) => "text",
         ElementKind::Image(_) | ElementKind::Group(_) | ElementKind::Component(_) => return None,
     })
 }
@@ -793,11 +793,14 @@ pub fn own_from_kind(kind: &ElementKind) -> StyleProps {
         }
     }
     if let Some(style) = kind.text_style() {
-        own.font = Some(style.font.clone());
         own.size = number(style.size);
-        own.weight = Some(style.weight);
-        own.italic = Some(style.italic);
         own.color = Some(style.color.clone());
+        // A formula is set in the math font: of the text style it has the size and color only.
+        if !matches!(kind, ElementKind::Math(_)) {
+            own.font = Some(style.font.clone());
+            own.weight = Some(style.weight);
+            own.italic = Some(style.italic);
+        }
     }
     match kind {
         ElementKind::Rect(rect) => own.corner_radius = number(rect.corner_radius),

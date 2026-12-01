@@ -62,6 +62,8 @@ pub enum Event {
     StaleChecked(Box<crate::stale::StaleChecked>),
     /// Changed image files have been read.
     ImagesLoaded(Vec<crate::image_reload::Loaded>),
+    /// A formula that took too long has been typeset after all (feature 031).
+    FormulasReady,
     /// A program the editor started has exited.
     EditorExited,
     Console(ConsoleReply),

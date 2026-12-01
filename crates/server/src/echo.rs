@@ -4,7 +4,7 @@ use crate::python::literal;
 use fairyflow_core::edit::{CallArg, CallTarget, CallValue, ConsoleCall};
 use fairyflow_core::key_edit::{KeyEdit, KeyPick};
 use fairyflow_core::number::seconds;
-use fairyflow_core::{Coord, Ease, ElementId, Lifetime, PropKey, Property, Scene};
+use fairyflow_core::{Coord, Ease, ElementId, ElementKind, Lifetime, PropKey, Property, Scene};
 
 /// A console call as Python text. Total: every target and argument has a rendering, and text goes
 /// through `literal`, so what is echoed runs and gives back the same values (feature 024).
@@ -90,20 +90,9 @@ pub fn image(path: &str, x: Coord, y: Coord, w: Option<Coord>, h: Option<Coord>)
     render(&fairyflow_core::edit::image_call(path, x, y, w, h))
 }
 
-/// `column1.add(Text("Hello"), 1)` for a text or code the tool made inside a row or column.
-pub fn text_in(
-    group: &ElementId,
-    index: usize,
-    source: &str,
-    language: Option<&str>,
-    style: Option<&str>,
-) -> String {
-    // The run places it, so the call has no position.
-    let (x, y) = (Coord::ZERO, Coord::ZERO);
-    let made = match language {
-        None => fairyflow_core::edit::text_call(source, x, y, style),
-        Some(language) => fairyflow_core::edit::code_call(source, language, x, y, style),
-    };
+/// A creating call made inside a row or column, which places the element, so it has no
+/// position.
+pub fn added_in(group: &ElementId, index: usize, made: ConsoleCall) -> String {
     render(&fairyflow_core::edit::add_call(
         &group.to_string(),
         made.without(&["x", "y"]),
@@ -111,16 +100,21 @@ pub fn text_in(
     ))
 }
 
-/// `Text("Hello", x=120, y=80)` for the text tool, with `style=` for a chosen style.
-pub fn text(markup: &str, x: Coord, y: Coord, style: Option<&str>) -> String {
-    render(&fairyflow_core::edit::text_call(markup, x, y, style))
-}
-
-/// `Code("x = 1", x=…, y=…)`, with `language=` unless it is `text`.
-pub fn code(source: &str, language: &str, x: Coord, y: Coord, style: Option<&str>) -> String {
-    render(&fairyflow_core::edit::code_call(
-        source, language, x, y, style,
-    ))
+/// The call that makes a text, code or math element holding `source` at a point, with
+/// `style=` for a chosen style: `Text("Hello", x=120, y=80)`.
+pub fn source_call(
+    kind: &ElementKind,
+    source: &str,
+    x: Coord,
+    y: Coord,
+    style: Option<&str>,
+) -> ConsoleCall {
+    use fairyflow_core::edit::{code_call, math_call, text_call};
+    match kind {
+        ElementKind::Code(code) => code_call(source, code.language(), x, y, style),
+        ElementKind::Math(_) => math_call(source, x, y, style),
+        _ => text_call(source, x, y, style),
+    }
 }
 
 /// `rect1.x = expr("box1.right + 10")`.
@@ -668,16 +662,25 @@ mod render_tests {
     #[test]
     fn a_text_or_code_in_a_run_has_no_position() {
         let group = ElementId::new("column", 1);
+        let text = ElementKind::Text(fairyflow_core::Text::new("", Default::default()));
+        let code = |language: &str| {
+            let style = Default::default();
+            ElementKind::Code(fairyflow_core::Code::new("", language, "", style))
+        };
+        let added = |index, kind: &ElementKind, source, style| {
+            let call = source_call(kind, source, Coord::ZERO, Coord::ZERO, style);
+            added_in(&group, index, call)
+        };
         assert_eq!(
-            text_in(&group, 0, "Hi \"you\"", None, None),
+            added(0, &text, "Hi \"you\"", None),
             "column1.add(Text(\"Hi \\\"you\\\"\"), 0)"
         );
         assert_eq!(
-            text_in(&group, 1, "x = 1", Some("text"), Some("mono")),
+            added(1, &code("text"), "x = 1", Some("mono")),
             "column1.add(Code(\"x = 1\", style=\"mono\"), 1)"
         );
         assert_eq!(
-            text_in(&group, 2, "x = 1", Some("python"), None),
+            added(2, &code("python"), "x = 1", None),
             "column1.add(Code(\"x = 1\", language=\"python\"), 2)"
         );
     }

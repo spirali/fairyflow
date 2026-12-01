@@ -73,7 +73,7 @@ impl Session {
                 // marquee that selects nodes.
                 self.gesture = Some(Gesture::new(Kind::Marquee, (x, y), false));
             }
-            Tool::Text | Tool::Code => {
+            Tool::Text | Tool::Code | Tool::Math => {
                 // On an element of the same kind, the tool edits it instead (spec edge case).
                 let hit = self.hit_at(x, y, true);
                 let same = hit.as_ref().and_then(|id| {
@@ -82,6 +82,7 @@ impl Session {
                     let matches = match element.kind() {
                         ElementKind::Text(_) => tool == Tool::Text,
                         ElementKind::Code(_) => tool == Tool::Code,
+                        ElementKind::Math(_) => tool == Tool::Math,
                         _ => false,
                     };
                     matches.then_some(*id)

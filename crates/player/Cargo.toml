@@ -20,6 +20,7 @@ path = "src/main.rs"
 
 [dev-dependencies]
 fairyflow-export = { workspace = true }
+fairyflow-math = { workspace = true }
 fairyflow-project = { workspace = true }
 serde_json = { workspace = true }
 tempfile = "3"

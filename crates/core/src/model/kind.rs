@@ -9,6 +9,7 @@ pub enum ElementKind {
     Ellipse(Ellipse),
     Text(Text),
     Code(Code),
+    Math(Math),
     Image(Image),
     Group(Group),
     Path(Path),
@@ -22,7 +23,7 @@ pub enum SizeMode {
     Fixed,
     /// Stored or automatic: image and group.
     Optional,
-    /// Measured from the content: text and code.
+    /// Measured from the content: text, code and math.
     FromContent,
 }
 
@@ -132,16 +133,19 @@ impl ElementKind {
                 Some(SizeMode::Fixed)
             }
             ElementKind::Image(_) | ElementKind::Group(_) => Some(SizeMode::Optional),
-            ElementKind::Text(_) | ElementKind::Code(_) => Some(SizeMode::FromContent),
+            ElementKind::Text(_) | ElementKind::Code(_) | ElementKind::Math(_) => {
+                Some(SizeMode::FromContent)
+            }
             ElementKind::Path(_) => None,
         }
     }
 
-    /// The style of a text or code element.
+    /// The style of a text, code or math element.
     pub fn text_style(&self) -> Option<&TextStyle> {
         match self {
             ElementKind::Text(t) => Some(&t.style),
             ElementKind::Code(c) => Some(&c.style),
+            ElementKind::Math(m) => Some(&m.style),
             _ => None,
         }
     }
@@ -151,6 +155,7 @@ impl ElementKind {
         match self {
             ElementKind::Text(t) => Some(&mut t.style),
             ElementKind::Code(c) => Some(&mut c.style),
+            ElementKind::Math(m) => Some(&mut m.style),
             _ => None,
         }
     }
@@ -160,12 +165,22 @@ impl ElementKind {
         matches!(self, ElementKind::Path(p) if p.is_pinned())
     }
 
-    /// The markup of a text element or the source of a code element.
+    /// The markup of a text element or the source of a code or math element.
     pub fn source(&self) -> Option<&str> {
         match self {
             ElementKind::Text(t) => Some(t.markup()),
             ElementKind::Code(c) => Some(c.source()),
+            ElementKind::Math(m) => Some(&m.source),
             _ => None,
+        }
+    }
+
+    /// The source in which `{expression}` groups are replaced by values: that of text and code.
+    /// A formula's braces are Typst's own, so it has none.
+    pub(crate) fn substituted_source(&self) -> Option<&str> {
+        match self {
+            ElementKind::Math(_) => None,
+            _ => self.source(),
         }
     }
 
@@ -175,6 +190,7 @@ impl ElementKind {
         match self {
             ElementKind::Text(t) => Some(ElementKind::Text(t.with_markup(source))),
             ElementKind::Code(c) => Some(ElementKind::Code(c.with_source(source))),
+            ElementKind::Math(m) => Some(ElementKind::Math(m.with_source(source))),
             _ => None,
         }
     }
@@ -197,6 +213,7 @@ impl ElementKind {
             ElementKind::Ellipse(_) => "ellipse",
             ElementKind::Text(_) => "text",
             ElementKind::Code(_) => "code",
+            ElementKind::Math(_) => "math",
             ElementKind::Image(_) => "image",
             ElementKind::Group(_) => "group",
             ElementKind::Path(_) => "path",
@@ -238,6 +255,7 @@ impl ElementKind {
             ElementKind::Ellipse(kind) => kind.validate(),
             ElementKind::Text(kind) => kind.validate(),
             ElementKind::Code(kind) => kind.validate(),
+            ElementKind::Math(kind) => kind.validate(),
             ElementKind::Image(kind) => kind.validate(),
             ElementKind::Group(kind) => kind.validate(),
             ElementKind::Path(kind) => kind.validate(),

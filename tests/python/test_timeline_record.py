@@ -94,13 +94,7 @@ def test_record_applies_to_console_assignments(box):
 def test_with_record_off_a_drag_between_keys_shifts_the_track(box):
     box.ok('r.key(x=0, at=0, ease="linear")\nr.key(x=100, at=1, ease="linear")')
     box.ok("playhead.time = 0.5")
-    box.messages.clear()
-    box.send(type="pointer_down", x=80, y=150, tool="select", extend=False)
-    box.send(type="pointer_move", x=102, y=150)
-    hint = box.wait_for("edit_hint")
-    assert "(2 keyframes) by +22" in hint["text"]
-    box.send(type="pointer_up", x=102, y=150)
-    box.wait_for("console_line")
+    drag(box, (80, 150), (102, 150))
     assert box.value("[k[2] for k in r.keys('x')]") == "[22, 122]"
 
 

@@ -3,8 +3,8 @@ import type { Overlay } from "../connection/generated/Overlay";
 
 /**
  * The selection's expressions as links (feature 017): a dashed outline on what is read, a dot at
- * its middle and a dashed line to the element that reads it. What reads the selection is drawn
- * fainter.
+ * its middle and a dashed line to the element that reads it, one per pair however many properties
+ * read it. What reads the selection is drawn fainter.
  */
 function BindingShapesView({ overlay, px }: { overlay: Overlay; px: number }) {
   const targets = new Map<string, NonNullable<(typeof overlay.relations)[number]["target"]>>();
@@ -30,8 +30,8 @@ function BindingShapesView({ overlay, px }: { overlay: Overlay; px: number }) {
       ))}
       {overlay.relations.map((line, index) => (
         <g
-          // A property can read the same element twice, so the position keeps keys apart.
-          key={`${line.id}-${line.label}-${index}`}
+          // The position keeps keys apart when an element reads the same one from two places.
+          key={`${line.id}-${line.target?.id}-${index}`}
           data-testid={`binding-line-${line.id}`}
           data-follower={line.follower ? "" : undefined}
           opacity={line.follower ? 0.55 : 1}
@@ -53,43 +53,5 @@ function BindingShapesView({ overlay, px }: { overlay: Overlay; px: number }) {
   );
 }
 
-/** The expression beside each line: `y: title.y + 50`. */
-function BindingLabelsView({
-  overlay,
-  width,
-  height,
-}: {
-  overlay: Overlay;
-  width: number;
-  height: number;
-}) {
-  return (
-    <>
-      {overlay.relations
-        .filter((line) => !line.follower)
-        .map((line, index) => {
-          const x = (line.from[0] + line.to[0]) / 2;
-          const y = (line.from[1] + line.to[1]) / 2;
-          return (
-            <div
-              key={`${line.id}-${line.label}-${index}`}
-              data-binding-label-of={line.id}
-              className="pointer-events-none absolute whitespace-nowrap rounded-[5px] border border-accent-700 bg-surface px-[6px] py-px font-mono text-[10.5px] text-accent-200"
-              style={{
-                left: `calc(${(x / width) * 100}% + 8px)`,
-                top: `calc(${(y / height) * 100}% - 22px)`,
-              }}
-            >
-              ƒ {line.label}
-            </div>
-          );
-        })}
-    </>
-  );
-}
-
 /** Drawn again only when its props change: the overlay is resent with every frame. */
 export const BindingShapes = memo(BindingShapesView);
-
-/** Drawn again only when its props change: the overlay is resent with every frame. */
-export const BindingLabels = memo(BindingLabelsView);

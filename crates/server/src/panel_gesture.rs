@@ -135,8 +135,7 @@ impl Session {
                 // (research R-14).
                 if !busy
                     && let Change::Set { member, value } = change
-                    && let Some((scene, _, _)) =
-                        self.panel_preview(&targets, member, value, &resolved)
+                    && let Some((scene, _)) = self.panel_preview(&targets, member, value, &resolved)
                 {
                     self.eval_cache.preview_changed();
                     self.panel_pending = Some(scene);
@@ -150,7 +149,7 @@ impl Session {
         }
     }
 
-    /// The scene with a panel value previewed, and the hint the edit would show. The same core
+    /// The scene with a panel value previewed, and the ops that make it. The same core
     /// function that the commit's rules come from sets the member; a target that cannot take
     /// the value is left out and the others are still previewed (FR-013).
     fn panel_preview(
@@ -159,7 +158,7 @@ impl Session {
         member: &str,
         value: &EditValue,
         resolved: &ResolvedScene,
-    ) -> Option<(Scene, Option<String>, Vec<fairyflow_core::Op>)> {
+    ) -> Option<(Scene, Vec<fairyflow_core::Op>)> {
         let scene = self.current();
         let member = fairyflow_core::edit::member_name(member)?;
         let context = SetContext {
@@ -182,7 +181,7 @@ impl Session {
         {
             return None;
         }
-        Some((previewed, outcome.hint, outcome.edit.ops))
+        Some((previewed, outcome.edit.ops))
     }
 
     pub(crate) fn panel_gesture_begin(
@@ -221,16 +220,14 @@ impl Session {
         }
         let resolved = self.resolved_document();
         let preview = self.panel_preview(&targets, &member, &value, &resolved);
-        let hint = preview.as_ref().and_then(|(_, hint, _)| hint.clone());
         if let Some(gesture) = &mut self.panel_gesture {
             gesture.value = Some(value);
-            if let Some((scene, _, ops)) = preview {
+            if let Some((scene, ops)) = preview {
                 self.eval_cache.preview_changed();
                 gesture.preview = Some(scene);
                 gesture.ops = ops;
             }
         }
-        self.send(ServerMessage::EditHint { text: hint });
         self.request_frame();
     }
 
@@ -240,7 +237,6 @@ impl Session {
         };
         // The commit regenerates from the final value itself, and reports a failure once.
         let _ = self.end_live_drag();
-        self.send(ServerMessage::EditHint { text: None });
         self.request_frame();
         let Some(value) = gesture.value else {
             return;
@@ -256,20 +252,8 @@ impl Session {
     pub(crate) fn panel_gesture_cancel(&mut self) {
         if self.panel_gesture.take().is_some() {
             let _ = self.end_live_drag();
-            self.send(ServerMessage::EditHint { text: None });
             self.request_frame();
         }
-    }
-
-    pub(crate) fn property_preview(&mut self, targets: &[String], member: &str, value: &EditValue) {
-        let Ok(targets) = ids(targets) else {
-            return;
-        };
-        let resolved = self.resolved_document();
-        let hint = self
-            .panel_preview(&targets, member, value, &resolved)
-            .and_then(|(_, hint, _)| hint);
-        self.send(ServerMessage::EditHint { text: hint });
     }
 
     pub(crate) fn go_property_key(&mut self, id: ElementId, member: &str, forward: bool) {

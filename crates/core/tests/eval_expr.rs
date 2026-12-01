@@ -1586,3 +1586,143 @@ fn inside_a_component_params_and_parent_read_the_component_and_names_stop_at_it(
     close(local(&resolved, &rect_id(3)).0, 24.0);
     close(local(&resolved, &rect_id(4)).1, 300.0);
 }
+
+// ---- Feature 031, US5: a formula's box and baseline -----------------------------
+
+/// Every formula is 200 by 80 with its baseline 50 down, and every text has a tag `x` whose
+/// baseline is 30 down.
+struct Fixed;
+
+impl fairyflow_core::Measurer for Fixed {
+    fn text(
+        &self,
+        _: &fairyflow_core::Text,
+        _: &Settings,
+    ) -> std::sync::Arc<fairyflow_core::TextMetrics> {
+        std::sync::Arc::new(fairyflow_core::TextMetrics {
+            w: 100.0,
+            h: 40.0,
+            tags: vec![fairyflow_core::eval::TagMetrics {
+                name: "x".to_string(),
+                bounds: fairyflow_core::Bounds::new(10.0, 0.0, 20.0, 40.0),
+                baseline: 30.0,
+            }],
+            ..Default::default()
+        })
+    }
+    fn code(
+        &self,
+        _: &fairyflow_core::Code,
+        _: &Settings,
+    ) -> std::sync::Arc<fairyflow_core::TextMetrics> {
+        Default::default()
+    }
+    fn math(
+        &self,
+        _: &fairyflow_core::Math,
+        _: &Settings,
+    ) -> std::sync::Arc<fairyflow_core::MathMetrics> {
+        std::sync::Arc::new(fairyflow_core::MathMetrics {
+            w: 200.0,
+            h: 80.0,
+            baseline: 50.0,
+            error: None,
+        })
+    }
+    fn image_size(&self, _: &str) -> Result<(f64, f64), String> {
+        Ok((1.0, 1.0))
+    }
+}
+
+fn formula(x: i32, y: i32) -> Element {
+    Element::new(
+        ElementId::new("math", 1),
+        Placement::at(px(x), px(y)),
+        ElementKind::Math(fairyflow_core::Math::new("x", Default::default())),
+    )
+    .with_name("m")
+}
+
+#[test]
+fn a_formulas_baseline_ascent_and_edges_are_read_from_its_box() {
+    let readers = [
+        ("m.baseline", 350.0),
+        ("m.ascent", 50.0),
+        ("m.left", 100.0),
+        ("m.right", 300.0),
+        ("m.top", 300.0),
+        ("m.bottom", 380.0),
+        ("m.center_x", 200.0),
+        ("m.center_y", 340.0),
+    ];
+    let mut elements = vec![formula(100, 300)];
+    for (n, (text, _)) in readers.iter().enumerate() {
+        elements.push(bind(rect(n as u64 + 1, 0, 0, 1, 1), PropKey::X, text, -1.0));
+    }
+    // A rectangle has no baseline.
+    elements.push(bind(rect(20, 0, 0, 1, 1), PropKey::X, "r1.baseline", -1.0));
+    let scene = scene(elements);
+    let resolved = evaluate(&scene, &Settings::default(), 0, 0.0, &Fixed);
+    for (n, (text, expected)) in readers.iter().enumerate() {
+        let (x, _) = local(&resolved, &rect_id(n as u64 + 1));
+        assert!((x - expected).abs() < 0.01, "{text}: {x}");
+    }
+    let [(element, _, problem)] = &problems(&resolved)[..] else {
+        panic!("{:?}", resolved.diagnostics);
+    };
+    assert_eq!(element, "rect20");
+    assert!(
+        matches!(problem, Problem::Domain(text)
+            if text == "only a tag or a math element has a baseline"),
+        "{problem:?}"
+    );
+}
+
+#[test]
+fn a_formula_sits_on_a_tags_baseline_without_a_cycle() {
+    let text = Element::new(
+        ElementId::new("text", 1),
+        Placement::at(px(40), px(200)),
+        ElementKind::Text(fairyflow_core::Text::new("«x:a»", Default::default())),
+    )
+    .with_name("t");
+    let placed = bind(
+        formula(400, 0),
+        PropKey::Y,
+        r#"t.tag("x").baseline - self.ascent"#,
+        0.0,
+    );
+    let scene = scene(vec![text, placed]);
+    let resolved = evaluate(&scene, &Settings::default(), 0, 0.0, &Fixed);
+    assert!(
+        resolved.diagnostics.is_empty(),
+        "{:?}",
+        resolved.diagnostics
+    );
+    // The tag's baseline is at 230, and the formula's is 50 below its top.
+    assert_eq!(local(&resolved, &ElementId::new("math", 1)), (400.0, 180.0));
+}
+
+#[test]
+fn a_ports_baseline_anchor_is_on_a_formulas_baseline() {
+    use fairyflow_core::{Anchor, Port, PortAt};
+    let mut component = fairyflow_core::model::Component::new("g", px(300), px(200));
+    component.ports = vec![Port {
+        name: "mark".to_string(),
+        at: PortAt::Anchor {
+            child: vec!["m".to_string()],
+            anchor: Anchor::Baseline,
+        },
+    }];
+    let holder = Element::new(
+        ElementId::new("component", 1),
+        Placement::at(px(100), px(100)),
+        ElementKind::Component(component),
+    )
+    .with_name("c")
+    .with_children(vec![formula(10, 20)]);
+    let at = bind_point(rect(1, 0, 0, 1, 1), PropKey::Pos, "c.ports.mark", (0, 0));
+    let scene = scene(vec![holder, at]);
+    let resolved = evaluate(&scene, &Settings::default(), 0, 0.0, &Fixed);
+    assert_eq!(local(&resolved, &rect_id(1)), (210.0, 170.0));
+}

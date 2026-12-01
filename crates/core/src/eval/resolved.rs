@@ -19,6 +19,14 @@ pub enum ResolvedKind {
     Code {
         code: Code,
     },
+    Math {
+        /// With the color and size it is drawn in.
+        math: Math,
+        /// The formula does not typeset, so a placeholder stands for it.
+        failed: bool,
+        /// From the top of the element's box down to the formula's main baseline.
+        baseline: f64,
+    },
     Image {
         path: String,
         found: bool,

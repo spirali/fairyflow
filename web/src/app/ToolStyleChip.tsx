@@ -18,6 +18,7 @@ export const BUILTIN_TOOL_STYLES: Partial<Record<Tool, string>> = {
   pen: "line",
   text: "text",
   code: "code",
+  math: "text",
 };
 
 /**

@@ -71,7 +71,7 @@ export function usePointerGestures() {
     if (!dragging.current) return;
     dragging.current = false;
     const tool = useEditor.getState().tool;
-    if (tool === "text" || tool === "code") useEditor.setState({ markupOpening: true });
+    if (tool === "text" || tool === "code" || tool === "math") useEditor.setState({ markupOpening: true });
     pointer.send({
       type: "pointer_up",
       ...position(event),

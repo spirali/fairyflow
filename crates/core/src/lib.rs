@@ -37,9 +37,9 @@ pub mod working;
 pub use color::{Color, ColorRef};
 pub use coord::{Coord, Ratio};
 pub use eval::{
-    Affine, Bounds, CallSite, Calls, ChildInfo, Diagnostic, Measurer, Moment, NoCalls,
-    NullMeasurer, PathEnds, Place, Reader, ResolvedElement, ResolvedKind, ResolvedScene, SiteOwner,
-    TagMetrics, TextMetrics, evaluate, evaluate_with,
+    Affine, Bounds, CallSite, Calls, ChildInfo, Diagnostic, MathMetrics, MathMetricsError,
+    Measurer, Moment, NoCalls, NullMeasurer, PathEnds, Place, Reader, ResolvedElement,
+    ResolvedKind, ResolvedScene, SiteOwner, TagMetrics, TextMetrics, evaluate, evaluate_with,
 };
 pub use expr::Expr;
 pub use history::History;
@@ -47,8 +47,8 @@ pub use ids::{ElementId, IdAllocator, SceneId, SegmentId};
 pub use key_edit::{KeyEdit, KeyEditResult, KeyPick};
 pub use model::{
     Anchor, Code, Component, ConstValue, Direction, Document, Element, ElementKind, Ellipse,
-    FontSettings, Group, Image, Lifetime, LineCap, Origin, Param, ParamType, ParamValue, Part,
-    Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, SizeMode, Stroke, Text,
+    FontSettings, Group, Image, Lifetime, LineCap, Math, Origin, Param, ParamType, ParamValue,
+    Part, Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, SizeMode, Stroke, Text,
     TextStyle, Transform, VarType, VarValue, Variable, check_weight,
 };
 pub use op::{Op, OpError, SideEffect};

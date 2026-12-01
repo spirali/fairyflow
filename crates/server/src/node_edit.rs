@@ -311,12 +311,7 @@ impl Session {
     /// The ops giving a path or arrow a new shape in its own frame. With
     /// record on, or a shape already animated, it goes through the editing
     /// rules for the `shape` property (FR-019).
-    pub(crate) fn shape_ops(
-        &self,
-        original: &Element,
-        shape: &Shape,
-        hint: &mut Option<String>,
-    ) -> Option<Vec<Op>> {
+    pub(crate) fn shape_ops(&self, original: &Element, shape: &Shape) -> Option<Vec<Op>> {
         let scene = self.document.scene(&self.current_scene)?;
         let animated = self.timeline.record || original.track(Property::Shape).is_some();
         if animated {
@@ -332,9 +327,7 @@ impl Session {
                 Property::Shape,
                 Value::Shape(Arc::new(shape.clone())),
             )];
-            let edit = edit_properties(scene, &edits, context).ok()?;
-            *hint = edit.hint;
-            return Some(edit.ops);
+            return Some(edit_properties(scene, &edits, context).ok()?.ops);
         }
         let kind = match original.kind() {
             ElementKind::Path(path) => {
@@ -468,9 +461,8 @@ impl Session {
             let value = if smooth { "True" } else { "False" };
             lines.push(format!("{}.nodes[{index}].smooth = {value}", editing.id));
         }
-        let mut hint = None;
         let ops = self
-            .shape_ops(&element, &shape, &mut hint)
+            .shape_ops(&element, &shape)
             .ok_or(OpError::InvalidGeometry)?;
         Ok((ops, lines.join("\n")))
     }

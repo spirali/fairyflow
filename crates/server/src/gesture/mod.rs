@@ -391,7 +391,6 @@ impl Session {
             };
             let animated = edit_properties(scene, &moved.keys, context).ok()?;
             edit.ops.extend(animated.ops);
-            edit.hint = animated.hint;
             edit.moved_ms = animated.moved_ms;
         }
         Some(edit)
@@ -410,7 +409,6 @@ impl Session {
         choice: &EndChoice,
         to_parent: Affine,
         (dx, dy): (f64, f64),
-        hint: &mut Option<String>,
     ) -> Option<Vec<Op>> {
         // A free path: a plain drag moves its first or last node.
         if let Some(index) = free_end_node(original, side) {
@@ -422,7 +420,7 @@ impl Session {
             let slide = stored.mapped(frame)?;
             let moved = node_edit::moved_nodes(&slide, &[index], kurbo::Vec2::new(dx, dy))?;
             let back = moved.mapped(frame.inverse())?;
-            return self.shape_ops(original, &back, hint);
+            return self.shape_ops(original, &back);
         }
         let (px, py) = match side {
             ArrowSide::Start => (Property::X, Property::Y),
@@ -474,9 +472,7 @@ impl Session {
                 preview: true,
                 resolved: None,
             };
-            let edit = edit_properties(scene, &edits, context).ok()?;
-            *hint = edit.hint;
-            ops.extend(edit.ops);
+            ops.extend(edit_properties(scene, &edits, context).ok()?.ops);
             return Some(ops);
         }
         let (x, y) = numbers?;

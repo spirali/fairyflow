@@ -1,0 +1,23 @@
+[package]
+name = "fairyflow-math"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fairyflow-raster = { workspace = true }
+typst = { workspace = true }
+typst-layout = { workspace = true }
+typst-svg = { workspace = true }
+comemo = { workspace = true }
+
+[dev-dependencies]
+fairyflow-core = { workspace = true }
+fairyflow-export = { workspace = true }
+fairyflow-package = { workspace = true }
+fairyflow-pdf = { workspace = true }
+fairyflow-project = { workspace = true }
+hayro = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+tiny-skia = { workspace = true }

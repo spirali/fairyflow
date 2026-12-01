@@ -46,6 +46,9 @@ pub struct ExportReport {
     pub calls: usize,
     /// `(scene name, message)`.
     pub warnings: Vec<(String, String)>,
+    /// How often a formula was typeset, for tests.
+    #[doc(hidden)]
+    pub formulas_typeset: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -135,6 +138,8 @@ pub enum ExportError {
         message: String,
     },
     Interrupted,
+    /// Formulas that do not typeset, each as `scene "…", element …: line L, column C: why`.
+    Formulas(Vec<String>),
     /// The PDF could not be made.
     Pdf(String),
 }
@@ -171,6 +176,17 @@ impl fmt::Display for ExportError {
                 path.display()
             ),
             ExportError::Interrupted => f.write_str("interrupted, nothing was written"),
+            ExportError::Formulas(problems) => {
+                let plural = if problems.len() == 1 { "" } else { "s" };
+                write!(
+                    f,
+                    "{} problem{plural}, nothing was written:",
+                    problems.len()
+                )?;
+                problems
+                    .iter()
+                    .try_for_each(|problem| write!(f, "\n  {problem}"))
+            }
             ExportError::Pdf(message) => write!(f, "{message}; nothing was written"),
         }
     }
@@ -227,6 +243,7 @@ fn target_of(root: &Path, target: Option<&Path>, extension: &str) -> (PathBuf, b
 struct Prepared {
     context: RenderContext,
     images: collect::Images,
+    formulas: collect::Formulas,
     baked: BTreeMap<SceneId, BakedScene>,
     calls: usize,
     warnings: Vec<(String, String)>,
@@ -267,6 +284,7 @@ fn prepare(request: &Request<'_>) -> Result<Prepared, ExportError> {
         &document.settings().fonts,
         request.system_fonts,
     );
+    context.set_typesetter(Some(fairyflow_math::shared()));
     context.record_fonts(true);
     let mut missing = Missing::default();
     let images = load_images(document, &context, &mut missing, interrupted);
@@ -337,9 +355,12 @@ fn prepare(request: &Request<'_>) -> Result<Prepared, ExportError> {
             ));
         }
     }
+    let formulas = collect::collect_formulas(document, &context, interrupted);
+    stop()?;
     Ok(Prepared {
         context,
         images,
+        formulas,
         baked: bakes.scenes,
         calls: bakes.calls,
         warnings,
@@ -427,6 +448,8 @@ fn package_bytes(document: &Document, prepared: &Prepared) -> Vec<u8> {
                 families,
             })
             .collect(),
+        typst_version: fairyflow_math::TYPST_VERSION.to_string(),
+        formulas: prepared.formulas.by_source.clone(),
     };
     let baked: Vec<(SceneId, BakedScene)> = prepared
         .baked
@@ -440,13 +463,40 @@ fn package_bytes(document: &Document, prepared: &Prepared) -> Vec<u8> {
         .map(|(name, bytes)| (name.clone(), bytes.clone()))
         .collect();
     let fonts: Vec<(String, Vec<u8>)> = fonts.into_iter().collect();
-    fairyflow_package::write(&manifest, &scene_files, &baked, &images, &fonts)
+    let formulas: Vec<(String, Vec<u8>)> = prepared
+        .formulas
+        .entries
+        .iter()
+        .map(|(name, bytes)| (name.clone(), bytes.clone()))
+        .collect();
+    fairyflow_package::write(&manifest, &scene_files, &baked, &images, &fonts, &formulas)
+}
+
+/// Refuses the export for the failed formulas `refused` picks.
+fn refuse_formulas(
+    prepared: &Prepared,
+    refused: impl Fn(&collect::FailedFormula) -> bool,
+) -> Result<(), ExportError> {
+    let problems: Vec<String> = prepared
+        .formulas
+        .failed
+        .iter()
+        .filter(|failed| refused(failed))
+        .map(|failed| format!("scene \"{}\", {}", failed.scene, failed.problem))
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(ExportError::Formulas(problems))
+    }
 }
 
 /// Writes the whole talk as one package (FR-001 to FR-011).
 pub fn export_package(request: &Request<'_>) -> Result<ExportReport, ExportError> {
     let (path, default_folder) = target_of(request.root, request.target, PACKAGE_EXTENSION);
     let prepared = prepare(request)?;
+    // A player cannot typeset, so a package never holds a placeholder for a formula.
+    refuse_formulas(&prepared, |_| true)?;
     let bytes = package_bytes(request.document, &prepared);
     if (request.interrupted)() {
         return Err(ExportError::Interrupted);
@@ -459,6 +509,7 @@ pub fn export_package(request: &Request<'_>) -> Result<ExportReport, ExportError
         stops: stops(request.document).len(),
         calls: prepared.calls,
         warnings: prepared.warnings,
+        formulas_typeset: prepared.context.formula_typeset_count(),
     })
 }
 
@@ -466,7 +517,14 @@ pub fn export_package(request: &Request<'_>) -> Result<ExportReport, ExportError
 /// and bake as a package. In the report, `stops` is the number of pages.
 pub fn export_pdf(request: &Request<'_>) -> Result<ExportReport, ExportError> {
     let (path, default_folder) = target_of(request.root, request.target, PDF_EXTENSION);
-    let prepared = prepare(request)?;
+    let mut prepared = prepare(request)?;
+    // A formula the file has wrong is a placeholder in the pages, as on the canvas (feature
+    // 031, FR-017); one that only this machine could not typeset in time stops the export.
+    refuse_formulas(&prepared, |failed| !failed.deterministic)?;
+    let wrong = prepared.formulas.failed.iter();
+    prepared
+        .warnings
+        .extend(wrong.map(|failed| (failed.scene.clone(), failed.problem.clone())));
     let document = request.document;
     let all = stops(document);
     let settings = document.settings();
@@ -509,6 +567,7 @@ pub fn export_pdf(request: &Request<'_>) -> Result<ExportReport, ExportError> {
         stops: all.len(),
         calls: prepared.calls,
         warnings: prepared.warnings,
+        formulas_typeset: prepared.context.formula_typeset_count(),
     })
 }
 

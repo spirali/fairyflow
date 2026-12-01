@@ -21,6 +21,7 @@ pub(crate) fn swatches(resolved: &ResolvedScene, settings: &Settings) -> BTreeMa
                 },
                 ResolvedKind::Text { text } => ink(settings.resolve(text.color())),
                 ResolvedKind::Code { code } => ink(settings.resolve(code.color())),
+                ResolvedKind::Math { math, .. } => ink(settings.resolve(&math.style.color)),
                 ResolvedKind::Image { .. } | ResolvedKind::Group => return None,
             };
             Some((element.id.to_string(), swatch))

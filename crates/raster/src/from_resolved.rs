@@ -2,8 +2,8 @@
 
 use crate::build::{self, RectStyle, StrokeStyle};
 use crate::{
-    Camera, Color, Inheritable, Node, NodeBox, NodeKind, PathCommand, Position, RasterRenderer,
-    Region, RenderContext, Scene, Size, Style, TextAlign,
+    Camera, Color, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand, Position,
+    RasterRenderer, Region, RenderContext, Scene, Size, Style, TextAlign,
 };
 use fairyflow_core::eval::ResolvedStroke as Stroke;
 use fairyflow_core::eval::{Bounds, ResolvedElement};
@@ -452,6 +452,21 @@ impl Builder<'_> {
                 (!prepared.lines.is_empty()).then(|| {
                     self.text_node(id, element, (origin_x, origin_y), prepared.lines.clone())
                 })
+            }
+            ResolvedKind::Math { math, failed, .. } => {
+                let formula = self.context.formula(&math.source);
+                match &*formula {
+                    Ok(formula) if !failed => (!formula.drawing.paths.is_empty()).then(|| Node {
+                        id,
+                        kind: NodeKind::Formula {
+                            node_box: shape_box((origin_x, origin_y), size),
+                            color: Paint::Solid(color(self.settings.resolve(&math.style.color))),
+                            drawing: formula.drawing.clone(),
+                            scale: math.style.size.to_f64(),
+                        },
+                    }),
+                    _ => Some(placeholder(id, element, (origin_x, origin_y))),
+                }
             }
             ResolvedKind::Image {
                 path,

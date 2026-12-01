@@ -195,6 +195,16 @@ pub enum OpError {
     ReferenceCycle(String),
     #[error("{0}")]
     InvalidMarkup(MarkupError),
+    /// A formula that does not typeset. `line` and `column` count from 1; `from..to` is a byte
+    /// range in the source. Only hosts raise it, because the core cannot typeset (feature 031).
+    #[error("line {line}, column {column}: {message}")]
+    InvalidMath {
+        message: String,
+        line: u32,
+        column: u32,
+        from: usize,
+        to: usize,
+    },
     #[error("no variable called \"{0}\"")]
     UnknownVariable(String),
     #[error("{0}")]

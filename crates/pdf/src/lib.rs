@@ -2,9 +2,10 @@
 //! editor draw, written with krilla instead of tiny-skia. Only this last stage differs, and
 //! behavior special to PDF belongs here and nowhere else (constitution III).
 //!
-//! Shapes stay paths, SVG images stay vector graphics, and text is real glyphs with the text
-//! they stand for, so it can be selected and searched.
+//! Shapes and formulas stay paths, SVG images stay vector graphics, and text is real glyphs
+//! with the text they stand for, so it can be selected and searched.
 
+mod formula;
 mod image;
 mod shapes;
 mod text;
@@ -151,6 +152,17 @@ fn draw_page(
                 &item.node.kind,
                 context,
                 &mut shared.fonts,
+                item.transform,
+                item.alpha,
+            ),
+            NodeKind::Formula {
+                node_box,
+                color,
+                drawing,
+                scale,
+            } => formula::draw(
+                surface,
+                (node_box, color.solid_or_first_stop(), drawing, *scale),
                 item.transform,
                 item.alpha,
             ),

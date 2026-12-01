@@ -109,6 +109,9 @@ pub struct Session {
     next_tick: Option<Instant>,
     pub(crate) diagnostics_dirty: bool,
     pub(crate) context: Arc<RenderContext>,
+    /// Told when a formula that took too long has been typeset (feature 031); every new
+    /// context gets it.
+    formula_listener: Option<FormulaListener>,
     context_fonts: fairyflow_core::FontSettings,
     reported: HashSet<(SceneId, Diagnostic)>,
     pub(crate) watched: crate::files::WatchedFiles,
@@ -179,12 +182,15 @@ fn new_context(
     fonts: &fairyflow_core::FontSettings,
 ) -> (Arc<RenderContext>, Vec<(String, String)>) {
     let (context, unresolved) = RenderContext::for_project(root, fonts, system_fonts());
+    context.set_typesetter(Some(fairyflow_math::shared()));
     (Arc::new(context), unresolved)
 }
 
 fn alias_warning((generic, font): &(String, String)) -> String {
     format!("project.toml: the font \"{font}\" for {generic} was not found.")
 }
+
+type FormulaListener = Arc<dyn Fn() + Send + Sync>;
 
 type Editors = std::collections::BTreeMap<String, Vec<String>>;
 
@@ -312,6 +318,7 @@ impl Session {
             diagnostics_dirty: true,
             context,
             context_fonts,
+            formula_listener: None,
             watched: Default::default(),
             scene_diagnostics: Vec::new(),
             launcher: Default::default(),
@@ -345,6 +352,13 @@ impl Session {
         (session, unresolved)
     }
 
+    /// Sets what is told when a formula that took too long has been typeset.
+    pub(crate) fn set_formula_listener(&mut self, listener: impl Fn() + Send + Sync + 'static) {
+        let listener: Arc<dyn Fn() + Send + Sync> = Arc::new(listener);
+        self.context.set_formula_listener(Some(listener.clone()));
+        self.formula_listener = Some(listener);
+    }
+
     /// Fonts come with the context, so new font paths need a new one.
     fn refresh_context(&mut self) {
         let fonts = self.document.settings().fonts.clone();
@@ -352,6 +366,7 @@ impl Session {
             let (context, unresolved) = new_context(self.files.root(), &fonts);
             // The last good version of each image survives new fonts (FR-006).
             fairyflow_raster::image_cache::carry_images(&self.context, &context);
+            context.set_formula_listener(self.formula_listener.clone());
             self.context = context;
             self.context_fonts = fonts;
             self.eval_cache.invalidate();
@@ -548,11 +563,6 @@ impl Session {
             ClientMessage::PanelGestureUpdate { value } => self.panel_gesture_update(value),
             ClientMessage::PanelGestureEnd { request } => self.panel_gesture_end(request),
             ClientMessage::PanelGestureCancel => self.panel_gesture_cancel(),
-            ClientMessage::PropertyPreview {
-                targets,
-                member,
-                value,
-            } => self.property_preview(&targets, &member, &value),
             ClientMessage::PickMode { on } => self.pick_mode = on,
             ClientMessage::GoPropertyKey {
                 id,
@@ -757,6 +767,8 @@ impl Session {
         self.check_function_bindings(&ops)?;
         let mut allocator = self.id_allocator.clone();
         self.refresh_components(&mut ops, &mut allocator, force)?;
+        // On the whole list, so that regenerated component output is checked too.
+        self.check_math(&ops)?;
         Ok(self.commit_transaction(ops, allocator)?)
     }
 

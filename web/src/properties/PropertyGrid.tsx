@@ -5,7 +5,7 @@ import type { PropertyRow } from "../connection/generated/PropertyRow";
 import { BoundField } from "./fields/BoundField";
 import { ColorField } from "./fields/ColorField";
 import { DashField } from "./fields/DashField";
-import { ChoiceField, focusField, NumberField, Switch, TextField } from "./fields/Field";
+import { ChoiceField, FieldNote, focusField, NumberField, Switch, TextField } from "./fields/Field";
 import { formatNumber } from "./fields/format";
 import { LengthField } from "./fields/LengthField";
 import { RefField } from "./fields/RefField";
@@ -138,6 +138,8 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
         </div>
       );
     case "text":
+      // A formula's problem is something to read, not a field (feature 031).
+      if (row.member === "error") return <FieldNote error={row.problem} hint={null} />;
       return (
         <TextField
           targets={targets}

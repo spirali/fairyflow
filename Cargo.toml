@@ -12,6 +12,7 @@ members = [
     "crates/pyext",
     "crates/bench",
     "crates/wasm-bits",
+    "crates/math",
 ]
 resolver = "3"
 
@@ -30,6 +31,7 @@ fairyflow-package = { path = "crates/package" }
 fairyflow-export = { path = "crates/export" }
 fairyflow-pdf = { path = "crates/pdf" }
 fairyflow-player = { path = "crates/player" }
+fairyflow-math = { path = "crates/math" }
 libm = "0.2"
 
 # One usvg version across the workspace: krilla-svg 0.8 requires 0.47.
@@ -42,6 +44,13 @@ krilla = "0.8"
 krilla-svg = "0.8"
 # Only for tests, which rasterize the exported PDF.
 hayro = "0.9"
+
+# Math typesetting (feature 031). Pinned: a Typst upgrade can change how formulas look. Only
+# fairyflow-math depends on these.
+typst = "=0.15.1"
+typst-layout = "=0.15.1"
+typst-svg = "=0.15.1"
+comemo = "0.5"
 
 # The native player (feature 014).
 winit = "0.30"

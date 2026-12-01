@@ -266,7 +266,7 @@ def _console_names() -> dict[str, str]:
         found[name] = _function(name, getattr(runtime.Runtime, f"_{name}"), drop=1, returns="None")
     found["grid"] = _function("grid", api.SceneRef.grid, drop=1)
     constructors = (
-        "Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Image", "Drawing", "Group",
+        "Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Math", "Image", "Drawing", "Group",
         "Row", "Column", "Col", "Component",
     )
     for name in constructors:

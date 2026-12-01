@@ -67,6 +67,35 @@ test("the open tab stays from one text to another, and a rectangle has no Text t
   await editor.stop();
 });
 
+test("the chosen tab comes back after nothing was selected", async ({ page }) => {
+  const editor = await start(page);
+  await run(page, "Rect(x=100, y=100)\nRect(x=900, y=600)");
+  await selectInTree(page, "rect1");
+  await showTab(page, "style");
+  await clickSlide(page, 1700, 200);
+  await expect(page.getByTestId("panel-hint")).toBeVisible();
+  await selectInTree(page, "rect2");
+  await expect(panel(page)).toHaveAttribute("data-tab", "style");
+  await editor.stop();
+});
+
+test("a text selected after nothing keeps the tab chosen on a text", async ({ page }) => {
+  const editor = await start(page);
+  await run(page, 'Text("One", x=100, y=100)\nText("Two", x=100, y=400)');
+  await selectInTree(page, "text1");
+  await showTab(page, "style");
+  await clickSlide(page, 1700, 200);
+  await expect(page.getByTestId("panel-hint")).toBeVisible();
+  await selectInTree(page, "text2");
+  await expect(panel(page)).toHaveAttribute("data-tab", "style");
+  // The same element again, too.
+  await clickSlide(page, 1700, 200);
+  await expect(page.getByTestId("panel-hint")).toBeVisible();
+  await selectInTree(page, "text2");
+  await expect(panel(page)).toHaveAttribute("data-tab", "style");
+  await editor.stop();
+});
+
 test("a double-click on a code element opens its Text tab with the editor focused", async ({
   page,
 }) => {

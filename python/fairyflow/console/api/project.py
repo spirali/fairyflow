@@ -217,7 +217,7 @@ def bindings(ctx: Context) -> dict:
         "rel": rel,
     }
     for constructor in (
-        "Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Image", "Drawing", "Group",
+        "Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Math", "Image", "Drawing", "Group",
         "Row", "Column", "Col", "Component",
     ):
         names[constructor] = getattr(scene, constructor)
@@ -229,7 +229,7 @@ def bindings(ctx: Context) -> dict:
 _CONSOLE_NAMES = frozenset({
     "scene", "sel", "project", "slide", "playhead", "cue", "paste", "grid", "Node",
     "Collection", "expr", "ff", "fill", "rel", "Rect", "Ellipse", "Line", "Arrow", "Path",
-    "Text", "Code", "Image", "Drawing", "Group", "Row", "Column", "Col", "Component",
+    "Text", "Code", "Math", "Image", "Drawing", "Group", "Row", "Column", "Col", "Component",
     "export_package", "export_pdf", "ExportError", "undo", "redo", "reload_prologue",
 })
 

@@ -20,15 +20,19 @@ function kindsText(kinds: { kind: string; count: number }[]): string {
   return kinds.map((k) => `${k.count} ${k.kind}`).join(", ");
 }
 
-/** The open tab for the current selection, kept in the store across selections (FR-013). */
-function useOpenTab(tabs: readonly PanelTab[]): PanelTab | null {
+/**
+ * The open tab for the current selection, kept in the store across selections (FR-013). A time
+ * with nothing selected changes neither the tab nor which selection came before, so selecting
+ * again works like switching directly. A new element's editor (`pending`) starts afresh.
+ */
+function useOpenTab(tabs: readonly PanelTab[], pending: boolean): PanelTab | null {
   const open = useEditor((s) => s.panelTab);
   const previous = useRef<readonly PanelTab[]>([]);
   const chosen = pickTab(open, previous.current, tabs);
   useEffect(() => {
-    previous.current = tabs;
-    if (chosen !== open) useEditor.setState({ panelTab: chosen });
-  }, [tabs.join(","), chosen]);
+    if (tabs.length > 0 || pending) previous.current = tabs;
+    if (chosen !== null && chosen !== open) useEditor.setState({ panelTab: chosen });
+  }, [tabs.join(","), pending, chosen]);
   return chosen;
 }
 
@@ -78,7 +82,7 @@ export function PropertiesPanel() {
   const readOnly = panel?.read_only ?? false;
   const lockedBy = panel?.locked_by ?? null;
   const tabs = single?.tabs ?? multi?.tabs ?? [];
-  const tab = useOpenTab(pending ? [] : tabs);
+  const tab = useOpenTab(pending ? [] : tabs, pending);
   const style = panel?.style ?? null;
   return (
     <section

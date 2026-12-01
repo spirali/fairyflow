@@ -41,14 +41,14 @@ fn document(element: Element) -> Document {
     Document::new(Settings::default(), vec![scene]).unwrap()
 }
 
-/// Applies an edit and returns the track and the hint.
+/// Applies an edit and returns the document.
 fn edit(
     element: Element,
     property: Property,
     value: Value,
     playhead: (usize, f64),
     record: bool,
-) -> (Document, Option<String>) {
+) -> Document {
     let mut doc = document(element);
     let settings = Settings::default();
     let context = EditContext {
@@ -60,7 +60,7 @@ fn edit(
     };
     let done = edit_properties(&doc.scenes()[0], &[(id(), property, value)], context).unwrap();
     doc.apply_transaction(Transaction::new(done.ops)).unwrap();
-    (doc, done.hint)
+    doc
 }
 
 fn number(value: f64) -> Value {
@@ -86,7 +86,7 @@ fn t(segment: &str, at: u32, value: f64) -> (String, u32, f64) {
 
 #[test]
 fn record_inside_a_segment_adds_a_key_at_the_playhead() {
-    let (doc, _) = edit(
+    let doc = edit(
         keyed(vec![key(1, 0, 0.0), key(1, 1000, 100.0)]),
         Property::X,
         number(70.0),
@@ -103,7 +103,7 @@ fn record_inside_a_segment_adds_a_key_at_the_playhead() {
 fn record_on_a_key_updates_it_and_keeps_its_easing() {
     let mut eased = key(1, 500, 10.0);
     eased.ease = Ease::Step;
-    let (doc, _) = edit(
+    let doc = edit(
         keyed(vec![key(1, 0, 0.0), eased, key(1, 1000, 100.0)]),
         Property::X,
         number(20.0),
@@ -174,7 +174,7 @@ fn the_transition_starts_from_the_value_at_its_start() {
     // Another track makes the segment 1.2 s long, so the transition starts at 0.7 s.
     let element = keyed(vec![key(1, 0, 0.0), key(1, 1000, 100.0)])
         .with_track(Property::Y, vec![key(1, 1200, 1.0)]);
-    let (doc, _) = edit(element, Property::X, number(300.0), (0, 1200.0), true);
+    let doc = edit(element, Property::X, number(300.0), (0, 1200.0), true);
     assert_eq!(
         track(&doc, Property::X),
         vec![
@@ -188,7 +188,7 @@ fn the_transition_starts_from_the_value_at_its_start() {
 
 #[test]
 fn a_second_change_at_the_same_cue_updates_the_end_value() {
-    let (doc, _) = edit(
+    let doc = edit(
         keyed(vec![key(1, 0, 7.0), key(1, 500, 50.0)]),
         Property::X,
         number(80.0),
@@ -203,7 +203,7 @@ fn a_second_change_at_the_same_cue_updates_the_end_value() {
 
 #[test]
 fn elements_changed_at_one_cue_move_together() {
-    let (doc, _) = edit(
+    let doc = edit(
         keyed(vec![key(1, 0, 7.0), key(1, 500, 50.0)]),
         Property::Y,
         number(40.0),
@@ -218,7 +218,7 @@ fn elements_changed_at_one_cue_move_together() {
 
 #[test]
 fn record_at_the_end_of_a_scene_adds_no_segment() {
-    let (doc, _) = edit(rect(), Property::X, number(50.0), (1, 0.0), true);
+    let doc = edit(rect(), Property::X, number(50.0), (1, 0.0), true);
     assert_eq!(doc.scenes()[0].segments().len(), 2);
     assert_eq!(
         track(&doc, Property::X),
@@ -228,7 +228,7 @@ fn record_at_the_end_of_a_scene_adds_no_segment() {
 
 #[test]
 fn time_zero_of_an_animated_segment_is_an_ordinary_key() {
-    let (doc, _) = edit(
+    let doc = edit(
         keyed(vec![key(2, 500, 5.0), key(2, 1000, 9.0)]),
         Property::X,
         number(50.0),
@@ -243,14 +243,13 @@ fn time_zero_of_an_animated_segment_is_an_ordinary_key() {
 
 #[test]
 fn record_off_on_a_key_changes_only_that_key() {
-    let (doc, hint) = edit(
+    let doc = edit(
         keyed(vec![key(1, 0, 0.0), key(1, 500, 10.0)]),
         Property::X,
         number(30.0),
         (0, 500.0),
         false,
     );
-    assert_eq!(hint, None);
     assert_eq!(
         track(&doc, Property::X),
         vec![t("s1", 0, 0.0), t("s1", 500, 30.0)]
@@ -258,8 +257,8 @@ fn record_off_on_a_key_changes_only_that_key() {
 }
 
 #[test]
-fn record_off_between_keys_shifts_the_whole_track_with_a_hint() {
-    let (doc, hint) = edit(
+fn record_off_between_keys_shifts_the_whole_track() {
+    let doc = edit(
         keyed(vec![key(1, 0, 0.0), key(1, 1000, 100.0)]),
         Property::X,
         number(72.0),
@@ -270,17 +269,10 @@ fn record_off_between_keys_shifts_the_whole_track_with_a_hint() {
         track(&doc, Property::X),
         vec![t("s1", 0, 22.0), t("s1", 1000, 122.0)]
     );
-    assert_eq!(
-        hint.as_deref(),
-        Some(
-            "Moving all keyframes of x (2 keyframes) by +22, because the playhead is not on a \
-             keyframe. Turn on Record or move the playhead onto a keyframe to change one key."
-        )
-    );
 }
 
 #[test]
-fn shifts_of_several_properties_are_one_hint_with_plurals() {
+fn record_off_shifts_each_edited_property_by_its_own_change() {
     let element = rect()
         .with_track(
             Property::X,
@@ -304,35 +296,15 @@ fn shifts_of_several_properties_are_one_hint_with_plurals() {
     let done = edit_properties(&doc.scenes()[0], &edits, context).unwrap();
     doc.apply_transaction(Transaction::new(done.ops)).unwrap();
     assert_eq!(
-        done.hint.as_deref(),
-        Some(
-            "Moving all keyframes of x (3 keyframes) by +22 and y (1 keyframe) by -8, because the \
-             playhead is not on a keyframe. Turn on Record or move the playhead onto a keyframe to \
-             change one key."
-        )
+        track(&doc, Property::X),
+        vec![t("s1", 0, 22.0), t("s1", 500, 27.0), t("s1", 1000, 122.0)]
     );
-}
-
-#[test]
-fn no_shift_hint_on_a_key_with_record_on_or_without_keys() {
-    let keys = || keyed(vec![key(1, 0, 0.0), key(1, 1000, 100.0)]);
-    assert_eq!(
-        edit(keys(), Property::X, number(5.0), (0, 0.0), false).1,
-        None
-    );
-    assert_eq!(
-        edit(keys(), Property::X, number(5.0), (0, 500.0), true).1,
-        None
-    );
-    assert_eq!(
-        edit(rect(), Property::X, number(5.0), (0, 500.0), false).1,
-        None
-    );
+    assert_eq!(track(&doc, Property::Y), vec![t("s1", 0, 2.0)]);
 }
 
 #[test]
 fn record_off_after_the_last_key_also_shifts() {
-    let (doc, _) = edit(
+    let doc = edit(
         keyed(vec![key(1, 0, 10.0)]),
         Property::X,
         number(15.0),
@@ -344,7 +316,7 @@ fn record_off_after_the_last_key_also_shifts() {
 
 #[test]
 fn record_off_before_the_first_key_also_shifts() {
-    let (doc, _) = edit(
+    let doc = edit(
         keyed(vec![key(2, 100, 10.0), key(2, 200, 20.0)]),
         Property::X,
         number(30.0),
@@ -359,7 +331,7 @@ fn record_off_before_the_first_key_also_shifts() {
 
 #[test]
 fn record_off_with_no_track_sets_the_value() {
-    let (doc, _) = edit(rect(), Property::Opacity, number(0.5), (0, 0.0), false);
+    let doc = edit(rect(), Property::Opacity, number(0.5), (0, 0.0), false);
     let element = &doc.scenes()[0].elements()[0];
     assert!(element.track(Property::Opacity).is_none());
     assert_eq!(element.transform().opacity(), Ratio::from_f64(0.5).unwrap());
@@ -367,7 +339,7 @@ fn record_off_with_no_track_sets_the_value() {
 
 #[test]
 fn record_off_with_no_track_moves_the_placement() {
-    let (doc, _) = edit(rect(), Property::X, number(90.0), (0, 0.0), false);
+    let doc = edit(rect(), Property::X, number(90.0), (0, 0.0), false);
     assert_eq!(
         doc.scenes()[0].elements()[0].placement(),
         &Placement::at(Coord::from_pixels(90), Coord::ZERO)
@@ -383,14 +355,13 @@ fn a_color_changes_the_nearest_key_instead_of_shifting() {
         ease: Ease::Linear,
     };
     let element = rect().with_track(Property::Fill, vec![color(0, 10), color(1000, 20)]);
-    let (doc, hint) = edit(
+    let doc = edit(
         element,
         Property::Fill,
         Value::Color(Color::from_rgba8(99, 0, 0, 255).into()),
         (0, 500.0),
         false,
     );
-    assert_eq!(hint, None);
     let keys = doc.scenes()[0].elements()[0]
         .track(Property::Fill)
         .unwrap()

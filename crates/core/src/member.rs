@@ -7,7 +7,7 @@ use crate::track::{PropKey, Property};
 
 /// A set of element kinds, as bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KindSet(u8);
+pub struct KindSet(u16);
 
 impl KindSet {
     pub const NONE: KindSet = KindSet(0);
@@ -19,7 +19,8 @@ impl KindSet {
     pub const GROUP: KindSet = KindSet(1 << 5);
     pub const PATH: KindSet = KindSet(1 << 6);
     pub const COMPONENT: KindSet = KindSet(1 << 7);
-    pub const ALL: KindSet = KindSet(0xff);
+    pub const MATH: KindSet = KindSet(1 << 8);
+    pub const ALL: KindSet = KindSet(0x1ff);
     /// Rectangle, ellipse and path: the kinds with a fill and a stroke.
     pub const SHAPES: KindSet = KindSet(Self::RECT.0 | Self::ELLIPSE.0 | Self::PATH.0);
     /// The kinds with a size member: `w` and `h` (FR-010a).
@@ -43,6 +44,7 @@ impl KindSet {
             (Self::GROUP, "group"),
             (Self::PATH, "path"),
             (Self::COMPONENT, "component"),
+            (Self::MATH, "math"),
         ]
         .into_iter()
         .filter(|(set, _)| self.0 & set.0 != 0)
@@ -64,6 +66,7 @@ impl KindSet {
             ElementKind::Group(_) => Self::GROUP,
             ElementKind::Path(_) => Self::PATH,
             ElementKind::Component(_) => Self::COMPONENT,
+            ElementKind::Math(_) => Self::MATH,
         }
     }
 }

@@ -25,6 +25,20 @@ pub struct Element {
     pub(crate) children: Vec<Element>,
 }
 
+/// Visits the source of every formula in a component's output over time.
+pub fn bake_formulas(bake: &ComponentBake, visit: &mut impl FnMut(&str)) {
+    for output in bake.outputs() {
+        for child in &output.children {
+            // Components do not nest, so this goes one level down.
+            child.walk(&mut |element| {
+                if let ElementKind::Math(math) = &element.kind {
+                    visit(&math.source);
+                }
+            });
+        }
+    }
+}
+
 /// The fields of each kind without its tag, so a file lists `kind` before the
 /// position, as the first file format did.
 #[derive(Serialize)]
@@ -34,6 +48,7 @@ pub(super) enum KindFields<'a> {
     Ellipse(&'a Ellipse),
     Text(&'a Text),
     Code(&'a Code),
+    Math(&'a Math),
     Image(&'a Image),
     Group(&'a Group),
     Path(&'a Path),
@@ -127,6 +142,7 @@ impl Serialize for Element {
             ElementKind::Ellipse(kind) => KindFields::Ellipse(kind),
             ElementKind::Text(kind) => KindFields::Text(kind),
             ElementKind::Code(kind) => KindFields::Code(kind),
+            ElementKind::Math(kind) => KindFields::Math(kind),
             ElementKind::Image(kind) => KindFields::Image(kind),
             ElementKind::Group(kind) => KindFields::Group(kind),
             ElementKind::Path(kind) => KindFields::Path(kind),
@@ -387,6 +403,20 @@ impl Element {
         for child in &self.children {
             child.walk(visit);
         }
+    }
+
+    /// Visits the source of every formula in this element and inside it, those of a
+    /// component's stored output over time included (feature 031).
+    pub fn walk_formulas(&self, visit: &mut impl FnMut(&str)) {
+        self.walk(&mut |element| match &element.kind {
+            ElementKind::Math(math) => visit(&math.source),
+            ElementKind::Component(component) => {
+                if let Some(bake) = &component.bake {
+                    bake_formulas(bake, visit);
+                }
+            }
+            _ => {}
+        });
     }
 
     /// Whether this is an image of a drawing, a `.kra` file, which a copy can share or copy.

@@ -2,6 +2,7 @@ pub mod build;
 mod color;
 pub mod flatten;
 mod fonts;
+pub mod formula;
 pub mod from_resolved;
 pub mod glyph_cache;
 pub mod highlight;
@@ -24,6 +25,10 @@ pub use scene::{
 };
 
 pub use fonts::{FontBytes, RecordedFont, RecordedResolution, ScriptFallback};
+pub use formula::{
+    CachedFormula, FormulaDrawing, FormulaPaint, FormulaPath, LateResult, MathError, MathErrorKind,
+    TypesetFormula, Typesetter,
+};
 pub use glyph_cache::{CachedGlyph, CachedLine, FontKey, PathVerb, Variations, prune_text_cache};
 pub use image_cache::{RecordedLinks, clear_image_cache, measure_image, svg_image_layers};
 pub use path_utils::{

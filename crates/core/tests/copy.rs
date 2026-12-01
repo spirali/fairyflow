@@ -46,6 +46,17 @@ fn text(n: u64, placement: Placement) -> Element {
     )
 }
 
+fn math(n: u64, placement: Placement) -> Element {
+    Element::new(
+        ElementId::new("math", n),
+        placement,
+        ElementKind::Math(fairyflow_core::Math::new(
+            "x \\ \"{n}\"",
+            TextStyle::default(),
+        )),
+    )
+}
+
 fn group(n: u64, children: Vec<Element>) -> Element {
     Element::new(
         ElementId::new("group", n),
@@ -390,13 +401,14 @@ fn random_scene(
         let bound = target
             .filter(|t| *t < index)
             .map(|t| format!("ids.{}.y + 5", elements[t].id()));
-        let mut element = match kind % 4 {
+        let mut element = match kind % 5 {
             0 => rect(n, 10.0 * n as f64, 5.0),
             1 => text(n, Placement::at(c(1.0), c(2.0))),
             2 => group(n, vec![rect(n * 10, 0.0, 0.0), rect(n * 10 + 1, 5.0, 5.0)]),
-            _ => run(n, Direction::Column, vec![text(n * 10, auto())]),
+            3 => run(n, Direction::Column, vec![text(n * 10, auto())]),
+            _ => math(n, Placement::at(c(3.0), c(4.0))),
         };
-        if matches!(kind % 4, 0 | 1)
+        if matches!(kind % 5, 0 | 1 | 4)
             && let Some(text) = bound
         {
             element = element.with_expr(PropKey::Y, Expr::parse(&text, PropKey::Y).unwrap());
@@ -418,7 +430,7 @@ proptest! {
 
     #[test]
     fn copy_instances_insert_into_valid_scenes_and_undo_exactly(
-        spec in prop::collection::vec((0u8..4, prop::option::of(0usize..6), 0u8..3, 0u8..20), 2..7),
+        spec in prop::collection::vec((0u8..5, prop::option::of(0usize..6), 0u8..3, 0u8..20), 2..7),
         picked in prop::collection::vec(any::<prop::sample::Index>(), 1..4),
         other_scene in any::<bool>(),
         target_segments in 1u64..4,

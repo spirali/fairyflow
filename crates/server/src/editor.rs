@@ -1,10 +1,11 @@
-//! The markup editor. Typing previews through a copy of the scene, as a gesture
-//! does, and the whole session commits as one undo step.
+//! The source editor of text, code and math. Typing previews through a copy of the scene, as
+//! a gesture does, and the whole session commits as one undo step.
 
-use crate::protocol::{NoticeLevel, ServerMessage};
+use crate::protocol::{EditorProblem, NoticeLevel, ServerMessage};
 use crate::session::Session;
 use fairyflow_core::markup::MarkupError;
-use fairyflow_core::{Code, ElementId, ElementKind, Op, Scene, Text};
+use fairyflow_core::{Code, ElementId, ElementKind, Op, OpError, Scene, Text};
+use fairyflow_raster::RenderContext;
 
 /// How many UTF-16 code units come before a byte offset, which is how the
 /// browser counts positions in text.
@@ -15,9 +16,9 @@ fn utf16_offset(source: &str, bytes: usize) -> u32 {
 pub(crate) struct EditorSession {
     element: ElementId,
     original: ElementKind,
-    /// The latest kind whose source parsed.
+    /// The latest kind whose source parsed, or for math typeset.
     last_valid: ElementKind,
-    /// Whether the text in the panel currently fails to parse.
+    /// Whether the source in the panel is currently refused.
     invalid: bool,
     pub(crate) preview: Option<Scene>,
     /// A new element that is not in the document until the editor closes (research R-04).
@@ -43,12 +44,12 @@ pub(crate) struct PendingElement {
     pub caret: [f64; 3],
 }
 
-/// Whether a text or code kind has nothing in it.
+/// Whether a text, code or math kind has nothing in it.
 fn is_empty(kind: &ElementKind) -> bool {
     kind.source().is_none_or(str::is_empty)
 }
 
-/// The text or code of a kind, and the language of code.
+/// The source of a text, code or math kind, and the language of code.
 fn source_of(kind: &ElementKind) -> Option<(&str, Option<&str>)> {
     let language = match kind {
         ElementKind::Code(code) => Some(code.language()),
@@ -57,18 +58,47 @@ fn source_of(kind: &ElementKind) -> Option<(&str, Option<&str>)> {
     Some((kind.source()?, language))
 }
 
-/// The kind with other text or code, everything else kept, checked in the element's own mode
-/// (rich runs are read only when it is rich).
-fn with_source(kind: &ElementKind, source: &str) -> Result<ElementKind, MarkupError> {
+/// The kind with other source, everything else kept, checked in the element's own mode (rich
+/// runs are read only when it is rich; a formula has to typeset). A refusal says what to
+/// underline.
+fn with_source(
+    context: &RenderContext,
+    kind: &ElementKind,
+    source: &str,
+) -> Result<ElementKind, EditorProblem> {
     let next = kind
         .with_source(source)
         .unwrap_or_else(|| ElementKind::Text(Text::new(source, Default::default())));
-    match &next {
-        ElementKind::Code(code) => code.parsed()?,
-        ElementKind::Text(text) => text.parsed()?,
-        _ => unreachable!("with_source gives text or code"),
+    let underline = |from, to, message| EditorProblem {
+        from: utf16_offset(source, from),
+        to: utf16_offset(source, to),
+        message,
     };
+    let markup = |error: MarkupError| underline(error.from, error.to, error.message);
+    match &next {
+        ElementKind::Code(code) => {
+            code.parsed().map_err(markup)?;
+        }
+        ElementKind::Text(text) => {
+            text.parsed().map_err(markup)?;
+        }
+        ElementKind::Math(math) => {
+            if let Err(error) = &*context.formula(&math.source) {
+                let message = OpError::from(error).to_string();
+                return Err(underline(error.from, error.to, message));
+            }
+        }
+        _ => unreachable!("with_source gives text, code or math"),
+    }
     Ok(next)
+}
+
+/// What the author is told when the editor closes on source that is refused.
+fn kept_message(kind: &ElementKind) -> &'static str {
+    match kind {
+        ElementKind::Math(_) => "The formula had an error, so the last valid version was kept.",
+        _ => "The text had an error, so the last valid version was kept.",
+    }
 }
 
 fn commit_echo(id: &ElementId, original: &ElementKind, finished: &ElementKind) -> String {
@@ -96,6 +126,10 @@ fn commit_echo(id: &ElementId, original: &ElementKind, finished: &ElementKind) -
                 ));
             }
         }
+        (ElementKind::Math(before), ElementKind::Math(after)) if before.source != after.source => {
+            let source = crate::python::literal(&after.source);
+            lines.push(format!("{id}.source = {source}"));
+        }
         _ => {}
     }
     lines.join("\n")
@@ -122,8 +156,8 @@ impl Session {
             return self.set_node_edit(Some(id));
         }
         // A double-click reaches into groups, rows and columns: the element under it is selected,
-        // whatever it is. Text and code select themselves as the editor opens.
-        if self.selection != [id] && !self.is_text_or_code(&id) {
+        // whatever it is. Text, code and math select themselves as the editor opens.
+        if self.selection != [id] && !self.has_source(&id) {
             self.select(&[id]);
         }
         if self.is_image(&id) {
@@ -133,7 +167,7 @@ impl Session {
         self.open_editor(id);
     }
 
-    fn is_text_or_code(&self, id: &ElementId) -> bool {
+    fn has_source(&self, id: &ElementId) -> bool {
         self.document
             .scene(&self.current_scene)
             .and_then(|scene| scene.element(id))
@@ -204,15 +238,11 @@ impl Session {
         self.request_frame();
     }
 
-    /// Opens the editor for a new text or code element that is committed when it closes
+    /// Opens the editor for a new text, code or math element that is committed when it closes
     /// (research R-04). Nothing is in the document until then.
     pub(crate) fn open_pending_editor(&mut self, kind: ElementKind, pending: PendingElement) {
         self.commit_editor();
-        let prefix = match &kind {
-            ElementKind::Code(_) => "code",
-            _ => "text",
-        };
-        let id = self.peek_element_id(prefix);
+        let id = self.peek_element_id(kind.id_prefix());
         let (source, language) = source_of(&kind).unwrap_or(("", None));
         let opened = ServerMessage::EditorOpened {
             id: id.to_string(),
@@ -301,7 +331,7 @@ impl Session {
         let Some(session) = &self.editor else {
             return;
         };
-        match with_source(&session.last_valid, &source) {
+        match with_source(&self.context, &session.last_valid, &source) {
             Ok(kind) => {
                 if let Some(session) = &mut self.editor {
                     session.invalid = false;
@@ -309,16 +339,12 @@ impl Session {
                 self.send(ServerMessage::EditorError { problem: None });
                 self.preview_editor(kind);
             }
-            Err(error) => {
+            Err(problem) => {
                 if let Some(session) = &mut self.editor {
                     session.invalid = true;
                 }
                 self.send(ServerMessage::EditorError {
-                    problem: Some(crate::protocol::EditorProblem {
-                        from: utf16_offset(&source, error.from),
-                        to: utf16_offset(&source, error.to),
-                        message: error.message,
-                    }),
+                    problem: Some(problem),
                 });
             }
         }
@@ -350,11 +376,8 @@ impl Session {
             return self.commit_pending(session, pending);
         }
         if session.invalid {
-            self.notice(
-                NoticeLevel::Warning,
-                "The text had an error, so the last valid version was kept.",
-                None,
-            );
+            let message = kept_message(&session.last_valid);
+            self.notice(NoticeLevel::Warning, message, None);
         }
         self.request_frame();
         if session.last_valid == session.original {
@@ -383,17 +406,14 @@ impl Session {
     fn commit_pending(&mut self, session: EditorSession, pending: PendingElement) {
         self.request_frame();
         if session.invalid {
-            self.notice(
-                NoticeLevel::Warning,
-                "The text had an error, so the last valid version was kept.",
-                None,
-            );
+            let message = kept_message(&session.last_valid);
+            self.notice(NoticeLevel::Warning, message, None);
         }
         let kind = session.last_valid;
         if is_empty(&kind) {
             return;
         }
-        let Some((source, language)) = source_of(&kind) else {
+        let Some((source, _)) = source_of(&kind) else {
             return;
         };
         match pending.commit {
@@ -416,12 +436,10 @@ impl Session {
                 };
                 let style = self.tool_style(tool).map(str::to_string);
                 let style = style.as_deref();
-                let text = match (&pending.parent, language) {
-                    (Some(group), _) => {
-                        crate::echo::text_in(group, pending.index, source, language, style)
-                    }
-                    (None, Some(language)) => crate::echo::code(source, language, x, y, style),
-                    (None, None) => crate::echo::text(source, x, y, style),
+                let call = crate::echo::source_call(&kind, source, x, y, style);
+                let text = match &pending.parent {
+                    Some(group) => crate::echo::added_in(group, pending.index, call),
+                    None => crate::echo::render(&call),
                 };
                 let id = session.element;
                 let op = Op::InsertElement {

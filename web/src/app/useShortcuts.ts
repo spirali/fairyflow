@@ -47,9 +47,10 @@ function enterKey(): boolean {
     return true;
   }
   if (!nodeEdit && selection.length === 1) {
-    // A text or code element opens in the Text tab; any other element with nodes, the node tool.
+    // A text, code or math element opens in the Text tab; any other element with nodes, the
+    // node tool.
     const kind = useEditor.getState().panel?.single?.kind;
-    if (kind === "text" || kind === "code") send({ type: "open_editor", id: selection[0] });
+    if (kind === "text" || kind === "code" || kind === "math") send({ type: "open_editor", id: selection[0] });
     else setTool("node");
     return true;
   }
@@ -110,6 +111,7 @@ const TOOL_KEYS: Record<string, Tool> = {
   p: "pen",
   t: "text",
   c: "code",
+  m: "math",
   i: "image",
 };
 

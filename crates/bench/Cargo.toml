@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 fairyflow-core = { workspace = true }
 fairyflow-export = { workspace = true }
+fairyflow-math = { workspace = true }
 fairyflow-player = { workspace = true }
 fairyflow-raster = { path = "../raster" }
 anyhow = { workspace = true }

@@ -231,6 +231,35 @@ impl Code {
     }
 }
 
+/// A formula in Typst math syntax, what goes between `$…$` in a Typst document (feature 031).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Math {
+    /// May be empty. Core cannot typeset, so any text is kept as written; the hosts refuse
+    /// source that does not typeset.
+    pub source: String,
+    /// Derived from the element's style link. Only the color and size are read.
+    #[serde(skip)]
+    pub style: TextStyle,
+}
+
+impl Math {
+    pub fn new(source: impl Into<String>, style: TextStyle) -> Math {
+        Math {
+            source: source.into(),
+            style,
+        }
+    }
+
+    /// The same formula element with other source and the same style.
+    pub fn with_source(&self, source: impl Into<String>) -> Math {
+        Math::new(source, self.style.clone())
+    }
+
+    pub(super) fn validate(&self) -> Result<(), OpError> {
+        self.style.validate()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Image {
     pub(crate) path: String,

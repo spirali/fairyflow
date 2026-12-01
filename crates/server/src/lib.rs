@@ -29,6 +29,7 @@ mod layout;
 pub mod layout_actions;
 pub mod layout_overlay;
 pub mod logging;
+pub mod math_gate;
 pub mod moments;
 pub mod native_player;
 mod node_edit;
@@ -261,6 +262,13 @@ async fn run_session<B: ConsoleBackend>(
         let _ = generated_events.send(Event::Generated(Box::new(done)));
     });
 
+    {
+        let events = events.clone();
+        session.set_formula_listener(move || {
+            let _ = events.send(Event::FormulasReady);
+        });
+    }
+
     let players = native_player::Players::default();
     let mut player_launches = 0;
 
@@ -381,6 +389,7 @@ async fn run_session<B: ConsoleBackend>(
                         });
                     }
                     Event::ImagesLoaded(loaded) => session.images_loaded(loaded),
+                    Event::FormulasReady => session.formulas_ready(),
                     Event::EditorExited => session.poll_editor_exits(),
                     Event::Console(reply) => session.console_reply(reply),
                     Event::Generated(done) => session.generated(*done),

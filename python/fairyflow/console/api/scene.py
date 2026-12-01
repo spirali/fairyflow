@@ -438,6 +438,23 @@ class SceneRef:
             font=font, size=size,
         )
 
+    @_labelled('Math()')
+    @_content_sized
+    def Math(self, source, x=None, y=None, name=None, style=None) -> Element:
+        """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with
+        its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide
+        at the top level).
+
+        `source` is what goes between `$…$` in a Typst document; write its line break `\\` in a
+        Python string. Source that does not typeset is refused. The color and size come from
+        `style`; without it the built-in `text` style applies.
+        """
+        checks.text("Math()", "source", source)
+        _position("Math()", x, y)
+        checks.name("Math()", "name", name)
+        checks.optional_text("Math()", "style", style)
+        return self._create("math", x, y, name, style=style, source=source)
+
     @_labelled('Image()')
     def Image(self, path, x=None, y=None, w=None, h=None, name=None) -> Element:
         """Places an image file at `(x, y)`, or where its parent places it when no position is given:

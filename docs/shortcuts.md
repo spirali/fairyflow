@@ -11,7 +11,7 @@ icon: lucide/keyboard
 | V, N | Select tool, node tool |
 | R, E, L | Rectangle, ellipse and line tools |
 | A, P | Arrow tool, pen (path) tool |
-| T, C, I | Text, code and image tools |
+| T, C, M, I | Text, code, math and image tools |
 | A tool's key twice, or Shift+click its button | Keep the tool after each element (Esc or V releases it) |
 | Shift while drawing | Square, circle, or a line at 45° steps |
 | Shift while resizing an image from a corner | Change its proportions (they are kept otherwise) |
@@ -33,8 +33,8 @@ icon: lucide/keyboard
 | F2 | Rename the selected scene or element |
 | Alt+Up, Alt+Down | Move the scene |
 | Esc | Cancel a drag, or go back to the select tool. With the pen, finish the path open. In the node tool, go back to the select tool. While picking an element on the canvas, stop picking. In a new text or code element, keep what was typed |
-| Enter | With the pen, finish the path open. With a path selected, switch to the node tool; with a text or code element selected, edit it in the Text tab |
-| Double-click | On a path, switch to the node tool; on a text or code element, edit it in the Text tab |
+| Enter | With the pen, finish the path open. With a path selected, switch to the node tool; with a text, code or math element selected, edit it in the Text tab |
+| Double-click | On a path, switch to the node tool; on a text, code or math element, edit it in the Text tab |
 | S | In the node tool, switch the selected nodes between smooth and corner |
 | Ctrl+S | Save, in the project settings or prologue editor |
 | Ctrl+T or Alt+T | Wrap the selected words in a tag, in the text editor |

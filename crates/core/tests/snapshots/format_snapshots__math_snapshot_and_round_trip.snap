@@ -1,0 +1,27 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 9,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "math1",
+      "kind": "math",
+      "x": 640,
+      "y": 360,
+      "source": "x = \"if\" \\ {y}\n&= α"
+    },
+    {
+      "id": "math2",
+      "kind": "math",
+      "x": 640,
+      "y": 360,
+      "source": "e^(i pi) + 1 = 0",
+      "style": "body",
+      "size": 72,
+      "color": "accent"
+    }
+  ]
+}

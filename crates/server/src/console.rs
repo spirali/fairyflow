@@ -779,6 +779,11 @@ impl Session {
                 self.console_line(ConsoleLineKind::Error, error.to_string());
                 return false;
             }
+            // The console checks its own ops as it makes them; regenerated output is new here.
+            if let Err(error) = self.check_math(&ops) {
+                self.console_line(ConsoleLineKind::Error, error.to_string());
+                return false;
+            }
             // Generated again with output equal to what is stored: up to date, with no step.
             self.regenerated_unchanged(&result.regenerate);
             if !ops.is_empty() {

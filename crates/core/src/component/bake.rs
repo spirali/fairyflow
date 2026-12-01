@@ -18,7 +18,7 @@ use crate::bake::TimePoint;
 use crate::color::{Color, ColorRef};
 use crate::coord::{Coord, Ratio};
 use crate::model::{
-    Code, Element, ElementKind, Ellipse, Group, Image, Path, Placement, PortAt, Rect, Text,
+    Code, Element, ElementKind, Ellipse, Group, Image, Math, Path, Placement, PortAt, Rect, Text,
     Transform,
 };
 use crate::style::{DashRef, Fill, NumberRef, StyleProps};
@@ -209,6 +209,10 @@ fn kind(value: &mut ElementKind, f: &mut Visit<'_>) {
             theme: _,
             style: _,
             rich: _,
+        })
+        | ElementKind::Math(Math {
+            source: _,
+            style: _,
         }) => {}
         ElementKind::Image(Image {
             path: _,

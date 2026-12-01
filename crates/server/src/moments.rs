@@ -49,6 +49,7 @@ pub fn render_moments(
         .ok_or_else(|| RenderMomentsError::UnknownScene(scene.to_string()))?;
 
     let (context, _) = RenderContext::for_project(root, &document.settings().fonts, system_fonts);
+    context.set_typesetter(Some(fairyflow_math::shared()));
 
     let durations = found.durations();
     let settings = document.settings();

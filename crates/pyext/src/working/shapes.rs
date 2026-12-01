@@ -391,6 +391,25 @@ impl ConsoleDocument {
         })
     }
 
+    /// The y of a formula's main baseline on the slide, and how far below the top of its box
+    /// that is, in slide pixels.
+    pub(super) fn formula_baseline(&self, scene: &str, id: &str) -> PyResult<(f64, f64)> {
+        let id_value = element_id(id)?;
+        let resolved = self.resolved(&scene_id(scene)?)?;
+        let element = resolved
+            .get(&id_value)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        let fairyflow_core::ResolvedKind::Math { baseline, .. } = element.kind else {
+            return Err(PyValueError::new_err(format!("{id} is not a formula")));
+        };
+        let b = element.local_bounds;
+        let stretch = element.transform.c.hypot(element.transform.d);
+        Ok((
+            element.transform.apply(b.x, b.y + baseline).1,
+            baseline * stretch,
+        ))
+    }
+
     /// The box around an element on the slide, as `(x, y, w, h)`.
     pub(super) fn bounds(&self, scene: &str, id: &str) -> PyResult<(f64, f64, f64, f64)> {
         let id_value = element_id(id)?;
@@ -474,6 +493,18 @@ impl ConsoleDocument {
                     Anchor::BottomLeft => (0.0, 1.0),
                     Anchor::BottomRight => (1.0, 1.0),
                     Anchor::Fraction(fx, fy) => (fx.to_f64(), fy.to_f64()),
+                    // A formula's baseline anchor is on its baseline.
+                    Anchor::Baseline => match resolved.get(at.id()) {
+                        Some(found) => match found.kind {
+                            fairyflow_core::ResolvedKind::Math { baseline, .. }
+                                if found.local_bounds.h > 0.0 =>
+                            {
+                                (0.5, baseline / found.local_bounds.h)
+                            }
+                            _ => (0.5, 0.5),
+                        },
+                        None => (0.5, 0.5),
+                    },
                     _ => (0.5, 0.5),
                 };
                 place(at.id(), fx, fy)

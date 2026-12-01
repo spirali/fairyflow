@@ -466,7 +466,25 @@ impl ConsoleDocument {
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))
     }
 
+    /// Refuses an op that adds a formula which does not typeset, before it is applied, so
+    /// the command fails at its line and changes nothing (feature 031, FR-016).
+    fn check_math(&self, op: &Op) -> PyResult<()> {
+        let held = [&*self.before, self.working.document()];
+        let ops = std::slice::from_ref(op);
+        match fairyflow_server::math_gate::first_failure(&self.context, &held, ops) {
+            None => Ok(()),
+            Some((op, error)) => {
+                let label = match op {
+                    Op::SetElementKind { .. } => "source",
+                    _ => "Math()",
+                };
+                Err(value_error(format!("{label}: {}", OpError::from(&error))))
+            }
+        }
+    }
+
     fn apply(&mut self, op: Op) -> PyResult<()> {
+        self.check_math(&op)?;
         self.working.apply(op).map_err(py_error)?;
         self.evaluated.lock().unwrap().clear();
         Ok(())

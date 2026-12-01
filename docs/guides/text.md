@@ -73,6 +73,12 @@ note.top = quote.ref.tag("key").bottom + 20
 
 A tag also has a `baseline` anchor, for lining things up with the letters.
 
+## Formulas
+
+Math is an element of its own, written in Typst's syntax: see [Math](math.md). To set a formula
+within a sentence, place it on the baseline of a tag, as shown
+[there](math.md#placing-on-a-baseline).
+
 ## Special characters
 
 Write `\<`, `\«` and `\»` for the characters themselves. In Python strings, that means `"\\<"`

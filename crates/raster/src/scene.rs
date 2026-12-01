@@ -1,4 +1,4 @@
-use crate::Color;
+use crate::{Color, FormulaDrawing};
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -320,6 +320,15 @@ pub enum NodeKind {
         uncommon: Option<Box<TextNodeUncommon>>,
         /// Shared with the prepared text it comes from, so a frame does not copy it.
         lines: Arc<[TextChild]>,
+    },
+    /// A formula: filled outlines in em, drawn `scale` pixels to the em from the box's top
+    /// left.
+    Formula {
+        node_box: NodeBox,
+        /// What paints the parts that take the element's color.
+        color: Paint,
+        drawing: Arc<FormulaDrawing>,
+        scale: f64,
     },
     /// An image node (SVG for now).
     Image {

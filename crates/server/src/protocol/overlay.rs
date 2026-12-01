@@ -58,8 +58,6 @@ pub struct OverlayRelation {
     pub to: [f64; 2],
     /// The box referred to; `None` for the slide.
     pub target: Option<ElementBounds>,
-    /// The expression, such as `box.right + (40, 0)`.
-    pub label: String,
     /// It follows something selected, rather than being selected itself.
     pub follower: bool,
 }

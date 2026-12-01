@@ -69,7 +69,7 @@ impl Session {
                     }
                     moved => moved
                         .and_then(|slide| slide.mapped(frame.inverse()))
-                        .and_then(|local| self.shape_ops(original, &local, &mut hint))
+                        .and_then(|local| self.shape_ops(original, &local))
                         .unwrap_or_default(),
                 }
             }
@@ -89,7 +89,7 @@ impl Session {
                 let handle = kurbo::Vec2::new(sx + dx, sy + dy);
                 node_edit::moved_handle(base, *index, *side, handle)
                     .and_then(|slide| slide.mapped(frame.inverse()))
-                    .and_then(|local| self.shape_ops(original, &local, &mut hint))
+                    .and_then(|local| self.shape_ops(original, &local))
                     .unwrap_or_default()
             }
             Kind::Bend {
@@ -106,9 +106,7 @@ impl Session {
                 let Some(bent) = path_ends::bend_segment(body, *segment, *t, delta) else {
                     return;
                 };
-                let ops = self
-                    .shape_ops(original, &bent, &mut hint)
-                    .unwrap_or_default();
+                let ops = self.shape_ops(original, &bent).unwrap_or_default();
                 if let Some(Gesture {
                     kind: Kind::Bend { bent: slot, .. },
                     ..
@@ -127,7 +125,7 @@ impl Session {
             } => {
                 let choice = self.end_choice((x, y));
                 let ops = self
-                    .end_ops(original, *side, &choice, *to_parent, (dx, dy), &mut hint)
+                    .end_ops(original, *side, &choice, *to_parent, (dx, dy))
                     .unwrap_or_default();
                 chosen = Some(choice);
                 ops

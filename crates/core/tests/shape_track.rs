@@ -120,7 +120,7 @@ fn a_shape_key_on_another_kind_is_refused() {
     ));
 }
 
-fn edit(element: Element, value: Shape, at: f64, record: bool) -> (Document, Option<String>) {
+fn edit(element: Element, value: Shape, at: f64, record: bool) -> Document {
     let mut doc = document(element).unwrap();
     let settings = fairyflow_core::Settings::default();
     let context = EditContext {
@@ -137,7 +137,7 @@ fn edit(element: Element, value: Shape, at: f64, record: bool) -> (Document, Opt
     )
     .unwrap();
     doc.apply_transaction(Transaction::new(done.ops)).unwrap();
-    (doc, done.hint)
+    doc
 }
 
 fn key_ys(doc: &Document) -> Vec<f64> {
@@ -156,13 +156,8 @@ fn between_keys_with_record_off_every_key_shifts_by_the_same_moves() {
         shape_key(1000, line(100.0), Ease::Linear),
     ]);
     // At the middle the shape is line(50); the author moves it to line(72).
-    let (doc, hint) = edit(element, line(72.0), 500.0, false);
+    let doc = edit(element, line(72.0), 500.0, false);
     assert_eq!(key_ys(&doc), vec![22.0, 122.0]);
-    assert!(
-        hint.as_deref()
-            .is_some_and(|h| h.starts_with("Moving all keyframes of shape (2 keyframes) by +22,")),
-        "{hint:?}"
-    );
 }
 
 #[test]
@@ -171,13 +166,13 @@ fn with_record_on_a_shape_key_is_added_at_the_playhead() {
         shape_key(0, line(0.0), Ease::Linear),
         shape_key(1000, line(100.0), Ease::Linear),
     ]);
-    let (doc, _) = edit(element, line(10.0), 500.0, true);
+    let doc = edit(element, line(10.0), 500.0, true);
     assert_eq!(key_ys(&doc), vec![0.0, 10.0, 100.0]);
 }
 
 #[test]
 fn without_keys_the_static_shape_changes() {
-    let (doc, _) = edit(path(Vec::new()), line(30.0), 0.0, false);
+    let doc = edit(path(Vec::new()), line(30.0), 0.0, false);
     let ElementKind::Path(p) = doc.scenes()[0].elements()[0].kind() else {
         panic!();
     };

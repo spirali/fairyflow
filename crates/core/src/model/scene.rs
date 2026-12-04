@@ -151,7 +151,8 @@ impl Scene {
             .collect()
     }
 
-    /// The time of each segment's latest key, of any element or variable, or 0.
+    /// The time of each segment's latest key, of any element, variable or component parameter,
+    /// or 0.
     fn latest_keys(&self) -> Vec<u32> {
         let order = self.segment_order();
         let mut durations = vec![0; self.segments.len()];
@@ -174,6 +175,14 @@ impl Scene {
             for var in e.vars.values() {
                 if let VarValue::Keys(keys) = &var.value {
                     stretch(keys);
+                }
+            }
+            // A component's keyed parameters animate it like any other key.
+            if let ElementKind::Component(component) = &e.kind {
+                for param in &component.params {
+                    if let ParamValue::Scalar(VarValue::Keys(keys)) = &param.value {
+                        stretch(keys);
+                    }
                 }
             }
         });

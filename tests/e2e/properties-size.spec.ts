@@ -24,8 +24,9 @@ async function make(page: Page, kind: string): Promise<string> {
   await run(page, MAKE[kind]);
   const id = ((await (await value(page, "e.id")).textContent()) ?? "").trim();
   await selectInTree(page, id);
-  // A group's size rows are with its layout.
+  // A group's size rows are with its layout; a component opens on its parameters.
   if (kind === "group") await page.getByTestId("panel-tabs").locator('[data-tab="layout"]').click();
+  if (kind === "component") await page.getByTestId("panel-tabs").locator('[data-tab="position"]').click();
   return id;
 }
 

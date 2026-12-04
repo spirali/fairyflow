@@ -432,13 +432,24 @@ class GenContext:
                 child_id = child._id
             self._ports.append({"name": name, "child": child_id, "anchor": anchor})
 
-    def measure(self, text, **style):
-        """The `(w, h)` of `text` set with the project's fonts."""
+    _MEASURE_PROPS = ("size", "font", "weight", "italic")
+
+    def measure(self, text, style=None, **props):
+        """The `(w, h)` of `text` set with the project's fonts: `c.measure("Hello", size=40)`.
+        `style` names a style, and `size`, `font`, `weight` and `italic` are set as on a text."""
         self._live()
         from . import api
 
+        unknown = [name for name in props if name not in self._MEASURE_PROPS]
+        if unknown:
+            raise TypeError(
+                f"c.measure() has no argument {unknown[0]!r}; it takes style, "
+                + ", ".join(self._MEASURE_PROPS)
+            )
         scene = api.SceneRef(self._ctx, self._scene)
-        probe = scene.Text(text, **style)
+        probe = scene.Text(text, style=style)
+        for name, value in props.items():
+            setattr(probe, name, value)
         return (probe.w, probe.h)
 
     def _close(self):

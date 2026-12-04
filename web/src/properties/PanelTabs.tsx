@@ -4,6 +4,7 @@ import { useEditor } from "../connection/store";
 
 const LABELS: Record<PanelTab, string> = {
   text: "Text",
+  parameters: "Parameters",
   position: "Position",
   style: "Style",
   layout: "Layout",
@@ -12,10 +13,14 @@ const LABELS: Record<PanelTab, string> = {
   lifetime: "Lifetime",
 };
 
+/** The tabs that hold what an element is made of: a text's source, a component's parameters. */
+const CONTENT_TABS: readonly PanelTab[] = ["text", "parameters"];
+
 /**
  * The tab to show for a selection with `tabs` (FR-012, FR-013): the open tab when the selection
- * has it, except that a selection that newly has a Text tab opens on it, so one click on a text
- * shows its source; otherwise the first tab.
+ * has it, except that a selection that newly has a Text or Parameters tab opens on it, so one
+ * click on a text shows its source and one click on a component its parameters; otherwise the
+ * first tab.
  */
 export function pickTab(
   open: PanelTab | null,
@@ -23,7 +28,9 @@ export function pickTab(
   tabs: readonly PanelTab[],
 ): PanelTab | null {
   if (tabs.length === 0) return null;
-  if (tabs.includes("text") && !previousTabs.includes("text")) return "text";
+  for (const content of CONTENT_TABS) {
+    if (tabs.includes(content) && !previousTabs.includes(content)) return content;
+  }
   if (open && tabs.includes(open)) return open;
   return tabs[0];
 }

@@ -424,6 +424,31 @@ def test_the_panel_shows_one_row_per_parameter_and_edits_echo(console):
     assert console.value("component1.params.items") == "['push', 'pop', 'peek']"
 
 
+def test_a_parameter_row_says_where_its_value_comes_from_and_removes_its_key_here(console):
+    console.ok(STACK)
+    console.ok("s = Component(stack, x=0, y=0, w=200, h=400)")
+    console.ok("s.params.gap.key(10, at=0); s.params.gap.key(40, at=1)")
+
+    def source():
+        rows = console.view("component1")["single"]["component"]["params"]
+        return {r["name"]: r["source"] for r in rows}
+
+    assert source() == {"items": "static", "gap": "on_key"}
+    console.ok("playhead.time = 0.5")
+    assert source()["gap"] == "interpolated"
+    console.ok("playhead.time = 1")
+    assert source()["gap"] == "on_key"
+    outcome = console.panel_edit(
+        ["component1"], {"type": "param", "action": "remove_key", "name": "gap", "value": None, "text": None}
+    )
+    assert outcome["type"] == "property_applied", outcome
+    echoed = [m["text"] for m in console.messages if m["type"] == "console_line" and m["kind"] == "echo"]
+    assert "component1.params.gap.remove_key(1, 1)" in echoed, echoed
+    assert console.value("s.params.gap.definition()") == "Keys(1 keys)"
+    console.ok("s.params.gap = expr('5 + 5')")
+    assert source()["gap"] == "bound"
+
+
 def test_a_panel_edit_that_breaks_references_asks_and_the_answer_runs_with_force(console):
     console.ok(STACK)
     console.ok("s = Component(stack, x=0, y=0, w=200, h=400, items=['a', 'b'], name='s')")
@@ -494,3 +519,31 @@ def test_a_port_named_like_a_python_keyword_is_refused_by_name(console):
     )
     text = " ".join(errors(console.run("s = Component(kw, x=0, y=0, w=10, h=10, name='s')")))
     assert '"in" is not a valid name' in text, text
+
+
+MEASURED = '''
+@ff.component
+def measured(c, size: float = 40.0):
+    w, h = c.measure("Hello", size=size, weight="bold")
+    text = Text("Hello", name="word")
+    text.size = size
+    text.weight = "bold"
+    c.add(Rect(w=w, h=h, name="box"), at=(0, 0))
+    c.add(text, at=(0, h))
+'''
+
+
+def test_measure_takes_the_size_and_font_of_a_text(console):
+    console.ok(MEASURED)
+    console.ok("s = Component(measured, x=0, y=0, w=400, h=200, name='s')")
+    box, word = console.value("[(e.w, e.h) for e in s.children]").strip("[]").split("), (")
+    assert box.strip("()") == word.strip("()"), (box, word)
+    small = console.value("s.children[0].w")
+    console.ok("s.params.size = 20")
+    assert float(console.value("s.children[0].w")) < float(small)
+
+
+def test_measure_names_an_argument_it_does_not_take(console):
+    console.ok("@ff.component\ndef bad(c):\n    c.measure('x', colour='red')\n")
+    text = " ".join(errors(console.run("Component(bad, x=0, y=0, w=100, h=100)")))
+    assert "c.measure() has no argument 'colour'; it takes style, size, font, weight, italic" in text, text

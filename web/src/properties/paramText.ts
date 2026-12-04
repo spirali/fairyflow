@@ -55,3 +55,39 @@ export function paramChange(param: ParamView, text: string): Change | null {
   }
   return { type: "param", action: "set", name: param.name, value: JSON.stringify(value), text: null };
 }
+
+/** One entry of a parameter's menu: an edit, or moving the keyboard into its field. */
+export type ParamAction = { id: string; label: string; change?: Change; focus?: "=" | "" };
+
+/**
+ * The name menu of a parameter, with the actions of a variable's (feature 019): keys from the
+ * playhead, and expressions. Empty for a list, which is set as a whole, and when it is locked.
+ */
+export function paramActions(param: ParamView, disabled: boolean): ParamAction[] {
+  if (disabled || param.type.startsWith("list:")) return [];
+  const edit = (action: string, value: string | null): Change => ({
+    type: "param",
+    action,
+    name: param.name,
+    value,
+    text: null,
+  });
+  const addKey = (label: string) => ({ id: "add-key", label, change: edit("key", null) });
+  switch (param.source) {
+    case "static":
+      return [addKey("Add keyframe here"), { id: "set-expression", label: "Set expression…", focus: "=" }];
+    case "on_key":
+      return [{ id: "remove-key", label: "Remove key here", change: edit("remove_key", null) }];
+    case "interpolated":
+      return [addKey("Add key here")];
+    case "bound":
+    case "bound_error":
+      return [
+        { id: "edit-expression", label: "Edit expression", focus: "" },
+        // Setting the value it gives now replaces the expression.
+        { id: "unbind", label: "Unbind", change: edit("set", param.value) },
+      ];
+    default:
+      return [];
+  }
+}

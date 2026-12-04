@@ -1573,8 +1573,9 @@ class GenContext:
         there, `center=(x, y)` its center, both in the component's box."""
     @property
     def h(self) -> builtins.float: ...
-    def measure(self, text, **style):
-        """The `(w, h)` of `text` set with the project's fonts."""
+    def measure(self, text, style=None, **props):
+        """The `(w, h)` of `text` set with the project's fonts: `c.measure("Hello", size=40)`.
+        `style` names a style, and `size`, `font`, `weight` and `italic` are set as on a text."""
     def port(self, name, at=None, child=None, anchor='center'):
         """Declares a port: a named point of the component that arrows and expressions can use.
         Give `at=(x, y)` in the box, or a `child` added with `c.add()` and one of its anchors."""

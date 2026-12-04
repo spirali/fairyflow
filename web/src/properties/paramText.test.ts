@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParamView } from "../connection/generated/ParamView";
-import { paramChange, paramText } from "./paramText";
+import { paramActions, paramChange, paramText } from "./paramText";
 
 const param = (over: Partial<ParamView>): ParamView => ({
   name: "gap",
@@ -12,6 +12,7 @@ const param = (over: Partial<ParamView>): ParamView => ({
   min: 0,
   max: 80,
   editable: true,
+  source: "static",
   ...over,
 });
 
@@ -37,5 +38,28 @@ describe("parameter rows", () => {
       value: '["push","pop"]',
       text: null,
     });
+  });
+});
+
+describe("parameter menus", () => {
+  const ids = (p: ParamView, disabled = false) => paramActions(p, disabled).map((a) => a.id);
+
+  it("offer what a variable's menu offers for where the value comes from", () => {
+    expect(ids(param({}))).toEqual(["add-key", "set-expression"]);
+    expect(ids(param({ kind: "keys", keys: 2, source: "on_key" }))).toEqual(["remove-key"]);
+    expect(ids(param({ kind: "keys", keys: 2, source: "interpolated" }))).toEqual(["add-key"]);
+    expect(ids(param({ kind: "expr", text: "5", source: "bound" }))).toEqual(["edit-expression", "unbind"]);
+  });
+
+  it("remove the key under the playhead, and unbind to the value now", () => {
+    const [remove] = paramActions(param({ kind: "keys", keys: 2, source: "on_key" }), false);
+    expect(remove.change).toEqual({ type: "param", action: "remove_key", name: "gap", value: null, text: null });
+    const [, unbind] = paramActions(param({ kind: "expr", text: "5", value: "5", source: "bound" }), false);
+    expect(unbind.change).toEqual({ type: "param", action: "set", name: "gap", value: "5", text: null });
+  });
+
+  it("are empty for a list or a locked parameter", () => {
+    expect(ids(param({ type: "list:string", value: "[]" }))).toEqual([]);
+    expect(ids(param({}), true)).toEqual([]);
   });
 });

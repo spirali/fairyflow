@@ -155,6 +155,8 @@ pub struct ParamView {
     pub max: Option<f64>,
     /// False when the generator is missing or the panel is read-only.
     pub editable: bool,
+    /// Where the value comes from at the playhead, as for a variable (feature 019).
+    pub source: RowSource,
 }
 
 /// A stale component's notice.

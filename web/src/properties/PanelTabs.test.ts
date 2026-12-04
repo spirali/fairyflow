@@ -11,6 +11,13 @@ describe("pickTab", () => {
     expect(pickTab(null, [], text)).toBe("text");
   });
 
+  it("opens a component on its Parameters tab, and keeps the open tab between components", () => {
+    const component = ["parameters", "position", "lifetime"] as const;
+    expect(pickTab("style", rect, component)).toBe("parameters");
+    expect(pickTab(null, [], component)).toBe("parameters");
+    expect(pickTab("position", component, component)).toBe("position");
+  });
+
   it("keeps the open tab from one text to another", () => {
     expect(pickTab("lifetime", text, text)).toBe("lifetime");
   });

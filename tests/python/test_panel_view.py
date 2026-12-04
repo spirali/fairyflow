@@ -271,3 +271,11 @@ def test_an_attached_arrow_end_is_shown_as_bound(console):
     end = rows(console.view("path1"))["end"]
     assert end["binding"]["key"] == "end"
     assert end["source"] == "bound"
+
+
+def test_a_component_opens_with_a_parameters_tab(console):
+    console.ok("@ff.component\ndef box(c, on: bool = False):\n    c.add(Rect(w=c.w, h=c.h))\n")
+    console.ok("Component(box, x=100, y=100, w=200, h=100)")
+    view = console.view("component1")["single"]
+    assert view["tabs"] == ["parameters", "position", "lifetime"]
+    assert all(row["tab"] != "parameters" for row in view["rows"])

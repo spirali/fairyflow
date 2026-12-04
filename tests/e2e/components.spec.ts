@@ -53,10 +53,23 @@ test("a component is one object outside, locked inside, with one row per paramet
   await expect.poll(() => echoes(page)).toContain("component1.params.items = [\"push\", \"pop\"]");
   expect(await (await value(page, "s.params.items")).textContent()).toBe("['push', 'pop']");
 
-  // Keying the gap from its row's key button.
+  // Keying the gap from its name's menu, then removing that key the same way.
   await selectInTree(page, "component1");
-  await page.getByTestId("component-params").getByTestId("param-key-gap").click();
+  const params = page.getByTestId("component-params");
+  await params.getByTestId("param-name-gap").click();
+  await page.getByTestId("param-menu-add-key-gap").click();
   await expect.poll(() => echoes(page)).toContain("component1.params.gap.key(component1.params.gap.value)");
   expect(await (await value(page, "s.params.gap.definition()")).textContent()).toContain("Keys");
+  await expect(params.getByLabel("on keyframe")).toBeVisible();
+  await params.getByTestId("param-name-gap").click();
+  await page.getByTestId("param-menu-remove-key-gap").click();
+  await expect.poll(() => echoes(page)).toContain("component1.params.gap.remove_key(0, 1)");
+  expect(await (await value(page, "s.params.gap.definition()")).textContent()).toContain("Const");
+
+  // Set expression… puts `=` in the number field, ready for the expression.
+  await params.getByTestId("param-name-gap").click();
+  await page.getByTestId("param-menu-set-expression-gap").click();
+  await expect(params.getByTestId("param-field-gap")).toBeFocused();
+  await expect(params.getByTestId("param-field-gap")).toHaveValue("=");
   await editor.stop();
 });

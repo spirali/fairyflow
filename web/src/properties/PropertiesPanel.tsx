@@ -120,14 +120,18 @@ export function PropertiesPanel() {
         <>
           <PanelHeader view={single} />
           {single.component && <ComponentNotice id={single.id} view={single.component} />}
-          {single.component && <ParamsSection id={single.id} view={single.component} readOnly={readOnly} />}
-          {single.component && <EditCodeButton id={single.id} view={single.component} />}
           {!single.alive && (
             <p data-testid="not-alive" className="m-0 text-[11.5px] text-warning">
               Not alive in this segment
             </p>
           )}
           <PanelTabs tabs={single.tabs} open={tab} />
+          {tab === "parameters" && single.component && (
+            <>
+              <ParamsSection id={single.id} view={single.component} readOnly={readOnly} />
+              <EditCodeButton id={single.id} view={single.component} />
+            </>
+          )}
           {tab === "text" && single.source !== null && (
             <TextTab id={single.id} kind={single.kind} source={single.source} readOnly={readOnly} />
           )}

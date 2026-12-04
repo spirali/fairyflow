@@ -225,10 +225,11 @@ box.select()
 - **Inherited values:** a dimmed value comes from the element's style, and pointing at it says
   which style, or that it is built in. Editing it sets it on the element; **Reset to style** in its
   row menu takes it from the style again.
-- **Tabs:** the panel's properties are in tabs under its header: Text (text and code), Position
-  (place, size, expressions and transform), Style (fill, stroke, corners, heads and text styling),
-  Layout (groups, rows and columns), Image and Lifetime. Only the tabs that apply show, the open tab
-  stays as you select other elements, and a text or code element opens on its Text tab.
+- **Tabs:** the panel's properties are in tabs under its header: Text (text and code), Parameters
+  (components), Position (place, size, expressions and transform), Style (fill, stroke, corners,
+  heads and text styling), Layout (groups, rows and columns), Image and Lifetime. Only the tabs that
+  apply show, the open tab stays as you select other elements, a text or code element opens on its
+  Text tab and a component on its Parameters tab.
 - **Values:** type and press Enter, or Escape to keep the old value. Up and Down step a number
   (Shift for ten steps); either way the change is one undo step. Opacity also takes a percentage,
   such as `50%`. A value that is not valid is refused under the field with the console's message.

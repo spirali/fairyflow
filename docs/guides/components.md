@@ -45,9 +45,10 @@ def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff.range(0, 80
 A parameter without a hint or a default is refused, naming it.
 
 Inside a generator you can create anything the console creates, and measure text with the
-project's fonts: `c.measure("Hello", size=40)` gives `(w, h)`. Only elements you pass to
-`c.add(element, at=(x, y))` or `c.add(element, center=(x, y))` become part of the output. Give
-elements names: a child keeps its identity from one generation to the next by its name, so arrows
+project's fonts: `c.measure("Hello", size=40)` gives `(w, h)`, and also takes `style`, `font`,
+`weight` and `italic`. Only elements you pass to `c.add(element, at=(x, y))` or
+`c.add(element, center=(x, y))` become part of the output. Give elements names: a child keeps its
+identity from one generation to the next by its name, so arrows
 and expressions that point at `cell1` keep pointing at it. Unnamed ones are called `rect1`,
 `rect2`… in creation order.
 
@@ -107,7 +108,7 @@ scenes are updated when you open them. If the new code fails to load, the last v
 stays in use and nothing changes. A generator that fails keeps its component's output as it was,
 and the notice links to the failing line. `s.regenerate()` runs the current code for one component.
 
-**Edit code**, under the component's parameters in the panel, opens the file that defines its
+**Edit code**, under the parameters in the component's **Parameters** tab, opens the file that defines its
 generator at the `def` line, in the [program for Python files](project-files.md#programs-for-files).
 It is unavailable, with the reason, while the generator is not registered or was defined in the
 console.
@@ -123,8 +124,11 @@ they are stored and says so in its report.
 
 ## Parameters over time
 
-Select a component and its panel shows one row per parameter, in the order the generator declares
-them, with a list editor (one item per line) for lists. Edits are echoed as console commands.
+Select a component and its panel opens on the **Parameters** tab: one row per parameter, in the
+order the generator declares them, with a list editor (one item per line) for lists. Edits are echoed as console commands.
+Clicking a parameter's name opens the same menu as a variable's: add or remove the key under the
+playhead, set or edit an expression, or unbind. The glyph before the name shows where the value
+comes from, as in the other tabs.
 
 A number, switch, text, color or point parameter can be keyed and bound like a variable, and so can
 the box:

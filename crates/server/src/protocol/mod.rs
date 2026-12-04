@@ -529,7 +529,8 @@ pub enum EditValue {
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum Change {
     /// A component's parameter (feature 023): `set` to `value` (JSON), `key` at the playhead
-    /// with its value there, or `bind` to the expression `text`.
+    /// with its value there, `remove_key` under the playhead, or `bind` to the expression
+    /// `text`.
     Param {
         action: String,
         name: String,

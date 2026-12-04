@@ -852,6 +852,12 @@ pub fn command(
                     }
                     Ok(format!("{param} = expr({})", literal(text)))
                 }
+                // The key under the playhead, as a variable's (feature 019).
+                "remove_key" => Ok(format!(
+                    "{param}.remove_key({}, {})",
+                    number(context.playhead.1.round() / 1000.0),
+                    context.playhead.0 + 1
+                )),
                 other => Err(format!("unknown parameter action {other}")),
             }
         }

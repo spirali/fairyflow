@@ -1,9 +1,9 @@
 //! Programmable components (feature 023): the model, its validation, and stored output.
 
 use fairyflow_core::{
-    Anchor, Color, Component, Coord, Document, Element, ElementId, ElementKind, Expr, Group,
-    OpError, Param, ParamType, ParamValue, Placement, Port, PortAt, PropKey, Ratio, Rect, Scene,
-    SceneId, Segment, SegmentId, Settings, Value, VarType, VarValue,
+    Anchor, Color, Component, Coord, Document, Ease, Element, ElementId, ElementKind, Expr, Group,
+    Key, OpError, Param, ParamType, ParamValue, Placement, Port, PortAt, PropKey, Ratio, Rect,
+    Scene, SceneId, Segment, SegmentId, Settings, Value, VarType, VarValue,
 };
 
 mod support;
@@ -254,4 +254,20 @@ fn assign_ids_reaches_into_nested_groups() {
     fairyflow_core::component::assign_ids(&[&previous], &mut output, &mut alloc, &scene);
     assert_eq!(output[0].id(), &ElementId::new("group", 1));
     assert_eq!(output[0].children()[0].id(), &ElementId::new("rect", 11));
+}
+
+#[test]
+fn keyed_parameters_alone_give_the_segment_its_length() {
+    let key = |at: u32, value: f64| Key {
+        seg: SegmentId::new(1),
+        at,
+        v: number(value),
+        ease: Ease::Linear,
+    };
+    let mut flip = Component::new("flip", px(300), px(200));
+    let mut t = Param::constant("t", VarType::Number, number(0.0));
+    t.value = ParamValue::Scalar(VarValue::Keys(vec![key(0, 0.0), key(1000, 1.0)]));
+    flip.params = vec![t];
+    let scene = scene_with(vec![component(1, flip, vec![rect(1, "face")])]);
+    assert_eq!(scene.durations(), vec![1000]);
 }

@@ -1202,6 +1202,11 @@ fn component_view(
                 .as_ref()
                 .and_then(|s| s.iter().find(|p| p.name == param.name))
                 .and_then(|p| p.range);
+            let source = match &param.value {
+                ParamValue::List(_) | ParamValue::Scalar(VarValue::Const(_)) => RowSource::Static,
+                ParamValue::Scalar(VarValue::Expr(_)) => RowSource::Bound,
+                ParamValue::Scalar(VarValue::Keys(track)) => key_source(ctx, track),
+            };
             crate::protocol::ParamView {
                 name: param.name.clone(),
                 ty,
@@ -1212,6 +1217,7 @@ fn component_view(
                 min: range.map(|r| r.0),
                 max: range.map(|r| r.1),
                 editable: available && !ctx.playing,
+                source,
             }
         })
         .collect();
@@ -1238,6 +1244,20 @@ fn component_view(
         console_name: label,
         params,
     })
+}
+
+/// Whether the playhead is on one of a variable's or parameter's keys, or between them.
+fn key_source(ctx: &PanelInput<'_>, track: &[fairyflow_core::track::Key]) -> RowSource {
+    let (index, ms) = ctx.playhead;
+    let segment = ctx.scene.segments().get(index).map(|s| *s.id());
+    let on_key = track
+        .iter()
+        .any(|k| Some(&k.seg) == segment.as_ref() && (f64::from(k.at) - ms).abs() < 0.5);
+    if on_key {
+        RowSource::OnKey
+    } else {
+        RowSource::Interpolated
+    }
 }
 
 /// The variables of a group (or of the slide), with their values at the playhead.
@@ -1276,18 +1296,7 @@ fn variable_views(
                 VarValue::Const(_) => RowSource::Static,
                 VarValue::Expr(_) if error.is_some() => RowSource::BoundError,
                 VarValue::Expr(_) => RowSource::Bound,
-                VarValue::Keys(track) => {
-                    let (index, ms) = ctx.playhead;
-                    let segment = ctx.scene.segments().get(index).map(|s| *s.id());
-                    let on_key = track.iter().any(|k| {
-                        Some(&k.seg) == segment.as_ref() && (f64::from(k.at) - ms).abs() < 0.5
-                    });
-                    if on_key {
-                        RowSource::OnKey
-                    } else {
-                        RowSource::Interpolated
-                    }
-                }
+                VarValue::Keys(track) => key_source(ctx, track),
             };
             crate::protocol::VariableView {
                 source,

@@ -1,10 +1,10 @@
 import { PlusIcon, XIcon } from "@phosphor-icons/react";
-import { DropdownMenu } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Change } from "../connection/generated/Change";
 import type { VariableView } from "../connection/generated/VariableView";
 import { FieldNote, focusInput, INPUT, inputBorder, useTextCommit } from "./fields/Field";
 import { useEditor } from "../connection/store";
+import { LabelMenu } from "./LabelMenu";
 import { SourceGlyph } from "./SourceGlyph";
 import { panelEdit, useField } from "./usePanelEdit";
 
@@ -62,7 +62,6 @@ export function variableActions(variable: VariableView, readOnly: boolean): Vari
 /** The variable's name; a click opens its menu, and a double-click renames it, and what reads it is rewritten. */
 function RenameName({ id, variable, readOnly }: { id: string; variable: VariableView; readOnly: boolean }) {
   const [editing, setEditing] = useState(false);
-  const later = useRef<(() => void) | null>(null);
   const items = variableActions(variable, readOnly);
   const request = useEditor((s) => s.variablesRequest);
   // The palette's "Rename variable" starts the same edit.
@@ -100,41 +99,19 @@ function RenameName({ id, variable, readOnly }: { id: string; variable: Variable
         )}
       </span>
     );
-    if (items.length === 0) return name;
     return (
-      <DropdownMenu.Root modal={false}>
-        <DropdownMenu.Trigger asChild>{name}</DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            side="bottom"
-            align="start"
-            className="z-50 min-w-[160px] rounded-lg bg-surface p-1 text-[12px]"
-            style={{ boxShadow: "var(--shadow-md)" }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              later.current?.();
-              later.current = null;
-            }}
-          >
-            {items.map((item) => (
-              <DropdownMenu.Item
-                key={item.id}
-                data-testid={`variable-menu-${item.id}-${variable.name}`}
-                className="cursor-default rounded-sm px-2 py-1 text-neutral-200 outline-none data-[highlighted]:bg-accent-900"
-                onSelect={() => {
-                  if (item.change) panelEdit([id], item.change);
-                  else {
-                    const initial = item.focus;
-                    later.current = () => focusInput(`variable-field-${variable.name}`, initial || undefined);
-                  }
-                }}
-              >
-                {item.label}
-              </DropdownMenu.Item>
-            ))}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      <LabelMenu
+        trigger={name}
+        testId={(item) => `variable-menu-${item}-${variable.name}`}
+        items={items.map((item) => ({
+          id: item.id,
+          label: item.label,
+          run: item.change ? () => panelEdit([id], item.change!) : undefined,
+          afterClose: item.change
+            ? undefined
+            : () => focusInput(`variable-field-${variable.name}`, item.focus || undefined),
+        }))}
+      />
     );
   }
   return (

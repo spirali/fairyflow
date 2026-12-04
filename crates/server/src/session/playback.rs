@@ -361,6 +361,7 @@ impl Session {
             &self.selection,
             self.timeline.index(),
             fade_ms,
+            None,
             self.document.settings(),
         )
         .and_then(|ops| self.commit(ops));

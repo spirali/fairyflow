@@ -19,7 +19,11 @@ if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only 
 SLIDE = "$slide"
 
 
-_TRANSFORM_DEFAULTS = {"scale_x": 1, "scale_y": 1, "rotation": 0, "opacity": 1}
+_CLIP_PARTS = ("clip_left", "clip_top", "clip_right", "clip_bottom")
+_TRANSFORM_DEFAULTS = {
+    "scale_x": 1, "scale_y": 1, "rotation": 0, "opacity": 1,
+    "clip_left": 0, "clip_top": 0, "clip_right": 0, "clip_bottom": 0,
+}
 
 
 def _number(value: float) -> float | int:

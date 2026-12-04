@@ -94,6 +94,16 @@ impl Timeline {
         self.ms = ms.clamp(0.0, f64::from(scene.durations()[index]));
     }
 
+    /// Rests on the stop before segment `index`, from which Next plays it: the end of the
+    /// previous segment, where Back lands, or the scene's start. The start of segment `index`
+    /// itself is never a stop, and elements born or dying at the cue differ there.
+    pub fn seek_stop_before(&mut self, scene: &Scene, index: usize) {
+        let index = index.min(scene.segments().len() - 1);
+        let (index, ms) = previous_cue(scene, index);
+        self.playing = None;
+        self.seek(scene, index, ms);
+    }
+
     /// Stays on the same segment after a change, or the nearest if it has gone.
     pub fn settle(&mut self, scene: &Scene) {
         let index = scene.segment_index(&self.segment).unwrap_or(self.index);

@@ -19,14 +19,16 @@ impl Session {
             })
             .collect();
         let durations = scene.durations();
+        let idle = scene.idle_tails();
         let segments = scene
             .segments()
             .iter()
-            .zip(&durations)
-            .map(|(s, duration)| SegmentRow {
+            .zip(durations.iter().zip(&idle))
+            .map(|(s, (duration, idle))| SegmentRow {
                 id: s.id().to_string(),
                 cue: s.cue().map(str::to_string),
                 duration_ms: *duration,
+                idle_from_ms: idle.map(|(from, _)| from),
             })
             .collect();
         let rows = self.track_rows();

@@ -122,28 +122,33 @@ fn regions(now: &ResolvedScene, before: &ResolvedScene, scale: f64) -> Vec<Regio
         .collect()
 }
 
-/// Runs the benchmark and returns its report as JSON.
-pub fn run(fixtures: PathBuf) -> serde_json::Value {
-    let context = RenderContext::new(&[fixtures.join("fonts")], false);
-    let mut settings = Settings::default();
-    for (style, font) in [("text", "DejaVu Sans"), ("code", "DejaVu Sans Mono")] {
-        if let Some((_, found)) = settings.styles.iter_mut().find(|(n, _)| n == style) {
-            found.props.font = Some(font.to_string());
-        }
-    }
-    let scene = scene(&fixtures);
+/// The frame times in milliseconds, sorted, and the changed areas of each frame, for a scene
+/// played through the evaluator and the renderer.
+struct Measured {
+    times: Vec<f64>,
+    rectangle_counts: Vec<usize>,
+    covered: Vec<f64>,
+}
+
+/// With `whole`, every frame is drawn whole, so a slide that does not change costs what one that
+/// does would.
+fn measure(scene: &Scene, context: &RenderContext, settings: &Settings, whole: bool) -> Measured {
     let scale = f64::from(WIDTH) / 1920.0;
-    let mut previous = evaluate(&scene, &settings, 0, 0.0, &context);
+    let mut previous = evaluate(scene, settings, 0, 0.0, context);
     let mut times = Vec::new();
     let mut rectangle_counts = Vec::new();
     let mut covered = Vec::new();
     for frame in 1..=FRAMES {
         let t = f64::from(frame % 90) * 1000.0 / 30.0;
         let start = Instant::now();
-        let resolved = evaluate(&scene, &settings, 0, t, &context);
+        let resolved = evaluate(scene, settings, 0, t, context);
         let rects = regions(&resolved, &previous, scale);
-        for region in &rects {
-            std::hint::black_box(render(&context, &resolved, &settings, WIDTH, Some(*region)));
+        if whole {
+            std::hint::black_box(render(context, &resolved, settings, WIDTH, None));
+        } else {
+            for region in &rects {
+                std::hint::black_box(render(context, &resolved, settings, WIDTH, Some(*region)));
+            }
         }
         times.push(start.elapsed().as_secs_f64() * 1000.0);
         rectangle_counts.push(rects.len());
@@ -157,10 +162,80 @@ pub fn run(fixtures: PathBuf) -> serde_json::Value {
         previous = resolved;
     }
     times.sort_by(f64::total_cmp);
+    Measured {
+        times,
+        rectangle_counts,
+        covered,
+    }
+}
+
+/// A full-slide image and a group of 20 texts, which wipe in with `clip_right` going from 1 to
+/// 0 when `wiped` (feature 032, SC-005).
+fn wipe_scene(fixtures: &Path, wiped: bool) -> Scene {
+    let wipe = |element: Element| {
+        if wiped {
+            element.with_track(Property::ClipRight, vec![key(0, 1.0), key(3000, 0.0)])
+        } else {
+            element
+        }
+    };
+    let image = wipe(Element::new(
+        ElementId::new("img", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Image(Image::new(
+            fixtures.join("content/gradient.png").to_string_lossy(),
+            Some(px(1920)),
+            Some(px(1080)),
+        )),
+    ));
+    let texts: Vec<Element> = (0..20u64)
+        .map(|n| {
+            Element::new(
+                ElementId::new("text", n + 1),
+                Placement::at(px(80 + (n % 4) as i32 * 400), px(60 + (n / 4) as i32 * 160)),
+                ElementKind::Text(Text::new(
+                    format!("Line {n} with <text color='red'>styled</text> words"),
+                    text_style(),
+                )),
+            )
+        })
+        .collect();
+    let group = wipe(
+        Element::new(
+            ElementId::new("group", 1),
+            Placement::at(px(0), px(0)),
+            ElementKind::Group(fairyflow_core::Group::default()),
+        )
+        .with_children(texts),
+    );
+    Scene::new(
+        SceneId::parse("w").unwrap(),
+        "w".to_string(),
+        vec![image, group],
+    )
+}
+
+/// Runs the benchmark and returns its report as JSON.
+pub fn run(fixtures: PathBuf) -> serde_json::Value {
+    let context = RenderContext::new(&[fixtures.join("fonts")], false);
+    let mut settings = Settings::default();
+    for (style, font) in [("text", "DejaVu Sans"), ("code", "DejaVu Sans Mono")] {
+        if let Some((_, found)) = settings.styles.iter_mut().find(|(n, _)| n == style) {
+            found.props.font = Some(font.to_string());
+        }
+    }
+    let Measured {
+        times,
+        rectangle_counts,
+        covered,
+    } = measure(&scene(&fixtures), &context, &settings, false);
     let within = times
         .iter()
         .filter(|t| **t + TRANSFER_MS <= BUDGET_MS)
         .count();
+    let plain = measure(&wipe_scene(&fixtures, false), &context, &settings, true);
+    let wiped = measure(&wipe_scene(&fixtures, true), &context, &settings, true);
+    let (plain_p50, wiped_p50) = (percentile(&plain.times, 0.5), percentile(&wiped.times, 0.5));
     serde_json::json!({
         "size": [WIDTH, HEIGHT],
         "frames": FRAMES,
@@ -171,6 +246,14 @@ pub fn run(fixtures: PathBuf) -> serde_json::Value {
         "fraction_within_33ms": within as f64 / times.len() as f64,
         "mean_rectangles": rectangle_counts.iter().sum::<usize>() as f64 / rectangle_counts.len() as f64,
         "mean_fraction_of_slide": covered.iter().sum::<f64>() / covered.len() as f64,
+        // A full-slide image and 20 texts wiping in, beside the same slide unclipped, both drawn
+        // whole every frame.
+        "wipe": {
+            "unclipped_p50_ms": plain_p50,
+            "wiped_p50_ms": wiped_p50,
+            "wiped_p95_ms": percentile(&wiped.times, 0.95),
+            "wiped_over_unclipped": wiped_p50 / plain_p50,
+        },
     })
 }
 

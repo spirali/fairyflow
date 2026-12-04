@@ -188,20 +188,26 @@ impl ConsoleDocument {
             .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))
     }
 
-    #[pyo3(signature = (scene, id, fade_ms=None))]
+    #[pyo3(signature = (scene, id, fade_ms=None, wipe=None, wipe_ms=0))]
     pub(super) fn born_here(
         &mut self,
         scene: &str,
         id: &str,
         fade_ms: Option<u32>,
+        wipe: Option<&str>,
+        wipe_ms: u32,
     ) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
         let index = self.playhead.0;
+        let wipe = wipe
+            .map(|name| wipe_direction(name).map(|d| (d, wipe_ms)))
+            .transpose()?;
         let ops = born_here(
             self.scene(&scene_value)?,
             &[element_id(id)?],
             index,
             fade_ms,
+            wipe,
             self.working.document().settings(),
         )
         .map_err(py_error)?;

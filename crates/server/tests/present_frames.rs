@@ -141,20 +141,11 @@ fn present_frames_equal_editor_frames_at_every_cue() {
     });
     for (index, (segment, duration)) in segments.iter().enumerate() {
         for ms in [0, *duration / 2, *duration] {
-            // The editor at this moment, with an element selected so overlays exist there.
-            session.handle(ClientMessage::Select {
-                ids: vec![eid("rect1")],
-            });
+            // The present window, from the editor's segment.
             session.handle(ClientMessage::Seek {
                 segment: segment.clone(),
                 ms: f64::from(ms),
             });
-            want_editor_frame(&mut session);
-            session.take_outbound();
-            let (seq, editor) = full_frame(session.next_render());
-            session.handle(ClientMessage::FrameAck { seq });
-
-            // The present window at the same moment.
             session.handle(ClientMessage::Present {
                 from: PresentStart::Segment,
             });
@@ -175,9 +166,27 @@ fn present_frames_equal_editor_frames_at_every_cue() {
                 .moment()
                 .map(|(s, i, m)| (s.clone(), i, m))
                 .unwrap();
-            assert_eq!(at_index, index);
+            // It starts at the stop before the segment: the end of the previous one, if any.
+            let expected = match index.checked_sub(1) {
+                Some(previous) if ms == 0 => (previous, segments[previous].1),
+                _ => (index, ms),
+            };
+            assert_eq!(at_index, expected.0);
             if ms == 0 || ms == *duration {
-                assert_eq!(at_ms, f64::from(ms));
+                assert_eq!(at_ms, f64::from(expected.1));
+                // The editor at the same moment, with an element selected so overlays exist.
+                session.handle(ClientMessage::Select {
+                    ids: vec![eid("rect1")],
+                });
+                session.handle(ClientMessage::Seek {
+                    segment: segments[at_index].0.clone(),
+                    ms: at_ms,
+                });
+                want_editor_frame(&mut session);
+                session.take_outbound();
+                let (seq, editor) = full_frame(session.next_render());
+                session.handle(ClientMessage::FrameAck { seq });
+
                 let (seq, present) = full_frame(session.next_present_render());
                 assert_eq!(editor.len(), present.len());
                 assert!(editor == present, "segment {index} at {ms} ms differs");

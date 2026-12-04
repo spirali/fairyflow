@@ -37,6 +37,28 @@ pub enum FadeState {
     Custom,
 }
 
+/// The length of a segment without this element's keys of `properties`: the last key of any
+/// other track in it.
+pub(super) fn segment_end_without(
+    scene: &Scene,
+    element: &Element,
+    segment: SegmentId,
+    properties: &[Property],
+) -> u32 {
+    let mut end = 0u32;
+    scene.walk(&mut |e| {
+        for (property, keys) in e.tracks() {
+            if e.id() == element.id() && properties.contains(property) {
+                continue;
+            }
+            for k in keys.iter().filter(|k| k.seg == segment) {
+                end = end.max(k.at);
+            }
+        }
+    });
+    end
+}
+
 /// The segment positions an element is born in and dies at the end of.
 pub(super) fn life_segments(scene: &Scene, element: &Element) -> (usize, usize) {
     scene.lifetime_range(element.lifetime())
@@ -170,18 +192,8 @@ pub fn set_fade(
                 track.push(key(ms, opacity, settings.transition_ease));
             }
             FadeSide::Out => {
-                let mut end = 0u32;
-                scene.walk(&mut |e| {
-                    for (property, keys) in e.tracks() {
-                        if e.id() == element.id() && *property == Property::Opacity {
-                            continue;
-                        }
-                        for k in keys.iter().filter(|k| k.seg == segment) {
-                            end = end.max(k.at);
-                        }
-                    }
-                });
-                let end = end.max(ms);
+                let end =
+                    segment_end_without(scene, element, segment, &[Property::Opacity]).max(ms);
                 track.push(key(end - ms, opacity, settings.transition_ease));
                 track.push(key(
                     end,
@@ -208,6 +220,7 @@ pub fn born_here(
     ids: &[ElementId],
     index: usize,
     fade_ms: Option<u32>,
+    wipe: Option<(WipeDirection, u32)>,
     settings: &Settings,
 ) -> Result<Vec<Op>, OpError> {
     let segment = *scene
@@ -235,6 +248,18 @@ pub fn born_here(
                 property: Property::Opacity,
                 track: fade_in_track(&segment, fade_ms, settings.transition_ease),
             });
+        }
+        if let Some((direction, ms)) = wipe.filter(|(_, ms)| *ms > 0) {
+            for (property, track) in
+                wipe_in_tracks(element, &segment, direction, ms, settings.transition_ease)
+            {
+                ops.push(Op::SetTrack {
+                    scene: scene.id().clone(),
+                    id: *id,
+                    property,
+                    track,
+                });
+            }
         }
     }
     Ok(ops)

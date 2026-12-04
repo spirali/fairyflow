@@ -51,7 +51,8 @@ pub enum PresentServerMessage {
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum PresentStart {
-    /// The start of the playhead's segment in the editor's current scene.
+    /// The playhead's segment in the editor's current scene, from the stop before it, so
+    /// Next plays it.
     Segment,
     /// The start of the editor's current scene.
     Scene,

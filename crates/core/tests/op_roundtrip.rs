@@ -536,14 +536,28 @@ fn any_group() -> impl Strategy<Value = ElementKind> {
 }
 
 fn any_transform() -> impl Strategy<Value = Transform> {
-    (-1i32..3, -1i32..11000, any::<i16>()).prop_map(|(s, o, r)| {
-        Transform::new(
-            Ratio::from_ten_thousandths(s * 5000),
-            Ratio::ONE,
-            Coord::from_hundredths(i32::from(r)),
-            Ratio::from_ten_thousandths(o),
-        )
-    })
+    // Clips may be out of range now and then, and opposite sides may add up to 1 or more.
+    let clip = || prop_oneof![Just(0i32), 0i32..=10_000, Just(-1), Just(10_001)];
+    (
+        -1i32..3,
+        -1i32..11000,
+        any::<i16>(),
+        (clip(), clip(), clip(), clip()),
+    )
+        .prop_map(|(s, o, r, (left, top, right, bottom))| {
+            Transform::new(
+                Ratio::from_ten_thousandths(s * 5000),
+                Ratio::ONE,
+                Coord::from_hundredths(i32::from(r)),
+                Ratio::from_ten_thousandths(o),
+            )
+            .with_clip(
+                Ratio::from_ten_thousandths(left),
+                Ratio::from_ten_thousandths(top),
+                Ratio::from_ten_thousandths(right),
+                Ratio::from_ten_thousandths(bottom),
+            )
+        })
 }
 
 fn any_cue() -> impl Strategy<Value = Option<String>> {
@@ -608,7 +622,7 @@ fn base_document() -> Document {
     Document::new(settings, scenes).unwrap()
 }
 
-const PROP_KEYS: [PropKey; 21] = [
+const PROP_KEYS: [PropKey; 25] = [
     PropKey::X,
     PropKey::Y,
     PropKey::ScaleX,
@@ -630,6 +644,10 @@ const PROP_KEYS: [PropKey; 21] = [
     PropKey::End,
     PropKey::Pivot,
     PropKey::DashOffset,
+    PropKey::ClipLeft,
+    PropKey::ClipTop,
+    PropKey::ClipRight,
+    PropKey::ClipBottom,
 ];
 
 /// Expressions that parse for a key of the given type. Some read each other, so a few

@@ -508,6 +508,93 @@ impl ConsoleDocument {
         self.apply_all(ops)
     }
 
+    /// A wipe in or out as `("none", "", 0)`, `("wipe", direction, ms)` or `("custom", "", 0)`.
+    pub(super) fn wipe(
+        &self,
+        scene: &str,
+        id: &str,
+        side: &str,
+    ) -> PyResult<(String, String, u32)> {
+        use fairyflow_core::timeline::{WipeState, wipe_state};
+        let element = self.find(scene, id)?;
+        let state = wipe_state(self.scene(&scene_id(scene)?)?, element, fade_side(side)?);
+        Ok(match state {
+            WipeState::None => ("none".to_string(), String::new(), 0),
+            WipeState::Wipe(direction, ms) => {
+                ("wipe".to_string(), direction.name().to_string(), ms)
+            }
+            WipeState::Custom => ("custom".to_string(), String::new(), 0),
+        })
+    }
+
+    /// Sets or removes a wipe, as clip keys.
+    #[pyo3(signature = (scene, id, side, direction=None, ms=0))]
+    pub(super) fn set_wipe(
+        &mut self,
+        scene: &str,
+        id: &str,
+        side: &str,
+        direction: Option<&str>,
+        ms: u32,
+    ) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let element = self.find(scene, id)?;
+        let wipe = direction
+            .map(|name| wipe_direction(name).map(|d| (d, ms)))
+            .transpose()?;
+        let ops = fairyflow_core::timeline::set_wipe(
+            self.scene(&scene_value)?,
+            element,
+            fade_side(side)?,
+            wipe,
+            self.working.document().settings(),
+        )
+        .map_err(|error| match error {
+            OpError::InvalidValue { reason, .. } => PyValueError::new_err(reason),
+            other => py_error(other),
+        })?;
+        self.apply_all(ops)
+    }
+
+    /// Keys a reveal (`show`) or a hide at a moment of the playhead's segment: from `at_ms`
+    /// (the playhead's time by default) for `ms`.
+    #[pyo3(signature = (scene, id, direction, ms, show, at_ms=None, ease=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn reveal(
+        &mut self,
+        scene: &str,
+        id: &str,
+        direction: &str,
+        ms: u32,
+        show: bool,
+        at_ms: Option<f64>,
+        ease: Option<&str>,
+    ) -> PyResult<()> {
+        let scene_value = scene_id(scene)?;
+        let element = self.find(scene, id)?;
+        let (index, playhead_ms) = self.at_for(&scene_value);
+        let at = at_ms.unwrap_or(playhead_ms);
+        if !at.is_finite() || at < 0.0 || at > f64::from(u32::MAX) {
+            return Err(PyValueError::new_err("that time is out of range"));
+        }
+        let ease = match ease {
+            Some(text) => easing(text)?,
+            None => self.working.document().settings().transition_ease,
+        };
+        let ops = fairyflow_core::timeline::reveal_keys(
+            self.scene(&scene_value)?,
+            element,
+            index,
+            at.round() as u32,
+            ms,
+            wipe_direction(direction)?,
+            show,
+            ease,
+        )
+        .map_err(py_error)?;
+        self.apply_all(ops)
+    }
+
     /// The pivot on the slide: the fractions of the element's box.
     pub(super) fn pivot_on_slide(&self, scene: &str, id: &str) -> PyResult<Option<(f64, f64)>> {
         let scene_value = scene_id(scene)?;

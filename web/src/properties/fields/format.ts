@@ -18,6 +18,8 @@ export function displayValue(value: RowValue): string {
       return value.value;
     case "pair":
       return `(${formatNumber(value.value[0])}, ${formatNumber(value.value[1])})`;
+    case "insets":
+      return `(${[value.left, value.top, value.right, value.bottom].map((n) => formatNumber(n)).join(", ")})`;
     default:
       return "";
   }

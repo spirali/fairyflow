@@ -9,7 +9,7 @@ from .. import checks, components
 from ..expr import Expr
 from fairyflow import _native
 
-from ._common import _NO_HEAD, _TRANSFORM_DEFAULTS, _element_label, _is_point, _labelled, _number
+from ._common import _CLIP_PARTS, _NO_HEAD, _TRANSFORM_DEFAULTS, _element_label, _is_point, _labelled, _number
 from ._fields import _BINDABLE, _MEMBERS, _align_value, _check_head, _dash_lengths, _length, _shown_kind, _stored_length
 from .geometry import Point
 from .params import Param, Params, Ports, _param_json, _type_text
@@ -18,6 +18,30 @@ from .paths import NodeList, _nodes_json
 if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only annotations use
     from .scene import SceneRef
     from .timeline import _EASES, _KEYABLE, _segment_position
+
+
+# The stored properties behind a name that sets several at once.
+_PARTS = {
+    "scale": ("scale_x", "scale_y"),
+    "align": ("align_x", "align_y"),
+    "clip": _CLIP_PARTS,
+}
+
+
+WIPE_DIRECTIONS = ("right", "left", "down", "up", "center-x", "center-y", "center")
+_EASINGS = ("linear", "ease-in", "ease-out", "ease-in-out", "step", "ease_in", "ease_out", "ease_in_out")
+
+
+def _wipe_form(member: str, value, argument=None):
+    """`None`, or `(direction, milliseconds)` from a direction or `(direction, seconds)`."""
+    if value is None:
+        return None
+    direction, seconds = value if isinstance(value, (tuple, list)) else (value, 0.3)
+    if isinstance(value, (tuple, list)) and len(value) != 2:
+        raise checks.wrong_type(member, argument, "a direction or (direction, seconds)", value)
+    checks.choice(member, argument, direction, WIPE_DIRECTIONS)
+    checks.non_negative(member, argument, seconds)
+    return direction, round(seconds * 1000)
 
 
 class _PathMembers:
@@ -468,14 +492,18 @@ class _TransformMembers:
 
     def _write_transform(self, **changes) -> None:
         data = self._data()
+        # Fading and clipping change what shows, not where the element turns or scales about.
+        leaves_pivot = set(changes) <= {"opacity", *_CLIP_PARTS}
         if self._ctx.doc.is_animated(self._scene, self._id, list(changes)):
-            pivot = self._hold_pivot(data) if set(changes) - {"opacity"} else {}
+            pivot = {} if leaves_pivot else self._hold_pivot(data)
             if pivot:
                 self._ctx.doc.set_transform(self._scene, self._id, json.dumps(pivot))
             self._edit(**changes)
             return
         merged = {**_TRANSFORM_DEFAULTS, **data, **changes}
-        if (merged["scale_x"], merged["scale_y"], merged["rotation"]) == (1, 1, 0):
+        if set(changes) <= set(_CLIP_PARTS):
+            pass
+        elif (merged["scale_x"], merged["scale_y"], merged["rotation"]) == (1, 1, 0):
             changes |= {"pivot_x": None, "pivot_y": None}
         else:
             changes |= self._hold_pivot(data)
@@ -505,6 +533,33 @@ class _TransformMembers:
     def opacity(self, value):
         checks.fraction(f"{self._id}.opacity", None, value)
         self._write_transform(opacity=value)
+
+    @property
+    def clip(self):
+        """How much of each side is cut away, as `(left, top, right, bottom)` fractions from 0 to 1
+        of the element's drawn area (stroke and arrow heads included; for a group, of its
+        children). A side at 0 is not cut. Set a 4-tuple, one number for all four sides, or `None`
+        for no clip. Animatable with `key()`, which also takes `clip=`; see `wipe_in` and `reveal`.
+        """
+        return tuple(_number(self._value_of(part)) for part in _CLIP_PARTS)
+
+    @clip.setter
+    @_labelled(_element_label("clip", False))
+    def clip(self, value):
+        member = f"{self._id}.clip"
+        if value is None:
+            sides = (0, 0, 0, 0)
+        elif isinstance(value, (tuple, list)):
+            if len(value) != 4:
+                raise checks.wrong_type(member, None, "a number, None or (left, top, right, bottom)", value)
+            sides = tuple(value)
+        elif checks.is_number(value):
+            sides = (value,) * 4
+        else:
+            raise checks.wrong_type(member, None, "a number, None or (left, top, right, bottom)", value)
+        for part, side in zip(_CLIP_PARTS, sides):
+            checks.fraction(member, part.removeprefix("clip_"), side)
+        self._write_transform(**dict(zip(_CLIP_PARTS, sides)))
 
     @property
     def scale(self):
@@ -604,6 +659,90 @@ class _LifetimeMembers:
     def fade_out(self, value) -> None:
         self._set_fade("out", value)
 
+    def _wipe(self, side: str):
+        kind, direction, ms = self._ctx.doc.wipe(self._scene, self._id, side)
+        if kind == "none":
+            return None
+        if kind == "custom":
+            return "custom"
+        return direction, _number(ms / 1000)
+
+    def _set_wipe(self, side: str, value) -> None:
+        member = f"{self._id}.wipe_{side}"
+        wipe = _wipe_form(member, value)
+        direction, ms = wipe if wipe else (None, 0)
+        try:
+            self._ctx.doc.set_wipe(self._scene, self._id, side, direction, ms)
+        except ValueError as error:
+            raise ValueError(f"{member}: {error}") from None
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @property
+    def wipe_in(self):
+        """How the element is wiped in when it is born, as `(direction, seconds)`, or `None`.
+        `"custom"` when its clip is animated another way at that point.
+
+        Directions are `"right"`, `"left"`, `"down"`, `"up"`, `"center-x"`, `"center-y"` and
+        `"center"`: the way the moving edge travels, so a wipe in to the right reveals the element
+        from its left edge. Set `(direction, seconds)`, a direction alone (0.3 seconds), or `None`.
+        It writes ordinary clip keys at the start of the segment the element is born in; `None`
+        removes only those. A fade in can be used with it.
+        """
+        return self._wipe("in")
+
+    @wipe_in.setter
+    @_labelled(_element_label("wipe_in", False))
+    def wipe_in(self, value) -> None:
+        self._set_wipe("in", value)
+
+    @property
+    def wipe_out(self):
+        """How the element is wiped out before it dies, as `(direction, seconds)`, or `None`.
+        `"custom"` when its clip is animated another way at that point.
+
+        A wipe out to the right hides the element from its left edge. It writes clip keys that
+        end at the end of the segment the element dies in (the last one if it never dies), at the
+        segment's length without them, so a wipe on an empty segment makes it that long. Takes the
+        forms of `wipe_in`.
+        """
+        return self._wipe("out")
+
+    @wipe_out.setter
+    @_labelled(_element_label("wipe_out", False))
+    def wipe_out(self, value) -> None:
+        self._set_wipe("out", value)
+
+    def _reveal(self, show: bool, direction, duration, at, ease) -> None:
+        member = f"{self._id}.{'reveal' if show else 'hide'}()"
+        checks.choice(member, "direction", direction, WIPE_DIRECTIONS)
+        checks.non_negative(member, "duration", duration)
+        if at is not None:
+            checks.non_negative(member, "at", at)
+        if ease is not None:
+            checks.choice(member, "ease", ease, _EASINGS)
+        at_ms = None if at is None else at * 1000
+        self._ctx.doc.reveal(self._scene, self._id, direction, round(duration * 1000), show, at_ms, ease)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @_labelled(_element_label("reveal", True))
+    def reveal(self, direction="right", duration=0.3, at=None, ease=None) -> None:
+        """Reveals the element along `direction` over `duration` seconds from `at` seconds into the
+        playhead's segment (the playhead's time by default).
+
+        It writes clip keys so the element is hidden before `at` and whole from `at + duration`.
+        Other keys stay. `ease` defaults to the project's transition easing. See `wipe_in`
+        for the directions.
+        """
+        self._reveal(True, direction, duration, at, ease)
+
+    @_labelled(_element_label("hide", True))
+    def hide(self, direction="right", duration=0.3, at=None, ease=None) -> None:
+        """Hides the element along `direction` over `duration` seconds from `at` seconds into the
+        playhead's segment: whole before `at`, hidden from `at + duration`. Takes the arguments
+        of `reveal()`.
+        """
+        self._reveal(False, direction, duration, at, ease)
+
     def _segment(self, value) -> int:
         return _segment_position(self._ctx, self._scene, value)
 
@@ -650,17 +789,42 @@ class _LifetimeMembers:
         self._ctx.touch(self._scene, self._id, "changed")
 
     @_labelled(_element_label("born_here", True))
-    def born_here(self, fade=0.3) -> None:
+    def born_here(self, fade=0.3, wipe=None) -> None:
         """Makes the element appear in the playhead's segment.
 
         With `fade` in seconds (0.3 by default) it also fades in. Pass `fade=None` to appear at once.
-        The B key does the same in the editor, and Shift+B without the fade.
+        With `wipe` (the forms `wipe_in` takes) it is also wiped in. The B key does the same in
+        the editor, and Shift+B without the fade.
         """
         if fade is not None:
             checks.non_negative(f"{self._id}.born_here()", "fade", fade)
         fade_ms = None if fade is None else round(fade * 1000)
-        self._ctx.doc.born_here(self._scene, self._id, fade_ms)
+        direction, wipe_ms = _wipe_form(f"{self._id}.born_here()", wipe, "wipe") or (None, 0)
+        self._ctx.doc.born_here(self._scene, self._id, fade_ms, direction, wipe_ms)
         self._ctx.touch(self._scene, self._id, "changed")
+
+
+def _clip_member(part: str):
+    side = part.removeprefix("clip_")
+
+    def getter(self):
+        return _number(self._value_of(part))
+
+    @_labelled(_element_label(part, False))
+    def setter(self, value):
+        checks.fraction(f"{self._id}.{part}", None, value)
+        self._write_transform(**{part: value})
+
+    getter.__doc__ = (
+        f"How much of the {side} side is cut away, as a fraction from 0 (none) to 1 (all) of the "
+        f"element's drawn area. A side at 0 is not cut. Animatable with `key()`, and bindable "
+        f"with `expr()`. See `clip`."
+    )
+    return property(getter, setter, doc=getter.__doc__)
+
+
+for _part in _CLIP_PARTS:
+    setattr(_TransformMembers, _part, _clip_member(_part))
 
 
 class _KeyMembers:
@@ -675,6 +839,7 @@ class _KeyMembers:
         `hold=True`, each named property is keyed with the value of its last keyframe before that
         moment, so it stays still until then (`box.key("x", at=0.6, hold=True)`). The
         animatable properties are `x`, `y`, `scale` (or `scale_x` and `scale_y`), `rotation`, `opacity`,
+        `clip` (or `clip_left`, `clip_top`, `clip_right` and `clip_bottom`),
         `fill`, `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
         blend length by length; others hold until the later keyframe), `dash_offset`, a path's or
         arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
@@ -697,7 +862,7 @@ class _KeyMembers:
             if name not in _KEYABLE:
                 raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
         for name in (*names, *values):
-            for part in ("scale_x", "scale_y") if name == "scale" else (name,):
+            for part in _PARTS.get(name, (name,)):
                 if part in _BINDABLE and self._ctx.doc.definition(self._scene, self._id, part)[0] == "expr":
                     text = self._ctx.doc.definition(self._scene, self._id, part)[1]
                     raise ValueError(
@@ -706,8 +871,17 @@ class _KeyMembers:
         for name, value in values.items():
             if name in ("fill", "stroke_color"):
                 checks.color(member, name, value)
-            elif name == "opacity":
+            elif name == "opacity" or name in _CLIP_PARTS:
                 checks.fraction(member, name, value)
+            elif name == "clip":
+                if isinstance(value, (tuple, list)):
+                    if len(value) != 4:
+                        raise checks.wrong_type(member, name, "a number or (left, top, right, bottom)", value)
+                    sides = tuple(value)
+                else:
+                    sides = (value,) * 4
+                for part, side in zip(_CLIP_PARTS, sides):
+                    checks.fraction(member, part, side)
             elif name in ("scale_x", "scale_y", "stroke_width"):
                 checks.positive(member, name, value)
             elif name == "scale":
@@ -735,7 +909,7 @@ class _KeyMembers:
                     raise checks.wrong_type(member, "name", "a property name", name)
                 if name not in _KEYABLE:
                     raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
-                parts.extend({"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,)))
+                parts.extend(_PARTS.get(name, (name,)))
             for part in parts:
                 self._ctx.doc.hold_key(self._scene, self._id, part, index, ms, ease)
             self._ctx.touch(self._scene, self._id, "changed")
@@ -747,8 +921,7 @@ class _KeyMembers:
                 continue
             # `scale` and `align` are two stored properties each; key both at their values at that
             # moment, so the new key holds what the track already shows there.
-            parts = {"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,))
-            for part in parts:
+            for part in _PARTS.get(name, (name,)):
                 values.setdefault(part, json.loads(self._ctx.doc.value_of(self._scene, self._id, part, index, ms)))
         if "shape" in values and isinstance(values["shape"], (list, tuple)):
             nodes = _nodes_json(member, values["shape"], argument="shape")
@@ -771,6 +944,10 @@ class _KeyMembers:
             scale = changes.pop("scale")
             sx, sy = scale if isinstance(scale, (tuple, list)) else (scale, scale)
             changes |= {"scale_x": sx, "scale_y": sy}
+        if "clip" in changes:
+            clip = changes.pop("clip")
+            sides = clip if isinstance(clip, (tuple, list)) else (clip,) * 4
+            changes |= dict(zip(_CLIP_PARTS, sides))
         if "align" in changes:
             fx, fy = _align_value(member, "align", changes.pop("align"))
             changes |= {"align_x": fx, "align_y": fy}
@@ -832,7 +1009,7 @@ class _KeyMembers:
                 raise checks.wrong_type(member, "name", "a property name", name)
             if name not in _KEYABLE:
                 raise checks.wrong_value(member, "name", "an animatable property such as x or opacity", name)
-            parts.extend({"scale": ("scale_x", "scale_y"), "align": ("align_x", "align_y")}.get(name, (name,)))
+            parts.extend(_PARTS.get(name, (name,)))
         times = None if at is None else [t * 1000 for t in checks.times(member, "at", at)]
         index = None if segment is None else self._segment(segment)
         count = self._ctx.doc.edit_keys(

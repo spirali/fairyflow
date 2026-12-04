@@ -370,6 +370,16 @@ pub fn change_time(insert: bool, amount_ms: f64, at_ms: u32) -> String {
     )
 }
 
+/// Removing a segment's idle tail: Remove time from its latest key to its end.
+pub fn remove_idle_time(index: usize, amount_ms: f64, at_ms: u32) -> String {
+    format!(
+        "scene.remove_time({}, at={}, segment={})",
+        seconds(amount_ms),
+        seconds(f64::from(at_ms)),
+        index + 1
+    )
+}
+
 /// Adding a key that holds the value at its moment.
 pub fn key_here(id: &ElementId, property: Property, at: u32) -> String {
     format!(

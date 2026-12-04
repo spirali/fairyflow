@@ -256,6 +256,15 @@ impl TextNodeUncommon {
     }
 }
 
+/// A rectangle in a group's local box space that its content is cut to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
 /// Kind-specific data for a scene node.
 /// Each variant carries exactly the mixins its Python counterpart inherits.
 #[derive(Debug, Clone)]
@@ -264,17 +273,9 @@ pub enum NodeKind {
     Group {
         node_box: NodeBox,
         alpha: f64,
-        /// Relative clip region. Values outside [0,1] mean no clipping on that axis.
-        clip_x: f64,
-        clip_y: f64,
-        clip_w: f64,
-        clip_h: f64,
-        /// True iff `.clip()` was explicitly called (any axis, even at the
-        /// literal default 0,0,1,1) - distinguishes "explicitly clipped to
-        /// the full box" from "never called `.clip()`", which the numeric
-        /// fields alone can't (both evaluate to the same 0,0,1,1). Drives the
-        /// `needs_clip` fast-path in both renderers.
-        clip_enabled: bool,
+        /// What the group's content is cut to, in the group's local box space; `None` draws
+        /// everything.
+        clip: Option<ClipRect>,
         camera: Camera,
         children: Vec<Node>,
     },

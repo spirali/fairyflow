@@ -313,6 +313,29 @@ test("Wait at the end makes the segment longer, and Remove time takes it back", 
   await expect(page.getByTestId("timeline-readout")).toContainText("/ 030");
 });
 
+test("time after the last key is marked idle, and its menu removes it", async ({ page }) => {
+  await animated(page);
+  await expect(page.getByTestId("idle-tail")).toHaveCount(0);
+  await page.getByLabel("Segment end").click();
+  await page.getByLabel("Wait").click();
+  await expectEcho(page, "scene.insert_time(0.5, at=1)");
+  // Hatched from the last key, at 1 s, to the new end.
+  await expect(page.getByTestId("idle-tail")).toHaveAttribute("data-from", "1000");
+  await expect(page.getByTestId("idle-tag")).toHaveAttribute("title", /Nothing changes for the last 0\.5 s/);
+  await page.getByTestId("idle-tag").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Remove idle time" }).click();
+  await expectEcho(page, "scene.remove_time(0.5, at=1, segment=1)");
+  await expect(page.getByTestId("idle-tail")).toHaveCount(0);
+  await expect(readout(page)).toContainText("/ 030");
+
+  // The segment's thumbnail has the same command.
+  await page.getByLabel("Wait").click();
+  await expect(page.getByTestId("idle-tail")).toBeVisible();
+  await page.getByLabel("Segment 1", { exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Remove idle time" }).click();
+  await expect(page.getByTestId("idle-tail")).toHaveCount(0);
+});
+
 test("Wait in the middle pauses the motion and moves later keys", async ({ page }) => {
   await animated(page);
   await run(page, "playhead.time = 0.3");

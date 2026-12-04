@@ -50,6 +50,12 @@ pub(crate) fn key_properties(member: &str) -> Option<Vec<Property>> {
     };
     match member {
         "scale" => pair("scale_x", "scale_y"),
+        "clip" => Some(
+            ["clip_left", "clip_top", "clip_right", "clip_bottom"]
+                .into_iter()
+                .filter_map(|name| fairyflow_core::member::by_name(name)?.property)
+                .collect(),
+        ),
         "stroke" => pair("stroke_color", "stroke_width"),
         "align" => pair("align_x", "align_y"),
         "end" => pair("end_x", "end_y"),
@@ -913,6 +919,26 @@ pub fn command(
                 Some(s) if s.is_finite() => number(*s),
                 Some(_) => return Err(wrong(member, "a number of seconds")),
                 None => "None".to_string(),
+            };
+            Ok(format!("{}.{member} = {value}", echo::target(targets)))
+        }
+        Change::Wipe {
+            side,
+            direction,
+            seconds,
+        } => {
+            let member = match side.as_str() {
+                "in" => "wipe_in",
+                "out" => "wipe_out",
+                _ => return Err(format!("unknown wipe side {side}")),
+            };
+            let value = match (direction, seconds) {
+                (None, _) => "None".to_string(),
+                (Some(direction), Some(s)) if s.is_finite() => {
+                    format!("({}, {})", literal(direction), number(*s))
+                }
+                (Some(direction), None) => literal(direction),
+                (Some(_), Some(_)) => return Err(wrong(member, "a number of seconds")),
             };
             Ok(format!("{}.{member} = {value}", echo::target(targets)))
         }

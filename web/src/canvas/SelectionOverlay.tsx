@@ -314,6 +314,23 @@ export function SelectionOverlay() {
             </g>
           );
         })}
+        {geometry?.visible.map((b) => (
+          // The part of a clipped element that shows: a fainter outline inside the full one.
+          <rect
+            key={b.id}
+            data-testid="visible-outline"
+            data-element={b.id}
+            x={b.x}
+            y={b.y}
+            width={b.w}
+            height={b.h}
+            fill="none"
+            stroke="var(--color-accent-200)"
+            strokeOpacity={0.5}
+            strokeWidth={1}
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
         {overlay?.text_cursor && (
           // The caret of a new text or code element before its first character (addendum).
           <rect

@@ -287,6 +287,11 @@ pub enum ClientMessage {
     RemoveTime {
         ms: f64,
     },
+    /// Shortens the current scene's segment at this position to its latest key, removing the
+    /// idle tail where nothing changes.
+    RemoveIdleTime {
+        index: u32,
+    },
     /// Clears a track's keys in the current segment.
     TrackClear {
         #[ts(as = "String")]
@@ -586,6 +591,12 @@ pub enum Change {
     Strip { action: String, gap: Option<f64> },
     /// A fade-in or fade-out in seconds, or none.
     Fade { side: String, seconds: Option<f64> },
+    /// A wipe in or out: a direction and its length in seconds, or none (feature 032).
+    Wipe {
+        side: String,
+        direction: Option<String>,
+        seconds: Option<f64>,
+    },
 }
 
 /// A problem at a range of the editor's text, in UTF-16 code units.
@@ -753,6 +764,9 @@ pub struct SegmentRow {
     pub id: String,
     pub cue: Option<String>,
     pub duration_ms: u32,
+    /// Where the segment's idle tail starts: from here to its end nothing changes, so Next
+    /// waits with no visible effect before reaching the cue. `None` when it has none.
+    pub idle_from_ms: Option<u32>,
 }
 
 /// One animated property in the current segment.
@@ -936,6 +950,8 @@ pub enum ServerMessage {
         frame_width: u32,
         frame_height: u32,
         bounds: Vec<ElementBounds>,
+        /// The part that shows of each selected element that has a clip (feature 032).
+        visible: Vec<ElementBounds>,
         segment: u32,
         ms: f64,
         playing: bool,

@@ -9,7 +9,9 @@ plays, as the audience will see it, without exporting anything first.
 
 ## Starting
 
-Presenting starts at the beginning of the playhead's segment, in the current scene. The Present
+Presenting starts just before the playhead's segment, in the current scene: at the end of the
+previous segment, where Back would land, so the first Next plays the playhead's segment. In the
+first segment, that is the scene's start. The Present
 button is a split button. The arrow beside it chooses where to present; choosing only changes what
 the main part does, and its label says which is chosen:
 

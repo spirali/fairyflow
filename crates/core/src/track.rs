@@ -37,6 +37,10 @@ pub enum Property {
     /// A stroke's whole dash pattern, keyed as one value (feature 027).
     Dash,
     DashOffset,
+    ClipLeft,
+    ClipTop,
+    ClipRight,
+    ClipBottom,
 }
 
 impl Property {
@@ -45,7 +49,7 @@ impl Property {
         Property::ALL.into_iter().find(|p| p.name() == name)
     }
 
-    pub const ALL: [Property; 18] = [
+    pub const ALL: [Property; 22] = [
         Property::X,
         Property::Y,
         Property::ScaleX,
@@ -64,6 +68,10 @@ impl Property {
         Property::AlignY,
         Property::Dash,
         Property::DashOffset,
+        Property::ClipLeft,
+        Property::ClipTop,
+        Property::ClipRight,
+        Property::ClipBottom,
     ];
 
     pub fn is_color(self) -> bool {
@@ -95,6 +103,10 @@ impl Property {
             (_, Value::Color(_)) => false,
             (Property::ScaleX | Property::ScaleY, Value::Number(n)) => *n > Ratio::ZERO,
             (Property::Opacity, Value::Number(n)) => (Ratio::ZERO..=Ratio::ONE).contains(n),
+            (
+                Property::ClipLeft | Property::ClipTop | Property::ClipRight | Property::ClipBottom,
+                Value::Number(n),
+            ) => (Ratio::ZERO..=Ratio::ONE).contains(n),
             (Property::StrokeWidth | Property::W | Property::H, Value::Number(n)) => {
                 *n > Ratio::ZERO
             }
@@ -140,6 +152,10 @@ pub enum PropKey {
     /// The rotation and scale center, in the element's own coordinates.
     Pivot,
     DashOffset,
+    ClipLeft,
+    ClipTop,
+    ClipRight,
+    ClipBottom,
 }
 
 impl PropKey {
@@ -148,7 +164,7 @@ impl PropKey {
         PropKey::ALL.into_iter().find(|p| p.name() == name)
     }
 
-    pub const ALL: [PropKey; 21] = [
+    pub const ALL: [PropKey; 25] = [
         PropKey::X,
         PropKey::Y,
         PropKey::ScaleX,
@@ -170,6 +186,10 @@ impl PropKey {
         PropKey::End,
         PropKey::Pivot,
         PropKey::DashOffset,
+        PropKey::ClipLeft,
+        PropKey::ClipTop,
+        PropKey::ClipRight,
+        PropKey::ClipBottom,
     ];
 
     pub fn name(self) -> &'static str {
@@ -208,6 +228,10 @@ impl PropKey {
             PropKey::AlignX => Property::AlignX,
             PropKey::AlignY => Property::AlignY,
             PropKey::DashOffset => Property::DashOffset,
+            PropKey::ClipLeft => Property::ClipLeft,
+            PropKey::ClipTop => Property::ClipTop,
+            PropKey::ClipRight => Property::ClipRight,
+            PropKey::ClipBottom => Property::ClipBottom,
             PropKey::Gap | PropKey::Padding | PropKey::Pos | PropKey::End | PropKey::Pivot => {
                 return None;
             }
@@ -237,6 +261,10 @@ impl Property {
             Property::AlignX => PropKey::AlignX,
             Property::AlignY => PropKey::AlignY,
             Property::DashOffset => PropKey::DashOffset,
+            Property::ClipLeft => PropKey::ClipLeft,
+            Property::ClipTop => PropKey::ClipTop,
+            Property::ClipRight => PropKey::ClipRight,
+            Property::ClipBottom => PropKey::ClipBottom,
         })
     }
 }

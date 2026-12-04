@@ -20,8 +20,9 @@ pub mod transform;
 pub use color::Color;
 pub use flatten::{ClipFrame, FlatItem, FlatScene, flatten_scene};
 pub use scene::{
-    Camera, ImageLayer, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand, Position, Scene,
-    Size, Style, TextAlign, TextChild, TextGroup, TextNodeUncommon, TextSpan, TextStyle,
+    Camera, ClipRect, ImageLayer, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand,
+    Position, Scene, Size, Style, TextAlign, TextChild, TextGroup, TextNodeUncommon, TextSpan,
+    TextStyle,
 };
 
 pub use fonts::{FontBytes, RecordedFont, RecordedResolution, ScriptFallback};

@@ -2,6 +2,7 @@
 
 import type { Fade } from "../connection/generated/Fade";
 import type { LifetimeView } from "../connection/generated/LifetimeView";
+import type { Wipe } from "../connection/generated/Wipe";
 
 export const THUMB_WIDTH = 72;
 export const THUMB_GAP = 6;
@@ -73,10 +74,30 @@ function fadeText(fade: Fade): string {
   return fade.type;
 }
 
-/** The bar's hover text, e.g. "born seg 2 · dies end of seg 4 · fade in 0.3s · out none". */
+function wipeText(wipe: Wipe): string {
+  if (wipe.kind === "wipe") return `${wipe.direction} ${wipe.seconds}s`;
+  return wipe.kind;
+}
+
+/** Whether an end of the life fades or wipes, so the bar tapers there. */
+export function tapers(view: LifetimeView, side: "in" | "out"): boolean {
+  const fade = side === "in" ? view.fade_in : view.fade_out;
+  const wipe = side === "in" ? view.wipe_in : view.wipe_out;
+  return fade.type !== "none" || wipe.kind !== "none";
+}
+
+/**
+ * The bar's hover text, e.g. "born seg 2 · dies end of seg 4 · fade in 0.3s · out none", with
+ * "· wipe in right 0.3s · out none" after it when the element wipes.
+ */
 export function lifetimeText(view: LifetimeView): string {
   const { from, to } = spanOf(view);
   const born = from === 0 ? "from the start" : `born seg ${from + 1}`;
   const dies = to === view.segments.length - 1 ? "to the end" : `dies end of seg ${to + 1}`;
-  return `${born} · ${dies} · fade in ${fadeText(view.fade_in)} · out ${fadeText(view.fade_out)}`;
+  const fades = `fade in ${fadeText(view.fade_in)} · out ${fadeText(view.fade_out)}`;
+  const wipes =
+    view.wipe_in.kind === "none" && view.wipe_out.kind === "none"
+      ? ""
+      : ` · wipe in ${wipeText(view.wipe_in)} · out ${wipeText(view.wipe_out)}`;
+  return `${born} · ${dies} · ${fades}${wipes}`;
 }

@@ -44,8 +44,7 @@ pub(crate) fn relations(
     selection: &[ElementId],
 ) -> Vec<OverlayRelation> {
     let mut lines = Vec::new();
-    for Reference { reader: id, target } in references
-    {
+    for Reference { reader: id, target } in references {
         let selected = selection.contains(id);
         let reads_selection = selection.contains(target);
         if !selected && !reads_selection {

@@ -872,6 +872,7 @@ def _bindable(name: str, *keys: str) -> None:
 
 for _name, _keys in (
     ("end", ()), ("x", ()), ("y", ()), ("w", ()), ("h", ()), ("rotation", ()), ("opacity", ()),
+    ("clip_left", ()), ("clip_top", ()), ("clip_right", ()), ("clip_bottom", ()),
     ("fill", ()), ("gap", ()), ("padding", ()), ("scale", ("scale_x", "scale_y")),
     ("pivot", ()), ("dash_offset", ()),
 ):

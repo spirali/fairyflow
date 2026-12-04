@@ -4,6 +4,8 @@ mod static_edit;
 pub use static_edit::*;
 mod fades;
 pub use fades::*;
+mod wipes;
+pub use wipes::*;
 mod nodes;
 pub use nodes::*;
 mod time;

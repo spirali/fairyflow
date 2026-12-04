@@ -74,6 +74,33 @@ impl ResolvedKind {
     }
 }
 
+/// The part of an element's own coordinate space that is drawn. A side that is `None` is not
+/// cut.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ClipWindow {
+    pub left: Option<f64>,
+    pub top: Option<f64>,
+    pub right: Option<f64>,
+    pub bottom: Option<f64>,
+}
+
+impl ClipWindow {
+    /// Whether the bounded sides cross, so nothing is inside.
+    pub fn is_empty(&self) -> bool {
+        let crossed = |low: Option<f64>, high: Option<f64>| matches!((low, high), (Some(l), Some(h)) if l >= h);
+        crossed(self.left, self.right) || crossed(self.top, self.bottom)
+    }
+
+    /// Whether a point in the element's own coordinates is inside.
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        !self.is_empty()
+            && self.left.is_none_or(|l| x >= l)
+            && self.right.is_none_or(|r| x <= r)
+            && self.top.is_none_or(|t| y >= t)
+            && self.bottom.is_none_or(|b| y <= b)
+    }
+}
+
 /// How an element sits inside its parent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LocalPlacement {
@@ -105,6 +132,11 @@ pub struct ResolvedElement {
     pub painted: Bounds,
     /// This element's opacity multiplied by that of its ancestors.
     pub opacity: f64,
+    /// The part of the element that is drawn, in its own coordinates; `None` when not clipped.
+    pub clip: Option<ClipWindow>,
+    /// The slide-axis box around the clipped part, empty when nothing shows; `None` when not
+    /// clipped. `bounds` stays the whole element.
+    pub visible: Option<Bounds>,
     /// False outside the element's lifetime. It is still placed, but not drawn.
     pub alive: bool,
     pub kind: ResolvedKind,
@@ -240,10 +272,29 @@ impl ResolvedScene {
         y: f64,
         measurer: &M,
     ) -> Option<&ResolvedElement> {
-        self.elements
-            .iter()
-            .rev()
-            .find(|e| e.alive && !e.kind.is_container() && e.hit(x, y, measurer))
+        self.elements.iter().rev().find(|e| {
+            e.alive && !e.kind.is_container() && self.in_clips(e, x, y) && e.hit(x, y, measurer)
+        })
+    }
+
+    /// Whether a slide point is inside the clip window of `element` and of each ancestor.
+    /// What a clip cuts away takes no clicks.
+    fn in_clips(&self, element: &ResolvedElement, x: f64, y: f64) -> bool {
+        let mut at = Some(element);
+        while let Some(current) = at {
+            if let Some(window) = &current.clip {
+                let inside = current
+                    .transform
+                    .inverse()
+                    .map(|inverse| inverse.apply(x, y))
+                    .is_some_and(|(lx, ly)| window.contains(lx, ly));
+                if !inside {
+                    return false;
+                }
+            }
+            at = current.parent.map(|p| &self.elements[p]);
+        }
+        true
     }
 
     /// The top-level element shown at a point, which is what a click selects.
@@ -334,6 +385,16 @@ impl ResolvedScene {
         let mut rects = Vec::new();
         for element in self.elements.iter().filter(paints) {
             match previous.get(&element.id) {
+                // A clip on the element or on a group above cuts what shows, so it counts
+                // as appearance; the whole painted box is redrawn.
+                Some(old) if clips_of(previous, old) != clips_of(self, element) => {
+                    if old.alive {
+                        rects.push(old.painted);
+                    }
+                    if element.alive {
+                        rects.push(element.painted);
+                    }
+                }
                 Some(old) if same_appearance(old, element) => {}
                 Some(old) if let Some(parts) = changed_segments(old, element) => {
                     rects.extend(parts)
@@ -491,6 +552,18 @@ pub(super) fn merge_rects(mut rects: Vec<Bounds>) -> Vec<Bounds> {
         rects.remove(j);
         rects[i] = joined;
     }
+}
+
+/// The clip windows of an element and of the groups above it, nearest first.
+fn clips_of(scene: &ResolvedScene, element: &ResolvedElement) -> Vec<Option<ClipWindow>> {
+    let mut clips = vec![element.clip];
+    let mut at = element.parent;
+    while let Some(index) = at {
+        let parent = &scene.elements[index];
+        clips.push(parent.clip);
+        at = parent.parent;
+    }
+    clips
 }
 
 /// Parent indices may shift while the picture stays the same.

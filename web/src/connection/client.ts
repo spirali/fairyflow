@@ -229,6 +229,7 @@ function handleMessage(message: ServerMessage): void {
         frameWidth: message.frame_width,
         frameHeight: message.frame_height,
         bounds: message.bounds,
+        visible: message.visible,
         segment: message.segment,
         ms: message.ms,
         playing: message.playing,

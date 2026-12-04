@@ -117,6 +117,16 @@ fn values_are_formatted_as_the_console_writes_them() {
         ),
         (
             vec!["rect1"],
+            set("clip_left", EditValue::Number(0.25)),
+            "rect1.clip_left = 0.25",
+        ),
+        (
+            vec!["rect1", "rect2"],
+            set("clip_right", EditValue::Number(0.5)),
+            "scene.pick(\"rect1\", \"rect2\").clip_right = 0.5",
+        ),
+        (
+            vec!["rect1"],
             set("scale", EditValue::Pair([2.0, 1.5])),
             "rect1.scale = (2, 1.5)",
         ),
@@ -150,6 +160,24 @@ fn values_are_formatted_as_the_console_writes_them() {
                 seconds: Some(0.5),
             },
             "rect1.fade_out = 0.5",
+        ),
+        (
+            vec!["rect1"],
+            Change::Wipe {
+                side: "in".into(),
+                direction: Some("right".into()),
+                seconds: Some(0.3),
+            },
+            "rect1.wipe_in = (\"right\", 0.3)",
+        ),
+        (
+            vec!["rect1"],
+            Change::Wipe {
+                side: "out".into(),
+                direction: None,
+                seconds: None,
+            },
+            "rect1.wipe_out = None",
         ),
         (
             vec!["rect1", "rect2"],

@@ -62,7 +62,8 @@ impl PresentSession {
             .is_some_and(|(_, p)| p.timeline.is_playing())
     }
 
-    /// Starts (or restarts) presenting from the editor's scene and playhead segment.
+    /// Starts (or restarts) presenting from the editor's scene and playhead segment: at the stop
+    /// before that segment, so Next plays it.
     pub fn start(
         &mut self,
         document: &Document,
@@ -92,7 +93,7 @@ impl PresentSession {
             return;
         };
         let mut position = TalkPosition::at(scenes, index);
-        position.timeline.seek(scene, segment, 0.0);
+        position.timeline.seek_stop_before(scene, segment);
         self.place = Some((scene.id().clone(), position));
         self.next_tick = None;
         self.force_full();

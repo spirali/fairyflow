@@ -77,6 +77,14 @@ pub(super) struct ElementOut<'a> {
     pub(super) rotation: Option<Coord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) opacity: Option<Ratio>,
+    #[serde(skip_serializing_if = "is_zero_ratio")]
+    pub(super) clip_left: Ratio,
+    #[serde(skip_serializing_if = "is_zero_ratio")]
+    pub(super) clip_top: Ratio,
+    #[serde(skip_serializing_if = "is_zero_ratio")]
+    pub(super) clip_right: Ratio,
+    #[serde(skip_serializing_if = "is_zero_ratio")]
+    pub(super) clip_bottom: Ratio,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) origin: Option<Origin>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -119,6 +127,14 @@ pub(super) struct ElementIn {
     pub(super) rotation: Coord,
     #[serde(default = "ratio_one")]
     pub(super) opacity: Ratio,
+    #[serde(default)]
+    pub(super) clip_left: Ratio,
+    #[serde(default)]
+    pub(super) clip_top: Ratio,
+    #[serde(default)]
+    pub(super) clip_right: Ratio,
+    #[serde(default)]
+    pub(super) clip_bottom: Ratio,
     #[serde(default)]
     pub(super) origin: Option<Origin>,
     #[serde(default = "half_pivot")]
@@ -164,6 +180,10 @@ impl Serialize for Element {
             scale_y: (always || transform.scale_y != Ratio::ONE).then_some(transform.scale_y),
             rotation: (always || transform.rotation != Coord::ZERO).then_some(transform.rotation),
             opacity: (always || transform.opacity != Ratio::ONE).then_some(transform.opacity),
+            clip_left: transform.clip_left,
+            clip_top: transform.clip_top,
+            clip_right: transform.clip_right,
+            clip_bottom: transform.clip_bottom,
             origin: transform.origin,
             pivot: (transform.pivot != half_pivot()).then_some(transform.pivot),
             life: (!self.lifetime.is_always()).then_some(&self.lifetime),
@@ -191,6 +211,10 @@ impl<'de> Deserialize<'de> for Element {
                 scale_y: file.scale_y,
                 rotation: file.rotation,
                 opacity: file.opacity,
+                clip_left: file.clip_left,
+                clip_top: file.clip_top,
+                clip_right: file.clip_right,
+                clip_bottom: file.clip_bottom,
                 origin: file.origin,
                 pivot: file.pivot,
             },

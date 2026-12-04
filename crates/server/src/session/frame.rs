@@ -231,6 +231,21 @@ impl Session {
                     })
             })
             .collect();
+        let visible = self
+            .selection
+            .iter()
+            .filter_map(|id| {
+                let element = resolved.get(id).filter(|e| e.alive)?;
+                let b = element.visible.filter(|b| b.w > 0.0 && b.h > 0.0)?;
+                Some(ElementBounds {
+                    id: id.to_string(),
+                    x: b.x,
+                    y: b.y,
+                    w: b.w,
+                    h: b.h,
+                })
+            })
+            .collect();
         let overlay = self.overlay(&resolved).map(Box::new);
         self.publish_properties_with(&resolved);
         self.publish_swatches_with(&resolved);
@@ -239,6 +254,7 @@ impl Session {
             frame_width,
             frame_height,
             bounds,
+            visible,
             segment: self.timeline.index() as u32,
             ms: self.timeline.ms(),
             playing: self.timeline.is_playing(),

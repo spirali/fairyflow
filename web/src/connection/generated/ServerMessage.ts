@@ -48,7 +48,11 @@ path: string,
 /**
  * Base64 PNG, 24×24 device pixels; `None` if the file is missing or cannot be read.
  */
-png: string | null, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, segment: number, ms: number, playing: boolean, 
+png: string | null, } | { "type": "edit_hint", text: string | null, } | { "type": "key_selection", picks: Array<KeyPickRow>, } | { "type": "geometry", seq: number, frame_width: number, frame_height: number, bounds: Array<ElementBounds>, 
+/**
+ * The part that shows of each selected element that has a clip (feature 032).
+ */
+visible: Array<ElementBounds>, segment: number, ms: number, playing: boolean, 
 /**
  * Play or Present is waiting for the functions its bindings call to be baked.
  */

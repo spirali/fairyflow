@@ -11,6 +11,7 @@ import { FRAMES_PER_SECOND, formatSeconds } from "./snapping";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
+import { IdleTail } from "./IdleTail";
 import { LABEL_WIDTH, TRACK_END_MARGIN, Tracks } from "./Tracks";
 import { type TimelineView, fit, follow, pan, rulerStep, zoom } from "./timelineView";
 
@@ -418,6 +419,7 @@ export function TimelinePanel() {
             </div>
           </div>
           <Tracks fromMs={view.fromMs} toMs={view.toMs} />
+          {segment && <IdleTail segment={segment} index={current} view={view} />}
           <div
             className="pointer-events-none absolute top-0 bottom-0"
             style={{ left: LABEL_WIDTH, right: TRACK_END_MARGIN }}

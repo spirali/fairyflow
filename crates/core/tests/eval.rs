@@ -1097,3 +1097,241 @@ fn a_component_has_the_size_of_its_box_whatever_its_children_are() {
         (100.0, 50.0, 200.0, 100.0),
     );
 }
+
+// ---- clips (feature 032) ----------------------------------------------------------------
+
+fn ratio_of(v: f64) -> Ratio {
+    Ratio::from_f64(v).unwrap()
+}
+
+/// Left, top, right and bottom.
+fn clip(left: f64, top: f64, right: f64, bottom: f64) -> Transform {
+    Transform::identity().with_clip(
+        ratio_of(left),
+        ratio_of(top),
+        ratio_of(right),
+        ratio_of(bottom),
+    )
+}
+
+fn element_of<'a>(
+    out: &'a fairyflow_core::ResolvedScene,
+    id: &ElementId,
+) -> &'a fairyflow_core::ResolvedElement {
+    out.get(id).unwrap()
+}
+
+#[test]
+fn the_reference_area_of_a_shape_includes_its_stroke() {
+    let stroked = Element::new(
+        rect_id(1),
+        at(100, 100),
+        ElementKind::Rect(Rect::new(
+            (px(200), px(100)),
+            Color::from_rgba8(1, 2, 3, 255),
+            Some(stroke(20)),
+            Coord::ZERO,
+        )),
+    )
+    .with_transform(clip(0.5, 0.0, 0.0, 0.0));
+    let out = resolve(vec![stroked]);
+    let e = element_of(&out, &rect_id(1));
+    // The box plus half the stroke on each side is 220 wide, from -10: half of it is 100.
+    let window = e.clip.unwrap();
+    assert_eq!(window.left, Some(-10.0 + 110.0));
+    assert_eq!(
+        (window.top, window.right, window.bottom),
+        (None, None, None)
+    );
+    assert_close(e.visible.unwrap(), (200.0, 90.0, 110.0, 120.0));
+}
+
+#[test]
+fn the_reference_area_of_a_text_is_its_box() {
+    let text = Element::new(
+        ElementId::new("text", 1),
+        at(10, 10),
+        ElementKind::Text(Text::new("x", fairyflow_core::TextStyle::default())),
+    )
+    .with_transform(clip(0.0, 0.0, 0.5, 0.0));
+    let out = resolve(vec![text]);
+    // The fake measurer makes a text 200 by 80.
+    let e = element_of(&out, &ElementId::new("text", 1));
+    assert_eq!(e.clip.unwrap().right, Some(100.0));
+    assert_close(e.visible.unwrap(), (10.0, 10.0, 100.0, 80.0));
+}
+
+#[test]
+fn the_reference_area_of_a_group_is_the_union_of_its_children() {
+    let turned = Transform::new(Ratio::ONE, Ratio::ONE, px(90), Ratio::ONE);
+    let out = resolve(vec![group(
+        1,
+        at(0, 0),
+        clip(0.0, 0.0, 0.5, 0.0),
+        vec![
+            rect(1, at(0, 0), 100, 20),
+            rect(2, at(0, 200), 60, 20).with_transform(turned),
+        ],
+    )]);
+    let window = element_of(&out, &group_id(1)).clip.unwrap();
+    let right = window.right.unwrap();
+    // The second child turns about its center (30, 210): it spans x 20..40 and y 180..240.
+    // The union is x 0..100, so half of it is 50.
+    assert!((right - 50.0).abs() < 1e-6, "{right}");
+}
+
+#[test]
+fn nothing_is_clipped_when_every_side_is_zero() {
+    let out = resolve(vec![rect(1, at(0, 0), 10, 10)]);
+    let e = element_of(&out, &rect_id(1));
+    assert!(e.clip.is_none() && e.visible.is_none());
+}
+
+#[test]
+fn an_empty_window_shows_nothing() {
+    let out = resolve(vec![
+        rect(1, at(0, 0), 100, 100).with_transform(clip(0.6, 0.0, 0.5, 0.0)),
+    ]);
+    let e = element_of(&out, &rect_id(1));
+    assert!(e.clip.unwrap().is_empty());
+    let visible = e.visible.unwrap();
+    assert_eq!((visible.w, visible.h), (0.0, 0.0));
+    assert_eq!(out.hit_test(50.0, 50.0, &Fake), None);
+}
+
+#[test]
+fn a_clip_over_one_refuses_nothing_and_a_clip_over_one_is_refused() {
+    let mut document = Document::new(
+        Settings::default(),
+        vec![scene(vec![rect(1, at(0, 0), 10, 10)])],
+    )
+    .unwrap();
+    let id = document.scenes()[0].id().clone();
+    let op = Op::SetTransform {
+        scene: id,
+        id: rect_id(1),
+        transform: Transform::identity().with_clip(
+            ratio_of(1.5),
+            Ratio::ZERO,
+            Ratio::ZERO,
+            Ratio::ZERO,
+        ),
+    };
+    let error = document.apply(op).unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            OpError::InvalidValue {
+                member: "clip_left",
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn clips_change_no_layout() {
+    // A child of a row clipped away completely keeps its slot, and the next one does not move.
+    let row = Element::new(
+        group_id(1),
+        at(0, 0),
+        ElementKind::Group(Group::run(
+            fairyflow_core::Direction::Row,
+            Ratio::ZERO,
+            px(10),
+            true,
+        )),
+    )
+    .with_children(vec![
+        rect(1, Placement::Auto { align: None }, 50, 20).with_transform(clip(0.0, 0.0, 1.0, 0.0)),
+        rect(2, Placement::Auto { align: None }, 50, 20),
+    ]);
+    let plain = {
+        let mut row = row.clone();
+        row = row.with_children(vec![
+            rect(1, Placement::Auto { align: None }, 50, 20),
+            rect(2, Placement::Auto { align: None }, 50, 20),
+        ]);
+        row
+    };
+    let (clipped, whole) = (resolve(vec![row]), resolve(vec![plain]));
+    for id in [rect_id(1), rect_id(2)] {
+        assert_eq!(
+            element_of(&clipped, &id).bounds,
+            element_of(&whole, &id).bounds
+        );
+    }
+}
+
+#[test]
+fn a_hidden_part_takes_no_clicks() {
+    let out = resolve(vec![
+        rect(1, at(0, 0), 100, 100),
+        rect(2, at(0, 0), 100, 100).with_transform(clip(0.0, 0.0, 0.5, 0.0)),
+    ]);
+    assert_eq!(out.hit_test(25.0, 50.0, &Fake), Some(&rect_id(2)));
+    // The right half of the top rectangle is clipped away: the one below is hit.
+    assert_eq!(out.hit_test(75.0, 50.0, &Fake), Some(&rect_id(1)));
+}
+
+#[test]
+fn a_child_outside_its_groups_window_is_not_hit() {
+    let out = resolve(vec![group(
+        1,
+        at(0, 0),
+        clip(0.0, 0.0, 0.5, 0.0),
+        vec![rect(1, at(0, 0), 100, 100)],
+    )]);
+    assert_eq!(out.hit_leaf(25.0, 50.0, &Fake), Some(&rect_id(1)));
+    assert_eq!(out.hit_leaf(75.0, 50.0, &Fake), None);
+}
+
+#[test]
+fn expressions_read_the_unclipped_box() {
+    use fairyflow_core::PropKey;
+    use fairyflow_core::expr::Expr;
+    let follower = rect(2, at(0, 0), 10, 10).with_expr(
+        PropKey::Pos,
+        Expr::parse("ids.rect1.top_right + (5, 0)", PropKey::Pos)
+            .unwrap()
+            .with_fallback(fairyflow_core::Value::Point(Coord::ZERO, Coord::ZERO)),
+    );
+    let out = resolve(vec![
+        rect(1, at(100, 100), 80, 40).with_transform(clip(0.0, 0.0, 0.5, 0.0)),
+        follower,
+    ]);
+    assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+    // Still at the right edge of the whole rectangle, not of the visible half.
+    assert_close(
+        element_of(&out, &rect_id(2)).bounds,
+        (185.0, 100.0, 10.0, 10.0),
+    );
+    assert_close(
+        element_of(&out, &rect_id(1)).bounds,
+        (100.0, 100.0, 80.0, 40.0),
+    );
+}
+
+#[test]
+fn a_clip_on_an_element_or_its_group_changes_the_area_to_redraw() {
+    let whole = resolve(vec![group(
+        1,
+        at(0, 0),
+        Transform::identity(),
+        vec![rect(1, at(0, 0), 100, 100)],
+    )]);
+    let cut = resolve(vec![group(
+        1,
+        at(0, 0),
+        clip(0.0, 0.0, 0.5, 0.0),
+        vec![rect(1, at(0, 0), 100, 100)],
+    )]);
+    assert!(!cut.changed_areas(&whole).is_empty());
+    let alone = resolve(vec![rect(1, at(0, 0), 100, 100)]);
+    let alone_cut = resolve(vec![
+        rect(1, at(0, 0), 100, 100).with_transform(clip(0.5, 0.0, 0.0, 0.0)),
+    ]);
+    assert!(!alone_cut.changed_areas(&alone).is_empty());
+    assert!(alone.changed_areas(&alone).is_empty());
+}

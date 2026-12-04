@@ -7,6 +7,7 @@ import { ColorField } from "./fields/ColorField";
 import { DashField } from "./fields/DashField";
 import { ChoiceField, FieldNote, focusField, NumberField, Switch, TextField } from "./fields/Field";
 import { formatNumber } from "./fields/format";
+import { InsetsField } from "./fields/InsetsField";
 import { LengthField } from "./fields/LengthField";
 import { RefField } from "./fields/RefField";
 import { RowMenu } from "./RowMenu";
@@ -74,6 +75,7 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
     case "mixed":
       if (row.member === "dash")
         return <DashField targets={targets} value="" preset="mixed" state={row.source} editable={editable} />;
+      if (row.member === "clip") return <InsetsField targets={targets} row={row} editable={editable} />;
       return (
         <NumberField
           targets={targets}
@@ -193,6 +195,8 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
           ))}
         </div>
       );
+    case "insets":
+      return <InsetsField targets={targets} row={row} editable={editable} />;
     case "off":
       if (row.member === "pivot") return <span className="text-[12px] text-neutral-500">center</span>;
       if (row.member === "base") return <span className="text-[12px] text-neutral-500">{row.hint}</span>;

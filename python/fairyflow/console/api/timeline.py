@@ -16,7 +16,7 @@ if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only 
 _EASES = ("linear", "ease-in", "ease-out", "ease-in-out", "step", "ease_in", "ease_out", "ease_in_out")
 
 
-_KEYABLE = {name for name, member in _MEMBERS.items() if member["keyable"]} | {"scale", "align"}
+_KEYABLE = {name for name, member in _MEMBERS.items() if member["keyable"]} | {"scale", "align", "clip"}
 
 
 def _segment_position(ctx: Context, scene: str, value, member="segment", argument=None) -> int:

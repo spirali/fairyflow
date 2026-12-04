@@ -121,11 +121,7 @@ fn walk<'a>(
         let NodeKind::Group {
             node_box,
             alpha: group_alpha,
-            clip_x,
-            clip_y,
-            clip_w,
-            clip_h,
-            clip_enabled,
+            clip: group_clip,
             camera,
             children,
         } = &node.kind
@@ -147,21 +143,12 @@ fn walk<'a>(
         let box_abs = transform_node_box(node_box, abs);
         let box_rel = transform_node_box(node_box, rel);
 
-        let needs_clip =
-            *clip_enabled || *clip_x > 0.0 || *clip_y > 0.0 || *clip_w < 1.0 || *clip_h < 1.0;
-        let (child_clip, child_rel) = if needs_clip {
-            let lw = node_box.size.width as f32;
-            let lh = node_box.size.height as f32;
+        let (child_clip, child_rel) = if let Some(rect) = group_clip {
             out.clips.push(ClipFrame {
                 parent: clip,
                 transform: box_abs,
                 rel_transform: box_rel,
-                rect: (
-                    *clip_x as f32 * lw,
-                    *clip_y as f32 * lh,
-                    *clip_w as f32 * lw,
-                    *clip_h as f32 * lh,
-                ),
+                rect: (rect.x, rect.y, rect.w, rect.h),
             });
             // Everything below is now measured from inside this clip frame.
             (Some(out.clips.len() - 1), AffineTransform::identity())
@@ -242,17 +229,18 @@ mod tests {
         clip: Option<(f64, f64, f64, f64)>,
         children: Vec<Node>,
     ) -> Node {
-        let (clip_x, clip_y, clip_w, clip_h) = clip.unwrap_or((0.0, 0.0, 1.0, 1.0));
+        let clip = clip.map(|(x, y, w, h)| crate::ClipRect {
+            x: x as f32 * 100.0,
+            y: y as f32 * 100.0,
+            w: w as f32 * 100.0,
+            h: h as f32 * 100.0,
+        });
         Node {
             id,
             kind: NodeKind::Group {
                 node_box: node_box(0.0, 0.0, 100.0, 100.0, z),
                 alpha,
-                clip_x,
-                clip_y,
-                clip_w,
-                clip_h,
-                clip_enabled: clip.is_some(),
+                clip,
                 camera: Camera {
                     camera_zoom: 1.0,
                     camera_x: 50.0,
@@ -406,11 +394,7 @@ mod tests {
             kind: NodeKind::Group {
                 node_box: node_box(7.0, 11.0, 40.0, 40.0, None),
                 alpha: 1.0,
-                clip_x: 0.0,
-                clip_y: 0.0,
-                clip_w: 1.0,
-                clip_h: 1.0,
-                clip_enabled: false,
+                clip: None,
                 camera: Camera {
                     camera_zoom: 1.0,
                     camera_x: 20.0,

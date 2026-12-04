@@ -23,6 +23,10 @@ pub fn static_value(element: &Element, property: Property) -> Value {
         Property::ScaleY => Value::Number(transform.scale_y()),
         Property::Rotation => number(transform.rotation().to_f64()),
         Property::Opacity => Value::Number(transform.opacity()),
+        Property::ClipLeft => Value::Number(transform.clip_left()),
+        Property::ClipTop => Value::Number(transform.clip_top()),
+        Property::ClipRight => Value::Number(transform.clip_right()),
+        Property::ClipBottom => Value::Number(transform.clip_bottom()),
         Property::Fill => element
             .kind()
             .fill()
@@ -249,6 +253,22 @@ pub fn static_op_with(
         Property::Opacity => {
             let n = ratio()?;
             set_transform(&|t| t.opacity = n)
+        }
+        Property::ClipLeft => {
+            let n = ratio()?;
+            set_transform(&|t| t.clip_left = n)
+        }
+        Property::ClipTop => {
+            let n = ratio()?;
+            set_transform(&|t| t.clip_top = n)
+        }
+        Property::ClipRight => {
+            let n = ratio()?;
+            set_transform(&|t| t.clip_right = n)
+        }
+        Property::ClipBottom => {
+            let n = ratio()?;
+            set_transform(&|t| t.clip_bottom = n)
         }
         Property::Fill
         | Property::StrokeColor

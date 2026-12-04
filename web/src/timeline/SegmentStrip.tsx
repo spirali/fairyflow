@@ -12,6 +12,7 @@ import { useElementSize } from "../app/useElementSize";
 import { send } from "../connection/client";
 import type { SegmentRow } from "../connection/generated/SegmentRow";
 import { useEditor } from "../connection/store";
+import { RemoveIdleItem } from "./IdleTail";
 import { StripLifetime } from "./StripLifetime";
 import { THUMB_GAP, THUMB_WIDTH } from "./stripLifetime";
 
@@ -52,6 +53,7 @@ function Thumbnail({ segment, index }: { segment: SegmentRow; index: number }) {
   const current = useEditor((s) => s.currentSegment === index);
   const image = useEditor((s) => s.thumbnails[segment.id]);
   const isLast = useEditor((s) => index === s.segments.length - 1);
+  const idle = segment.idle_from_ms !== null;
   const [renaming, setRenaming] = useState(false);
   const renameError = useEditor((s) =>
     s.renameError?.target === "cue" && s.renameError.id === segment.id ? s.renameError : null,
@@ -111,7 +113,7 @@ function Thumbnail({ segment, index }: { segment: SegmentRow; index: number }) {
       </div>
     );
   }
-  if (isLast) return thumbnail;
+  if (isLast && !idle) return thumbnail;
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>{thumbnail}</ContextMenu.Trigger>
@@ -120,11 +122,16 @@ function Thumbnail({ segment, index }: { segment: SegmentRow; index: number }) {
           className="z-40 rounded-lg bg-surface p-1 text-[12.5px]"
           style={{ boxShadow: "var(--shadow-lg)" }}
         >
-          <MenuItem label="Rename cue" onSelect={() => setRenaming(true)} />
-          <MenuItem
-            label="Delete cue"
-            onSelect={() => send({ type: "delete_cue", segment: segment.id })}
-          />
+          {!isLast && (
+            <>
+              <MenuItem label="Rename cue" onSelect={() => setRenaming(true)} />
+              <MenuItem
+                label="Delete cue"
+                onSelect={() => send({ type: "delete_cue", segment: segment.id })}
+              />
+            </>
+          )}
+          {idle && <RemoveIdleItem index={index} />}
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>

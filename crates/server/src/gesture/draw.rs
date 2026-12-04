@@ -16,6 +16,10 @@ impl Session {
         let (left, top, right, bottom) = (area.x, area.y, area.x + area.w, area.y + area.h);
         let mut selection = base.to_vec();
         for element in scene.elements() {
+            // Elements outside their lifetime at this moment are not selectable.
+            if !resolved.get(element.id()).is_some_and(|e| e.alive) {
+                continue;
+            }
             let Some(b) = crate::layout_overlay::placeholder_box(element, &resolved)
                 .or_else(|| resolved.bounds_of(element.id()))
             else {

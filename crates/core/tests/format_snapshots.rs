@@ -1178,3 +1178,34 @@ fn animated_component_snapshot_and_round_trip() {
         scene
     );
 }
+
+fn clipped_rect(clip: Transform) -> Element {
+    Element::new(
+        ElementId::new("rect", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Rect(Rect::new(
+            (px(100), px(50)),
+            Color::from_rgba8(1, 2, 3, 255),
+            None,
+            Coord::ZERO,
+        )),
+    )
+    .with_transform(clip)
+}
+
+#[test]
+fn a_clip_is_written_only_when_it_is_not_zero() {
+    let half = fairyflow_core::Ratio::from_ten_thousandths(5000);
+    let zero = fairyflow_core::Ratio::ZERO;
+    let clipped = clipped_rect(Transform::identity().with_clip(zero, zero, half, zero));
+    // A free group always writes scale, rotation and opacity, but still no zero clips.
+    let group = Element::new(
+        ElementId::new("group", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Group(Group::default()),
+    );
+    let text = write_scene(&scene_of(vec![clipped, group]));
+    insta::assert_snapshot!(text);
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+}

@@ -61,10 +61,11 @@ impl Player {
         }
     }
 
-    /// Moves to the start of the current scene's segment at `segment`, counted from 0.
+    /// Moves to the stop before the current scene's segment at `segment`, counted from 0, so
+    /// Next plays it.
     pub fn start_at_segment(&mut self, segment: usize) {
         let scene = &self.talk.scenes()[self.position.scene];
-        self.position.timeline.seek(scene, segment, 0.0);
+        self.position.timeline.seek_stop_before(scene, segment);
     }
 
     /// Handles a key pressed at `now_ms`. `repeat` marks the events of a key held down.

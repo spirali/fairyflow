@@ -204,6 +204,11 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         if let Some(v) = self.bound_number(node, PropKey::Opacity) {
             animated.opacity = v;
         }
+        for (slot, key) in CLIP_KEYS.into_iter().enumerate() {
+            if let Some(v) = self.bound_number(node, key) {
+                animated.clip[slot] = v;
+            }
+        }
         if let Some(v) = self.bound_number(node, PropKey::StrokeWidth) {
             animated.stroke_width = Some(v);
         }
@@ -221,6 +226,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let mut animated = self.geom(node);
         let painted = self.paint(node);
         animated.opacity = painted.opacity;
+        animated.clip = painted.clip;
         animated.stroke_width = painted.stroke_width;
         animated.fill = painted.fill;
         animated.stroke_color = painted.stroke_color;
@@ -875,6 +881,16 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                         .unwrap_or_else(|| stroke_width_of(element.kind())),
                 }));
             }
+            ("clip_left" | "clip_top" | "clip_right" | "clip_bottom", true) => {
+                let animated = self.full(node);
+                let slot = match name {
+                    "clip_left" => 0,
+                    "clip_top" => 1,
+                    "clip_right" => 2,
+                    _ => 3,
+                };
+                return Ok(EvalValue::Number(animated.clip[slot]));
+            }
             ("dash_offset", true) => {
                 // Read on its own, not through `full`: see `resolve_kind`.
                 let offset = self
@@ -1096,13 +1112,26 @@ fn check_type(key: PropKey, value: EvalValue) -> Result<EvalValue, Problem> {
     }
 }
 
+const CLIP_KEYS: [PropKey; 4] = [
+    PropKey::ClipLeft,
+    PropKey::ClipTop,
+    PropKey::ClipRight,
+    PropKey::ClipBottom,
+];
+
 /// Keeps a result in the range its property accepts; the second value says it was out of range.
 fn clamp(key: PropKey, value: EvalValue) -> (EvalValue, bool) {
     let EvalValue::Number(n) = value else {
         return (value, false);
     };
     let clamped = match key {
-        PropKey::Opacity | PropKey::AlignX | PropKey::AlignY => n.clamp(0.0, 1.0),
+        PropKey::Opacity
+        | PropKey::AlignX
+        | PropKey::AlignY
+        | PropKey::ClipLeft
+        | PropKey::ClipTop
+        | PropKey::ClipRight
+        | PropKey::ClipBottom => n.clamp(0.0, 1.0),
         PropKey::ScaleX | PropKey::ScaleY => n.max(0.0001),
         PropKey::StrokeWidth | PropKey::Gap | PropKey::Padding => n.max(0.0),
         _ => n,

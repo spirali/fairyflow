@@ -92,7 +92,7 @@ impl<'de> Deserialize<'de> for Coord {
 
 /// A proportion such as a scale or an opacity, stored in ten-thousandths so
 /// that written files stay deterministic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct Ratio(i32);
 
 impl Ratio {

@@ -58,6 +58,16 @@ pub struct Transform {
     /// In degrees, to two decimals.
     pub(crate) rotation: Coord,
     pub(crate) opacity: Ratio,
+    /// How much of each side is cut away, as a fraction of the element's clip reference area.
+    /// A side at 0 does not clip.
+    #[serde(default, skip_serializing_if = "is_zero_ratio")]
+    pub(crate) clip_left: Ratio,
+    #[serde(default, skip_serializing_if = "is_zero_ratio")]
+    pub(crate) clip_top: Ratio,
+    #[serde(default, skip_serializing_if = "is_zero_ratio")]
+    pub(crate) clip_right: Ratio,
+    #[serde(default, skip_serializing_if = "is_zero_ratio")]
+    pub(crate) clip_bottom: Ratio,
     /// What `x` and `y` place. `None` is the default for the kind: the start node of a path
     /// with an end, the top left of anything else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,7 +81,11 @@ getters!(Transform {
     scale_x: Ratio,
     scale_y: Ratio,
     rotation: Coord,
-    opacity: Ratio
+    opacity: Ratio,
+    clip_left: Ratio,
+    clip_top: Ratio,
+    clip_right: Ratio,
+    clip_bottom: Ratio
 });
 
 impl Default for Transform {
@@ -87,9 +101,36 @@ impl Transform {
             scale_y,
             rotation,
             opacity,
+            clip_left: Ratio::ZERO,
+            clip_top: Ratio::ZERO,
+            clip_right: Ratio::ZERO,
+            clip_bottom: Ratio::ZERO,
             origin: None,
             pivot: half_pivot(),
         }
+    }
+
+    /// The four clip fractions: left, top, right, bottom.
+    pub fn clip(&self) -> (Ratio, Ratio, Ratio, Ratio) {
+        (
+            self.clip_left,
+            self.clip_top,
+            self.clip_right,
+            self.clip_bottom,
+        )
+    }
+
+    pub fn with_clip(mut self, left: Ratio, top: Ratio, right: Ratio, bottom: Ratio) -> Transform {
+        self.clip_left = left;
+        self.clip_top = top;
+        self.clip_right = right;
+        self.clip_bottom = bottom;
+        self
+    }
+
+    /// Whether any side is clipped.
+    pub fn has_clip(&self) -> bool {
+        self.clip() != (Ratio::ZERO, Ratio::ZERO, Ratio::ZERO, Ratio::ZERO)
     }
 
     /// The pivot as fractions of the box; `(0.5, 0.5)` unless set.
@@ -122,6 +163,19 @@ impl Transform {
     }
 
     pub(crate) fn validate(&self) -> Result<(), OpError> {
+        for (member, value) in [
+            ("clip_left", self.clip_left),
+            ("clip_top", self.clip_top),
+            ("clip_right", self.clip_right),
+            ("clip_bottom", self.clip_bottom),
+        ] {
+            if !(Ratio::ZERO..=Ratio::ONE).contains(&value) {
+                return Err(OpError::InvalidValue {
+                    member,
+                    reason: "must be from 0 to 1".into(),
+                });
+            }
+        }
         check(
             self.scale_x > Ratio::ZERO
                 && self.scale_y > Ratio::ZERO

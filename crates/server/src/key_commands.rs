@@ -222,6 +222,37 @@ impl Session {
         }
     }
 
+    /// Shortens a segment of the current scene to its latest key, as one undo step: Remove
+    /// time over its idle tail.
+    pub(crate) fn remove_idle_time(&mut self, index: usize) {
+        self.commit_editor();
+        let scene = self.current().clone();
+        let Some(&Some((from, to))) = scene.idle_tails().get(index) else {
+            return self.refuse("remove_idle_time", "the segment has no idle time");
+        };
+        use fairyflow_core::timeline::{FRAMES_PER_SECOND, round_to_frame};
+        // Remove time rounds to whole frames. A latest key between frames would be rounded
+        // into the removed time and deleted (keys are made on frames; only an edited file has one).
+        if round_to_frame(f64::from(from)) != from {
+            return self.refuse(
+                "remove_idle_time",
+                "the segment's latest key is between frames",
+            );
+        }
+        // At least the whole tail, in frames: it stops at the segment's end.
+        let frames = (f64::from(to - from) * FRAMES_PER_SECOND / 1000.0).ceil();
+        let amount = f64::from(round_to_frame(frames * 1000.0 / FRAMES_PER_SECOND));
+        let ops =
+            match fairyflow_core::timeline::remove_time(&scene, index, f64::from(from), amount) {
+                Ok(ops) => ops,
+                Err(error) => return self.refuse("remove_idle_time", error),
+            };
+        match self.commit(ops) {
+            Ok(()) => self.echo(echo::remove_idle_time(index, amount, from)),
+            Err(error) => self.refuse("remove_idle_time", error),
+        }
+    }
+
     pub(crate) fn track_clear(&mut self, id: ElementId, property: &str) {
         let Some(property) = Property::from_name(property) else {
             return self.refuse("track_clear", "unknown element or property");

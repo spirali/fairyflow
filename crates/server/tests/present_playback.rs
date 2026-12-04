@@ -97,9 +97,14 @@ impl Run {
 
 #[test]
 fn each_start_lands_on_its_moment() {
+    // The stop before the segment, where Back lands, not the segment's own start.
     assert_eq!(
         Run::from(PresentStart::Segment, "b", 2).at(),
-        ("b".into(), 2, 0.0)
+        ("b".into(), 1, 1000.0)
+    );
+    assert_eq!(
+        Run::from(PresentStart::Segment, "b", 0).at(),
+        ("b".into(), 0, 0.0)
     );
     assert_eq!(
         Run::from(PresentStart::Scene, "b", 2).at(),
@@ -109,6 +114,18 @@ fn each_start_lands_on_its_moment() {
         Run::from(PresentStart::Beginning, "b", 2).at(),
         ("a".into(), 0, 0.0)
     );
+}
+
+#[test]
+fn next_from_a_segment_start_plays_that_segment() {
+    let mut run = Run::from(PresentStart::Segment, "b", 2);
+    run.next();
+    assert!(run.present.is_playing());
+    run.wait(1200);
+    assert_eq!(run.at(), ("b".into(), 2, 1000.0));
+    run.back();
+    run.wait(1200);
+    assert_eq!(run.at(), ("b".into(), 1, 1000.0));
 }
 
 #[test]

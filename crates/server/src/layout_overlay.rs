@@ -157,6 +157,10 @@ pub fn placeholder_box(
     if group.direction().is_none() || !element.children().is_empty() {
         return None;
     }
+    // An element outside its lifetime at the current moment is not there to select.
+    if !resolved.get(element.id())?.alive {
+        return None;
+    }
     let b = resolved.bounds_of(element.id())?;
     let (cx, cy) = (b.x + b.w / 2.0, b.y + b.h / 2.0);
     Some(Bounds::new(

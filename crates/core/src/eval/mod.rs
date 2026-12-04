@@ -4,6 +4,7 @@
 //! bounds), its `local` position in the parent, and its `world` transform. A value
 //! requested while it is being computed is a real cycle.
 
+mod clip;
 mod geometry;
 pub use geometry::*;
 mod diagnostic;
@@ -121,6 +122,8 @@ struct Animated {
     scale_y: f64,
     rotation: f64,
     opacity: f64,
+    /// Left, top, right and bottom clip fractions.
+    clip: [f64; 4],
     /// The pivot as fractions of the box, or a point in the element's own coordinates when an
     /// expression binds it.
     pivot_fraction: (f64, f64),
@@ -176,6 +179,12 @@ impl Animated {
             scale_y: number(Property::ScaleY, transform.scale_y().to_f64()),
             rotation: number(Property::Rotation, transform.rotation().to_f64()),
             opacity: number(Property::Opacity, transform.opacity().to_f64()),
+            clip: [
+                number(Property::ClipLeft, transform.clip_left().to_f64()),
+                number(Property::ClipTop, transform.clip_top().to_f64()),
+                number(Property::ClipRight, transform.clip_right().to_f64()),
+                number(Property::ClipBottom, transform.clip_bottom().to_f64()),
+            ],
             pivot_fraction,
             pivot: None,
             // A pinned path turns about its start, so it never needs its size here.
@@ -1135,31 +1144,6 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         }
     }
 
-    fn painted_margin(&mut self, node: usize) -> f64 {
-        let animated = self.paint(node);
-        let half = |stroke: Option<ResolvedStroke>| stroke.map_or(0.0, |s| s.width.to_f64() / 2.0);
-        // A square end of a dash on a curve reaches past the half width at its corners.
-        let outline = |stroke: Option<ResolvedStroke>| {
-            let reach = match &stroke {
-                Some(s) if s.line_cap == LineCap::Square => std::f64::consts::SQRT_2,
-                _ => 1.0,
-            };
-            half(stroke) * reach
-        };
-        match self.nodes[node].element.kind() {
-            ElementKind::Rect(r) => outline(self.stroke_of(node, &animated, r.stroke())),
-            ElementKind::Ellipse(e) => outline(self.stroke_of(node, &animated, e.stroke())),
-            // Strokes join with miters (limit 4), so a sharp corner or a chevron head's tip reaches
-            // up to four half-widths past the curve; the redrawn area must cover it.
-            ElementKind::Path(p) => half(self.stroke_of(node, &animated, p.stroke())) * MITER_LIMIT,
-            ElementKind::Text(_) | ElementKind::Code(_) => self
-                .text_metrics(node)
-                .map_or(0.0, |metrics| metrics.max_font_size / 4.0),
-            ElementKind::Math(math) => math.style.size.to_f64() / 4.0,
-            _ => 0.0,
-        }
-    }
-
     fn emit(
         &mut self,
         node: usize,
@@ -1183,6 +1167,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let opacity = inherited_opacity * own_opacity;
         let margin = self.painted_margin(node);
         let kind = self.resolve_kind(node);
+        let (clip, visible) = self.clip_of(node, animated.clip);
         if let Some(metrics) = self.metrics[node].clone() {
             out.text_metrics.insert(*element.id(), metrics);
         }
@@ -1206,6 +1191,8 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             bounds: transform.apply_bounds(local_bounds),
             painted: transform.apply_bounds(local_bounds.expanded(margin)),
             opacity,
+            clip,
+            visible,
             alive: self.alive[node],
             kind,
         });

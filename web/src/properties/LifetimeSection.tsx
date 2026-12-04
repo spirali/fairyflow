@@ -2,8 +2,10 @@ import { send } from "../connection/client";
 import type { Fade } from "../connection/generated/Fade";
 import type { LifetimeView } from "../connection/generated/LifetimeView";
 import type { SegmentRef } from "../connection/generated/SegmentRef";
+import type { Wipe } from "../connection/generated/Wipe";
 import { FieldNote, INPUT, inputBorder, useTextCommit } from "./fields/Field";
 import { parseNumber } from "./fields/format";
+import { panelEdit } from "./usePanelEdit";
 
 function segmentLabel(segment: SegmentRef): string {
   return `seg ${segment.index + 1}${segment.cue ? ` · ${segment.cue}` : ""}`;
@@ -48,6 +50,74 @@ function FadeField({ id, side, fade, readOnly }: { id: string; side: "in" | "out
       </span>
       <FieldNote error={state.error} hint={null} />
     </label>
+  );
+}
+
+const WIPE_DIRECTIONS = ["right", "left", "down", "up", "center-x", "center-y", "center"];
+/** The length a wipe gets when a direction is first chosen. */
+const DEFAULT_WIPE_SECONDS = 0.3;
+
+/** One side of the wipe: a direction (or none) and its length in seconds. */
+function WipeRow({ id, side, wipe, readOnly }: { id: string; side: "in" | "out"; wipe: Wipe; readOnly: boolean }) {
+  const custom = wipe.kind === "custom";
+  const chosen = wipe.kind === "wipe" ? (wipe.direction ?? "") : "";
+  const seconds = wipe.seconds ?? DEFAULT_WIPE_SECONDS;
+  const choose = (direction: string, length: number) =>
+    panelEdit([id], { type: "wipe", side, direction: direction === "" ? null : direction, seconds: length });
+  const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
+    [id],
+    (typed) => {
+      const trimmed = typed.trim().replace(/s$/, "");
+      const length = parseNumber(trimmed);
+      // Anything else goes to the server as typed, so its message explains the problem.
+      if (length === null) return { type: "set", member: `wipe_${side}`, value: typed };
+      return { type: "wipe", side, direction: chosen, seconds: length };
+    },
+    String(seconds),
+  );
+  const hint = custom ? "clip is animated otherwise; edit its keys" : undefined;
+  return (
+    <>
+      <span className="text-neutral-400">wipe {side}</span>
+      <div className="flex min-w-0 flex-col gap-[2px]">
+        <div className="flex min-w-0 gap-2">
+          <select
+            data-testid={`wipe-${side}`}
+            aria-label={`wipe ${side}`}
+            disabled={readOnly || custom}
+            title={hint}
+            value={custom ? "custom" : chosen}
+            className={`${INPUT} ${inputBorder(state.error)} ${custom ? "text-neutral-500" : ""}`}
+            onChange={(event) => choose(event.target.value, seconds)}
+          >
+            <option value="">none</option>
+            {custom && (
+              <option value="custom" disabled>
+                custom
+              </option>
+            )}
+            {WIPE_DIRECTIONS.map((direction) => (
+              <option key={direction} value={direction}>
+                {direction}
+              </option>
+            ))}
+          </select>
+          {wipe.kind === "wipe" && (
+            <input
+              data-testid={`wipe-${side}-seconds`}
+              aria-label={`wipe ${side} seconds`}
+              readOnly={readOnly}
+              value={text}
+              className={`${INPUT} w-[64px] shrink-0 ${inputBorder(state.error)}`}
+              onChange={(event) => dispatch({ type: "type", text: event.target.value })}
+              onBlur={commit}
+              onKeyDown={onKeyDown}
+            />
+          )}
+        </div>
+        <FieldNote error={state.error} hint={null} />
+      </div>
+    </>
   );
 }
 
@@ -99,6 +169,8 @@ export function LifetimeSection({ id, view, readOnly }: { id: string; view: Life
           <FadeField id={id} side="in" fade={view.fade_in} readOnly={readOnly} />
           <FadeField id={id} side="out" fade={view.fade_out} readOnly={readOnly} />
         </div>
+        <WipeRow id={id} side="in" wipe={view.wipe_in} readOnly={readOnly} />
+        <WipeRow id={id} side="out" wipe={view.wipe_out} readOnly={readOnly} />
       </div>
       <div className="flex flex-wrap gap-[6px]">
         <button

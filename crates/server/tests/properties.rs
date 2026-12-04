@@ -4,7 +4,9 @@ mod support;
 
 use fairyflow_core::track::{Key, Property, Value};
 use fairyflow_core::{Coord, Ease, ElementId, Op, Ratio};
-use fairyflow_server::protocol::{ClientMessage, PanelView, RowState, RowValue, ServerMessage};
+use fairyflow_server::protocol::{
+    ClientMessage, PanelView, RowSource, RowState, RowValue, ServerMessage,
+};
 use fairyflow_server::session::Session;
 use support::eid;
 use support::*;
@@ -80,6 +82,7 @@ fn a_rectangle_shows_its_header_and_rows_in_order() {
             "scale",
             "rotation",
             "opacity",
+            "clip",
             "origin",
             "pivot"
         ]
@@ -318,7 +321,6 @@ fn seek(s: &mut Session, ms: f64) -> PanelView {
 
 #[test]
 fn a_rows_source_follows_its_track_and_the_playhead() {
-    use fairyflow_server::protocol::RowSource;
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     keyed(&mut s, "rect1", Property::Y, &[(0, 100.0), (1000, 500.0)]);
@@ -341,7 +343,6 @@ fn a_rows_source_follows_its_track_and_the_playhead() {
 
 #[test]
 fn a_combined_row_is_mixed_when_only_one_part_is_keyed() {
-    use fairyflow_server::protocol::RowSource;
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     keyed(
@@ -370,7 +371,6 @@ fn a_combined_row_is_mixed_when_only_one_part_is_keyed() {
 
 #[test]
 fn a_selections_source_is_mixed_only_when_the_sources_differ() {
-    use fairyflow_server::protocol::RowSource;
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     draw(&mut s, 500.0, 100.0);
@@ -700,7 +700,6 @@ fn selected_patterns_share_a_row_unless_their_lengths_differ() {
 
 #[test]
 fn an_animated_pattern_shows_its_value_and_state_at_the_playhead() {
-    use fairyflow_server::protocol::RowSource;
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     stroked(&mut s, "rect1", 2, |_| {});
@@ -730,4 +729,96 @@ fn an_animated_pattern_shows_its_value_and_state_at_the_playhead() {
     );
     let view = seek(&mut s, 0.0);
     assert_eq!(row(&view, "dash").source, RowSource::OnKey);
+}
+
+#[test]
+fn the_clip_row_shows_each_side_and_which_ones_are_keyed() {
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    let view = select(&mut s, &["rect1"]);
+    let clip = row(&view, "clip").clone();
+    assert_eq!(
+        clip.value,
+        RowValue::Insets {
+            left: 0.0,
+            top: 0.0,
+            right: 0.0,
+            bottom: 0.0
+        }
+    );
+    assert_eq!(clip.state, RowState::Static);
+    let parts: Vec<&str> = clip.parts.iter().map(|p| p.member.as_str()).collect();
+    assert_eq!(
+        parts,
+        ["clip_left", "clip_top", "clip_right", "clip_bottom"]
+    );
+
+    let scene = s.current_scene().clone();
+    let segment = s.document().scene(&scene).unwrap().segments()[0]
+        .id()
+        .clone();
+    let key = |at: u32, v: f64| Key {
+        seg: segment.clone(),
+        at,
+        v: Value::Number(Ratio::from_f64(v).unwrap()),
+        ease: Ease::Linear,
+    };
+    s.commit_for_tests(vec![Op::SetTrack {
+        scene,
+        id: ElementId::parse("rect1").unwrap(),
+        property: Property::ClipRight,
+        track: vec![key(0, 1.0), key(1000, 0.0)],
+    }])
+    .unwrap();
+    s.handle(ClientMessage::Seek {
+        segment: segment.to_string(),
+        ms: 500.0,
+    });
+    s.publish_state_for_tests();
+    let view = latest_view(&mut s).unwrap();
+    let clip = row(&view, "clip").clone();
+    assert_eq!(clip.state, RowState::Interpolated);
+    let RowValue::Insets { right, left, .. } = clip.value else {
+        panic!("an insets row");
+    };
+    assert_eq!((left, right), (0.0, 0.5));
+    // Only the keyed side is animated.
+    let sources: Vec<_> = clip.parts.iter().map(|p| p.source).collect();
+    assert_eq!(sources[0], RowSource::Static);
+    assert_ne!(sources[2], RowSource::Static);
+}
+
+#[test]
+fn the_lifetime_view_reads_wipes_back_from_the_clip_keys() {
+    use fairyflow_core::timeline::{FadeSide, WipeDirection, set_wipe};
+    use fairyflow_server::protocol::WipeKind;
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    let view = select(&mut s, &["rect1"]);
+    let lifetime = &view.single.as_ref().unwrap().lifetime;
+    assert_eq!(lifetime.wipe_in.kind, WipeKind::None);
+
+    let scene = s.current_scene().clone();
+    let element = s
+        .document()
+        .scene(&scene)
+        .unwrap()
+        .element(&ElementId::parse("rect1").unwrap())
+        .unwrap()
+        .clone();
+    let ops = set_wipe(
+        s.document().scene(&scene).unwrap(),
+        &element,
+        FadeSide::In,
+        Some((WipeDirection::Down, 500)),
+        s.document().settings(),
+    )
+    .unwrap();
+    s.commit_for_tests(ops).unwrap();
+    let view = select(&mut s, &["rect1"]);
+    let lifetime = &view.single.as_ref().unwrap().lifetime;
+    assert_eq!(lifetime.wipe_in.kind, WipeKind::Wipe);
+    assert_eq!(lifetime.wipe_in.direction.as_deref(), Some("down"));
+    assert_eq!(lifetime.wipe_in.seconds, Some(0.5));
+    assert_eq!(lifetime.wipe_out.kind, WipeKind::None);
 }

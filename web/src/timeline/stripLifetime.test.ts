@@ -7,6 +7,7 @@ import {
   lifetimeText,
   segmentAt,
   spanOf,
+  tapers,
   toMessage,
 } from "./stripLifetime";
 
@@ -16,6 +17,8 @@ const view = (over: Partial<LifetimeView> = {}): LifetimeView => ({
   dies: null,
   fade_in: { type: "none" },
   fade_out: { type: "none" },
+  wipe_in: { kind: "none", direction: null, seconds: null },
+  wipe_out: { kind: "none", direction: null, seconds: null },
   segments,
   playhead_segment: 0,
   ...over,
@@ -98,6 +101,14 @@ describe("lifetimeText", () => {
       fade_in: { type: "seconds", value: 0.3 },
     });
     expect(lifetimeText(faded)).toBe("born seg 2 · dies end of seg 4 · fade in 0.3s · out none");
+  });
+  it("adds the wipes when there are any", () => {
+    const wiped = view({ wipe_in: { kind: "wipe", direction: "right", seconds: 0.3 } });
+    expect(lifetimeText(wiped)).toBe(
+      "from the start · to the end · fade in none · out none · wipe in right 0.3s · out none",
+    );
+    expect(tapers(wiped, "in")).toBe(true);
+    expect(tapers(wiped, "out")).toBe(false);
   });
   it("names the scene's ends and custom fades", () => {
     const whole = view({ dies: segments[5], fade_out: { type: "custom" } });

@@ -29,6 +29,8 @@ ELSEWHERE = {
     "dies": "lifetime section",
     "fade_in": "lifetime section",
     "fade_out": "lifetime section",
+    "wipe_in": "lifetime section",
+    "wipe_out": "lifetime section",
     "offset": "relation popover",
     "start_offset": "relation popover",
     "end_offset": "relation popover",

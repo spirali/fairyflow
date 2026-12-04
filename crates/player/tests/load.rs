@@ -177,10 +177,12 @@ fn the_start_is_checked_before_any_window_opens() {
     let player = fairyflow_player::load(&path, Some(1), Some(1)).unwrap();
     assert_eq!(player.frame_moment().segment, 0);
     let count = player.talk.scenes()[0].segments().len();
+    // The stop before the segment: the end of the previous one, so Next plays it.
     let player = fairyflow_player::load(&path, Some(1), Some(count as i64)).unwrap();
+    let previous = f64::from(player.talk.scenes()[0].durations()[count - 2]);
     assert_eq!(
         (player.frame_moment().segment, player.frame_moment().ms),
-        (count - 1, 0.0)
+        (count - 2, previous)
     );
     for segment in [0, count as i64 + 1] {
         let error = fairyflow_player::load(&path, Some(1), Some(segment))

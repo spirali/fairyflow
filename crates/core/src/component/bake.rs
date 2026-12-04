@@ -162,6 +162,11 @@ fn transform(value: &mut Transform, f: &mut Visit<'_>) {
         scale_y,
         rotation,
         opacity,
+        // Structure, not slots: adding slots would renumber those of files already saved.
+        clip_left: _,
+        clip_top: _,
+        clip_right: _,
+        clip_bottom: _,
         origin,
         pivot,
     } = value;

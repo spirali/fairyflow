@@ -129,12 +129,32 @@ impl Scene {
     /// Each segment's length in milliseconds: the time of its latest key, or its own length
     /// if that is later.
     pub fn durations(&self) -> Vec<u32> {
+        self.latest_keys()
+            .into_iter()
+            .zip(&self.segments)
+            .map(|(latest, s)| latest.max(s.min_ms.unwrap_or(0)))
+            .collect()
+    }
+
+    /// Each segment's idle tail, `(from, to)` in milliseconds: the time after its latest key
+    /// (or its start, with none) that only its own length adds. Nothing changes there, so
+    /// Next plays it with no visible effect before reaching the cue. `None` when it has none.
+    pub fn idle_tails(&self) -> Vec<Option<(u32, u32)>> {
+        self.latest_keys()
+            .into_iter()
+            .zip(&self.segments)
+            .map(|(latest, s)| {
+                s.min_ms
+                    .filter(|&length| length > latest)
+                    .map(|length| (latest, length))
+            })
+            .collect()
+    }
+
+    /// The time of each segment's latest key, of any element or variable, or 0.
+    fn latest_keys(&self) -> Vec<u32> {
         let order = self.segment_order();
-        let mut durations: Vec<u32> = self
-            .segments
-            .iter()
-            .map(|s| s.min_ms.unwrap_or(0))
-            .collect();
+        let mut durations = vec![0; self.segments.len()];
         let mut stretch = |keys: &[Key]| {
             for key in keys {
                 if let Some(&index) = order.get(&key.seg) {

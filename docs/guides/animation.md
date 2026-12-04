@@ -65,12 +65,59 @@ print(box.keys("x"))                 # (segment, seconds, value, ease) for each 
 box.clear_key("x")
 ```
 
-Position (`x`, `y`), `scale`, `rotation`, `opacity`, `fill`, `stroke_color`, `stroke_width`,
+Position (`x`, `y`), `scale`, `rotation`, `opacity`, the four `clip_*` sides, `fill`, `stroke_color`, `stroke_width`,
 `dash` and `dash_offset` can
 be animated, and so can the size (`w`, `h`) of a rectangle, ellipse, image, group or component, a
 path's or arrow's whole `shape` and an arrow's fixed end, as `end_x` and
 `end_y`; see [Paths and arrows](paths-arrows.md). The easings are `linear`, `ease-in`, `ease-out`, `ease-in-out` and `step`; without `ease=`, a key gets the project's default, `ease-in-out` unless changed in the project settings. Values only
 change between keys in the same segment, and otherwise hold.
+
+## Clipping and wipes
+
+Every element can be clipped: `clip_left`, `clip_top`, `clip_right` and `clip_bottom` are the
+fractions (0 to 1) of that side that are cut away. They are fractions of what the element draws,
+so a rectangle's stroke and an arrow's heads are included, and a group's is the area of its
+children. A side at 0 is not cut at all. Clipping changes only what shows: the element keeps its
+size and position for layout, anchors and arrows, and the part that is cut away takes no clicks.
+With an element selected, the editor outlines the part that shows, fainter, inside the usual
+outline.
+
+Keying a side is a wipe by hand. This one reveals the bar from its left edge, left to right:
+
+```fairyflow animate
+bar = Rect(x=360, y=420, w=1200, h=240)
+cue()
+bar.key(clip_right=1, at=0, ease="linear")
+bar.key(clip_right=0, at=1.5, ease="ease-out")
+```
+
+`wipe_in` and `wipe_out` write those keys for you, at the start or end of the segment the element
+is born or dies in, as `fade_in` and `fade_out` do. A direction is the way the moving edge
+travels: `"right"`, `"left"`, `"down"`, `"up"`, or `"center-x"`, `"center-y"` and `"center"` to
+open from the middle. A wipe in to the right reveals from the left edge, and a wipe out to the
+right hides from the left edge:
+
+```fairyflow animate
+title = Text("<text size='96'>Wiped in</text>", x=600, y=420)
+cue()
+title.wipe_in = ("right", 0.8)
+```
+
+```python
+title.clip_right = 0.5               # the left half shows
+title.clip = (0, 0, 0.5, 0)          # left, top, right, bottom: the same
+title.clip = None                    # no clip
+title.wipe_out = "down"              # 0.3 seconds
+title.wipe_in                        # ("right", 0.8), None, or "custom"
+title.born_here(wipe=("up", 0.4))    # born in this segment and wiped in
+bars.stagger_births(cues=True, wipe="right")
+bar.reveal("right", 0.4, at=2)       # hidden before 2 s, whole from 2.4 s
+bar.hide("left", 0.3, at=4)
+```
+
+`wipe_in` reads `"custom"` when the clip is animated in some other way at that end, and then it
+is not changed; edit the keys. Setting `None` removes only the keys the wipe wrote. A clip can be
+[bound](expressions.md) too, such as `bar.clip_right = expr("1 - scene.progress")`.
 
 ## Moving dashes
 
@@ -168,6 +215,11 @@ them, or for every animated element when nothing is selected. Each element has a
   longer, so the step holds before its cue. The playhead moves to the end of the inserted time.
   **Remove time** (scissors) takes up to that much time out
   after the playhead, deleting the keys inside it. A segment can now last longer than its last key.
+- **Idle time**: the time from a segment's last key to its end (all of it, in a segment with no
+  keys) is hatched in yellow and tagged **idle**. Nothing changes there, so when presenting, Next
+  plays it with no visible effect before the cue: the press seems ignored. Waiting *before* a key
+  is not idle. Right-click the tag, or the segment's thumbnail, and choose **Remove idle time** to
+  end the segment at its last key; the console writes it as `scene.remove_time(...)`.
 - **Delete**: press Delete with keys selected, or right-click a track for **Clear track in this
   segment**.
 - **Fold**: the caret on a header row hides its tracks behind a band from the first to the last

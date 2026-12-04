@@ -1,0 +1,32 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 9,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "rect1",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 50,
+      "fill": "#010203ff",
+      "stroke_width": 0,
+      "corner_radius": 0,
+      "clip_right": 0.5
+    },
+    {
+      "id": "group1",
+      "kind": "group",
+      "x": 0,
+      "y": 0,
+      "scale_x": 1,
+      "scale_y": 1,
+      "rotation": 0,
+      "opacity": 1
+    }
+  ]
+}

@@ -16,7 +16,8 @@ run. See [Philosophy](philosophy.md) for why.
 | Evaluate the script with Ctrl+Enter | Every edit applies at once, and is one undo step |
 | `cue()` in the script | Cues split the timeline into segments |
 | `wait()` and `dur=` advance a clock | Keyframes at times within a segment |
-| `fade_out(dur=1)` | `born`/`dies` for existence, opacity keyframes for fades |
+| `fade_out(dur=1)` | `born`/`dies` for existence, `fade_in`/`fade_out` for fades (opacity keyframes) |
+| Clipping, or a rectangle covering part of an element | `clip_left`, `clip_top`, `clip_right`, `clip_bottom`, and `wipe_in`/`wipe_out` or `reveal()`/`hide()` for wipes |
 | `stext("…")` with `<tag>` names | `Text("…")` with `<text>` styles and `«name:…»` tags |
 | `.align(0.5, 0.5)` | `center_on_slide()`, or an expression such as `title.center = slide.ref.center` |
 | Column, row and grid layouts | `Column` and `Row` (groups with a direction), sized groups with alignment, plus one-shot align, distribute and grid commands |

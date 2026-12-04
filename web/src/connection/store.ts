@@ -73,6 +73,8 @@ export interface FrameGeometry {
   frameWidth: number;
   frameHeight: number;
   bounds: ElementBounds[];
+  /** The part of each clipped selected element that shows (feature 032). */
+  visible: ElementBounds[];
   segment: number;
   ms: number;
   playing: boolean;

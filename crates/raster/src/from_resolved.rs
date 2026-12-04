@@ -2,7 +2,7 @@
 
 use crate::build::{self, RectStyle, StrokeStyle};
 use crate::{
-    Camera, Color, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand, Position,
+    Camera, ClipRect, Color, Inheritable, Node, NodeBox, NodeKind, Paint, PathCommand, Position,
     RasterRenderer, Region, RenderContext, Scene, Size, Style, TextAlign,
 };
 use fairyflow_core::eval::ResolvedStroke as Stroke;
@@ -187,8 +187,30 @@ fn head_nodes(id: u64, origin: (f64, f64), heads: &[HeadShape], stroke: &Stroke)
         .collect()
 }
 
+/// How far a side that is not cut reaches, so clip rectangles stay finite.
+const UNBOUNDED: f32 = 1.0e6;
+
+fn clip_rect(window: fairyflow_core::eval::ClipWindow) -> ClipRect {
+    let left = window.left.map_or(-UNBOUNDED, |v| v as f32);
+    let top = window.top.map_or(-UNBOUNDED, |v| v as f32);
+    let right = window.right.map_or(UNBOUNDED, |v| v as f32);
+    let bottom = window.bottom.map_or(UNBOUNDED, |v| v as f32);
+    ClipRect {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
+    }
+}
+
 /// A group of `children`, drawn in the box's own coordinates.
-fn group_node(id: u64, node_box: NodeBox, alpha: f64, clip: bool, children: Vec<Node>) -> Node {
+fn group_node(
+    id: u64,
+    node_box: NodeBox,
+    alpha: f64,
+    clip: Option<ClipRect>,
+    children: Vec<Node>,
+) -> Node {
     let camera = Camera {
         camera_zoom: 1.0,
         camera_x: node_box.size.width * 0.5,
@@ -199,11 +221,7 @@ fn group_node(id: u64, node_box: NodeBox, alpha: f64, clip: bool, children: Vec<
         kind: NodeKind::Group {
             node_box,
             alpha,
-            clip_x: 0.0,
-            clip_y: 0.0,
-            clip_w: 1.0,
-            clip_h: 1.0,
-            clip_enabled: clip,
+            clip,
             camera,
             children,
         },
@@ -287,7 +305,13 @@ fn placeholder(id: u64, element: &ResolvedElement, origin: (f64, f64)) -> Node {
             corner_radius: 0.0,
         },
     ));
-    group_node(id, shape_box(origin, size), 1.0, true, children)
+    let clip = ClipRect {
+        x: 0.0,
+        y: 0.0,
+        w: w as f32,
+        h: h as f32,
+    };
+    group_node(id, shape_box(origin, size), 1.0, Some(clip), children)
 }
 
 struct Builder<'a> {
@@ -333,11 +357,19 @@ impl Builder<'_> {
             return None;
         }
         let local = element.local;
+        let clip = match element.clip {
+            Some(window) if window.is_empty() => return None,
+            Some(window) => Some(clip_rect(window)),
+            None => None,
+        };
         let plain = local.scale_x == 1.0
             && local.scale_y == 1.0
             && local.rotation == 0.0
             && local.opacity == 1.0;
-        if plain || element.kind.is_container() {
+        if element.kind.is_container() {
+            return self.content(index, (local.x, local.y));
+        }
+        if plain && clip.is_none() {
             return self.content(index, (local.x, local.y));
         }
         // Any kind can be scaled, turned and faded, by wrapping it in a group.
@@ -359,7 +391,7 @@ impl Builder<'_> {
             index as u64 * 100_000 + 99_999,
             node_box,
             local.opacity,
-            false,
+            clip,
             vec![content],
         ))
     }
@@ -436,7 +468,7 @@ impl Builder<'_> {
                         id + 50,
                         shape_box((0.0, 0.0), Bounds::default()),
                         1.0,
-                        false,
+                        None,
                         children,
                     )),
                 }
@@ -492,7 +524,8 @@ impl Builder<'_> {
                     pivot_x: local.pivot_x,
                     pivot_y: local.pivot_y,
                 };
-                Some(group_node(id, node_box, local.opacity, false, nested(self)))
+                let clip = element.clip.map(clip_rect);
+                Some(group_node(id, node_box, local.opacity, clip, nested(self)))
             }
         }
     }

@@ -2,17 +2,18 @@
 //! the document and the evaluated scene, so the browser keeps no scene model.
 
 mod dash_rows;
+mod lifetime;
 mod sources;
 mod style_view;
 
+pub use lifetime::{fades, wipes};
 pub use style_view::{style_summaries, style_view};
 
 use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
-    ChildPlacement, ChildRow, CrossAxis, Fade, GroupDirection, GroupView, KindCount, LifetimeView,
-    MultiView, PanelTab, PanelView, PlacementMode, PositionMode, PositionView, PropertyRow,
-    RowOffer, RowPart, RowSource, RowState, RowValue, SegmentRef, SingleView, SizeModeView,
-    StripState,
+    ChildPlacement, ChildRow, CrossAxis, GroupDirection, GroupView, KindCount, MultiView, PanelTab,
+    PanelView, PlacementMode, PositionMode, PositionView, PropertyRow, RowOffer, RowPart,
+    RowSource, RowState, RowValue, SingleView, SizeModeView, StripState,
 };
 use fairyflow_core::eval::{Diagnostic, ResolvedKind};
 use fairyflow_core::model::{ElementKind, Placement};
@@ -21,6 +22,7 @@ use fairyflow_core::track::{Property, Value};
 use fairyflow_core::{
     Coord, Direction, Element, ElementId, PropKey, ResolvedScene, Scene, Settings, VarValue,
 };
+use lifetime::lifetime_view;
 
 /// Everything the projection reads.
 pub struct PanelInput<'a> {
@@ -328,55 +330,6 @@ fn in_run(scene: &Scene, id: &ElementId) -> Option<(ElementId, Direction)> {
 
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-4
-}
-
-/// Fades read back from opacity keys (research R-07), with the console's rules.
-pub fn fades(scene: &Scene, element: &Element) -> (Fade, Fade) {
-    use fairyflow_core::timeline::{FadeSide, FadeState, fade_state};
-    let convert = |state| match state {
-        FadeState::None => Fade::None,
-        FadeState::Ms(ms) => Fade::Seconds {
-            value: f64::from(ms) / 1000.0,
-        },
-        FadeState::Custom => Fade::Custom,
-    };
-    (
-        convert(fade_state(scene, element, FadeSide::In)),
-        convert(fade_state(scene, element, FadeSide::Out)),
-    )
-}
-
-fn lifetime_view(ctx: &PanelInput<'_>, element: &Element) -> LifetimeView {
-    let scene = ctx.scene;
-    let cue = |index: usize| {
-        scene
-            .segments()
-            .get(index)
-            .and_then(|s| s.cue().map(str::to_string))
-    };
-    let index_of = |id: &Option<fairyflow_core::SegmentId>| {
-        id.as_ref()
-            .and_then(|id| scene.segment_index(id))
-            .map(|i| SegmentRef {
-                index: i as u32,
-                cue: cue(i),
-            })
-    };
-    let lifetime = element.lifetime();
-    let (fade_in, fade_out) = fades(scene, element);
-    LifetimeView {
-        born: index_of(&lifetime.from),
-        dies: index_of(&lifetime.to),
-        fade_in,
-        fade_out,
-        segments: (0..scene.segments().len())
-            .map(|i| SegmentRef {
-                index: i as u32,
-                cue: cue(i),
-            })
-            .collect(),
-        playhead_segment: ctx.playhead.0 as u32,
-    }
 }
 
 fn group_view(
@@ -745,6 +698,31 @@ fn element_rows(ctx: &PanelInput<'_>, element: &Element) -> (Vec<PropertyRow>, P
         ctx.state(element, &[Property::Opacity]),
     );
     rows.push(opacity_row);
+    let side = |property| round_to(ctx.number(element, property), 4);
+    let mut clip_row = animated(
+        row(
+            "clip",
+            "clip",
+            "transform",
+            RowValue::Insets {
+                left: side(Property::ClipLeft),
+                top: side(Property::ClipTop),
+                right: side(Property::ClipRight),
+                bottom: side(Property::ClipBottom),
+            },
+        ),
+        ctx.state(
+            element,
+            &[
+                Property::ClipLeft,
+                Property::ClipTop,
+                Property::ClipRight,
+                Property::ClipBottom,
+            ],
+        ),
+    );
+    clip_row.step = 0.01;
+    rows.push(clip_row);
     // The pivot as a point on the slide: the fractions of the element's box.
     let (fx, fy) = element.transform().pivot();
     let pivot = resolved.map(|r| {
@@ -825,7 +803,9 @@ fn tabs_of(kind: &ElementKind) -> Vec<PanelTab> {
             PanelTab::Variables,
             PanelTab::Lifetime,
         ],
-        ElementKind::Component(_) => vec![PanelTab::Position, PanelTab::Lifetime],
+        ElementKind::Component(_) => {
+            vec![PanelTab::Parameters, PanelTab::Position, PanelTab::Lifetime]
+        }
     }
 }
 
@@ -844,6 +824,7 @@ fn describe(row: &mut PropertyRow, kind: &ElementKind) {
     let name = match row.member.as_str() {
         "scale" => "scale_x",
         "align" => "align_x",
+        "clip" => "clip_left",
         other => other,
     };
     let spec = fairyflow_core::member::by_name(name);
@@ -882,6 +863,8 @@ fn bound_key(element: &Element, member: &str) -> Option<PropKey> {
         // `x` and `y` also show the pair's expression when `pos` is bound.
         "x" | "y" => key_of(member).into_iter().chain([PropKey::Pos]).collect(),
         "scale" => vec![PropKey::ScaleX, PropKey::ScaleY],
+        // Each side is bound through its own part.
+        "clip" => Vec::new(),
         _ => key_of(member).into_iter().collect(),
     };
     candidates
@@ -961,6 +944,12 @@ fn part_specs(member: &str) -> Vec<PartSpec> {
         "scale" => vec![
             part_of("scale", "x", "scale_x"),
             part_of("scale", "y", "scale_y"),
+        ],
+        "clip" => vec![
+            part_of("clip_left", "L", "clip_left"),
+            part_of("clip_top", "T", "clip_top"),
+            part_of("clip_right", "R", "clip_right"),
+            part_of("clip_bottom", "B", "clip_bottom"),
         ],
         "align" => vec![
             part_of("align", "x", "align_x"),

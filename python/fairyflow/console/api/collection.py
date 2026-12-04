@@ -9,6 +9,7 @@ from .. import checks, functions
 
 from ._common import _labelled, _union
 from ._fields import RUNS, _shown_kind
+from .members import _wipe_form
 from .geometry import Part
 
 if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only annotations use
@@ -327,28 +328,43 @@ class Collection:
         for element in self._elements:
             element.always()
 
-    def born_here(self, fade=0.3) -> None:
+    def born_here(self, fade=0.3, wipe=None) -> None:
         """Makes every element appear in the playhead's segment, fading in over `fade` seconds
-        (`None` for no fade).
+        (`None` for no fade) and wiped in as `wipe` says (the forms of `Element.wipe_in`).
         """
         if fade is not None:
             checks.non_negative("Collection.born_here()", "fade", fade)
+        _wipe_form("Collection.born_here()", wipe, "wipe")
         for element in self._elements:
-            element.born_here(fade)
+            element.born_here(fade, wipe)
 
-    def stagger_births(self, start=None, order="top", cues=False, fade=None) -> None:
+    def reveal(self, direction="right", duration=0.3, at=None, ease=None) -> None:
+        """Reveals every element, as `Element.reveal()` does, with the same arguments. It is one
+        undo step."""
+        for element in self._elements:
+            element.reveal(direction, duration, at, ease)
+
+    def hide(self, direction="right", duration=0.3, at=None, ease=None) -> None:
+        """Hides every element, as `Element.hide()` does, with the same arguments. It is one
+        undo step."""
+        for element in self._elements:
+            element.hide(direction, duration, at, ease)
+
+    def stagger_births(self, start=None, order="top", cues=False, fade=None, wipe=None) -> None:
         """Makes the elements appear one per segment, from `start` (a segment number or cue name,
         the playhead's segment by default).
 
         `order` is `top` (top to bottom, the default), `left` or `id`. If the scene has too few
         segments, pass `cues=True` to add them. With `fade` in seconds, each element also fades in
-        when it appears, as `fade_in` writes it.
+        when it appears, as `fade_in` writes it, and with `wipe` (the forms `wipe_in` takes) it is
+        also wiped in.
         """
         member = "Collection.stagger_births()"
         checks.choice(member, "order", order, ("top", "left", "id"))
         checks.boolean(member, "cues", cues)
         if fade is not None:
             checks.non_negative(member, "fade", fade)
+        _wipe_form(member, wipe, "wipe")
         if not self._elements:
             return
         boxes = {e: e._box() for e in self._elements}
@@ -376,6 +392,8 @@ class Collection:
             element.born = begin + offset + 1
             if fade:
                 element.fade_in = fade
+            if wipe is not None:
+                element.wipe_in = wipe
 
     @_labelled("Collection.group()")
     def group(self, name=None) -> Element:

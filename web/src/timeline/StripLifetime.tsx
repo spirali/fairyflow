@@ -18,6 +18,7 @@ import {
   lifetimeText,
   segmentAt,
   spanOf,
+  tapers,
   toMessage,
 } from "./stripLifetime";
 
@@ -118,9 +119,9 @@ export function StripLifetime({
     cancel.current = end;
   };
 
-  const fadesIn = view.fade_in.type !== "none";
-  const fadesOut = view.fade_out.type !== "none";
-  // A fade tapers its own end, not the edge a longer span runs off.
+  const fadesIn = tapers(view, "in");
+  const fadesOut = tapers(view, "out");
+  // A fade or wipe tapers its own end, not the edge a longer span runs off.
   const from =
     fadesIn && !bar.continues.left
       ? `transparent, var(--color-accent) ${TAPER}`

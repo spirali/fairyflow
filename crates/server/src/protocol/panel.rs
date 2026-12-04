@@ -351,6 +351,13 @@ pub enum RowValue {
     Pair {
         value: [f64; 2],
     },
+    /// Four fractions of an element's sides: how much of each is clipped away (feature 032).
+    Insets {
+        left: f64,
+        top: f64,
+        right: f64,
+        bottom: f64,
+    },
     Choice {
         value: String,
         options: Vec<String>,
@@ -423,6 +430,26 @@ pub enum Fade {
     Custom,
 }
 
+/// What a wipe at one end of an element's life is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum WipeKind {
+    None,
+    Wipe,
+    /// The clip is animated in another way.
+    Custom,
+}
+
+/// A wipe in or out read back from the clip keys (feature 032).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct Wipe {
+    pub kind: WipeKind,
+    pub direction: Option<String>,
+    pub seconds: Option<f64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub struct LifetimeView {
@@ -430,6 +457,8 @@ pub struct LifetimeView {
     pub dies: Option<SegmentRef>,
     pub fade_in: Fade,
     pub fade_out: Fade,
+    pub wipe_in: Wipe,
+    pub wipe_out: Wipe,
     pub segments: Vec<SegmentRef>,
     pub playhead_segment: u32,
 }
@@ -551,6 +580,8 @@ pub enum ProjectFile {
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub enum PanelTab {
     Text,
+    /// A component's parameters and its Edit code button.
+    Parameters,
     Position,
     Style,
     Layout,

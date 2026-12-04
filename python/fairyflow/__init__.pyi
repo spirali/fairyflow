@@ -102,11 +102,12 @@ class Element:
         the scene. Set a number or a cue name."""
     @born.setter
     def born(self, value: Any) -> None: ...
-    def born_here(self, fade=0.3) -> None:
+    def born_here(self, fade=0.3, wipe=None) -> None:
         """Makes the element appear in the playhead's segment.
 
         With `fade` in seconds (0.3 by default) it also fades in. Pass `fade=None` to appear at once.
-        The B key does the same in the editor, and Shift+B without the fade."""
+        With `wipe` (the forms `wipe_in` takes) it is also wiped in. The B key does the same in
+        the editor, and Shift+B without the fade."""
     @property
     def bottom(self) -> Any:
         """The bottom of the box on the slide, as a number."""
@@ -157,6 +158,34 @@ class Element:
     def clear_keys(self, *names, at=None, segment=None) -> None:
         """Removes keyframes in one segment. Takes `names`, `at` and `segment` as `shift_keys()`
         does; with none of them it removes every keyframe of the element in the playhead's segment."""
+    @property
+    def clip(self) -> Any:
+        """How much of each side is cut away, as `(left, top, right, bottom)` fractions from 0 to 1
+        of the element's drawn area (stroke and arrow heads included; for a group, of its
+        children). A side at 0 is not cut. Set a 4-tuple, one number for all four sides, or `None`
+        for no clip. Animatable with `key()`, which also takes `clip=`; see `wipe_in` and `reveal`."""
+    @clip.setter
+    def clip(self, value: Any) -> None: ...
+    @property
+    def clip_bottom(self) -> Any:
+        """How much of the bottom side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area. A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
+    @clip_bottom.setter
+    def clip_bottom(self, value: Any) -> None: ...
+    @property
+    def clip_left(self) -> Any:
+        """How much of the left side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area. A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
+    @clip_left.setter
+    def clip_left(self, value: Any) -> None: ...
+    @property
+    def clip_right(self) -> Any:
+        """How much of the right side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area. A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
+    @clip_right.setter
+    def clip_right(self, value: Any) -> None: ...
+    @property
+    def clip_top(self) -> Any:
+        """How much of the top side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area. A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
+    @clip_top.setter
+    def clip_top(self, value: Any) -> None: ...
     @property
     def closed(self) -> builtins.bool:
         """Whether a path joins its last node to its first. Only a closed path is filled, and only an
@@ -312,6 +341,10 @@ class Element:
         again; animatable with `key()`). An image's `None` makes it automatic. Other kinds take their size from their content."""
     @h.setter
     def h(self, value: Any) -> None: ...
+    def hide(self, direction='right', duration=0.3, at=None, ease=None) -> None:
+        """Hides the element along `direction` over `duration` seconds from `at` seconds into the
+        playhead's segment: whole before `at`, hidden from `at + duration`. Takes the arguments
+        of `reveal()`."""
     @property
     def id(self) -> builtins.str:
         """The element's automatic ID, such as `rect3`. It never changes."""
@@ -341,6 +374,7 @@ class Element:
         `hold=True`, each named property is keyed with the value of its last keyframe before that
         moment, so it stays still until then (`box.key("x", at=0.6, hold=True)`). The
         animatable properties are `x`, `y`, `scale` (or `scale_x` and `scale_y`), `rotation`, `opacity`,
+        `clip` (or `clip_left`, `clip_top`, `clip_right` and `clip_bottom`),
         `fill`, `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
         blend length by length; others hold until the later keyframe), `dash_offset`, a path's or
         arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
@@ -480,6 +514,13 @@ class Element:
         one by one never shifts the others. True by default."""
     @reserve.setter
     def reserve(self, value: Any) -> None: ...
+    def reveal(self, direction='right', duration=0.3, at=None, ease=None) -> None:
+        """Reveals the element along `direction` over `duration` seconds from `at` seconds into the
+        playhead's segment (the playhead's time by default).
+
+        It writes clip keys so the element is hidden before `at` and whole from `at + duration`.
+        Other keys stay. `ease` defaults to the project's transition easing. See `wipe_in`
+        for the directions."""
     @property
     def rich(self) -> Any:
         """Whether `<text …>` spans in a text's markup or a code element's source are read, `True` or
@@ -651,6 +692,29 @@ class Element:
     @weight.setter
     def weight(self, value: Any) -> None: ...
     @property
+    def wipe_in(self) -> Any:
+        """How the element is wiped in when it is born, as `(direction, seconds)`, or `None`.
+        `"custom"` when its clip is animated another way at that point.
+
+        Directions are `"right"`, `"left"`, `"down"`, `"up"`, `"center-x"`, `"center-y"` and
+        `"center"`: the way the moving edge travels, so a wipe in to the right reveals the element
+        from its left edge. Set `(direction, seconds)`, a direction alone (0.3 seconds), or `None`.
+        It writes ordinary clip keys at the start of the segment the element is born in; `None`
+        removes only those. A fade in can be used with it."""
+    @wipe_in.setter
+    def wipe_in(self, value: Any) -> None: ...
+    @property
+    def wipe_out(self) -> Any:
+        """How the element is wiped out before it dies, as `(direction, seconds)`, or `None`.
+        `"custom"` when its clip is animated another way at that point.
+
+        A wipe out to the right hides the element from its left edge. It writes clip keys that
+        end at the end of the segment the element dies in (the last one if it never dies), at the
+        segment's length without them, so a wipe on an empty segment makes it that long. Takes the
+        forms of `wipe_in`."""
+    @wipe_out.setter
+    def wipe_out(self, value: Any) -> None: ...
+    @property
     def x(self) -> builtins.float:
         """The element's x position in slide pixels. Setting it fixes the element in place, replacing
         any binding, as `place()` does."""
@@ -764,9 +828,9 @@ class Collection:
     def arrange_grid(self, cols: builtins.int, gap=0, at=None) -> None:
         """Arranges the elements in a grid of `cols` columns, in reading order, with `gap` pixels
         between cells, starting at `at` (the current top left by default). Writes ordinary positions."""
-    def born_here(self, fade=0.3) -> None:
+    def born_here(self, fade=0.3, wipe=None) -> None:
         """Makes every element appear in the playhead's segment, fading in over `fade` seconds
-        (`None` for no fade)."""
+        (`None` for no fade) and wiped in as `wipe` says (the forms of `Element.wipe_in`)."""
     def center_on_slide(self, keep=False) -> None:
         """Moves the elements together to the middle of the slide, keeping their arrangement.
 
@@ -804,6 +868,9 @@ class Collection:
         `scene.find(lambda e: e.x > 960)`."""
     def group(self, name=None) -> Element:
         """Puts the elements into a new group and returns it."""
+    def hide(self, direction='right', duration=0.3, at=None, ease=None) -> None:
+        """Hides every element, as `Element.hide()` does, with the same arguments. It is one
+        undo step."""
     def inherit(self, *members: builtins.str) -> None:
         """Clears properties set on every element, so each takes them from its style again, as
         `Element.inherit()` does."""
@@ -813,6 +880,9 @@ class Collection:
     def move(self, dx, dy) -> None:
         """Moves every element by `dx`, `dy` slide pixels, as `Element.move()` does. An element
         whose expression reads where another of them is follows it, so it moves once."""
+    def reveal(self, direction='right', duration=0.3, at=None, ease=None) -> None:
+        """Reveals every element, as `Element.reveal()` does, with the same arguments. It is one
+        undo step."""
     def select(self) -> None:
         """Selects these elements on the canvas when the command finishes."""
     def send_backward(self) -> None:
@@ -827,13 +897,14 @@ class Collection:
     def shift_keys(self, by, *names, at=None, segment=None) -> None:
         """Moves keyframes of every element by `by` seconds. Takes the arguments of
         `Element.shift_keys()`; elements without matching keyframes are skipped."""
-    def stagger_births(self, start=None, order='top', cues=False, fade=None) -> None:
+    def stagger_births(self, start=None, order='top', cues=False, fade=None, wipe=None) -> None:
         """Makes the elements appear one per segment, from `start` (a segment number or cue name,
         the playhead's segment by default).
 
         `order` is `top` (top to bottom, the default), `left` or `id`. If the scene has too few
         segments, pass `cues=True` to add them. With `fade` in seconds, each element also fades in
-        when it appears, as `fade_in` writes it."""
+        when it appears, as `fade_in` writes it, and with `wipe` (the forms `wipe_in` takes) it is
+        also wiped in."""
     def stretch_keys(self, factor, *names, about=None, at=None, segment=None) -> None:
         """Scales keyframe times of every element. Takes the arguments of `Element.stretch_keys()`;
         elements without matching keyframes are skipped."""

@@ -249,7 +249,10 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Element.arrow_to()": [('snippet.arrow_to({bad})', "tag", ["42", "None"])],
     "Element.born=": [("box.born = {bad}", None, SEGMENT)],
     "Element.dies=": [("box.dies = {bad}", None, SEGMENT)],
-    "Element.born_here()": [("box.born_here(fade={bad})", "fade", ['"abc"', "True", "-1"])],
+    "Element.born_here()": [
+        ("box.born_here(fade={bad})", "fade", ['"abc"', "True", "-1"]),
+        ("box.born_here(wipe={bad})", "wipe", ['"diagonal"', '("right", -1)', "42"]),
+    ],
     "Element.center_on_slide()": [("box.center_on_slide(keep={bad})", "keep", BOOLEAN)],
     "Element.align_to()": [
         ("box.align_to(x={bad})", "x", ['"abc"', "True", "[1]"]),
@@ -374,6 +377,25 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Element.rotation=": [("box.rotation = {bad}", None, NUMBER)],
     "Element.scale=": [("box.scale = {bad}", None, POSITIVE + ['("a", 1)', "(1, 2, 3)"])],
     "Element.pivot=": [("box.pivot = {bad}", None, ['"ab"', "(1,)", '(1, "a")', "42"])],
+    "Element.clip=": [("box.clip = {bad}", None, ['"abc"', "(0, 1)", "(0, 0, 0, 2)", "(0, 0, 0, -1)", "True", "2"])],
+    "Element.clip_left=": [("box.clip_left = {bad}", None, FRACTION)],
+    "Element.clip_top=": [("box.clip_top = {bad}", None, FRACTION)],
+    "Element.clip_right=": [("box.clip_right = {bad}", None, FRACTION)],
+    "Element.clip_bottom=": [("box.clip_bottom = {bad}", None, FRACTION)],
+    "Element.wipe_in=": [("box.wipe_in = {bad}", None, ['"diagonal"', '("right", -1)', "42", '("right",)', '("right", "slow")'])],
+    "Element.wipe_out=": [("box.wipe_out = {bad}", None, ['"diagonal"', '("right", -1)', "42", '("right",)', '("right", "slow")'])],
+    "Element.reveal()": [
+        ("box.reveal(direction={bad})", "direction", ['"diagonal"', "42", "None"]),
+        ("box.reveal(duration={bad})", "duration", ['"abc"', "-1", "True"]),
+        ("box.reveal(at={bad})", "at", ['"abc"', "-1", "True"]),
+        ("box.reveal(ease={bad})", "ease", ['"wobbly"', "42"]),
+    ],
+    "Element.hide()": [
+        ("box.hide(direction={bad})", "direction", ['"diagonal"', "42", "None"]),
+        ("box.hide(duration={bad})", "duration", ['"abc"', "-1", "True"]),
+        ("box.hide(at={bad})", "at", ['"abc"', "-1", "True"]),
+        ("box.hide(ease={bad})", "ease", ['"wobbly"', "42"]),
+    ],
     "Element.fade_in=": [("box.fade_in = {bad}", None, ['"abc"', "True", "[1]", "-1"])],
     # box is at the top level, so it has no parent to align in.
     "Element.align_self=": [
@@ -493,7 +515,18 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
         ("scene.pick('box', 'other').arrange_grid(2, gap={bad})", "gap", NUMBER),
         ("scene.pick('box', 'other').arrange_grid(2, at={bad})", "at", ['"ab"', "(1,)", '(1, "a")', "42"]),
     ],
-    "Collection.born_here()": [("scene.pick('box').born_here(fade={bad})", "fade", ['"abc"', "True", "-1"])],
+    "Collection.born_here()": [
+        ("scene.pick('box').born_here(fade={bad})", "fade", ['"abc"', "True", "-1"]),
+        ("scene.pick('box').born_here(wipe={bad})", "wipe", ['"diagonal"', '("right", -1)', "42"]),
+    ],
+    "Collection.reveal()": [
+        ("scene.pick('box', 'other').reveal(direction={bad})", "direction", ['"diagonal"', "42"]),
+        ("scene.pick('box', 'other').reveal(duration={bad})", "duration", ['"abc"', "-1"]),
+    ],
+    "Collection.hide()": [
+        ("scene.pick('box', 'other').hide(direction={bad})", "direction", ['"diagonal"', "42"]),
+        ("scene.pick('box', 'other').hide(duration={bad})", "duration", ['"abc"', "-1"]),
+    ],
     "Collection.distribute_h()": [("scene.pick('box', 'other').distribute_h(gap={bad})", "gap", ['"abc"', "True"])],
     "Collection.distribute_v()": [("scene.pick('box', 'other').distribute_v(gap={bad})", "gap", ['"abc"', "True"])],
     "Collection.find()": [("scene.elements.find({bad})", "predicate", ["42", "None"])],
@@ -530,6 +563,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     "Collection.stagger_births()": [
         ("scene.pick('box', 'other').stagger_births(cues=True, fade={bad})", "fade", ['"abc"', "True", "[1]", "-5"]),
         ("scene.pick('box', 'other').stagger_births(start={bad})", "start", ['"nosuchcue"', "99"]),
+        ("scene.pick('box', 'other').stagger_births(wipe={bad})", "wipe", ['"diagonal"', '("right", -1)', "42"]),
         ("scene.pick('box', 'other').stagger_births(order={bad})", "order", ['"diagonal"', "42"]),
         ("scene.pick('box', 'other').stagger_births(cues={bad})", "cues", BOOLEAN),
     ],

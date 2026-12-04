@@ -624,6 +624,7 @@ impl Session {
             } => self.key_hold_here(element, &property, &segment, ms),
             ClientMessage::InsertTime { ms } => self.change_time(true, ms),
             ClientMessage::RemoveTime { ms } => self.change_time(false, ms),
+            ClientMessage::RemoveIdleTime { index } => self.remove_idle_time(index as usize),
             ClientMessage::KeyGestureBegin {
                 kind,
                 picks,
@@ -937,6 +938,7 @@ fn editing_request(message: &ClientMessage) -> Option<&'static str> {
         ClientMessage::KeyHoldHere { .. } => "key_hold_here",
         ClientMessage::InsertTime { .. } => "insert_time",
         ClientMessage::RemoveTime { .. } => "remove_time",
+        ClientMessage::RemoveIdleTime { .. } => "remove_idle_time",
         ClientMessage::KeyGestureBegin { .. } => "key_gesture",
         ClientMessage::BornHere { .. } => "born_here",
         ClientMessage::NewDrawing { .. } => "new_drawing",

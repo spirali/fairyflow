@@ -99,6 +99,10 @@ pub(super) fn is_zero_coord(value: &Coord) -> bool {
     *value == Coord::ZERO
 }
 
+pub(super) fn is_zero_ratio(value: &Ratio) -> bool {
+    *value == Ratio::ZERO
+}
+
 pub(super) fn size_is_valid(value: Coord) -> bool {
     value > Coord::ZERO
 }

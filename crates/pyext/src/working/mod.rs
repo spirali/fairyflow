@@ -98,6 +98,19 @@ fn fade_side(side: &str) -> PyResult<fairyflow_core::timeline::FadeSide> {
     }
 }
 
+fn wipe_direction(name: &str) -> PyResult<fairyflow_core::timeline::WipeDirection> {
+    fairyflow_core::timeline::WipeDirection::parse(name).ok_or_else(|| {
+        let names: Vec<&str> = fairyflow_core::timeline::WipeDirection::ALL
+            .iter()
+            .map(|d| d.name())
+            .collect();
+        PyValueError::new_err(format!(
+            "unknown wipe direction \"{name}\"; use one of {}",
+            names.join(", ")
+        ))
+    })
+}
+
 fn element_id(text: &str) -> PyResult<ElementId> {
     ElementId::parse(text).map_err(|_| PyLookupError::new_err(format!("no element with ID {text}")))
 }

@@ -42,11 +42,12 @@ test("Present opens a window at the playhead's segment", async ({ page }) => {
   await run(page, 'scene_ref = project.scenes["timing"]; scene_ref.open(); playhead.segment = 2');
   const button = page.getByTestId("present-button").getByRole("button").first();
   const present = await openPresent(page, () => button.click());
-  await title(present).toBe(at("timing · seg 2/3"));
+  // It rests at the stop before that segment, the end of segment 1, so Next plays segment 2.
+  await title(present).toBe(at("timing · seg 1/3"));
   // The main button repeats it in the same window.
   await run(page, "playhead.segment = 3");
   await button.click();
-  await title(present).toBe(at("timing · seg 3/3"));
+  await title(present).toBe(at("timing · seg 2/3"));
   expect(page.context().pages()).toHaveLength(2);
 });
 

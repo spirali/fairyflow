@@ -1,28 +1,28 @@
 """What the properties panel shows for each kind and state (feature 009, contracts/panel-ui.md)."""
 
 ROWS = {
-    "rect": ["style", "x", "y", "w", "h", "fill", "stroke", "corner_radius", "scale", "rotation", "opacity", "origin", "pivot"],
-    "ellipse": ["style", "x", "y", "w", "h", "fill", "stroke", "scale", "rotation", "opacity", "origin", "pivot"],
+    "rect": ["style", "x", "y", "w", "h", "fill", "stroke", "corner_radius", "scale", "rotation", "opacity", "clip", "origin", "pivot"],
+    "ellipse": ["style", "x", "y", "w", "h", "fill", "stroke", "scale", "rotation", "opacity", "clip", "origin", "pivot"],
     # Feature 012: lines and arrows are paths, with the same rows; a pinned end adds its own.
     "line": [
         "style", "x", "y", "fill", "stroke", "dash", "dash_offset", "line_cap", "closed", "start_head",
-        "end_head", "end", "scale", "rotation", "opacity", "origin", "pivot",
+        "end_head", "end", "scale", "rotation", "opacity", "clip", "origin", "pivot",
     ],
     # Feature 015: text and code show their whole style.
-    "text": ["style", "x", "y", "font", "size", "weight", "italic", "color", "rich", "scale", "rotation", "opacity", "origin", "pivot"],
+    "text": ["style", "x", "y", "font", "size", "weight", "italic", "color", "rich", "scale", "rotation", "opacity", "clip", "origin", "pivot"],
     "code": [
         "style", "x", "y", "font", "size", "weight", "italic", "color", "theme", "language", "rich",
-        "scale", "rotation", "opacity", "origin", "pivot",
+        "scale", "rotation", "opacity", "clip", "origin", "pivot",
     ],
     "path": [
         "style", "x", "y", "fill", "stroke", "dash", "dash_offset", "line_cap", "closed", "start_head",
-        "end_head", "end", "scale", "rotation", "opacity", "origin", "pivot",
+        "end_head", "end", "scale", "rotation", "opacity", "clip", "origin", "pivot",
     ],
     "arrow": [
         "style", "x", "y", "fill", "stroke", "dash", "dash_offset", "line_cap", "closed", "start_head",
-        "end_head", "end", "scale", "rotation", "opacity", "origin", "pivot",
+        "end_head", "end", "scale", "rotation", "opacity", "clip", "origin", "pivot",
     ],
-    "group": ["x", "y", "scale", "rotation", "opacity", "origin", "pivot"],
+    "group": ["x", "y", "scale", "rotation", "opacity", "clip", "origin", "pivot"],
 }
 
 MAKE = {
@@ -136,7 +136,7 @@ def test_shared_rows_mixed_values_and_strip_reasons(console):
     assert shared["fill"]["value"]["type"] == "color"
     assert view["strip"] == {"align": None, "distribute": "select at least 3 elements", "center": None}
     view = console.view("rect1", "rect2", "text1")["multi"]
-    assert {r["member"] for r in view["rows"]} == {"style", "scale", "rotation", "opacity", "origin"}
+    assert {r["member"] for r in view["rows"]} == {"style", "scale", "rotation", "opacity", "clip", "origin"}
     assert view["strip"]["distribute"] is None
     assert view["kinds"] == [{"kind": "rect", "count": 2}, {"kind": "text", "count": 1}]
 

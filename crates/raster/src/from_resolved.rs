@@ -8,7 +8,7 @@ use crate::{
 use fairyflow_core::eval::ResolvedStroke as Stroke;
 use fairyflow_core::eval::{Bounds, ResolvedElement};
 use fairyflow_core::path_end::HeadShape;
-use fairyflow_core::{ResolvedKind, ResolvedScene, Settings};
+use fairyflow_core::{ResolvedFill, ResolvedKind, ResolvedScene, Settings};
 use std::sync::Arc;
 use tiny_skia::{Pixmap, PixmapMut};
 
@@ -58,10 +58,27 @@ fn stroke_style(stroke: &Stroke) -> StrokeStyle {
     }
 }
 
-fn shape_style(fill: Option<Color>, stroke: Option<&Stroke>) -> Style {
+/// A resolved fill as paint. `offset` moves the gradient box from the element's own
+/// coordinates into the drawn path's.
+fn paint(fill: &ResolvedFill, (dx, dy): (f64, f64)) -> Paint {
+    match fill {
+        ResolvedFill::Solid(c) => Paint::Solid(color(*c)),
+        ResolvedFill::Linear {
+            angle,
+            stops,
+            bounds: (x, y, w, h),
+        } => Paint::LinearGradient {
+            stops: stops.iter().map(|(pos, c)| (*pos, color(*c))).collect(),
+            angle: *angle,
+            bounds: ((x + dx) as f32, (y + dy) as f32, *w as f32, *h as f32),
+        },
+    }
+}
+
+fn shape_style(fill: Option<Paint>, stroke: Option<&Stroke>) -> Style {
     stroke
         .map_or_else(StrokeStyle::none, stroke_style)
-        .with_fill(fill.unwrap_or(transparent()))
+        .with_fill(fill.unwrap_or_else(|| transparent().into()))
 }
 
 fn path_node(id: u64, style: Style, commands: Vec<PathCommand>) -> Node {
@@ -164,7 +181,7 @@ fn head_nodes(id: u64, origin: (f64, f64), heads: &[HeadShape], stroke: &Stroke)
             let id = id + 1 + i as u64;
             match head {
                 HeadShape::Polygon { points, filled } => {
-                    let fill = filled.then(|| color(solid.color));
+                    let fill = filled.then(|| Paint::Solid(color(solid.color)));
                     let outline = (!filled).then_some(&solid);
                     path_node(
                         id,
@@ -179,7 +196,7 @@ fn head_nodes(id: u64, origin: (f64, f64), heads: &[HeadShape], stroke: &Stroke)
                 ),
                 HeadShape::Circle { center, radius } => path_node(
                     id,
-                    shape_style(Some(color(solid.color)), None),
+                    shape_style(Some(color(solid.color).into()), None),
                     circle_commands(origin, *center, *radius),
                 ),
             }
@@ -278,7 +295,7 @@ fn placeholder(id: u64, element: &ResolvedElement, origin: (f64, f64)) -> Node {
     ];
     children.push(path_node(
         stripe_id,
-        shape_style(Some(placeholder_icon()), None),
+        shape_style(Some(placeholder_icon().into()), None),
         triangle,
     ));
     children.push(build::rect(
@@ -412,24 +429,34 @@ impl Builder<'_> {
                 fill,
                 stroke,
                 corner_radius,
-            } => Some(build::rect(
-                id,
-                origin_x,
-                origin_y,
-                size.w,
-                size.h,
-                RectStyle {
-                    // A rectangle without fill draws only its stroke (feature 012, FR-022).
-                    fill: fill.map_or_else(|| Color::from_rgba8(0, 0, 0, 0), color),
-                    stroke: stroke.as_ref().map(stroke_style),
-                    corner_radius: *corner_radius,
-                },
-            )),
+            } => {
+                let mut node = build::rect(
+                    id,
+                    origin_x,
+                    origin_y,
+                    size.w,
+                    size.h,
+                    RectStyle {
+                        // A rectangle without fill draws only its stroke (feature 012, FR-022).
+                        fill: Color::from_rgba8(0, 0, 0, 0),
+                        stroke: stroke.as_ref().map(stroke_style),
+                        corner_radius: *corner_radius,
+                    },
+                );
+                if let (Some(fill), NodeKind::Rect { style, .. }) = (fill, &mut node.kind) {
+                    // A rectangle is drawn in its own box, so the gradient box needs no offset.
+                    style.fill_color = paint(fill, (0.0, 0.0));
+                }
+                Some(node)
+            }
             ResolvedKind::Ellipse { fill, stroke } => Some(Node {
                 id,
                 kind: NodeKind::Ellipse {
                     node_box: shape_box((origin_x, origin_y), size),
-                    style: shape_style(fill.map(color), stroke.as_ref()),
+                    style: shape_style(
+                        fill.as_ref().map(|f| paint(f, (-size.x, -size.y))),
+                        stroke.as_ref(),
+                    ),
                 },
             }),
             ResolvedKind::Path {
@@ -454,7 +481,7 @@ impl Builder<'_> {
                     };
                     children.push(path_node(
                         id,
-                        shape_style(fill.map(color), stroke.as_ref()),
+                        shape_style(fill.as_ref().map(|f| paint(f, origin)), stroke.as_ref()),
                         commands,
                     ));
                 }

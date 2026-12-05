@@ -9,16 +9,21 @@ use fairyflow_core::{Coord, Ease, ElementId, ElementKind, Lifetime, PropKey, Pro
 /// A console call as Python text. Total: every target and argument has a rendering, and text goes
 /// through `literal`, so what is echoed runs and gives back the same values (feature 024).
 pub fn render(call: &ConsoleCall) -> String {
-    let value = |value: &CallValue| -> String {
-        match value {
+    fn value(of: &CallValue) -> String {
+        match of {
             CallValue::Number(number) => number.to_string(),
             CallValue::Text(text) => literal(text),
             CallValue::Bool(true) => "True".to_string(),
             CallValue::Bool(false) => "False".to_string(),
             CallValue::None => "None".to_string(),
             CallValue::Call(inner) => render(inner),
+            CallValue::Ratio(ratio) => crate::panel::number(ratio.to_f64()),
+            CallValue::Tuple(items) => {
+                let items: Vec<String> = items.iter().map(value).collect();
+                format!("({})", items.join(", "))
+            }
         }
-    };
+    }
     let args: Vec<String> = call
         .args
         .iter()
@@ -37,6 +42,12 @@ pub fn render(call: &ConsoleCall) -> String {
             )
         }
     }
+}
+
+/// A gradient as the console writes it (feature 033): `gradient("a", "b", angle=90)` when the
+/// stops are evenly spaced, else `gradient((0, "a"), (0.3, "b"))`; matches `Gradient`'s repr.
+pub fn gradient(gradient: &fairyflow_core::Gradient) -> String {
+    render(&fairyflow_core::edit::gradient_call(gradient))
 }
 
 /// The expression naming these elements of the current scene.
@@ -773,5 +784,25 @@ mod render_tests {
             2,
         );
         assert_eq!(render(&call), "column1.add(Rect(w=5, h=6), 2)");
+    }
+}
+
+#[cfg(test)]
+mod gradient_tests {
+    use super::gradient;
+
+    fn of(json: serde_json::Value) -> String {
+        gradient(&serde_json::from_value(json).unwrap())
+    }
+
+    #[test]
+    fn even_stops_are_colors_explicit_ones_pairs_and_angle_zero_is_left_out() {
+        let even = serde_json::json!({"linear": {"angle": 0, "stops": [[0, "red"], [0.5, "accent"], [1, "#ffffff80"]]}});
+        assert_eq!(of(even), r##"gradient("#ff0000", "accent", "#ffffff80")"##);
+        let explicit = serde_json::json!({"linear": {"angle": 22.5, "stops": [[0, "black"], [0.3, "black"], [0.3, "white"], [1, "white"]]}});
+        assert_eq!(
+            of(explicit),
+            r##"gradient((0, "#000000"), (0.3, "#000000"), (0.3, "#ffffff"), (1, "#ffffff"), angle=22.5)"##
+        );
     }
 }

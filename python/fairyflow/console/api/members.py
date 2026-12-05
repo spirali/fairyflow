@@ -840,7 +840,8 @@ class _KeyMembers:
         moment, so it stays still until then (`box.key("x", at=0.6, hold=True)`). The
         animatable properties are `x`, `y`, `scale` (or `scale_x` and `scale_y`), `rotation`, `opacity`,
         `clip` (or `clip_left`, `clip_top`, `clip_right` and `clip_bottom`),
-        `fill`, `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
+        `fill` (a color or a `gradient()`; gradients with the same number of stops blend stop by
+        stop, and a color blends into a gradient), `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
         blend length by length; others hold until the later keyframe), `dash_offset`, a path's or
         arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
         list of points or Nodes on the slide, with as many nodes as the element has.
@@ -869,7 +870,9 @@ class _KeyMembers:
                         f'{self._id}.{part} is bound to "{text}"; unbind it first'
                     )
         for name, value in values.items():
-            if name in ("fill", "stroke_color"):
+            if name == "fill":
+                values[name] = checks.fill(member, name, value)
+            elif name == "stroke_color":
                 checks.color(member, name, value)
             elif name == "opacity" or name in _CLIP_PARTS:
                 checks.fraction(member, name, value)

@@ -70,12 +70,7 @@ fn rect(n: u64, name: &str, at: (i32, i32), size: (i32, i32), fill: ColorRef) ->
         n,
         name,
         at,
-        ElementKind::Rect(Rect::new(
-            (px(size.0), px(size.1)),
-            Some(fill),
-            None,
-            Coord::ZERO,
-        )),
+        ElementKind::Rect(Rect::new((px(size.0), px(size.1)), fill, None, Coord::ZERO)),
     )
 }
 
@@ -183,11 +178,7 @@ fn extras_scenes() -> Vec<Scene> {
             1,
             "dot",
             (0, 0),
-            ElementKind::Ellipse(Ellipse::new(
-                (px(60), px(60)),
-                Some(literal(233, 196, 106)),
-                None,
-            )),
+            ElementKind::Ellipse(Ellipse::new((px(60), px(60)), literal(233, 196, 106), None)),
         ),
         PropKey::Y,
         "wave(phase, 3)",
@@ -269,7 +260,7 @@ fn animated_scenes() -> Vec<Scene> {
                     Placement::at(px(i as i32 * 120), Coord::from_f64(400.0 - h).unwrap()),
                     ElementKind::Rect(Rect::new(
                         (px(100), Coord::from_f64(h).unwrap()),
-                        Some(literal(150, 138, 224)),
+                        literal(150, 138, 224),
                         None,
                         Coord::ZERO,
                     )),

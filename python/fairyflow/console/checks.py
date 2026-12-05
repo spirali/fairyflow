@@ -143,7 +143,16 @@ _COLOR = 'a CSS color such as "red" or "#968ae0", or a color constant\'s name'
 project_colors: set[str] = set()
 
 
+def _not_a_gradient(member: str, argument: str | None, value) -> None:
+    from fairyflow.console.gradient import Gradient
+
+    if isinstance(value, Gradient):
+        where = member if argument is None else f"{member}: {argument}"
+        raise TypeError(f"{where}: expected a color, not a gradient")
+
+
 def color(member: str, argument: str | None, value) -> str:
+    _not_a_gradient(member, argument, value)
     if not isinstance(value, str):
         raise wrong_type(member, argument, _COLOR, value)
     from fairyflow._native import is_css_color
@@ -155,6 +164,20 @@ def color(member: str, argument: str | None, value) -> str:
 
 def optional_color(member: str, argument: str | None, value):
     return None if value is None else color(member, argument, value)
+
+
+def fill(member: str, argument: str | None, value):
+    """A fill: a color, or a `gradient()` (feature 033). Returns what the document takes: the
+    color, or the gradient's wire form."""
+    from fairyflow.console.gradient import Gradient
+
+    if isinstance(value, Gradient):
+        return value.to_json()
+    return color(member, argument, value)
+
+
+def optional_fill(member: str, argument: str | None, value):
+    return None if value is None else fill(member, argument, value)
 
 
 def _plain(value):

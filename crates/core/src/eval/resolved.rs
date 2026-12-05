@@ -2,15 +2,40 @@
 
 use super::*;
 
+/// A fill as every output draws it (feature 033): normalized once here, so the backends only
+/// translate it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ResolvedFill {
+    Solid(Color),
+    Linear {
+        /// Degrees in `[0, 360)`, CSS convention.
+        angle: f64,
+        /// Positions from 0 to 1, non-decreasing; at least two stops.
+        stops: Vec<(f64, Color)>,
+        /// The box the gradient line spans, `(x, y, w, h)` in the element's own coordinates.
+        bounds: (f64, f64, f64, f64),
+    },
+}
+
+impl ResolvedFill {
+    /// The solid color, or the first stop's.
+    pub fn first_color(&self) -> Color {
+        match self {
+            ResolvedFill::Solid(color) => *color,
+            ResolvedFill::Linear { stops, .. } => stops[0].1,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResolvedKind {
     Rect {
-        fill: Option<Color>,
+        fill: Option<ResolvedFill>,
         stroke: Option<ResolvedStroke>,
         corner_radius: f64,
     },
     Ellipse {
-        fill: Option<Color>,
+        fill: Option<ResolvedFill>,
         stroke: Option<ResolvedStroke>,
     },
     Text {
@@ -38,7 +63,7 @@ pub enum ResolvedKind {
         /// after mapping and trimming for clipped ends and heads.
         segments: Vec<kurbo::CubicBez>,
         closed: bool,
-        fill: Option<Color>,
+        fill: Option<ResolvedFill>,
         stroke: Option<ResolvedStroke>,
         heads: Vec<crate::path_end::HeadShape>,
         /// The resolved ends of an open path; `None` when closed.

@@ -257,12 +257,32 @@ fn palette() -> Vec<(String, ConstValue)> {
     ]
 }
 
+/// A valid gradient fill in its wire form (feature 033): 1–4 stops at sorted positions, some
+/// equal, colors literal or constants, a few angles.
+fn any_gradient_json() -> impl Strategy<Value = serde_json::Value> + Clone {
+    let position = proptest::sample::select(vec![0.0f64, 0.25, 0.3, 0.5, 1.0]);
+    let color = prop_oneof![
+        any::<u8>().prop_map(|v| format!("#{v:02x}8000ff")),
+        Just("accent".to_string()),
+        Just("muted".to_string()),
+    ];
+    let angle = proptest::sample::select(vec![0, 90, 135, 450]);
+    (prop::collection::vec((position, color), 1..5), angle).prop_map(|(mut stops, angle)| {
+        stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let stops: Vec<_> = stops.into_iter().map(|(p, c)| json!([p, c])).collect();
+        json!({"linear": {"angle": angle, "stops": stops}})
+    })
+}
+
 /// A few properties set to literal values that are valid, whatever kind they are set on.
 fn any_own() -> impl Strategy<Value = StyleProps> {
     let property = prop_oneof![
         Just(("fill", json!("none"))),
         any::<u8>().prop_map(|v| ("fill", json!(format!("#{v:02x}0000ff")))),
         Just(("fill", json!("accent"))),
+        // About a third of fills are gradients.
+        any_gradient_json().prop_map(|g| ("fill", g)),
+        any_gradient_json().prop_map(|g| ("fill", g)),
         Just(("stroke_color", json!("muted"))),
         Just(("stroke_color", json!("nosuch"))),
         (0u32..9).prop_map(|w| ("stroke_width", json!(w))),
@@ -468,7 +488,7 @@ fn plain_kind() -> impl Strategy<Value = ElementKind> {
         any_path(),
         Just(ElementKind::Rect(Rect::new(
             (Coord::from_pixels(5), Coord::from_pixels(5)),
-            None::<fairyflow_core::ColorRef>,
+            None::<fairyflow_core::Paint>,
             None,
             Coord::ZERO,
         ))),
@@ -584,6 +604,8 @@ fn any_track() -> impl Strategy<Value = Vec<Key>> {
     let value = prop_oneof![
         (0i32..10000).prop_map(|v| Value::Number(Ratio::from_ten_thousandths(v))),
         any_color_ref().prop_map(Value::Color),
+        any_gradient_json()
+            .prop_map(|g| Value::Linear(Arc::new(serde_json::from_value(g).unwrap()))),
         prop_oneof![Just(0i32), Just(-3000), Just(1500)]
             .prop_map(|b| Value::Shape(Arc::new(shape(b)))),
         Just(Value::Shape(Arc::new(

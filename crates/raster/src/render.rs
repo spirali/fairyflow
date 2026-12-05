@@ -797,9 +797,12 @@ fn fill_and_stroke(
                     color.set_alpha(color.alpha() * alpha);
                     Shader::SolidColor(color)
                 }
-                RcPaint::LinearGradient { stops, angle } => {
-                    let bounds = (b.x(), b.y(), b.width(), b.height());
-                    let (start, end) = gradient_line_endpoints(*angle, bounds);
+                RcPaint::LinearGradient {
+                    stops,
+                    angle,
+                    bounds,
+                } => {
+                    let (start, end) = gradient_line_endpoints(*angle, *bounds);
                     let grad_stops: Vec<GradientStop> = stops
                         .iter()
                         .map(|(offset, c)| {
@@ -1373,6 +1376,7 @@ mod tests {
                     (1.0, crate::Color::from_rgba8(0, 0, 255, 255)),
                 ],
                 angle: 90.0, // left-to-right, per gradient_line_endpoints' convention
+                bounds: (0.0, 0.0, 100.0, 40.0),
             },
             stroke_color: crate::Color::from_rgba8(0, 0, 0, 0),
             stroke_width: 0.0,

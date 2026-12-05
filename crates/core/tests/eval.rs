@@ -984,7 +984,12 @@ fn named_colors_resolve_and_animate_between_current_values() {
     let fairyflow_core::ResolvedKind::Rect { fill, stroke, .. } = &resolved.elements[0].kind else {
         panic!("a rect")
     };
-    assert_eq!(*fill, Some(Color::from_rgba8(200, 100, 0, 255)));
+    assert_eq!(
+        *fill,
+        Some(fairyflow_core::ResolvedFill::Solid(Color::from_rgba8(
+            200, 100, 0, 255
+        )))
+    );
     // Halfway from accent to black.
     assert_eq!(
         stroke.as_ref().unwrap().color,
@@ -1003,7 +1008,12 @@ fn an_undefined_color_name_is_drawn_magenta() {
         panic!("a rect")
     };
     // Ops refuse undefined names, so this only happens with hand-edited files (R-08).
-    assert_eq!(*fill, Some(fairyflow_core::model::UNKNOWN_COLOR));
+    assert_eq!(
+        *fill,
+        Some(fairyflow_core::ResolvedFill::Solid(
+            fairyflow_core::model::UNKNOWN_COLOR
+        ))
+    );
 }
 
 #[test]
@@ -1334,4 +1344,179 @@ fn a_clip_on_an_element_or_its_group_changes_the_area_to_redraw() {
     ]);
     assert!(!alone_cut.changed_areas(&alone).is_empty());
     assert!(alone.changed_areas(&alone).is_empty());
+}
+
+// Gradient fills (feature 033): the evaluator normalizes once for every output.
+
+fn gradient(angle: f64, stops: &[(f64, &str)]) -> fairyflow_core::Gradient {
+    fairyflow_core::Gradient {
+        angle: Ratio::from_f64(angle).unwrap(),
+        stops: stops
+            .iter()
+            .map(|(pos, color)| fairyflow_core::GradientStop {
+                pos: Ratio::from_f64(*pos).unwrap(),
+                color: fairyflow_core::ColorRef::parse(color).unwrap(),
+            })
+            .collect(),
+    }
+}
+
+fn gradient_rect(fill: fairyflow_core::Gradient) -> Element {
+    Element::new(
+        rect_id(1),
+        at(0, 0),
+        ElementKind::Rect(Rect::new((px(100), px(40)), fill, None, Coord::ZERO)),
+    )
+}
+
+fn fill_of(resolved: &fairyflow_core::ResolvedScene) -> fairyflow_core::ResolvedFill {
+    match &resolved.elements[0].kind {
+        fairyflow_core::ResolvedKind::Rect { fill, .. }
+        | fairyflow_core::ResolvedKind::Path { fill, .. } => fill.clone().unwrap(),
+        other => panic!("not a filled shape: {other:?}"),
+    }
+}
+
+#[test]
+fn a_one_stop_gradient_is_drawn_solid() {
+    let resolved = resolve(vec![gradient_rect(gradient(90.0, &[(0.0, "red")]))]);
+    assert_eq!(
+        fill_of(&resolved),
+        fairyflow_core::ResolvedFill::Solid(Color::from_rgba8(255, 0, 0, 255))
+    );
+}
+
+#[test]
+fn a_gradient_angle_is_taken_modulo_360() {
+    let resolved = resolve(vec![gradient_rect(gradient(
+        450.0,
+        &[(0.0, "red"), (1.0, "blue")],
+    ))]);
+    let fairyflow_core::ResolvedFill::Linear { angle, bounds, .. } = fill_of(&resolved) else {
+        panic!("a gradient");
+    };
+    assert_eq!(angle, 90.0);
+    assert_eq!(bounds, (0.0, 0.0, 100.0, 40.0));
+}
+
+#[test]
+fn a_rect_gradient_box_follows_a_keyframed_width() {
+    let key = |at: u32, w: f64| fairyflow_core::Key {
+        seg: fairyflow_core::SegmentId::new(1),
+        at,
+        v: fairyflow_core::Value::Number(Ratio::from_f64(w).unwrap()),
+        ease: fairyflow_core::Ease::Linear,
+    };
+    let element = gradient_rect(gradient(90.0, &[(0.0, "red"), (1.0, "blue")])).with_track(
+        fairyflow_core::Property::W,
+        vec![key(0, 100.0), key(1000, 300.0)],
+    );
+    let scene = scene(vec![element]);
+    let resolved = evaluate(&scene, &Settings::default(), 0, 500.0, &Fake);
+    let fairyflow_core::ResolvedFill::Linear { bounds, .. } = fill_of(&resolved) else {
+        panic!("a gradient");
+    };
+    assert_eq!(bounds, (0.0, 0.0, 200.0, 40.0));
+}
+
+#[test]
+fn a_curved_path_gradient_spans_the_curve_not_its_control_points() {
+    use fairyflow_core::Node;
+    // A smooth node pulls the curve out between the corners; its handles reach further.
+    let shape = fairyflow_core::Shape::new(
+        vec![
+            Node::corner(px(0), px(0)),
+            Node::new(
+                (px(50), px(-50)),
+                Some((px(-40), px(-40))),
+                Some((px(40), px(-40))),
+                false,
+            ),
+            Node::corner(px(100), px(0)),
+        ],
+        true,
+    );
+    let element = Element::new(
+        ElementId::new("path", 1),
+        at(0, 0),
+        ElementKind::Path(Path::new(
+            shape.clone(),
+            gradient(90.0, &[(0.0, "red"), (1.0, "blue")]),
+            None,
+        )),
+    );
+    let resolved = resolve(vec![element]);
+    let fairyflow_core::ResolvedFill::Linear { bounds, .. } = fill_of(&resolved) else {
+        panic!("a gradient");
+    };
+    use kurbo::ParamCurveExtrema;
+    let tight = shape
+        .segments()
+        .iter()
+        .map(|s| s.bounding_box())
+        .reduce(|a, b| a.union(b))
+        .unwrap();
+    let control = shape
+        .segments()
+        .iter()
+        .flat_map(|s| [s.p0, s.p1, s.p2, s.p3])
+        .fold(
+            kurbo::Rect::from_points(kurbo::Point::ZERO, kurbo::Point::ZERO),
+            |r, p| r.union_pt(p),
+        );
+    assert_eq!(bounds, (tight.x0, tight.y0, tight.width(), tight.height()));
+    assert!(tight.area() < control.area(), "{tight:?} vs {control:?}");
+}
+
+#[test]
+fn a_gradient_stop_naming_no_constant_draws_unknown_and_is_reported() {
+    let resolved = resolve(vec![gradient_rect(gradient(
+        0.0,
+        &[(0.0, "nosuch"), (1.0, "white")],
+    ))]);
+    let fairyflow_core::ResolvedFill::Linear { stops, .. } = fill_of(&resolved) else {
+        panic!("a gradient");
+    };
+    assert_eq!(stops[0].1, fairyflow_core::model::UNKNOWN_COLOR);
+    assert!(resolved.diagnostics.iter().any(|d| matches!(
+        d,
+        Diagnostic::UnknownColor { name, .. } if name == "nosuch"
+    )));
+}
+
+#[test]
+fn a_solid_key_blends_into_a_gradient_key_on_the_shapes_box() {
+    let key = |at: u32, v| fairyflow_core::Key {
+        seg: fairyflow_core::SegmentId::new(1),
+        at,
+        v,
+        ease: fairyflow_core::Ease::Linear,
+    };
+    let red = fairyflow_core::Value::Color(Color::from_rgba8(255, 0, 0, 255).into());
+    let to = gradient(90.0, &[(0.0, "blue"), (1.0, "white")]);
+    let element = gradient_rect(gradient(0.0, &[(0.0, "black"), (1.0, "black")])).with_track(
+        fairyflow_core::Property::Fill,
+        vec![
+            key(0, red),
+            key(1000, fairyflow_core::Value::Linear(std::sync::Arc::new(to))),
+        ],
+    );
+    let scene = scene(vec![element]);
+    scene.validate().unwrap();
+    let resolved = evaluate(&scene, &Settings::default(), 0, 500.0, &Fake);
+    let fairyflow_core::ResolvedFill::Linear {
+        angle,
+        stops,
+        bounds,
+    } = fill_of(&resolved)
+    else {
+        panic!("a gradient");
+    };
+    assert_eq!(angle, 90.0);
+    let rgba: Vec<_> = stops.iter().map(|(p, c)| (*p, c.rgba8())).collect();
+    assert_eq!(
+        rgba,
+        vec![(0.0, [128, 0, 128, 255]), (1.0, [255, 128, 128, 255])]
+    );
+    assert_eq!(bounds, (0.0, 0.0, 100.0, 40.0));
 }

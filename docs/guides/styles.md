@@ -33,6 +33,15 @@ project.styles.shape.corner_radius = 40
 Rect(x=160, y=400, w=420, h=260)
 ```
 
+A style's fill can be a gradient, and every element that follows the style gets it. An element's
+own fill still wins:
+
+```fairyflow
+project.styles.shape.fill = gradient("navy", "teal", angle=135)
+Rect(x=160, y=200, w=420, h=260)
+Rect(x=660, y=200, w=420, h=260, fill="#e06c75")
+```
+
 ## Making a style
 
 Set up one element the way you want it, then make a style of it. In the Properties panel, choose
@@ -150,7 +159,7 @@ removing one style and adding another.
 
 | Property | Applies to |
 |---|---|
-| `fill` | shapes and paths; `"none"` is no fill |
+| `fill` | shapes and paths: a color or a [`gradient()`](shapes.md#gradients); `"none"` is no fill |
 | `stroke_color`, `stroke_width` | shapes, paths and lines; width 0 is no outline |
 | `dash`, `dash_offset`, `line_cap` | outlines and lines |
 | `corner_radius` | rectangles |

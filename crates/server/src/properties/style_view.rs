@@ -195,7 +195,10 @@ fn value_of(settings: &Settings, props: &StyleProps, member: &str) -> RowValue {
         )
     };
     match member {
-        "fill" => color(props.fill.as_ref().and_then(Fill::color)),
+        "fill" => match &props.fill {
+            Some(Fill::Linear(gradient)) => gradient_row(gradient, settings),
+            fill => color(fill.as_ref().and_then(Fill::color)),
+        },
         "stroke_color" => color(props.stroke_color.as_ref()),
         "color" => color(props.color.as_ref()),
         "stroke_width" => reference(&props.stroke_width),

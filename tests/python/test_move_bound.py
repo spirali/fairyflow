@@ -64,3 +64,20 @@ def test_aligning_the_elements_on_the_slide_moves_a_follower_once(bound):
     bound.ok("r.x = expr('mark.x - 400'); scene.pick(mark.id, r.id).center_on_slide()")
     assert binding(bound, "r", "x") == "'mark.x - 400'"
     assert bound.value("mark.x - r.x") == "400"
+
+
+def test_a_bound_axis_keeps_its_rule_when_the_other_axis_is_animated(bound):
+    bound.ok("r.x = expr('mark.x - 400'); r.key(y=100, at=0); r.key(y=300, at=1)")
+    bound.ok("r.move(100, 80)")
+    assert binding(bound, "r", "x") == "'mark.x - 300'"
+    assert bound.value("(r.x, r.y)") == "(200, 180)"
+    assert bound.value("'x' in r._data().get('tracks', {})") == "False"
+
+
+def test_a_bound_axis_keeps_its_rule_with_record_on(bound):
+    bound.ok("r.x = expr('mark.x - 400')")
+    bound.send(type="set_record", on=True)
+    bound.wait_for("state")
+    bound.ok("r.move(100, 80)")
+    assert binding(bound, "r", "x") == "'mark.x - 300'"
+    assert bound.value("(r.x, r.y)") == "(200, 180)"

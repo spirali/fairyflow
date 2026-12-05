@@ -13,6 +13,7 @@ pub mod eval;
 pub mod expr;
 
 pub mod format;
+pub mod gradient;
 pub mod history;
 pub mod ids;
 pub mod key_edit;
@@ -39,17 +40,19 @@ pub use coord::{Coord, Ratio};
 pub use eval::{
     Affine, Bounds, CallSite, Calls, ChildInfo, Diagnostic, MathMetrics, MathMetricsError,
     Measurer, Moment, NoCalls, NullMeasurer, PathEnds, Place, Reader, ResolvedElement,
-    ResolvedKind, ResolvedScene, SiteOwner, TagMetrics, TextMetrics, evaluate, evaluate_with,
+    ResolvedFill, ResolvedKind, ResolvedScene, SiteOwner, TagMetrics, TextMetrics, evaluate,
+    evaluate_with,
 };
 pub use expr::Expr;
+pub use gradient::{Gradient, Stop as GradientStop};
 pub use history::History;
 pub use ids::{ElementId, IdAllocator, SceneId, SegmentId};
 pub use key_edit::{KeyEdit, KeyEditResult, KeyPick};
 pub use model::{
     Anchor, Code, Component, ConstValue, Direction, Document, Element, ElementKind, Ellipse,
-    FontSettings, Group, Image, Lifetime, LineCap, Math, Origin, Param, ParamType, ParamValue,
-    Part, Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, SizeMode, Stroke, Text,
-    TextStyle, Transform, VarType, VarValue, Variable, check_weight,
+    FontSettings, Group, Image, Lifetime, LineCap, Math, Origin, Paint, Param, ParamType,
+    ParamValue, Part, Path, Placement, Port, PortAt, Rect, Scene, Segment, Settings, SizeMode,
+    Stroke, Text, TextStyle, Transform, VarType, VarValue, Variable, check_weight,
 };
 pub use op::{Op, OpError, SideEffect};
 pub use path_end::{Head, HeadStyle, PathEnd};

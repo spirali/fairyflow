@@ -771,3 +771,119 @@ fn dash_changes_become_their_console_commands() {
         );
     }
 }
+
+/// Sets an element's own fill from its file form, as a console command would.
+fn own_fill(session: &mut Session, id: &str, fill: serde_json::Value) {
+    let scene = session.current_scene().clone();
+    let id = fairyflow_core::ElementId::parse(id).unwrap();
+    let element = session
+        .document()
+        .scene(&scene)
+        .unwrap()
+        .element(&id)
+        .unwrap();
+    let mut own = element.own().clone();
+    own.set("fill", fill).unwrap();
+    let style = element.style().map(str::to_string);
+    session
+        .commit_for_tests(vec![Op::SetElementStyle {
+            scene,
+            id,
+            style,
+            own,
+        }])
+        .unwrap();
+}
+
+fn mode(mode: &str) -> Change {
+    set(
+        "fill",
+        EditValue::Mode {
+            mode: mode.to_string(),
+        },
+    )
+}
+
+/// The fill row's modes and gradient edits become one console command each (feature 033,
+/// FR-007, FR-008); an invalid gradient is refused at the field and nothing runs.
+#[test]
+fn fill_modes_and_gradient_edits_become_one_command_each() {
+    use fairyflow_server::protocol::GradientEdit;
+    let (_dir, mut s) = setup();
+    own_fill(&mut s, "rect1", serde_json::json!("#3fa34d"));
+    s.take_outbound();
+    let run = |s: &mut Session, targets: &[&str], change| {
+        let text = command(s, targets, change);
+        finish(s, CommandStatus::Ok, Vec::new(), None);
+        text
+    };
+    assert_eq!(
+        run(&mut s, &["rect1"], mode("gradient")).unwrap(),
+        "rect1.fill = gradient(\"#3fa34d\", \"#9fd1a6\")"
+    );
+    // Choosing the mode it has runs nothing, and the field hears it went through.
+    s.handle(ClientMessage::PanelEdit {
+        target: Default::default(),
+        request: 8,
+        targets: vec!["rect1".to_string()],
+        change: mode("solid"),
+    });
+    assert!(s.take_console_jobs().is_empty());
+    assert!(
+        s.take_outbound()
+            .iter()
+            .any(|m| matches!(m, ServerMessage::PropertyApplied { request: 8 }))
+    );
+    // Two selected: one command for both, from the first one's fill.
+    assert_eq!(
+        run(&mut s, &["rect1", "rect2"], mode("gradient")).unwrap(),
+        "scene.pick(\"rect1\", \"rect2\").fill = gradient(\"#3fa34d\", \"#9fd1a6\")"
+    );
+    own_fill(
+        &mut s,
+        "rect1",
+        serde_json::json!({"linear": {"angle": 0, "stops": [[0, "#3fa34d"], [1, "#9fd1a6"]]}}),
+    );
+    assert_eq!(
+        run(&mut s, &["rect1"], mode("solid")).unwrap(),
+        "rect1.fill = \"#3fa34d\""
+    );
+    assert_eq!(
+        run(&mut s, &["rect1"], mode("none")).unwrap(),
+        "rect1.fill = None"
+    );
+    let edit = |stops: Vec<(f64, &str)>, angle| {
+        set(
+            "fill",
+            EditValue::Gradient {
+                gradient: GradientEdit {
+                    angle,
+                    stops: stops.into_iter().map(|(p, c)| (p, c.to_string())).collect(),
+                },
+            },
+        )
+    };
+    assert_eq!(
+        run(
+            &mut s,
+            &["rect1"],
+            edit(
+                vec![(0.0, "#3fa34d"), (0.4, "accent"), (1.0, "#9fd1a6")],
+                90.0
+            )
+        )
+        .unwrap(),
+        "rect1.fill = gradient((0, \"#3fa34d\"), (0.4, \"accent\"), (1, \"#9fd1a6\"), angle=90)"
+    );
+    let before = s.document().clone();
+    assert_eq!(
+        command(
+            &mut s,
+            &["rect1"],
+            edit(vec![(0.0, "red"), (1.4, "blue")], 0.0)
+        )
+        .unwrap_err(),
+        "fill: stop 2 position must be from 0 to 1, got 1.4"
+    );
+    assert_eq!(*s.document(), before);
+}

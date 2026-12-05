@@ -1,7 +1,9 @@
 //! The console commands of the style actions (feature 028, contracts/console-api.md): the Style
 //! picker and resets of elements, and the edits of the Styles view.
 
+use super::fill::FillNow;
 use super::*;
+use fairyflow_core::Fill;
 use fairyflow_core::style::{ConstantKind, builtin_style_for, constant_kind};
 
 /// The console expression for a style: `project.styles.name`, or with brackets for a name the
@@ -138,6 +140,16 @@ fn fill_color(settings: &Settings, name: &str) -> String {
         .unwrap_or_else(|| color_text(fairyflow_core::style::BUILTIN_FILL))
 }
 
+/// The fill the style `name` gives: its own, else the nearest base's, else the `shape` style's.
+fn style_fill(settings: &Settings, name: &str) -> Option<Fill> {
+    let fill_of = |style: &str| settings.style(style)?.props.fill.clone();
+    fairyflow_core::style::chain(settings, name)
+        .0
+        .iter()
+        .find_map(|link| fill_of(link))
+        .or_else(|| fill_of("shape"))
+}
+
 /// The console command for a change of the style `name` in the Styles view.
 pub fn style_command(settings: &Settings, name: &str, change: &Change) -> Result<String, String> {
     if settings.style(name).is_none() {
@@ -152,6 +164,30 @@ pub fn style_command(settings: &Settings, name: &str, change: &Change) -> Result
                 _ => return Err(wrong(member, "a style")),
             };
             Ok(format!("{style}.base = {base}"))
+        }
+        // The mode picker and gradient edits (feature 033), handled as an element's are.
+        Change::Set { member, value }
+            if member == "fill"
+                && matches!(value, EditValue::Gradient { .. } | EditValue::Mode { .. }) =>
+        {
+            let default = || {
+                fairyflow_core::ColorRef::parse(&fill_color(settings, name)).unwrap_or(
+                    fairyflow_core::ColorRef::Literal(fairyflow_core::style::BUILTIN_FILL),
+                )
+            };
+            let now = match style_fill(settings, name) {
+                Some(Fill::Color(color)) => FillNow::Solid(color),
+                Some(Fill::Linear(gradient)) => FillNow::Gradient(gradient),
+                Some(Fill::None) | None => FillNow::None,
+            };
+            Ok(
+                match super::fill::fill_value(value, now, settings, default)? {
+                    // A style's fill is switched off with `"none"`.
+                    Some(text) if text == "None" => format!("{style}.fill = {}", literal("none")),
+                    Some(text) => format!("{style}.fill = {text}"),
+                    None => String::new(),
+                },
+            )
         }
         Change::Set { member, value } => {
             let member = property(member)?;

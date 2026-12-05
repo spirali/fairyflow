@@ -47,7 +47,7 @@ fn rect(fill: ColorRef) -> Element {
         Placement::origin(),
         ElementKind::Rect(Rect::new(
             (Coord::from_pixels(10), Coord::from_pixels(10)),
-            Some(fill),
+            fill,
             None,
             Coord::ZERO,
         )),

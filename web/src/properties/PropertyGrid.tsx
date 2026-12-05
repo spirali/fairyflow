@@ -7,6 +7,7 @@ import { ColorField } from "./fields/ColorField";
 import { DashField } from "./fields/DashField";
 import { ChoiceField, FieldNote, focusField, NumberField, Switch, TextField } from "./fields/Field";
 import { formatNumber } from "./fields/format";
+import { GradientField } from "./fields/GradientField";
 import { InsetsField } from "./fields/InsetsField";
 import { LengthField } from "./fields/LengthField";
 import { RefField } from "./fields/RefField";
@@ -33,6 +34,51 @@ function Part({
     <Sourced member={member} source={source} from={part?.inherited_from ?? row.inherited_from}>
       {children(source)}
     </Sourced>
+  );
+}
+
+const FILL_MODES = ["none", "solid", "gradient"] as const;
+
+/**
+ * The fill row (feature 033): a mode picker, none · solid · gradient, beside the color, or above
+ * the gradient's stops.
+ */
+function FillRow({ targets, row, readOnly }: { targets: string[]; row: PropertyRow; readOnly: boolean }) {
+  const mode = row.value.type === "gradient" ? "gradient" : row.value.type === "off" ? "none" : "solid";
+  const picker = (
+    <select
+      aria-label="fill mode"
+      data-testid="fill-mode"
+      value={mode}
+      disabled={readOnly || !row.editable}
+      onChange={(event) =>
+        panelEdit(targets, { type: "set", member: "fill", value: { mode: event.target.value } })
+      }
+      className="h-[22px] shrink-0 rounded-sm border border-divider bg-bg px-1 text-[12px] text-neutral-200"
+    >
+      {FILL_MODES.map((m) => (
+        <option key={m} value={m}>
+          {m}
+        </option>
+      ))}
+    </select>
+  );
+  if (mode === "gradient")
+    return (
+      <div className="flex min-w-0 flex-col gap-1">
+        {picker}
+        <Value targets={targets} row={row} readOnly={readOnly} />
+      </div>
+    );
+  return (
+    <div className="flex min-w-0 items-start gap-[6px]">
+      {picker}
+      {mode === "solid" && (
+        <div className="min-w-0 flex-1">
+          <Value targets={targets} row={row} readOnly={readOnly} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -90,6 +136,8 @@ function Value({ targets, row, readOnly }: { targets: string[]; row: PropertyRow
       return (
         <ColorField targets={targets} member={row.member} value={v.value} state={row.source} editable={editable} />
       );
+    case "gradient":
+      return <GradientField targets={targets} angle={v.angle} stops={v.stops} state={row.source} editable={editable} />;
     case "stroke":
       return (
         <div className="grid min-w-0 grid-cols-[1fr_56px] gap-1">
@@ -323,7 +371,9 @@ export function PropertyGrid({
                   }
                 }}
               >
-                {row.optional && targets.length === 1 ? (
+                {row.member === "fill" && row.optional && targets.length === 1 ? (
+                  <FillRow targets={targets} row={row} readOnly={readOnly} />
+                ) : row.optional && targets.length === 1 ? (
                   // The switch leads the value cell, so the 52 px label keeps its whole word.
                   <div className="flex min-w-0 items-start gap-[6px]">
                     <span className="flex h-[24px] items-center">

@@ -213,7 +213,7 @@ class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembe
 
     corner_radius = _field("corner_radius", ("rect",), doc="A rectangle's corner radius in slide pixels.", check=checks.non_negative)
 
-    fill = _paint_field(doc='The fill color of a rectangle, ellipse or path, as a CSS color such as `"red"` or `"#968ae0"`.\n`None` means no fill. Animatable with `key()`.')
+    fill = _paint_field(doc='The fill of a rectangle, ellipse or path: a CSS color such as `"red"` or `"#968ae0"`, or a\n`gradient()`. `None` means no fill. Animatable with `key()`.')
 
     stroke = _stroke_field(_SHAPES, doc='The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and paths (lines and\narrows are paths); without one no heads are drawn.\nThe color and width animate separately as `stroke_color` and `stroke_width`. Its dashes and line ends\nare `dash`, `dash_offset` and `line_cap`; replacing the color and width keeps them, and `None` removes\nthem with the stroke.')
 

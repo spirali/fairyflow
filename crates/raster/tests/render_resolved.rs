@@ -256,7 +256,7 @@ fn ellipses_and_lines() {
             at(x, 100),
             ElementKind::Ellipse(Ellipse::new(
                 (px(300), px(200)),
-                fill.map(|f| fairyflow_core::ColorRef::from(Color::parse(f).unwrap())),
+                fill.map(|f| fairyflow_core::Paint::from(Color::parse(f).unwrap())),
                 line,
             )),
         )
@@ -923,7 +923,7 @@ fn a_rectangle_without_fill_draws_only_its_outline() {
         at(300, 200),
         ElementKind::Rect(Rect::new(
             (px(600), px(300)),
-            None::<fairyflow_core::ColorRef>,
+            None::<fairyflow_core::Paint>,
             Some(stroke(8, "#e7e5fe")),
             px(24),
         )),

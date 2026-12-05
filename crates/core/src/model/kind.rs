@@ -82,7 +82,7 @@ impl ElementKind {
 
     /// The fill and stroke of a rectangle, ellipse or path, each `None` when it has none;
     /// `None` for a kind that is not painted.
-    pub fn paint(&self) -> Option<(Option<&ColorRef>, Option<&Stroke>)> {
+    pub fn paint(&self) -> Option<(Option<&Paint>, Option<&Stroke>)> {
         match self {
             ElementKind::Rect(r) => Some((r.fill.as_ref(), r.stroke.as_ref())),
             ElementKind::Ellipse(e) => Some((e.fill.as_ref(), e.stroke.as_ref())),
@@ -92,7 +92,7 @@ impl ElementKind {
     }
 
     /// `paint`, to change in place.
-    pub(crate) fn paint_mut(&mut self) -> Option<(&mut Option<ColorRef>, &mut Option<Stroke>)> {
+    pub(crate) fn paint_mut(&mut self) -> Option<(&mut Option<Paint>, &mut Option<Stroke>)> {
         match self {
             ElementKind::Rect(r) => Some((&mut r.fill, &mut r.stroke)),
             ElementKind::Ellipse(e) => Some((&mut e.fill, &mut e.stroke)),
@@ -102,12 +102,12 @@ impl ElementKind {
     }
 
     /// The fill of a rectangle, ellipse or path; `None` for no fill or a kind without one.
-    pub fn fill(&self) -> Option<&ColorRef> {
+    pub fn fill(&self) -> Option<&Paint> {
         self.paint()?.0
     }
 
     /// This kind with another fill, everything else kept; `None` for a kind without a fill.
-    pub fn with_fill(&self, fill: Option<ColorRef>) -> Option<ElementKind> {
+    pub fn with_fill(&self, fill: Option<Paint>) -> Option<ElementKind> {
         let mut kind = self.clone();
         *kind.paint_mut()?.0 = fill;
         Some(kind)

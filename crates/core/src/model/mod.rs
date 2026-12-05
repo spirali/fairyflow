@@ -33,6 +33,7 @@ use crate::component::ComponentBake;
 use crate::coord::{Coord, Ratio};
 use crate::eval;
 use crate::expr::Expr;
+use crate::gradient::Gradient;
 use crate::ids::{
     ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_member_name, is_valid_scene_name,
 };

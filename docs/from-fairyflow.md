@@ -57,4 +57,4 @@ A talk is [exported](guides/export.md) to a package for FairyFlow 2's own player
 a PDF.
 
 !!! todo "Not here yet"
-    Video export, tables, gradients, and FairyFlow 1's camera have no equivalent yet.
+    Video export, tables, and FairyFlow 1's camera have no equivalent yet.

@@ -2,6 +2,7 @@
 
 use crate::color::ColorRef;
 use crate::coord::{Coord, Ratio};
+use crate::gradient::{Gradient, Stop as GradientStop};
 use crate::ids::SegmentId;
 use crate::model::{ConstValue, ElementKind};
 use crate::op::OpError;
@@ -97,6 +98,9 @@ impl Property {
             (Property::Shape, _) | (_, Value::Shape(_)) => false,
             (Property::Dash, Value::Dash(lengths)) => lengths.iter().all(|c| *c >= Coord::ZERO),
             (Property::Dash, _) | (_, Value::Dash(_)) => false,
+            // Fills only: strokes, text and backgrounds refuse gradients (feature 033, FR-013).
+            (Property::Fill, Value::Linear(g)) => g.validate().is_ok(),
+            (_, Value::Linear(_)) => false,
             (_, Value::Point(..) | Value::Bool(_) | Value::Str(_)) => false,
             (Property::Fill | Property::StrokeColor, Value::Color(_)) => true,
             (Property::Fill | Property::StrokeColor, Value::Number(_)) => false,
@@ -316,6 +320,9 @@ pub enum Value {
     /// A dash pattern, written `{"dash": [12, 6]}` so it never reads as a point.
     #[serde(with = "dash_wire")]
     Dash(Arc<[Coord]>),
+    /// A linear gradient fill (feature 033), written `{"linear": {...}}` as fills are.
+    #[serde(with = "linear_wire")]
+    Linear(Arc<Gradient>),
     Shape(Arc<Shape>),
     /// Last, so a string that reads as a color stays a color. Only variables and
     /// expression fallbacks of string type carry it.
@@ -333,6 +340,13 @@ impl Value {
     pub fn as_color(&self) -> Option<&ColorRef> {
         match self {
             Value::Color(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    pub fn as_gradient(&self) -> Option<&Arc<Gradient>> {
+        match self {
+            Value::Linear(gradient) => Some(gradient),
             _ => None,
         }
     }
@@ -373,6 +387,21 @@ mod dash_wire {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<[Coord]>, D::Error> {
         DashWire::deserialize(d).map(|wire| wire.dash.into())
+    }
+}
+
+/// The file form of [`Value::Linear`]: the gradient's own.
+mod linear_wire {
+    use crate::gradient::Gradient;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+
+    pub fn serialize<S: Serializer>(gradient: &Arc<Gradient>, s: S) -> Result<S::Ok, S::Error> {
+        gradient.as_ref().serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Gradient>, D::Error> {
+        Gradient::deserialize(d).map(Arc::new)
     }
 }
 
@@ -420,6 +449,47 @@ fn mix_coord(a: &Coord, b: &Coord, u: f64) -> Coord {
     Coord::from_f64(value).unwrap_or(*a)
 }
 
+/// `color` in the shape of `like`: the same positions and angle, every stop that color.
+fn promoted(color: &ColorRef, like: &Gradient) -> Gradient {
+    Gradient {
+        angle: like.angle,
+        stops: like
+            .stops
+            .iter()
+            .map(|stop| GradientStop {
+                pos: stop.pos,
+                color: color.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// Two gradients with the same number of stops, blended; constants take their current values,
+/// so the result has literal colors.
+fn blend_gradients(
+    a: &Gradient,
+    b: &Gradient,
+    u: f64,
+    colors: &[(String, ConstValue)],
+) -> Gradient {
+    let resolve = |c: &ColorRef| c.resolve(colors).unwrap_or(crate::model::UNKNOWN_COLOR);
+    let mix = |a: Ratio, b: Ratio| {
+        Ratio::from_f64(a.to_f64() + (b.to_f64() - a.to_f64()) * u).unwrap_or(a)
+    };
+    Gradient {
+        angle: mix(a.angle, b.angle),
+        stops: a
+            .stops
+            .iter()
+            .zip(&b.stops)
+            .map(|(a, b)| GradientStop {
+                pos: mix(a.pos, b.pos),
+                color: ColorRef::Literal(resolve(&a.color).mix(resolve(&b.color), u)),
+            })
+            .collect(),
+    }
+}
+
 fn blend(a: &Value, b: &Value, u: f64, colors: &[(String, ConstValue)]) -> Value {
     match (a, b) {
         (Value::Shape(a), Value::Shape(b)) => Value::Shape(Arc::new(a.blend(b, u))),
@@ -438,6 +508,17 @@ fn blend(a: &Value, b: &Value, u: f64, colors: &[(String, ConstValue)]) -> Value
                 .map(|(a, b)| mix_coord(a, b, u))
                 .collect(),
         ),
+        // Gradients with the same number of stops blend stop by stop and in angle; a color
+        // blends into a gradient as that gradient in the one color; other counts hold (R-05).
+        (Value::Linear(a), Value::Linear(b)) if a.stops.len() == b.stops.len() => {
+            Value::Linear(Arc::new(blend_gradients(a, b, u, colors)))
+        }
+        (Value::Color(a), Value::Linear(b)) => {
+            Value::Linear(Arc::new(blend_gradients(&promoted(a, b), b, u, colors)))
+        }
+        (Value::Linear(a), Value::Color(b)) => {
+            Value::Linear(Arc::new(blend_gradients(a, &promoted(b, a), u, colors)))
+        }
         (Value::Color(a), Value::Color(b)) if a == b => Value::Color(a.clone()),
         (Value::Color(a), Value::Color(b)) => {
             // Project colors take their current values (feature 015).
@@ -495,5 +576,18 @@ mod tests {
         let dash: Value = serde_json::from_str(r#"{"dash":[12,6]}"#).unwrap();
         assert_eq!(dash, Value::Dash(Arc::from([twelve, six])));
         assert_eq!(serde_json::to_string(&dash).unwrap(), r#"{"dash":[12,6]}"#);
+    }
+
+    #[test]
+    fn a_gradient_value_reads_as_linear_and_others_keep_their_types() {
+        let text = r#"{"linear":{"angle":90,"stops":[[0,"red"],[1,"white"]]}}"#;
+        let linear: Value = serde_json::from_str(text).unwrap();
+        assert!(linear.as_gradient().is_some(), "{linear:?}");
+        let dash: Value = serde_json::from_str(r#"{"dash":[12,6]}"#).unwrap();
+        assert!(dash.as_dash().is_some());
+        let color: Value = serde_json::from_str(r#""red""#).unwrap();
+        assert!(color.as_color().is_some());
+        assert!(Property::Fill.accepts(&linear));
+        assert!(!Property::StrokeColor.accepts(&linear));
     }
 }

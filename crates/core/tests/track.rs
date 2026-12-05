@@ -116,10 +116,13 @@ fn colors_blend_per_channel() {
     let scene = scene_with(Property::Fill, vec![color(0, 0), color(1000, 200)]);
     scene.validate().unwrap();
     let resolved = evaluate(&scene, &Settings::default(), 0, 500.0, &NoText);
-    let fairyflow_core::ResolvedKind::Rect { fill, .. } = resolved.elements[0].kind else {
+    let fairyflow_core::ResolvedKind::Rect { fill, .. } = &resolved.elements[0].kind else {
         panic!("expected a rectangle");
     };
-    assert_eq!(fill.unwrap().rgba8(), [100, 0, 0, 255]);
+    assert_eq!(
+        fill.as_ref().unwrap().first_color().rgba8(),
+        [100, 0, 0, 255]
+    );
 }
 
 /// The dash pattern drawn half way between a pattern at 0 ms and one at 1000 ms.
@@ -223,4 +226,84 @@ fn names_find_their_properties_keys_and_easings() {
     assert_eq!(Ease::parse("ease-in"), Some(Ease::EaseIn));
     assert_eq!(Ease::parse("ease_in_out"), Some(Ease::EaseInOut));
     assert_eq!(Ease::parse("bouncy"), None);
+}
+
+/// The fill drawn half way between `from` at 0 ms and `to` at 1000 ms (feature 033).
+fn fill_between(from: Value, to: Value) -> fairyflow_core::ResolvedFill {
+    let key = |at, v| Key {
+        seg: SegmentId::new(1),
+        at,
+        v,
+        ease: Ease::Linear,
+    };
+    let scene = scene_with(Property::Fill, vec![key(0, from), key(1000, to)]);
+    scene.validate().unwrap();
+    let resolved = evaluate(&scene, &Settings::default(), 0, 500.0, &NoText);
+    let fairyflow_core::ResolvedKind::Rect { fill, .. } = &resolved.elements[0].kind else {
+        panic!("expected a rectangle");
+    };
+    fill.clone().unwrap()
+}
+
+fn linear(json: serde_json::Value) -> Value {
+    Value::Linear(std::sync::Arc::new(serde_json::from_value(json).unwrap()))
+}
+
+fn stops_of(fill: &fairyflow_core::ResolvedFill) -> (f64, Vec<(f64, [u8; 4])>) {
+    let fairyflow_core::ResolvedFill::Linear { angle, stops, .. } = fill else {
+        panic!("expected a gradient, got {fill:?}");
+    };
+    (*angle, stops.iter().map(|(p, c)| (*p, c.rgba8())).collect())
+}
+
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+const WHITE: [u8; 4] = [255, 255, 255, 255];
+
+#[test]
+fn gradients_with_as_many_stops_blend_stop_by_stop_and_in_angle() {
+    let fill = fill_between(
+        linear(serde_json::json!({"linear": {"angle": 0, "stops": [[0, "blue"], [1, "white"]]}})),
+        linear(serde_json::json!({"linear": {"angle": 90, "stops": [[0, "red"], [1, "white"]]}})),
+    );
+    let (angle, stops) = stops_of(&fill);
+    assert_eq!(angle, 45.0);
+    assert_eq!(stops, vec![(0.0, [128, 0, 128, 255]), (1.0, WHITE)]);
+}
+
+#[test]
+fn a_color_blends_into_a_gradient_and_back() {
+    let blue = Value::Color(Color::from_rgba8(0, 0, 255, 255).into());
+    let gradient =
+        linear(serde_json::json!({"linear": {"angle": 90, "stops": [[0, "blue"], [1, "white"]]}}));
+    let half = Color::from_rgba8(0, 0, 255, 255)
+        .mix(Color::from_rgba8(255, 255, 255, 255), 0.5)
+        .rgba8();
+    let expected = (90.0, vec![(0.0, BLUE), (1.0, half)]);
+    assert_eq!(
+        stops_of(&fill_between(blue.clone(), gradient.clone())),
+        expected
+    );
+    assert_eq!(stops_of(&fill_between(gradient, blue)), expected);
+}
+
+#[test]
+fn gradients_with_different_stop_counts_hold_the_earlier_one() {
+    let two =
+        linear(serde_json::json!({"linear": {"angle": 0, "stops": [[0, "blue"], [1, "white"]]}}));
+    let three = linear(
+        serde_json::json!({"linear": {"angle": 0, "stops": [[0, "red"], [0.5, "red"], [1, "red"]]}}),
+    );
+    assert_eq!(
+        stops_of(&fill_between(two, three)),
+        (0.0, vec![(0.0, BLUE), (1.0, WHITE)])
+    );
+}
+
+#[test]
+fn a_sharp_edge_sweeps_across() {
+    let fill = fill_between(
+        linear(serde_json::json!({"linear": {"angle": 90, "stops": [[0, "blue"], [0, "white"]]}})),
+        linear(serde_json::json!({"linear": {"angle": 90, "stops": [[1, "blue"], [1, "white"]]}})),
+    );
+    assert_eq!(stops_of(&fill).1, vec![(0.5, BLUE), (0.5, WHITE)]);
 }

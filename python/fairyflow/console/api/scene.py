@@ -241,8 +241,8 @@ class SceneRef:
         position, placed by its parent (centered on the slide at the top level). `w` and `h` may be
         relative to the parent: `rel(0.5)`, or `"fill"` for all of it.
 
-        `fill` and `stroke` are CSS colors or color constants, `stroke_width` and `corner_radius`
-        slide pixels. `dash` is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid),
+        `fill` and `stroke` are CSS colors or color constants (`fill` may also be a `gradient()`),
+        `stroke_width` and `corner_radius` slide pixels. `dash` is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid),
         `dash_offset` shifts it, and `line_cap` is `"flat"`, `"round"` or `"square"`. `style` names
         a style (`project.styles`); without it the built-in `shape` style applies. Values given
         here are set on the element itself, and the rest follow its style. `name` gives the element
@@ -251,7 +251,7 @@ class SceneRef:
         _position("Rect()", x, y)
         w = _length("Rect()", "w", w)
         h = _length("Rect()", "h", h)
-        checks.optional_color("Rect()", "fill", fill)
+        fill = checks.optional_fill("Rect()", "fill", fill)
         checks.optional_color("Rect()", "stroke", stroke)
         if stroke_width is not None:
             checks.non_negative("Rect()", "stroke_width", stroke_width)
@@ -273,14 +273,15 @@ class SceneRef:
         """Creates an ellipse in a box `w` by `h` slide pixels with top left `(x, y)`, or placed by
         its parent when no position is given.
 
-        `fill` and `stroke` are CSS colors and `stroke_width` is in slide pixels. `dash`,
+        `fill` and `stroke` are CSS colors (`fill` may also be a `gradient()`) and `stroke_width`
+        is in slide pixels. `dash`,
         `dash_offset` and `line_cap` set the outline's dashes and line ends, and `style` names a
         style, as on `Rect()`.
         """
         _position("Ellipse()", x, y)
         w = _length("Ellipse()", "w", w)
         h = _length("Ellipse()", "h", h)
-        checks.optional_color("Ellipse()", "fill", fill)
+        fill = checks.optional_fill("Ellipse()", "fill", fill)
         checks.optional_color("Ellipse()", "stroke", stroke)
         if stroke_width is not None:
             checks.non_negative("Ellipse()", "stroke_width", stroke_width)
@@ -328,14 +329,15 @@ class SceneRef:
 
         Positions are relative to `(x, y)`, the path's origin on the slide; with no `(x, y)` the path
         is placed by its parent. A `closed` path joins its
-        last node to its first, and only a closed path shows its `fill`. `dash`, `dash_offset` and
+        last node to its first, and only a closed path shows its `fill`, a color or a `gradient()`.
+        `dash`, `dash_offset` and
         `line_cap` set the outline's dashes and line ends, and `style` names a style, as on
         `Rect()`. Without it, an open path uses the built-in `line` style and a closed one `shape`.
         """
         member = "Path()"
         shape = {"closed": checks.boolean(member, "closed", closed), "nodes": _nodes_json(member, nodes)}
         _position(member, x, y)
-        checks.optional_color(member, "fill", fill)
+        fill = checks.optional_fill(member, "fill", fill)
         checks.optional_color(member, "stroke", stroke)
         checks.optional_positive(member, "stroke_width", stroke_width)
         checks.name(member, "name", name)

@@ -132,7 +132,10 @@ fn drawn_shapes_follow_the_shape_style() {
     let ElementKind::Ellipse(e) = first(&s).kind().clone() else {
         panic!("an ellipse");
     };
-    assert_eq!(e.fill(), shape.props.fill.as_ref().and_then(|f| f.color()));
+    assert_eq!(
+        e.fill().and_then(fairyflow_core::Paint::color),
+        shape.props.fill.as_ref().and_then(|f| f.color())
+    );
 }
 
 #[test]

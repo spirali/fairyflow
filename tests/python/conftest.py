@@ -174,11 +174,13 @@ class ConsoleClient:
         assert not errors, errors
         return lines
 
-    def panel_edit(self, targets: list[str], change: dict, timeout: float = 10) -> dict:
-        """Sends a properties-panel change and returns its outcome message."""
+    def panel_edit(self, targets: list[str], change: dict, timeout: float = 10, target: dict | None = None) -> dict:
+        """Sends a properties-panel change and returns its outcome message. `target` is what it
+        edits, such as `{"type": "style", "name": "hero"}`; the selection when not given."""
         request = self._next_request
         self._next_request += 1
-        self.send(type="panel_edit", request=request, targets=targets, change=change)
+        extra = {} if target is None else {"target": target}
+        self.send(type="panel_edit", request=request, targets=targets, change=change, **extra)
         deadline = time.monotonic() + timeout
         while request not in self.panel_outcomes:
             remaining = deadline - time.monotonic()

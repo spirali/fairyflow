@@ -79,7 +79,7 @@ fn a_dashed_stroke_snapshot_and_round_trip() {
             Placement::at(px(0), px(0)),
             ElementKind::Rect(Rect::new(
                 (px(100), px(50)),
-                None::<fairyflow_core::ColorRef>,
+                None::<fairyflow_core::Paint>,
                 Some(stroke),
                 Coord::ZERO,
             )),
@@ -291,6 +291,19 @@ fn every_kind_snapshot_and_round_trip() {
     insta::assert_snapshot!(text);
     let parsed = parse_scene("demo", &text).unwrap();
     assert_eq!(write_scene(&parsed), text);
+}
+
+/// A gradient fill is written as `{"linear": …}` with the angle always present, one stop per
+/// line; solid and `"none"` fills keep their bytes (feature 033, FR-014, SC-004).
+#[test]
+fn a_gradient_fill_snapshot_and_round_trip() {
+    let gradient = r##"{"linear": {"angle": 90, "stops": [[0, "tomato"], [0.3, "accent"], [1, "#ffd70080"]]}}"##;
+    let elements = format!(
+        r#"{{"id": "rect1", "name": "rect1", "kind": "rect", "x": 0, "y": 0, "w": 100, "h": 50, "fill": {gradient}, "stroke_width": 0, "corner_radius": 0}}"#
+    );
+    let text = write_scene(&parse_scene("demo", &scene_text(&elements)).unwrap());
+    insta::assert_snapshot!(text);
+    assert_eq!(write_scene(&parse_scene("demo", &text).unwrap()), text);
 }
 
 fn scene_text(elements: &str) -> String {

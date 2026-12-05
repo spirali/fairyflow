@@ -107,6 +107,70 @@ pub(super) fn size_is_valid(value: Coord) -> bool {
     value > Coord::ZERO
 }
 
+/// What a rectangle, ellipse or path is filled with (feature 033): a color, or a linear
+/// gradient. No fill is `None` around it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Paint {
+    Color(ColorRef),
+    Linear(Gradient),
+}
+
+impl Paint {
+    pub fn color(&self) -> Option<&ColorRef> {
+        match self {
+            Paint::Color(color) => Some(color),
+            Paint::Linear(_) => None,
+        }
+    }
+
+    pub fn gradient(&self) -> Option<&Gradient> {
+        match self {
+            Paint::Linear(gradient) => Some(gradient),
+            Paint::Color(_) => None,
+        }
+    }
+}
+
+/// Written as a fill is: the color, or `{"linear": {...}}`.
+impl Serialize for Paint {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Paint::Color(color) => color.serialize(serializer),
+            Paint::Linear(gradient) => gradient.serialize(serializer),
+        }
+    }
+}
+
+impl From<ColorRef> for Paint {
+    fn from(color: ColorRef) -> Paint {
+        Paint::Color(color)
+    }
+}
+
+impl From<Color> for Paint {
+    fn from(color: Color) -> Paint {
+        Paint::Color(color.into())
+    }
+}
+
+impl From<ColorRef> for Option<Paint> {
+    fn from(color: ColorRef) -> Option<Paint> {
+        Some(Paint::Color(color))
+    }
+}
+
+impl From<Color> for Option<Paint> {
+    fn from(color: Color) -> Option<Paint> {
+        Some(Paint::Color(color.into()))
+    }
+}
+
+impl From<Gradient> for Option<Paint> {
+    fn from(gradient: Gradient) -> Option<Paint> {
+        Some(Paint::Linear(gradient))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rect {
     pub(crate) w: Coord,
@@ -114,7 +178,7 @@ pub struct Rect {
     /// Absent means no fill, as for ellipses (feature 012, FR-022). Like the stroke and the
     /// corner radius, derived from the element's style link, so not part of the file.
     #[serde(skip)]
-    pub(crate) fill: Option<ColorRef>,
+    pub(crate) fill: Option<Paint>,
     #[serde(skip)]
     pub(crate) stroke: Option<Stroke>,
     #[serde(skip)]
@@ -135,7 +199,7 @@ impl Rect {
         self
     }
 
-    pub fn fill(&self) -> Option<&ColorRef> {
+    pub fn fill(&self) -> Option<&Paint> {
         self.fill.as_ref()
     }
     pub fn stroke(&self) -> Option<&Stroke> {
@@ -146,7 +210,7 @@ impl Rect {
 impl Rect {
     pub fn new(
         (w, h): (Coord, Coord),
-        fill: impl Into<Option<ColorRef>>,
+        fill: impl Into<Option<Paint>>,
         stroke: Option<Stroke>,
         corner_radius: Coord,
     ) -> Rect {
@@ -170,7 +234,7 @@ pub struct Ellipse {
     pub(crate) w: Coord,
     pub(crate) h: Coord,
     #[serde(skip)]
-    pub(crate) fill: Option<ColorRef>,
+    pub(crate) fill: Option<Paint>,
     #[serde(skip)]
     pub(crate) stroke: Option<Stroke>,
 }
@@ -180,7 +244,7 @@ getters!(Ellipse { w: Coord, h: Coord });
 impl Ellipse {
     pub fn new(
         (w, h): (Coord, Coord),
-        fill: impl Into<Option<ColorRef>>,
+        fill: impl Into<Option<Paint>>,
         stroke: Option<Stroke>,
     ) -> Ellipse {
         Ellipse {
@@ -198,7 +262,7 @@ impl Ellipse {
         self
     }
 
-    pub fn fill(&self) -> Option<&ColorRef> {
+    pub fn fill(&self) -> Option<&Paint> {
         self.fill.as_ref()
     }
     pub fn stroke(&self) -> Option<&Stroke> {

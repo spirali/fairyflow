@@ -10,6 +10,7 @@ from pathlib import Path as _Path
 
 from .. import checks
 from ..expr import Expr, expr, ff, fill, rel
+from ..gradient import Gradient, gradient
 from fairyflow._live import Live as _Live
 
 from ._common import _labelled
@@ -215,6 +216,8 @@ def bindings(ctx: Context) -> dict:
         "ff": ff,
         "fill": fill,
         "rel": rel,
+        "gradient": gradient,
+        "Gradient": Gradient,
     }
     for constructor in (
         "Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Math", "Image", "Drawing", "Group",
@@ -228,7 +231,7 @@ def bindings(ctx: Context) -> dict:
 # Every name the console binds, which project code imports from `fairyflow` (feature 029, R-06).
 _CONSOLE_NAMES = frozenset({
     "scene", "sel", "project", "slide", "playhead", "cue", "paste", "grid", "Node",
-    "Collection", "expr", "ff", "fill", "rel", "Rect", "Ellipse", "Line", "Arrow", "Path",
+    "Collection", "expr", "ff", "fill", "rel", "gradient", "Gradient", "Rect", "Ellipse", "Line", "Arrow", "Path",
     "Text", "Code", "Math", "Image", "Drawing", "Group", "Row", "Column", "Col", "Component",
     "export_package", "export_pdf", "ExportError", "undo", "redo", "reload_prologue",
 })

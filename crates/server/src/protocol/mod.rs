@@ -519,8 +519,25 @@ pub enum EditValue {
     Preset {
         preset: String,
     },
+    /// A whole edited gradient fill (feature 033).
+    Gradient {
+        gradient: GradientEdit,
+    },
+    /// The fill row's mode picker: `none`, `solid` or `gradient` (feature 033).
+    Mode {
+        mode: String,
+    },
     /// `None` in the console: unset, automatic, or back to the default.
     Null(Option<()>),
+}
+
+/// A gradient as the panel edits it: the angle in degrees and `(position, color)` stops, each
+/// color as typed (a literal or a constant's name).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct GradientEdit {
+    pub angle: f64,
+    pub stops: Vec<(f64, String)>,
 }
 
 /// What a panel edit changes. The server turns it into a console command.
@@ -708,11 +725,23 @@ pub struct TreeRow {
 pub enum Swatch {
     /// A rectangle, ellipse or path.
     Shape {
+        /// The fill color, or a gradient's first stop's.
         fill: Option<String>,
         stroke: Option<SwatchStroke>,
+        /// A gradient fill (feature 033), drawn as the canvas draws it.
+        gradient: Option<SwatchGradient>,
     },
     /// The base color of text or code.
     Ink { color: String },
+}
+
+/// A gradient fill in a swatch: its angle in degrees and its stops, each a position from 0 to 1
+/// and a resolved `#rrggbb` or `#rrggbbaa`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SwatchGradient {
+    pub angle: f64,
+    pub stops: Vec<(f64, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]

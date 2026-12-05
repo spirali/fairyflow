@@ -170,7 +170,14 @@ fn json_of(value: &toml_edit::Value) -> Option<Json> {
         Value::Float(n) => Json::from(*n.value()),
         Value::Boolean(b) => Json::from(*b.value()),
         Value::Array(array) => Json::Array(array.iter().map(json_of).collect::<Option<_>>()?),
-        Value::Datetime(_) | Value::InlineTable(_) => return None,
+        // A gradient fill (feature 033): `{ linear = { angle = …, stops = […] } }`.
+        Value::InlineTable(table) => Json::Object(
+            table
+                .iter()
+                .map(|(key, value)| Some((key.to_string(), json_of(value)?)))
+                .collect::<Option<_>>()?,
+        ),
+        Value::Datetime(_) => return None,
     })
 }
 
@@ -696,7 +703,15 @@ fn property_item(value: &Json) -> Option<Value> {
             None => Value::from(n.as_f64()?),
         },
         Json::Array(items) => Value::Array(items.iter().filter_map(property_item).collect()),
-        Json::Null | Json::Object(_) => return None,
+        // A gradient fill (feature 033), as an inline table, keys in the order given.
+        Json::Object(entries) => {
+            let mut table = toml_edit::InlineTable::new();
+            for (key, value) in entries {
+                table.insert(key, property_item(value)?);
+            }
+            Value::InlineTable(table)
+        }
+        Json::Null => return None,
     })
 }
 

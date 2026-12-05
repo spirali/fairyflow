@@ -555,3 +555,68 @@ fn problems_name_missing_built_in_styles_and_a_base_on_one() {
         ]
     );
 }
+
+/// A style's gradient fill shows as a gradient row, and its fill row's modes and edits are the
+/// element's, on the style (feature 033).
+#[test]
+fn a_styles_gradient_fill_shows_and_edits_as_an_elements_does() {
+    use fairyflow_server::protocol::GradientEdit;
+    let (_dir, mut s) = setup();
+    change_settings(&mut s, |settings| {
+        let mut props = StyleProps::default();
+        props
+            .set(
+                "fill",
+                serde_json::json!({"linear": {"angle": 135, "stops": [[0, "#000080"], [1, "#008080"]]}}),
+            )
+            .unwrap();
+        settings
+            .styles
+            .push(("hero".to_string(), Style::new(props)));
+    });
+    s.take_outbound();
+    s.handle(ClientMessage::SelectStyle {
+        name: Some("hero".to_string()),
+    });
+    s.publish_state_for_tests();
+    let (_, shown) = styles_view(s.take_outbound());
+    let shown = shown.expect("the selected style's rows");
+    assert!(
+        matches!(&row(&shown.rows, "fill").value, RowValue::Gradient { angle, stops }
+            if *angle == 135.0 && stops.len() == 2 && stops[1].hex == "#008080"),
+        "{:?}",
+        row(&shown.rows, "fill").value
+    );
+    let hero = PanelTarget::Style {
+        name: "hero".to_string(),
+    };
+    let mode = |mode: &str| {
+        set(
+            "fill",
+            EditValue::Mode {
+                mode: mode.to_string(),
+            },
+        )
+    };
+    assert_eq!(
+        command(&mut s, &[], hero.clone(), mode("solid")).as_deref(),
+        Ok("project.styles.hero.fill = \"#000080\"")
+    );
+    assert_eq!(
+        command(&mut s, &[], hero.clone(), mode("none")).as_deref(),
+        Ok("project.styles.hero.fill = \"none\"")
+    );
+    let edit = set(
+        "fill",
+        EditValue::Gradient {
+            gradient: GradientEdit {
+                angle: 90.0,
+                stops: vec![(0.0, "#000080".to_string()), (1.0, "white".to_string())],
+            },
+        },
+    );
+    assert_eq!(
+        command(&mut s, &[], hero, edit).as_deref(),
+        Ok("project.styles.hero.fill = gradient(\"#000080\", \"#ffffff\", angle=90)")
+    );
+}

@@ -67,7 +67,16 @@ pub enum Paint {
     LinearGradient {
         stops: Vec<(f64, Color)>,
         angle: f64,
+        /// The box the gradient line spans, `(x, y, w, h)` in the drawn path's coordinates:
+        /// the element's own box from the core, not the path's bounds (feature 033, R-07).
+        bounds: (f32, f32, f32, f32),
     },
+}
+
+impl From<Color> for Paint {
+    fn from(color: Color) -> Paint {
+        Paint::Solid(color)
+    }
 }
 
 /// `Solid` serializes exactly like a bare `Color` (the same hex string) —

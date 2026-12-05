@@ -390,10 +390,25 @@ pub enum RowValue {
         text: String,
         constants: Vec<String>,
     },
+    /// A linear gradient fill (feature 033): its angle in degrees and its stops in order.
+    Gradient {
+        angle: f64,
+        stops: Vec<GradientStopRow>,
+    },
     /// An optional property that is not set.
     Off,
     /// Several elements with different values.
     Mixed,
+}
+
+/// One stop of a gradient row: its position from 0 to 1, its color as stored (a literal or a
+/// constant's name), and that color resolved by the server, for the preview bar and the dots.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct GradientStopRow {
+    pub position: f64,
+    pub color: String,
+    pub hex: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

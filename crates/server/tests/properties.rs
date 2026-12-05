@@ -822,3 +822,117 @@ fn the_lifetime_view_reads_wipes_back_from_the_clip_keys() {
     assert_eq!(lifetime.wipe_in.seconds, Some(0.5));
     assert_eq!(lifetime.wipe_out.kind, WipeKind::None);
 }
+
+fn fill_row(view: &PanelView) -> RowValue {
+    view.single
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .find(|r| r.member == "fill")
+        .unwrap()
+        .value
+        .clone()
+}
+
+/// A gradient fill shows its stops as stored, with each color resolved for the preview; a
+/// stop naming a constant shows the name (feature 033).
+#[test]
+fn a_gradient_fill_row_shows_stops_with_resolved_colors() {
+    use fairyflow_server::protocol::GradientStopRow;
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    let mut settings = s.document().settings().clone();
+    let accent = fairyflow_core::Color::from_rgba8(255, 128, 0, 255);
+    settings.constants.push((
+        "accent".to_string(),
+        fairyflow_core::ConstValue::Color(accent),
+    ));
+    s.commit_for_tests(vec![Op::SetProjectSettings { settings }])
+        .unwrap();
+    let scene = s.current_scene().clone();
+    let element = s
+        .document()
+        .scene(&scene)
+        .unwrap()
+        .element(&eid("rect1"))
+        .unwrap();
+    let mut own = element.own().clone();
+    own.set(
+        "fill",
+        serde_json::json!({"linear": {"angle": 90, "stops": [[0, "accent"], [1, "#ffffff80"]]}}),
+    )
+    .unwrap();
+    let style = element.style().map(str::to_string);
+    s.commit_for_tests(vec![Op::SetElementStyle {
+        scene,
+        id: eid("rect1"),
+        style,
+        own,
+    }])
+    .unwrap();
+    let stop = |position: f64, color: &str, hex: &str| GradientStopRow {
+        position,
+        color: color.to_string(),
+        hex: hex.to_string(),
+    };
+    assert_eq!(
+        fill_row(&select(&mut s, &["rect1"])),
+        RowValue::Gradient {
+            angle: 90.0,
+            stops: vec![
+                stop(0.0, "accent", "#ff8000"),
+                stop(1.0, "#ffffff80", "#ffffff80"),
+            ],
+        }
+    );
+}
+
+/// Between a solid key and a gradient key the row shows the blended gradient, with the key
+/// markers as for any animated row (feature 033).
+#[test]
+fn a_fill_between_a_solid_and_a_gradient_key_shows_the_blend() {
+    let (_dir, mut s) = setup();
+    draw(&mut s, 100.0, 100.0);
+    let scene = s.current_scene().clone();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0].id();
+    let key = |at: u32, v: Value| Key {
+        seg: segment,
+        at,
+        v,
+        ease: Ease::Linear,
+    };
+    let gradient: fairyflow_core::Gradient = serde_json::from_value(
+        serde_json::json!({"linear": {"angle": 90, "stops": [[0, "#0000ff"], [1, "#ffffff"]]}}),
+    )
+    .unwrap();
+    s.commit_for_tests(vec![Op::SetTrack {
+        scene,
+        id: eid("rect1"),
+        property: Property::Fill,
+        track: vec![
+            key(
+                0,
+                Value::Color(fairyflow_core::Color::from_rgba8(255, 0, 0, 255).into()),
+            ),
+            key(1000, Value::Linear(std::sync::Arc::new(gradient))),
+        ],
+    }])
+    .unwrap();
+    select(&mut s, &["rect1"]);
+    let view = seek(&mut s, 500.0);
+    let fill = view
+        .single
+        .unwrap()
+        .rows
+        .into_iter()
+        .find(|r| r.member == "fill")
+        .unwrap();
+    assert_eq!((fill.state, fill.keys), (RowState::Interpolated, 2));
+    let RowValue::Gradient { angle, stops } = fill.value else {
+        panic!("expected a gradient row, got {:?}", fill.value);
+    };
+    assert_eq!(angle, 90.0);
+    let colors: Vec<_> = stops.iter().map(|s| (s.position, s.hex.as_str())).collect();
+    assert_eq!(colors, vec![(0.0, "#800080"), (1.0, "#ff8080")]);
+}

@@ -415,3 +415,70 @@ fn negative_dash_lengths_are_refused_in_strokes_and_keys() {
     }
     assert_eq!(document, before);
 }
+
+/// Gradients are fills only: strokes, text colors and keys of other colors refuse them, and an
+/// invalid gradient is refused naming `fill` (feature 033, FR-012, FR-013).
+#[test]
+fn gradients_are_refused_outside_fills_and_when_invalid() {
+    use fairyflow_core::edit::{MemberValue, SetContext, set_member};
+    use fairyflow_core::{Gradient, StyleProps};
+    let gradient = |stops: serde_json::Value| -> serde_json::Value {
+        serde_json::json!({"linear": {"angle": 90, "stops": stops}})
+    };
+    let good = gradient(serde_json::json!([[0, "red"], [1, "blue"]]));
+    let parsed: Gradient = serde_json::from_value(good.clone()).unwrap();
+    let doc = document();
+    let scene = &doc.scenes()[0];
+    let context = SetContext {
+        playhead: (0, 0.0),
+        record: false,
+        settings: doc.settings(),
+        resolved: None,
+        preview: false,
+    };
+    let set = |member, value: &MemberValue| {
+        set_member(scene, &[ElementId::new("rect", 2)], member, value, &context)
+            .map(|_| ())
+            .unwrap_err()
+    };
+    let not_a_color = |member| OpError::InvalidValue {
+        member,
+        reason: "expected a color, not a gradient".to_string(),
+    };
+    assert_eq!(
+        set("stroke_color", &MemberValue::Gradient(parsed.clone())),
+        not_a_color("stroke_color")
+    );
+    let mut too_far = parsed.clone();
+    too_far.stops[1].pos = Ratio::from_f64(1.4).unwrap();
+    assert_eq!(
+        set("fill", &MemberValue::Gradient(too_far)),
+        OpError::InvalidValue {
+            member: "fill",
+            reason: "stop 2 position must be from 0 to 1, got 1.4".to_string(),
+        }
+    );
+    for member in ["stroke_color", "color"] {
+        let mut props = StyleProps::default();
+        assert_eq!(
+            props.set(member, good.clone()).unwrap_err(),
+            not_a_color(member)
+        );
+        assert!(props.is_empty());
+    }
+    let key = Key {
+        seg: SegmentId::new(1),
+        at: 0,
+        v: Value::Linear(std::sync::Arc::new(parsed)),
+        ease: Ease::Linear,
+    };
+    refused(
+        Op::SetTrack {
+            scene: scene_id(),
+            id: ElementId::new("rect", 2),
+            property: Property::StrokeColor,
+            track: vec![key],
+        },
+        OpError::InvalidKey("stroke_color".to_string()),
+    );
+}

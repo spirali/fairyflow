@@ -1,6 +1,8 @@
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useState } from "react";
+import type { Change } from "../../connection/generated/Change";
+import type { EditValue } from "../../connection/generated/EditValue";
 import { useEditor } from "../../connection/store";
 import { panelEdit, useField, useGesture } from "../usePanelEdit";
 import { FieldNote, INPUT, inputBorder, useTextCommit } from "./Field";
@@ -30,20 +32,28 @@ export function ColorField({
   value,
   state: rowState,
   editable = true,
+  commitMember,
+  toValue = (color) => color,
 }: {
   targets: string[];
+  /** The test name; also the member set, unless `commitMember` is given. */
   member: string;
   value: string | null;
   state?: string;
   editable?: boolean;
+  /** The member a chosen color changes, such as `fill` for a gradient's stop. */
+  commitMember?: string;
+  /** The value sent for a chosen color (for example the whole gradient with one stop changed). */
+  toValue?: (color: string) => EditValue;
 }) {
   const display = value ?? "";
+  const target = commitMember ?? member;
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
     targets,
-    (typed) => ({ type: "set", member, value: typed.trim() }),
+    (typed) => ({ type: "set", member: target, value: toValue(typed.trim()) }),
     display,
   );
-  const gesture = useGesture(targets, member, (request) => dispatch({ type: "commit", request }));
+  const gesture = useGesture(targets, target, (request) => dispatch({ type: "commit", request }));
   const [picked, setPicked] = useState<string | null>(null);
   const palette = useEditor((s) => s.palette);
   // A project color's name shows its current value in the swatch (feature 015, FR-022).
@@ -51,10 +61,10 @@ export function ColorField({
   const shown = named?.color ?? picked ?? (value || "#000000");
   const { hex, alpha } = splitColor(shown);
   const choose = (name: string) =>
-    dispatch({ type: "commit", request: panelEdit(targets, { type: "set", member, value: name }) });
+    dispatch({ type: "commit", request: panelEdit(targets, { type: "set", member: target, value: toValue(name) }) });
   const pick = (next: string) => {
     setPicked(next);
-    gesture.update(next);
+    gesture.update(toValue(next));
   };
   return (
     <div className="flex min-w-0 flex-col gap-[2px]">
@@ -104,7 +114,7 @@ export function ColorField({
                 />
                 <span className="w-[32px] text-right font-mono">{Math.round(alpha * 100)}%</span>
               </label>
-              <PickerText targets={targets} member={member} value={shown} />
+              <PickerText targets={targets} member={member} value={shown} commit={(typed) => ({ type: "set", member: target, value: toValue(typed) })} />
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
@@ -175,7 +185,17 @@ function PaletteMenu({
   );
 }
 
-function PickerText({ targets, member, value }: { targets: string[]; member: string; value: string }) {
+function PickerText({
+  targets,
+  member,
+  value,
+  commit,
+}: {
+  targets: string[];
+  member: string;
+  value: string;
+  commit: (text: string) => Change;
+}) {
   const [state, dispatch] = useField();
   const [text, setText] = useState<string | null>(null);
   return (
@@ -189,7 +209,7 @@ function PickerText({ targets, member, value }: { targets: string[]; member: str
           if (event.key === "Enter" && text !== null) {
             dispatch({
               type: "commit",
-              request: panelEdit(targets, { type: "set", member, value: text.trim() }),
+              request: panelEdit(targets, commit(text.trim())),
             });
             setText(null);
           }

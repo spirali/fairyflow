@@ -148,6 +148,28 @@ A pattern takes no expression. `line_cap` cannot be animated. In the editor, cha
 between two keyframes with record off keys it at the playhead, since lengths cannot be shifted
 below 0.
 
+## Animating gradients
+
+A [gradient fill](shapes.md#gradients) is keyed like a color. Gradients with the same number of
+stops blend stop by stop, their positions and colors, and their angles blend too. A solid color
+blends into a gradient, and back, as if it were a gradient of that color throughout:
+
+```fairyflow animate
+r = Rect(x=360, y=290, w=1200, h=500, fill="navy")
+cue()
+r.key(fill="navy", at=0, ease="linear")
+r.key(fill=gradient("navy", "gold", angle=90), at=2, ease="linear")
+```
+
+Moving a sharp edge sweeps a color across a shape:
+
+```python
+r.key(fill=gradient((0, "black"), (0, "white"), angle=90), at=0)
+r.key(fill=gradient((1, "black"), (1, "white"), angle=90), at=1)
+```
+
+With different numbers of stops, the earlier gradient holds until the later keyframe.
+
 ## Playback in the editor
 
 | Key | Action |

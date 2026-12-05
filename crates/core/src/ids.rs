@@ -262,6 +262,7 @@ pub const RESERVED: &[&str] = &[
     "content",
     "fill",
     "rel",
+    "gradient",
     "true",
     "false",
     "and",

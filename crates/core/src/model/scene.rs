@@ -70,6 +70,9 @@ pub fn color_names(element: &Element, mut visit: impl FnMut(&str)) {
     for track in element.tracks().values() {
         for key in track {
             color(key.v.as_color());
+            if let Some(gradient) = key.v.as_gradient() {
+                gradient.colors().for_each(|c| color(Some(c)));
+            }
         }
     }
 }

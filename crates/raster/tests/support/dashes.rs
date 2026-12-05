@@ -37,7 +37,7 @@ fn at(prefix: &str, n: u64, (x, y): (i32, i32), kind: ElementKind) -> Element {
 fn rect(n: u64, origin: (i32, i32), radius: i32) -> Element {
     let rect = Rect::new(
         (c(220), c(130)),
-        None::<fairyflow_core::ColorRef>,
+        None::<fairyflow_core::Paint>,
         Some(dashed(4)),
         c(radius),
     );
@@ -52,7 +52,7 @@ fn line(n: u64, y: i32, stroke: Stroke) -> Element {
 pub fn scene() -> Scene {
     let ellipse = Ellipse::new(
         (c(220), c(130)),
-        None::<fairyflow_core::ColorRef>,
+        None::<fairyflow_core::Paint>,
         Some(dashed(4)),
     );
     let curve = Shape::new(
@@ -90,7 +90,7 @@ pub fn scene() -> Scene {
                 (40, 200),
                 ElementKind::Path(Path::new(
                     curve,
-                    None::<fairyflow_core::ColorRef>,
+                    None::<fairyflow_core::Paint>,
                     Some(dashed(4)),
                 )),
             ),
@@ -100,7 +100,7 @@ pub fn scene() -> Scene {
                 (360, 190),
                 ElementKind::Path(Path::new(
                     triangle,
-                    None::<fairyflow_core::ColorRef>,
+                    None::<fairyflow_core::Paint>,
                     Some(stroke(3, &[8, 4], LineCap::Flat)),
                 )),
             ),

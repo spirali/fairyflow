@@ -183,7 +183,10 @@ fn fill_and_stroke_are_animated() {
     let ResolvedKind::Ellipse { fill, stroke } = &out.elements[0].kind else {
         panic!("expected an ellipse");
     };
-    assert_eq!(fill.unwrap().rgba8(), [50, 0, 0, 255]);
+    assert_eq!(
+        fill.as_ref().unwrap().first_color().rgba8(),
+        [50, 0, 0, 255]
+    );
     let stroke = stroke.as_ref().unwrap();
     assert_eq!(stroke.color.rgba8(), [150, 0, 0, 255]);
     assert_eq!(stroke.width, px(4));

@@ -211,6 +211,11 @@ pub(crate) fn key_value_label(value: &fairyflow_core::Value) -> String {
         fairyflow_core::Value::Dash(lengths) => crate::dash::text(lengths),
         fairyflow_core::Value::Bool(b) => b.to_string(),
         fairyflow_core::Value::Str(s) => s.clone(),
+        fairyflow_core::Value::Linear(g) => format!(
+            "gradient {}° ({} stops)",
+            crate::panel::number(g.angle.to_f64()),
+            g.stops.len()
+        ),
     }
 }
 

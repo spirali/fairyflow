@@ -2,9 +2,11 @@
 //! the document and the evaluated scene, so the browser keeps no scene model.
 
 mod dash_rows;
+mod fill;
 mod lifetime;
 mod sources;
 mod style_view;
+use fill::{fill_row, gradient_row};
 
 pub use lifetime::{fades, wipes};
 pub use style_view::{style_summaries, style_view};
@@ -188,19 +190,6 @@ fn stroke_row(
     let mut result = animated(
         row("stroke", "stroke", "appearance", value),
         ctx.state(element, &[Property::StrokeColor, Property::StrokeWidth]),
-    );
-    result.optional = optional;
-    result
-}
-
-fn fill_row(ctx: &PanelInput<'_>, element: &Element, present: bool, optional: bool) -> PropertyRow {
-    let value = match (present, ctx.color(element, Property::Fill)) {
-        (true, Some(color)) => RowValue::Color { value: color },
-        _ => RowValue::Off,
-    };
-    let mut result = animated(
-        row("fill", "fill", "appearance", value),
-        ctx.state(element, &[Property::Fill]),
     );
     result.optional = optional;
     result

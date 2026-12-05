@@ -81,6 +81,8 @@ pub(crate) fn draw_rect(
     }
 }
 
+/// `bounds` is the drawn path's box, for the "too thin to fill" check the raster renderer
+/// makes too. A gradient spans its own box, from the core (feature 033, R-07).
 fn look_of(style: &Style, bounds: (f32, f32, f32, f32), parent_alpha: f32) -> Look {
     let alpha = parent_alpha * style.alpha as f32;
     let (_, _, w, h) = bounds;
@@ -88,8 +90,12 @@ fn look_of(style: &Style, bounds: (f32, f32, f32, f32), parent_alpha: f32) -> Lo
     let fill = filled
         .then(|| match &style.fill_color {
             Paint::Solid(color) => Look::filled(paint(color, alpha)).fill,
-            Paint::LinearGradient { stops, angle } => {
-                let ((x1, y1), (x2, y2)) = gradient_line_endpoints(*angle, bounds);
+            Paint::LinearGradient {
+                stops,
+                angle,
+                bounds,
+            } => {
+                let ((x1, y1), (x2, y2)) = gradient_line_endpoints(*angle, *bounds);
                 let stops: Vec<Stop> = stops
                     .iter()
                     .map(|(offset, color)| {

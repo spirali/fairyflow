@@ -270,6 +270,14 @@ fn every_bad_constant_and_style_value_is_a_problem_naming_the_entry() {
             "styles.a.colour: not a style property",
         ),
         ("[styles.a]\nweight = \"heavy\"", "styles.a.weight:"),
+        (
+            "[styles.a]\nstroke_color = { linear = { angle = 0, stops = [[0, \"red\"]] } }",
+            "styles.a.stroke_color: expected a color, not a gradient",
+        ),
+        (
+            "[styles.a]\nfill = { linear = { angle = 0, stops = [] } }",
+            "styles.a.fill: needs at least one stop",
+        ),
         ("[styles.a]\nbase = \"b\"", "styles.a.base: no style \"b\""),
         (
             "[styles.a]\nbase = \"b\"\n[styles.b]\nbase = \"a\"",
@@ -363,6 +371,43 @@ fn a_styled_manifest_saves_byte_identically_and_rewrites_only_what_changed() {
         "{written}"
     );
     assert!(!written.contains("styles.connector]") && !written.contains("styles.hot"));
+    let (_, reread) = parse(&written).unwrap();
+    assert_eq!(&reread.settings, project.document.settings());
+}
+
+/// A gradient fill in a style (feature 033): an inline table that loads, saves unchanged with its
+/// comment, and is written as one when set.
+#[test]
+fn a_gradient_style_fill_loads_saves_byte_identically_and_is_written_inline() {
+    let gradient = "[styles.hero]\nfill = { linear = { angle = 135, stops = [[0, \"navy\"], [1, \"accent\"]] } } # the hero\n";
+    let text = format!("{STYLED}\n{gradient}");
+    let (dir, mut project) = project_with(&text);
+    let style = project.document.settings().style("hero").unwrap();
+    let fill = style
+        .props
+        .fill
+        .as_ref()
+        .and_then(|f| f.gradient())
+        .expect("a gradient");
+    assert_eq!(fill.angle, Ratio::from_f64(135.0).unwrap());
+    assert_eq!(fill.stops[1].color, ColorRef::Named("accent".into()));
+    assert_eq!(rewrite(&dir, &mut project), text);
+
+    apply(&mut project, |settings| {
+        let json = serde_json::json!({"linear": {"angle": 90, "stops": [[0, "accent"], [0.5, "#ffffff"]]}});
+        style_mut(settings, "shape")
+            .props
+            .set("fill", json)
+            .unwrap();
+    });
+    let written = rewrite(&dir, &mut project);
+    assert!(
+        written.contains(
+            "fill = { linear = { angle = 90, stops = [[0, \"accent\"], [0.5, \"#ffffffff\"]] } } # the house color\n"
+        ),
+        "{written}"
+    );
+    assert!(written.contains(gradient), "{written}");
     let (_, reread) = parse(&written).unwrap();
     assert_eq!(&reread.settings, project.document.settings());
 }

@@ -309,9 +309,9 @@ class Element:
     @fade_out.setter
     def fade_out(self, value: Any) -> None: ...
     @property
-    def fill(self) -> builtins.str | None:
-        """The fill color of a rectangle, ellipse or path, as a CSS color such as `"red"` or `"#968ae0"`.
-        `None` means no fill. Animatable with `key()`."""
+    def fill(self) -> builtins.str | Gradient | None:
+        """The fill of a rectangle, ellipse or path: a CSS color such as `"red"` or `"#968ae0"`, or a
+        `gradient()`. `None` means no fill. Animatable with `key()`."""
     @fill.setter
     def fill(self, value: Any) -> None: ...
     @property
@@ -375,7 +375,8 @@ class Element:
         moment, so it stays still until then (`box.key("x", at=0.6, hold=True)`). The
         animatable properties are `x`, `y`, `scale` (or `scale_x` and `scale_y`), `rotation`, `opacity`,
         `clip` (or `clip_left`, `clip_top`, `clip_right` and `clip_bottom`),
-        `fill`, `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
+        `fill` (a color or a `gradient()`; gradients with the same number of stops blend stop by
+        stop, and a color blends into a gradient), `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
         blend length by length; others hold until the later keyframe), `dash_offset`, a path's or
         arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
         list of points or Nodes on the slide, with as many nodes as the element has."""
@@ -952,7 +953,8 @@ class SceneRef:
         """Creates an ellipse in a box `w` by `h` slide pixels with top left `(x, y)`, or placed by
         its parent when no position is given.
 
-        `fill` and `stroke` are CSS colors and `stroke_width` is in slide pixels. `dash`,
+        `fill` and `stroke` are CSS colors (`fill` may also be a `gradient()`) and `stroke_width`
+        is in slide pixels. `dash`,
         `dash_offset` and `line_cap` set the outline's dashes and line ends, and `style` names a
         style, as on `Rect()`."""
     def Group(self, *elements, direction=None, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
@@ -992,7 +994,8 @@ class SceneRef:
 
         Positions are relative to `(x, y)`, the path's origin on the slide; with no `(x, y)` the path
         is placed by its parent. A `closed` path joins its
-        last node to its first, and only a closed path shows its `fill`. `dash`, `dash_offset` and
+        last node to its first, and only a closed path shows its `fill`, a color or a `gradient()`.
+        `dash`, `dash_offset` and
         `line_cap` set the outline's dashes and line ends, and `style` names a style, as on
         `Rect()`. Without it, an open path uses the built-in `line` style and a closed one `shape`."""
     def Rect(self, x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=None, corner_radius=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
@@ -1000,8 +1003,8 @@ class SceneRef:
         position, placed by its parent (centered on the slide at the top level). `w` and `h` may be
         relative to the parent: `rel(0.5)`, or `"fill"` for all of it.
 
-        `fill` and `stroke` are CSS colors or color constants, `stroke_width` and `corner_radius`
-        slide pixels. `dash` is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid),
+        `fill` and `stroke` are CSS colors or color constants (`fill` may also be a `gradient()`),
+        `stroke_width` and `corner_radius` slide pixels. `dash` is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid),
         `dash_offset` shifts it, and `line_cap` is `"flat"`, `"round"` or `"square"`. `style` names
         a style (`project.styles`); without it the built-in `shape` style applies. Values given
         here are set on the element itself, and the rest follow its style. `name` gives the element
@@ -1259,8 +1262,8 @@ class Style:
     @end_head_size.setter
     def end_head_size(self, value: Any) -> None: ...
     @property
-    def fill(self) -> builtins.str | None:
-        """The fill color of shapes, or `"none"` for no fill."""
+    def fill(self) -> builtins.str | Gradient | None:
+        """The fill of shapes: a color, a `gradient()`, or `"none"` for no fill."""
     @fill.setter
     def fill(self, value: Any) -> None: ...
     @property
@@ -1582,6 +1585,21 @@ class GenContext:
     @property
     def w(self) -> builtins.float: ...
 
+class Gradient:
+    """A linear gradient fill: `.stops` is a tuple of `(position, color)` from 0 to 1, and
+    `.angle` is in degrees (0 runs from bottom to top, angles turn clockwise, as in CSS). Make
+    one with `gradient()`."""
+    def __setattr__(self, name, value): ...
+    @property
+    def angle(self) -> builtins.float: ...
+    @builtins.classmethod
+    def from_json(cls, value: builtins.dict) -> Gradient:
+        """The value of the form `to_json()` writes, as the document gives it back."""
+    @property
+    def stops(self) -> builtins.tuple[builtins.tuple[builtins.float, builtins.str], ...]: ...
+    def to_json(self) -> builtins.dict:
+        """The form scene files and keys write: `{"linear": {"angle": …, "stops": [[pos, color], …]}}`."""
+
 def Arrow(start, end, start_head=None, end_head=None, head_size=None, stroke=None, stroke_width=None, curve=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
     """Creates an arrow from `start` to `end`: a path with heads whose body stretches between its
     two ends.
@@ -1633,7 +1651,8 @@ def Ellipse(x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=N
     """Creates an ellipse in a box `w` by `h` slide pixels with top left `(x, y)`, or placed by
     its parent when no position is given.
 
-    `fill` and `stroke` are CSS colors and `stroke_width` is in slide pixels. `dash`,
+    `fill` and `stroke` are CSS colors (`fill` may also be a `gradient()`) and `stroke_width`
+    is in slide pixels. `dash`,
     `dash_offset` and `line_cap` set the outline's dashes and line ends, and `style` names a
     style, as on `Rect()`."""
 
@@ -1681,7 +1700,8 @@ def Path(nodes, closed=False, x=None, y=None, fill=None, stroke=None, stroke_wid
 
     Positions are relative to `(x, y)`, the path's origin on the slide; with no `(x, y)` the path
     is placed by its parent. A `closed` path joins its
-    last node to its first, and only a closed path shows its `fill`. `dash`, `dash_offset` and
+    last node to its first, and only a closed path shows its `fill`, a color or a `gradient()`.
+    `dash`, `dash_offset` and
     `line_cap` set the outline's dashes and line ends, and `style` names a style, as on
     `Rect()`. Without it, an open path uses the built-in `line` style and a closed one `shape`."""
 
@@ -1690,8 +1710,8 @@ def Rect(x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=None
     position, placed by its parent (centered on the slide at the top level). `w` and `h` may be
     relative to the parent: `rel(0.5)`, or `"fill"` for all of it.
 
-    `fill` and `stroke` are CSS colors or color constants, `stroke_width` and `corner_radius`
-    slide pixels. `dash` is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid),
+    `fill` and `stroke` are CSS colors or color constants (`fill` may also be a `gradient()`),
+    `stroke_width` and `corner_radius` slide pixels. `dash` is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid),
     `dash_offset` shifts it, and `line_cap` is `"flat"`, `"round"` or `"square"`. `style` names
     a style (`project.styles`); without it the built-in `shape` style applies. Values given
     here are set on the element itself, and the rest follow its style. `name` gives the element
@@ -1824,6 +1844,21 @@ def function_stats():
 def functions():
     """`{name: origin}` of every registered function. The origin is `"prologue"` or
     `"console"`."""
+
+def gradient(*stops, angle=0) -> Gradient:
+    """A linear gradient fill, for `fill=` of rectangles, ellipses and paths, their `fill`
+    member, `key(fill=…)` and a style's `fill`.
+
+    Give the stops as colors, spread evenly from 0 to 1, or as `(position, color)` pairs with
+    positions from 0 to 1 that never decrease; two stops at one position make a sharp edge.
+    `angle` is in degrees: 0 runs from bottom to top, 90 from left to right, and angles turn
+    clockwise, as in CSS. A stop may name a color constant, and then follows it.
+
+        gradient("tomato", "gold", angle=90)
+        gradient((0, "black"), (0.3, "black"), (0.3, "white"), (1, "white"))
+
+    The result is a `Gradient`: `.stops` holds `(position, color)` pairs and `.angle` the
+    degrees. Reading a gradient fill gives one back, and it prints as the call that makes it."""
 
 def grid(source, cols, rows=1, gap=0, at=None, cell=None, order='rows', by='position', group=None) -> Collection:
     """Arranges elements in a grid of `cols` columns and `rows` rows, with `gap` pixels between

@@ -6,6 +6,7 @@ import json
 
 from .. import checks
 from ..expr import Expr
+from ..gradient import Gradient
 from fairyflow import _native
 
 from ._common import _element_label, _labelled, _number
@@ -202,7 +203,8 @@ def _paint_field(doc: str | None = None):
         data = self._data_of(kinds, "fill")
         if data.get("fill") is None and not self._ctx.doc.is_animated(self._scene, self._id, ["fill"]):
             return None
-        return self._value_of("fill")
+        value = self._value_of("fill")
+        return Gradient.from_json(value) if isinstance(value, dict) else value
 
     @_labelled(_element_label("fill", False))
     def setter(self, value):
@@ -214,7 +216,7 @@ def _paint_field(doc: str | None = None):
                 raise ValueError(f"{member}: fill is animated; clear its keys first")
             self._write(fill=None)
             return
-        checks.color(member, None, value)
+        value = checks.fill(member, None, value)
         if self._ctx.doc.is_animated(self._scene, self._id, ["fill"]):
             self._edit(fill=value)
         else:
@@ -382,6 +384,7 @@ def _stroke_field(kinds: tuple[str, ...], doc: str | None = None):
         if not isinstance(value, (tuple, list)) or len(value) != 2:
             raise checks.wrong_type(member, None, "(color, width) or None", value)
         color, width = value
+        checks._not_a_gradient(f"{self._id}.stroke_color", None, color)
         checks.color(member, "color", color)
         checks.positive(member, "width", width)
         if self._ctx.doc.is_animated(self._scene, self._id, names):

@@ -35,7 +35,11 @@ fn member_value(value: &EditValue) -> MemberValue {
         EditValue::Text(text) | EditValue::Preset { preset: text } => {
             MemberValue::Text(text.clone())
         }
-        EditValue::Null(_) => MemberValue::Null,
+        EditValue::Gradient { gradient } => match crate::panel::fill::gradient_of(gradient) {
+            Ok(gradient) => MemberValue::Gradient(gradient),
+            Err(_) => MemberValue::Null,
+        },
+        EditValue::Mode { .. } | EditValue::Null(_) => MemberValue::Null,
     }
 }
 
@@ -65,6 +69,10 @@ impl Session {
     /// Runs a change of a style from the Styles view as its console command.
     fn style_edit(&mut self, request: u32, name: &str, change: &Change) {
         match panel::style_command(self.document.settings(), name, change) {
+            // A change that changes nothing, such as choosing the mode a fill has.
+            Ok(command) if command.is_empty() => {
+                self.send(ServerMessage::PropertyApplied { request })
+            }
             Ok(command) => {
                 // The view follows its style to the new name.
                 if let Change::RenameStyle { name: new } = change {
@@ -128,6 +136,8 @@ impl Session {
         let resolved = self.resolved_document();
         let text = panel::command(&self.panel_context(&scene, &resolved), &targets, change);
         match text {
+            // An edit that changes nothing, such as choosing the mode a fill has.
+            Ok(text) if text.is_empty() => self.send(ServerMessage::PropertyApplied { request }),
             Ok(text) => {
                 let busy = self.console_stuck();
                 self.console_run_panel(text, request);

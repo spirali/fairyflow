@@ -22,7 +22,11 @@ fn path(n: u64, x: f64, y: f64, shape: Shape, fill: Option<fairyflow_core::Color
     Element::new(
         ElementId::new("path", n),
         Placement::at(c(x), c(y)),
-        ElementKind::Path(Path::new(shape, fill, stroke())),
+        ElementKind::Path(Path::new(
+            shape,
+            fill.map(fairyflow_core::Paint::Color),
+            stroke(),
+        )),
     )
 }
 
@@ -68,7 +72,9 @@ fn only_closed_paths_are_filled() {
         path(2, 300.0, 0.0, square(true), fill()),
     ]);
     let fill_of = |i: usize| match &resolved.elements[i].kind {
-        ResolvedKind::Path { fill, .. } => *fill,
+        ResolvedKind::Path { fill, .. } => {
+            fill.as_ref().map(fairyflow_core::ResolvedFill::first_color)
+        }
         _ => panic!(),
     };
     assert_eq!(fill_of(0), None);

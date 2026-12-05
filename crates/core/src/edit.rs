@@ -15,6 +15,10 @@ pub enum CallValue {
     None,
     /// A call used as a value, such as the `Rect(w=…, h=…)` in `column1.add(Rect(…), 1)`.
     Call(Box<ConsoleCall>),
+    /// A proportion, written with as many decimals as it has (a gradient stop's position).
+    Ratio(Ratio),
+    /// A tuple, such as a gradient stop `(0.3, "black")`.
+    Tuple(Vec<CallValue>),
 }
 
 /// One argument: by position, or `name=value`.
@@ -197,7 +201,7 @@ pub fn new_rect(
     (x, y): (Coord, Coord),
     (w, h): (Coord, Coord),
 ) -> (Element, ConsoleCall) {
-    let kind = ElementKind::Rect(Rect::new((w, h), None::<ColorRef>, None, Coord::ZERO));
+    let kind = ElementKind::Rect(Rect::new((w, h), None::<Paint>, None, Coord::ZERO));
     let id = id_for(kind.id_prefix());
     (
         new_element(settings, id, Placement::at(x, y), kind, style),
@@ -213,7 +217,7 @@ pub fn new_ellipse(
     (x, y): (Coord, Coord),
     (w, h): (Coord, Coord),
 ) -> (Element, ConsoleCall) {
-    let kind = ElementKind::Ellipse(Ellipse::new((w, h), None::<ColorRef>, None));
+    let kind = ElementKind::Ellipse(Ellipse::new((w, h), None::<Paint>, None));
     let id = id_for(kind.id_prefix());
     (
         new_element(settings, id, Placement::at(x, y), kind, style),
@@ -258,9 +262,10 @@ pub fn new_image(
 use crate::color::ColorRef;
 use crate::coord::Ratio;
 use crate::eval::ResolvedScene;
+use crate::gradient::Gradient;
 use crate::ids::ElementId;
 use crate::ids::is_valid_element_name;
-use crate::model::ConstValue;
+use crate::model::{ConstValue, Paint};
 use crate::model::{
     Element, ElementKind, Ellipse, Group, Image, Path, Placement, Rect, Scene, Settings, Stroke,
     UNKNOWN_COLOR,
@@ -281,7 +286,50 @@ pub enum MemberValue {
     Text(String),
     Bool(bool),
     Pair(f64, f64),
+    /// A gradient fill (feature 033); any other color member refuses it.
+    Gradient(Gradient),
     Null,
+}
+
+/// A color as the console writes it: a constant's name, `#rrggbb` when opaque, else
+/// `#rrggbbaa`.
+pub fn color_text(color: &ColorRef) -> String {
+    match color {
+        ColorRef::Named(name) => name.clone(),
+        ColorRef::Literal(color) => {
+            let [r, g, b, a] = color.rgba8();
+            if a == 255 {
+                format!("#{r:02x}{g:02x}{b:02x}")
+            } else {
+                format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+            }
+        }
+    }
+}
+
+/// `gradient(…)` as the console writes it (contracts/console-api.md): plain colors when the
+/// stops are evenly spaced from 0 to 1, else `(position, color)` pairs; `angle=` unless 0.
+pub fn gradient_call(gradient: &Gradient) -> ConsoleCall {
+    let even = gradient.evenly_spaced();
+    let mut args: Vec<CallArg> = gradient
+        .stops
+        .iter()
+        .map(|stop| {
+            let color = CallValue::Text(color_text(&stop.color));
+            CallArg::Positional(if even {
+                color
+            } else {
+                CallValue::Tuple(vec![CallValue::Ratio(stop.pos), color])
+            })
+        })
+        .collect();
+    if gradient.angle != Ratio::ZERO {
+        args.push(CallArg::Named("angle", CallValue::Ratio(gradient.angle)));
+    }
+    ConsoleCall {
+        target: CallTarget::Function { name: "gradient" },
+        args,
+    }
 }
 
 impl MemberValue {
@@ -402,6 +450,19 @@ fn tracked(
             };
             match spec.ty {
                 crate::member::MemberType::Color => {
+                    if let MemberValue::Gradient(gradient) = value {
+                        if property != Property::Fill {
+                            return Err(OpError::InvalidValue {
+                                member: spec.name,
+                                reason: "expected a color, not a gradient".to_string(),
+                            });
+                        }
+                        gradient.validate()?;
+                        return Ok(Some(vec![(
+                            property,
+                            Value::Linear(std::sync::Arc::new(gradient.clone())),
+                        )]));
+                    }
                     let MemberValue::Text(text) = value else {
                         return Err(OpError::InvalidValue {
                             member: spec.name,
@@ -639,6 +700,7 @@ pub fn set_member(
         MemberValue::Number(v) => CallValue::Number(Coord::from_f64(*v).unwrap_or(Coord::ZERO)),
         MemberValue::Text(text) => CallValue::Text(text.clone()),
         MemberValue::Bool(on) => CallValue::Bool(*on),
+        MemberValue::Gradient(gradient) => CallValue::Call(Box::new(gradient_call(gradient))),
         MemberValue::Null | MemberValue::Pair(..) => CallValue::None,
     };
     Ok(SetOutcome {

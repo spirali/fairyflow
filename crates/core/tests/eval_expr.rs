@@ -354,7 +354,7 @@ fn a_pivot_expression_reads_geometry_in_the_elements_own_coordinates() {
         Placement::at(px(0), px(0)),
         ElementKind::Path(Path::new(
             shape,
-            None::<fairyflow_core::ColorRef>,
+            None::<fairyflow_core::Paint>,
             Some(Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2))),
         )),
     )
@@ -839,7 +839,7 @@ fn curved_path() -> Element {
         Placement::at(px(50), px(40)),
         ElementKind::Path(Path::new(
             shape,
-            None::<fairyflow_core::ColorRef>,
+            None::<fairyflow_core::Paint>,
             Some(Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2))),
         )),
     )
@@ -946,7 +946,7 @@ fn ends_reading_the_other_end_cycle_but_reading_centers_does_not() {
                     ],
                     false,
                 ),
-                None::<fairyflow_core::ColorRef>,
+                None::<fairyflow_core::Paint>,
                 Some(Stroke::solid(Color::from_rgba8(1, 1, 1, 255), px(2))),
             )),
         )
@@ -1725,4 +1725,39 @@ fn a_ports_baseline_anchor_is_on_a_formulas_baseline() {
     let scene = scene(vec![holder, at]);
     let resolved = evaluate(&scene, &Settings::default(), 0, 0.0, &Fixed);
     assert_eq!(local(&resolved, &rect_id(1)), (210.0, 170.0));
+}
+
+/// Reading a gradient fill in an expression is a type problem; the binding draws its fallback
+/// rather than one of the stops (feature 033, R-06).
+#[test]
+fn reading_a_gradient_fill_is_a_problem_and_the_fallback_is_drawn() {
+    let gradient: fairyflow_core::Gradient = serde_json::from_value(serde_json::json!(
+        {"linear": {"angle": 90, "stops": [[0, "red"], [1, "blue"]]}}
+    ))
+    .unwrap();
+    let a = Element::new(
+        ElementId::new("rect", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Rect(Rect::new((px(10), px(10)), gradient, None, Coord::ZERO)),
+    )
+    .with_name("a".to_string());
+    let fallback = Color::from_rgba8(0, 200, 0, 255);
+    let expr = Expr::parse("a.fill", PropKey::Fill)
+        .unwrap()
+        .with_fallback(Value::Color(fallback.into()));
+    let b = rect(2, 20, 0, 10, 10).with_expr(PropKey::Fill, expr);
+    let resolved = eval_at(&scene(vec![a, b]), 0.0);
+    assert_eq!(
+        problems(&resolved),
+        [(
+            "rect2".to_string(),
+            "fill".to_string(),
+            Problem::Type("fill of a is a gradient, not a color".to_string())
+        )]
+    );
+    let fairyflow_core::ResolvedKind::Rect { fill, .. } = &resolved.get(&rect_id(2)).unwrap().kind
+    else {
+        panic!("a rect");
+    };
+    assert_eq!(fill, &Some(fairyflow_core::ResolvedFill::Solid(fallback)));
 }

@@ -133,6 +133,7 @@ CONSTRUCTORS = ("Rect", "Ellipse", "Line", "Arrow", "Path", "Text", "Code", "Ima
 def console_pages() -> list[Page]:
     """The reference layout for FairyFlow's console API."""
     from fairyflow.console import api, runtime
+    from fairyflow.console import gradient as gradient_module
 
     top = {
         "scene": ("read-only property", None, "The current scene. See [Scene](scene.md)."),
@@ -148,6 +149,7 @@ def console_pages() -> list[Page]:
         "grid": ("function", api.SceneRef.grid, None),
         "Node": ("constructor", api.Node, None),
         "rel": ("constructor", api.rel, None),
+        "gradient": ("constructor", gradient_module.gradient, None),
         "Collection": ("constructor", None, "`Collection(elements)` builds a collection from an iterable of elements and collections, such as `Collection(e for e in scene.all_elements if e.kind == \"text\")`, so a member can be set on all of them at once. See [Collections](collection.md)."),
         "undo": ("function", runtime.Runtime._undo, None),
         "redo": ("function", runtime.Runtime._redo, None),

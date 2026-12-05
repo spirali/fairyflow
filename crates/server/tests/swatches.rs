@@ -3,7 +3,9 @@
 mod support;
 
 use fairyflow_core::{Color, Op};
-use fairyflow_server::protocol::{ClientMessage, ServerMessage, Swatch, SwatchStroke};
+use fairyflow_server::protocol::{
+    ClientMessage, ServerMessage, Swatch, SwatchGradient, SwatchStroke,
+};
 use fairyflow_server::session::Session;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -45,6 +47,8 @@ fn scene() -> (tempfile::TempDir, Session, Swatches) {
     "theme": "base16-ocean.dark", "color": "#c0c5ceff", "font": "DejaVu Sans", "size": 48, "weight": 400, "italic": false },
   { "id": "ellipse1", "kind": "ellipse", "x": 0, "y": 0, "w": 10, "h": 10,
     "fill": "#00000000", "stroke_color": "#12345600", "stroke_width": 1 },
+  { "id": "rect3", "kind": "rect", "x": 0, "y": 0, "w": 10, "h": 10, "corner_radius": 0,
+    "fill": { "linear": { "angle": 450, "stops": [[0, "accent"], [1, "#ffffff00"]] } } },
   { "id": "group1", "kind": "group", "x": 0, "y": 0, "w": 10, "h": 10, "children": [] }
 "##;
     let text =
@@ -83,6 +87,7 @@ fn shape(fill: Option<&str>, stroke: Option<(&str, f64)>) -> Swatch {
             width,
             dash: Vec::new(),
         }),
+        gradient: None,
     }
 }
 
@@ -172,4 +177,22 @@ fn a_swatch_carries_the_dash_pattern_as_drawn() {
     assert_eq!(drawn(&mut s, &[12.0, 6.0]), [12.0, 6.0]);
     // Too short to see, so solid.
     assert_eq!(drawn(&mut s, &[0.3, 0.3]), [0.0; 0]);
+}
+
+/// A gradient fill shows as drawn: its angle, its stops with constants resolved, and its first
+/// stop as the fill (feature 033).
+#[test]
+fn a_gradient_fill_shows_its_stops() {
+    let (_dir, _session, swatches) = scene();
+    let Swatch::Shape { fill, gradient, .. } = &swatches["rect3"] else {
+        panic!("a shape swatch");
+    };
+    assert_eq!(fill.as_deref(), Some("#ffa500"));
+    assert_eq!(
+        gradient.as_ref(),
+        Some(&SwatchGradient {
+            angle: 90.0,
+            stops: vec![(0.0, "#ffa500".into()), (1.0, "#ffffff00".into())],
+        })
+    );
 }

@@ -260,7 +260,7 @@ pub fn pen_element(
         Coord::from_f64(first.0).ok()?,
         Coord::from_f64(first.1).ok()?,
     );
-    let kind = ElementKind::Path(Path::new(local, None::<fairyflow_core::ColorRef>, None));
+    let kind = ElementKind::Path(Path::new(local, None::<fairyflow_core::Paint>, None));
     Some(fairyflow_core::edit::new_element(
         settings, id, placement, kind, style,
     ))

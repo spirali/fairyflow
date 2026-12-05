@@ -40,7 +40,7 @@ fn settings(styles: &[(&str, Style)]) -> Settings {
 fn rect_kind() -> ElementKind {
     ElementKind::Rect(Rect::new(
         (Coord::from_pixels(10), Coord::from_pixels(10)),
-        None::<ColorRef>,
+        None::<fairyflow_core::Paint>,
         None,
         Coord::ZERO,
     ))
@@ -49,7 +49,7 @@ fn rect_kind() -> ElementKind {
 fn path_kind(closed: bool) -> ElementKind {
     let node = |x, y| fairyflow_core::Node::corner(Coord::from_pixels(x), Coord::from_pixels(y));
     let shape = Shape::new(vec![node(0, 0), node(100, 0), node(50, 80)], closed);
-    ElementKind::Path(Path::new(shape, None::<ColorRef>, None))
+    ElementKind::Path(Path::new(shape, None::<fairyflow_core::Paint>, None))
 }
 
 fn text_kind() -> ElementKind {
@@ -249,7 +249,10 @@ fn a_style_may_name_constants_and_colors_stay_names() {
     assert_eq!(stroke.width, Coord::from_pixels(6));
     assert_eq!(stroke.dash.len(), 2);
     assert_eq!(stroke.color, ColorRef::Named("accent".to_string()));
-    assert_eq!(rect.fill(), Some(&ColorRef::Named("nosuch".to_string())));
+    assert_eq!(
+        rect.fill().and_then(fairyflow_core::Paint::color),
+        Some(&ColorRef::Named("nosuch".to_string()))
+    );
     assert_eq!(rect.corner_radius(), Coord::ZERO);
 }
 
@@ -390,4 +393,23 @@ fn the_style_cannot_be_keyed_or_bound() {
             .iter()
             .all(|key| key.name() != "style")
     );
+}
+
+/// Removing a color constant that a gradient stop names turns that stop into the literal, and
+/// leaves the other stops alone (feature 033, R-13).
+#[test]
+fn removing_a_constant_turns_gradient_stops_into_literals() {
+    let gradient = json!({"linear": {"angle": 90, "stops": [[0, "accent"], [1, "white"]]}});
+    let element = linked(rect_kind(), None, props(&[("fill", gradient)]));
+    let scene = Scene::new(SceneId::parse("a").unwrap(), "a".to_string(), vec![element]);
+    let accent = Color::parse("#123456").unwrap();
+    let (ops, counts) =
+        fairyflow_core::palette::replace_removed_colors(&[scene], &[("accent".into(), accent)]);
+    assert_eq!(counts, [1]);
+    let [Op::SetElementStyle { own, .. }] = ops.as_slice() else {
+        panic!("expected one style edit, got {ops:?}");
+    };
+    let gradient = own.fill.as_ref().and_then(Fill::gradient).unwrap();
+    let colors: Vec<String> = gradient.colors().map(ToString::to_string).collect();
+    assert_eq!(colors, ["#123456ff", "#ffffffff"]);
 }

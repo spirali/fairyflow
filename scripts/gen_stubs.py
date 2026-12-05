@@ -12,7 +12,7 @@ import builtins
 import inspect
 from pathlib import Path
 
-from fairyflow.console import api, components, expr, runtime
+from fairyflow.console import api, components, expr, gradient, runtime
 from fairyflow.console.api.project import _CONSOLE_NAMES
 
 OUTPUT = Path(__file__).resolve().parents[1] / "python/fairyflow/__init__.pyi"
@@ -35,7 +35,7 @@ CLASSES = (
     api.Slide, api.Project, api.Styles, api.Style, api.Constants, api.Vars, api.Var, api.Params,
     api.Param, api.Ports, api.PortPoint, api.NodeList, api.NodeRef, api.Segments, api.Segment,
     api.Playhead, expr.Expr, expr.Definition, expr.Const, expr.Keys, expr.Bound,
-    components.Range, components.GenContext,
+    components.Range, components.GenContext, gradient.Gradient,
 )
 # Classes known by another name outside.
 RENAMED = {expr.ColorValue: "Color"}
@@ -56,7 +56,9 @@ PROPERTY_TYPES = {
     **dict.fromkeys(("x", "y", "w", "h", "opacity", "rotation", "scale_x", "scale_y",
                      "corner_radius", "stroke_width", "dash_offset"), "float"),
     **dict.fromkeys(("id", "kind"), "str"),
-    **dict.fromkeys(("name", "fill", "stroke_color"), "str | None"),
+    **dict.fromkeys(("name", "stroke_color"), "str | None"),
+    "fill": "str | Gradient | None",
+    "angle": "float",
     "markup": "str",
 }
 
@@ -262,6 +264,7 @@ def _console_names() -> dict[str, str]:
         found[name] = _function(name, fn, returns=returns)
     for name, fn in (("expr", expr.expr), ("rel", expr.rel)):
         found[name] = _function(name, fn, returns="Expr")
+    found["gradient"] = _function("gradient", gradient.gradient, returns="Gradient")
     for name in ("undo", "redo", "reload_prologue"):
         found[name] = _function(name, getattr(runtime.Runtime, f"_{name}"), drop=1, returns="None")
     found["grid"] = _function("grid", api.SceneRef.grid, drop=1)
@@ -276,7 +279,7 @@ def _console_names() -> dict[str, str]:
         f"class ExportError(builtins.Exception):{_body(error.__doc__, '')}"
     )
     # `Node` and `Collection` are classes, declared with the others; `ff` is this module.
-    missing = set(_CONSOLE_NAMES) - set(found) - {"Node", "Collection", "ff"}
+    missing = set(_CONSOLE_NAMES) - set(found) - {"Node", "Collection", "Gradient", "ff"}
     assert not missing, f"no declaration for {sorted(missing)}"
     return found
 

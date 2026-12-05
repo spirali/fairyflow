@@ -34,7 +34,7 @@ fn rect(n: u64, at: (i32, i32), size: (i32, i32), stroke: Option<Stroke>) -> Ele
         Placement::at(c(at.0), c(at.1)),
         ElementKind::Rect(Rect::new(
             (c(size.0), c(size.1)),
-            Some(ColorRef::from(fill)),
+            ColorRef::from(fill),
             stroke,
             c(0),
         )),

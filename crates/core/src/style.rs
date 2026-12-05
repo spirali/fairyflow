@@ -7,27 +7,46 @@
 
 use crate::color::{Color, ColorRef};
 use crate::coord::Coord;
+use crate::gradient::Gradient;
 use crate::model::{
     BUILTIN_CODE_FONT, BUILTIN_CODE_SIZE, BUILTIN_TEXT_COLOR, BUILTIN_TEXT_FONT, BUILTIN_TEXT_SIZE,
-    BUILTIN_THEME, BUILTIN_WEIGHT, ConstValue, Element, ElementKind, LineCap, Scene, Settings,
-    Stroke, THEMES, TextStyle, theme_foreground,
+    BUILTIN_THEME, BUILTIN_WEIGHT, ConstValue, Element, ElementKind, LineCap, Paint, Scene,
+    Settings, Stroke, THEMES, TextStyle, theme_foreground,
 };
 use crate::op::OpError;
 use crate::path_end::{DEFAULT_HEAD_SIZE, Head, HeadStyle};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// No fill, or a fill color. Written as `"none"` or the color.
+/// No fill, a fill color, or a linear gradient (feature 033). Written as `"none"`, the color,
+/// or `{"linear": {...}}`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Fill {
     None,
     Color(ColorRef),
+    Linear(Gradient),
 }
 
 impl Fill {
     pub fn color(&self) -> Option<&ColorRef> {
         match self {
-            Fill::None => None,
             Fill::Color(color) => Some(color),
+            Fill::None | Fill::Linear(_) => None,
+        }
+    }
+
+    pub fn gradient(&self) -> Option<&Gradient> {
+        match self {
+            Fill::Linear(gradient) => Some(gradient),
+            Fill::None | Fill::Color(_) => None,
+        }
+    }
+
+    /// Every color the fill names: the solid color, or the gradient's stops.
+    pub fn colors_mut(&mut self) -> Box<dyn Iterator<Item = &mut ColorRef> + '_> {
+        match self {
+            Fill::None => Box::new(std::iter::empty()),
+            Fill::Color(color) => Box::new(std::iter::once(color)),
+            Fill::Linear(gradient) => Box::new(gradient.colors_mut()),
         }
     }
 }
@@ -38,24 +57,45 @@ impl From<Option<ColorRef>> for Fill {
     }
 }
 
+impl From<Option<Paint>> for Fill {
+    fn from(paint: Option<Paint>) -> Fill {
+        match paint {
+            None => Fill::None,
+            Some(Paint::Color(color)) => Fill::Color(color),
+            Some(Paint::Linear(gradient)) => Fill::Linear(gradient),
+        }
+    }
+}
+
 impl Serialize for Fill {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
             Fill::None => serializer.serialize_str("none"),
             Fill::Color(color) => color.serialize(serializer),
+            Fill::Linear(gradient) => gradient.serialize(serializer),
         }
     }
 }
 
 impl<'de> Deserialize<'de> for Fill {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Fill, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        if text == "none" {
-            return Ok(Fill::None);
+        let value = serde_json::Value::deserialize(deserializer)?;
+        match value {
+            serde_json::Value::String(text) => {
+                if text == "none" {
+                    return Ok(Fill::None);
+                }
+                ColorRef::parse(&text)
+                    .map(Fill::Color)
+                    .map_err(serde::de::Error::custom)
+            }
+            serde_json::Value::Object(_) => Gradient::deserialize(value)
+                .map(Fill::Linear)
+                .map_err(serde::de::Error::custom),
+            other => Err(serde::de::Error::custom(format!(
+                "expected a color, \"none\" or a gradient, got {other}"
+            ))),
         }
-        ColorRef::parse(&text)
-            .map(Fill::Color)
-            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -260,6 +300,16 @@ impl StyleProps {
             }
             return Err(OpError::missing_value(name));
         }
+        if value.is_object() {
+            return match name {
+                "fill" => {
+                    self.fill = Some(Fill::Linear(Gradient::from_json(&value)?));
+                    Ok(())
+                }
+                "stroke_color" | "color" => Err(invalid(name, "expected a color, not a gradient")),
+                _ => Err(invalid(name, format!("{value} is not a valid value"))),
+            };
+        }
         let value = match (name, &value) {
             ("weight", Json::String(text)) if text == "normal" => Json::from(400),
             ("weight", Json::String(text)) if text == "bold" => Json::from(700),
@@ -364,6 +414,9 @@ impl StyleProps {
         {
             return Err(invalid("dash", "lengths must be 0 or more"));
         }
+        if let Some(Fill::Linear(gradient)) = &self.fill {
+            gradient.validate()?;
+        }
         if self.font.as_ref().is_some_and(|f| f.trim().is_empty()) {
             return Err(OpError::missing_value("font"));
         }
@@ -422,7 +475,14 @@ impl StyleProps {
             self.stroke_color.as_ref(),
             self.color.as_ref(),
         ];
-        for name in colors.into_iter().flatten().filter_map(ColorRef::name) {
+        let stops = self.fill.as_ref().and_then(Fill::gradient).into_iter();
+        let stops = stops.flat_map(Gradient::colors);
+        for name in colors
+            .into_iter()
+            .flatten()
+            .chain(stops)
+            .filter_map(ColorRef::name)
+        {
             visit(name);
         }
     }
@@ -691,7 +751,10 @@ pub fn resolved_props(
     }
     let mut props = props.merge_over(&builtin_values(kind));
     if props.stroke_color.is_none() {
-        let fill = props.fill.as_ref().and_then(Fill::color).cloned();
+        let fill = match &props.fill {
+            Some(Fill::Linear(gradient)) => gradient.colors().next().cloned(),
+            fill => fill.as_ref().and_then(Fill::color).cloned(),
+        };
         props.stroke_color = Some(fill.unwrap_or_else(|| BUILTIN_FILL.into()));
     }
     if props.color.is_none() {
@@ -716,7 +779,11 @@ fn literal(value: &Option<NumberRef>, fallback: Coord) -> Coord {
 /// Writes resolved properties into a kind's appearance fields. It never fails: a stroke is drawn
 /// when its width is above 0, and heads only on an open path with a stroke.
 pub fn materialize(kind: &mut ElementKind, props: &StyleProps) {
-    let fill = props.fill.as_ref().and_then(Fill::color).cloned();
+    let fill = match &props.fill {
+        Some(Fill::Color(color)) => Some(Paint::Color(color.clone())),
+        Some(Fill::Linear(gradient)) => Some(Paint::Linear(gradient.clone())),
+        Some(Fill::None) | None => None,
+    };
     let width = literal(&props.stroke_width, Coord::ZERO);
     let stroke = (width > Coord::ZERO).then(|| Stroke {
         color: props
@@ -826,7 +893,11 @@ pub(crate) fn overlay(kind: &mut ElementKind, own: &StyleProps) {
     };
     if let Some((fill, stroke)) = kind.paint_mut() {
         if let Some(own) = &own.fill {
-            *fill = own.color().cloned();
+            *fill = match own {
+                Fill::None => None,
+                Fill::Color(color) => Some(Paint::Color(color.clone())),
+                Fill::Linear(gradient) => Some(Paint::Linear(gradient.clone())),
+            };
         }
         if let Some(stroke) = stroke {
             if let Some(color) = &own.stroke_color {
@@ -974,6 +1045,11 @@ fn constant_uses(props: &StyleProps) -> Vec<(&'static str, &str, ConstantKind)> 
     for (member, color) in colors {
         if let Some(name) = color.and_then(ColorRef::name) {
             uses.push((member, name, ConstantKind::Color));
+        }
+    }
+    if let Some(Fill::Linear(gradient)) = &props.fill {
+        for name in gradient.colors().filter_map(ColorRef::name) {
+            uses.push(("fill", name, ConstantKind::Color));
         }
     }
     let numbers = [

@@ -21,7 +21,7 @@ use crate::model::{
     Code, Element, ElementKind, Ellipse, Group, Image, Math, Path, Placement, PortAt, Rect, Text,
     Transform,
 };
-use crate::style::{DashRef, Fill, NumberRef, StyleProps};
+use crate::style::{DashRef, NumberRef, StyleProps};
 use crate::timeline::FRAMES_PER_SECOND;
 use serde::{Deserialize, Serialize};
 
@@ -116,8 +116,11 @@ fn own_slots(own: &mut StyleProps, f: &mut Visit<'_>) {
             coord(value, f);
         }
     };
-    if let Some(Fill::Color(c)) = fill {
-        color(c, f);
+    // The count of stops is structure; their colors are slots, as a solid fill's is.
+    if let Some(fill) = fill {
+        for c in fill.colors_mut() {
+            color(c, f);
+        }
     }
     if let Some(c) = stroke_color {
         color(c, f);

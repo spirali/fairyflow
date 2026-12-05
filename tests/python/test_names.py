@@ -50,6 +50,8 @@ def test_renaming_checks_reserved_names_and_siblings(console):
     # An element member (`scene`) and a language function (`max`) are reserved.
     assert errors(console.run("card.rect1.name = 'max'"))
     assert errors(console.run("card.rect1.name = 'scene'"))
+    # A console global (`gradient`) is reserved too (feature 033).
+    assert errors(console.run("card.rect1.name = 'gradient'"))
     console.ok("card.rect1.name = 'first'")
     # A sibling's name is taken.
     assert errors(console.run("card.rect2.name = 'first'"))

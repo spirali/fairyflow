@@ -164,6 +164,17 @@ fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
             .map_err(|_| PyValueError::new_err("dash needs a list of numbers"))?;
         return Ok(TrackValue::Dash(lengths.into()));
     }
+    // A fill may be a gradient (feature 033); other colors refuse one.
+    if value.is_object() && property.is_color() {
+        if property != Property::Fill {
+            return Err(py_error(fairyflow_core::OpError::InvalidValue {
+                member: property.name(),
+                reason: "expected a color, not a gradient".to_string(),
+            }));
+        }
+        let gradient = fairyflow_core::Gradient::from_json(value).map_err(py_error)?;
+        return Ok(TrackValue::Linear(Arc::new(gradient)));
+    }
     if property.is_color() {
         let text = value
             .as_str()

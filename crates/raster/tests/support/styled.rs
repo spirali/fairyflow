@@ -103,7 +103,7 @@ fn element(
 }
 
 pub fn scene() -> Scene {
-    let no_color = None::<ColorRef>;
+    let no_color = None::<fairyflow_core::Paint>;
     let rect = ElementKind::Rect(Rect::new((c(260), c(160)), no_color.clone(), None, c(0)));
     let ellipse = ElementKind::Ellipse(Ellipse::new((c(260), c(160)), no_color, None));
     let blank = Stroke::solid(Color::from_rgba8(0, 0, 0, 255), c(1));

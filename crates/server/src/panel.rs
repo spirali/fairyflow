@@ -15,6 +15,7 @@ use fairyflow_core::{
     StyleProps,
 };
 
+pub(crate) mod fill;
 mod style_commands;
 pub use style_commands::style_command;
 
@@ -234,6 +235,47 @@ fn style_look(context: &CommandContext<'_>, element: &fairyflow_core::Element) -
     )
 }
 
+/// An element's fill at the playhead, as the mode picker sees it.
+fn fill_now(context: &CommandContext<'_>, element: &fairyflow_core::Element) -> fill::FillNow {
+    if element.kind().fill().is_none() && element.track(Property::Fill).is_none() {
+        return fill::FillNow::None;
+    }
+    match fairyflow_core::timeline::value_at(
+        context.scene,
+        element,
+        Property::Fill,
+        context.playhead,
+        &context.settings.constants,
+    ) {
+        fairyflow_core::Value::Linear(gradient) => fill::FillNow::Gradient((*gradient).clone()),
+        fairyflow_core::Value::Color(color) => fill::FillNow::Solid(color),
+        _ => fill::FillNow::None,
+    }
+}
+
+/// The color a fill switched on from the panel starts from: its style's, else the color of
+/// shapes, else the style's stroke color, else the theme's foreground.
+fn default_fill(
+    context: &CommandContext<'_>,
+    element: &fairyflow_core::Element,
+) -> fairyflow_core::ColorRef {
+    let look = style_look(context, element);
+    look.fill
+        .as_ref()
+        .and_then(|f| match f {
+            fairyflow_core::Fill::Linear(g) => Some(g.stops[0].color.clone()),
+            other => other.color().cloned(),
+        })
+        .or_else(|| {
+            let shape = context.settings.style("shape")?;
+            shape.props.fill.as_ref()?.color().cloned()
+        })
+        .or_else(|| look.stroke_color.clone())
+        .unwrap_or_else(|| {
+            fairyflow_core::model::theme_foreground(fairyflow_core::model::BUILTIN_THEME).into()
+        })
+}
+
 /// The color and width a stroke switched on from the panel gets: its style's, with the line
 /// width where the style draws none.
 fn default_stroke(
@@ -429,6 +471,17 @@ fn set_command(
         "fill" => match value {
             EditValue::Text(text) if !text.trim().is_empty() => literal(text.trim()),
             EditValue::Null(_) => "None".to_string(),
+            EditValue::Gradient { .. } | EditValue::Mode { .. } => {
+                let first = ids.first().ok_or("nothing is selected")?;
+                let element = find(context, first)?;
+                let now = fill_now(context, element);
+                let default = || default_fill(context, element);
+                match fill::fill_value(value, now, context.settings, default)? {
+                    Some(text) => text,
+                    // The mode it already has: nothing to do.
+                    None => return Ok(String::new()),
+                }
+            }
             _ => return Err(wrong(member, "a color")),
         },
         // The style picker; choosing nothing returns to the built-in style.
@@ -538,15 +591,7 @@ fn switch_command(
             let look = style_look(context, element);
             let color = if member == "fill" {
                 // A style that fills nothing leaves the color of shapes.
-                look.fill
-                    .as_ref()
-                    .and_then(fairyflow_core::Fill::color)
-                    .cloned()
-                    .or_else(|| {
-                        let shape = context.settings.style("shape")?;
-                        shape.props.fill.as_ref()?.color().cloned()
-                    })
-                    .or_else(|| look.stroke_color.clone())
+                Some(default_fill(context, element))
             } else {
                 look.color.clone()
             };

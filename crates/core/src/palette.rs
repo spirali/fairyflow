@@ -23,13 +23,9 @@ fn swap(color: &mut ColorRef, name: &str, value: Color) -> bool {
 
 /// Replaces `name` in the colors a set of properties holds.
 fn swap_props(props: &mut StyleProps, name: &str, value: Color) -> usize {
-    let fill = match &mut props.fill {
-        Some(Fill::Color(color)) => Some(color),
-        _ => None,
-    };
-    [fill, props.stroke_color.as_mut(), props.color.as_mut()]
-        .into_iter()
-        .flatten()
+    let fill = props.fill.iter_mut().flat_map(Fill::colors_mut);
+    fill.chain(props.stroke_color.as_mut())
+        .chain(props.color.as_mut())
         .map(|color| usize::from(swap(color, name, value)))
         .sum()
 }
@@ -111,7 +107,14 @@ pub fn replace_removed_colors(
                 let mut track = track.clone();
                 let mut track_changed = false;
                 for key in &mut track {
-                    if let Value::Color(color) = &mut key.v {
+                    let colors: Vec<&mut ColorRef> = match &mut key.v {
+                        Value::Color(color) => vec![color],
+                        Value::Linear(gradient) => {
+                            std::sync::Arc::make_mut(gradient).colors_mut().collect()
+                        }
+                        _ => Vec::new(),
+                    };
+                    for color in colors {
                         for (index, (name, value)) in removed.iter().enumerate() {
                             if swap(color, name, *value) {
                                 counts[index] += 1;

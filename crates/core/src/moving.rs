@@ -1,10 +1,11 @@
 //! Moving elements by a distance: one rule for a drag on the canvas and for `move()` in the
 //! console, so that the console command a drag echoes does what the drag did.
 //!
-//! An animated position is edited as other animated properties are. A position an expression
-//! holds changes only the number the expression ends in (feature 017, FR-044), and is driven
-//! where it has none. An axis that reads where another moved element is follows that element,
-//! and keeps its expression.
+//! Each axis is decided on its own. An axis an expression holds changes only the number the
+//! expression ends in (feature 017, FR-044), and is driven where it has none; this holds even
+//! when the other axis is animated or record is on. An axis that reads where another moved
+//! element is follows that element, and keeps its expression. The other axes of an animated
+//! position, or of any position with record on, are edited as other animated properties are.
 
 use crate::coord::{Coord, Ratio};
 use crate::expr::edit::{DragOffset, drag_offset};
@@ -51,10 +52,11 @@ pub fn move_elements(
         let element = scene
             .element(&mover.id)
             .ok_or_else(|| OpError::UnknownElement(mover.id.to_string()))?;
+        let held = held_axes(scene, element, mover.delta, &moving, &mut made);
         if record || element.has_position_track() {
-            animated(scene, element, mover, at, &mut made)?;
+            animated(scene, element, mover, held, at, &mut made)?;
         } else {
-            placed(scene, element, mover, &moving, &mut made)?;
+            placed(scene, element, mover, held, &mut made)?;
         }
     }
     Ok(made)
@@ -76,54 +78,16 @@ fn coord(value: f64) -> Result<Coord, OpError> {
     Coord::from_f64(value).map_err(|_| OpError::InvalidBinding("out of range".to_string()))
 }
 
-/// The position's keys: each moved axis, and a fixed end's, from their values now.
-fn animated(
+/// The axes (`x`, `y`) an expression holds, after making their ops: the number each ends in
+/// changes by the distance, or the axis is driven, or it follows a moved element.
+fn held_axes(
     scene: &Scene,
     element: &Element,
-    mover: &Mover,
-    at: (usize, f64),
-    made: &mut Move,
-) -> Result<(), OpError> {
-    let value = |property| {
-        value_at(scene, element, property, at, &[])
-            .as_number()
-            .unwrap_or_default()
-    };
-    let shown = is_automatic(element) && !element.has_position_track();
-    let (x, y) = if shown {
-        mover.shown
-    } else {
-        (value(Property::X), value(Property::Y))
-    };
-    let (dx, dy) = mover.delta;
-    let pinned = matches!(element.kind(), ElementKind::Path(path) if path.end().is_some());
-    let mut axes = vec![(Property::X, x, dx), (Property::Y, y, dy)];
-    if pinned && !end_held(element) {
-        axes.push((Property::EndX, value(Property::EndX), dx));
-        axes.push((Property::EndY, value(Property::EndY), dy));
-    }
-    for (property, from, delta) in axes {
-        if delta != 0.0 {
-            let to = Ratio::from_f64(from + delta)
-                .map_err(|_| OpError::InvalidBinding("out of range".to_string()))?;
-            made.keys.push((element.id, property, Value::Number(to)));
-        }
-    }
-    Ok(())
-}
-
-/// A position without keys: its expressions, its placement and a fixed end.
-fn placed(
-    scene: &Scene,
-    element: &Element,
-    mover: &Mover,
+    (dx, dy): (f64, f64),
     moving: &[ElementId],
     made: &mut Move,
-) -> Result<(), OpError> {
-    let (dx, dy) = mover.delta;
-    // What the placement moves by: nothing on an axis an expression holds.
-    let mut free = (dx, dy);
-    let mut bound = false;
+) -> (bool, bool) {
+    let mut held = (false, false);
     let pair = element.expr(PropKey::Pos).is_some();
     let keys: &[(PropKey, (f64, f64), &[&str])] = if pair {
         &[(PropKey::Pos, (dx, dy), &["x", "y"])]
@@ -137,11 +101,10 @@ fn placed(
         let Some(expr) = element.expr(key) else {
             continue;
         };
-        bound = true;
         match key {
-            PropKey::X => free.0 = 0.0,
-            PropKey::Y => free.1 = 0.0,
-            _ => free = (0.0, 0.0),
+            PropKey::X => held.0 = true,
+            PropKey::Y => held.1 = true,
+            _ => held = (true, true),
         }
         if delta == (0.0, 0.0) || follows(scene, &element.id, key, moving) {
             continue;
@@ -162,6 +125,68 @@ fn placed(
             }
         }
     }
+    held
+}
+
+/// The position's keys: each moved axis no expression holds, and a fixed end's, from their
+/// values now.
+fn animated(
+    scene: &Scene,
+    element: &Element,
+    mover: &Mover,
+    held: (bool, bool),
+    at: (usize, f64),
+    made: &mut Move,
+) -> Result<(), OpError> {
+    let value = |property| {
+        value_at(scene, element, property, at, &[])
+            .as_number()
+            .unwrap_or_default()
+    };
+    let shown = is_automatic(element) && !element.has_position_track();
+    let (x, y) = if shown {
+        mover.shown
+    } else {
+        (value(Property::X), value(Property::Y))
+    };
+    let (dx, dy) = mover.delta;
+    let pinned = matches!(element.kind(), ElementKind::Path(path) if path.end().is_some());
+    let mut axes = Vec::new();
+    if !held.0 {
+        axes.push((Property::X, x, dx));
+    }
+    if !held.1 {
+        axes.push((Property::Y, y, dy));
+    }
+    if pinned && !end_held(element) {
+        axes.push((Property::EndX, value(Property::EndX), dx));
+        axes.push((Property::EndY, value(Property::EndY), dy));
+    }
+    for (property, from, delta) in axes {
+        if delta != 0.0 {
+            let to = Ratio::from_f64(from + delta)
+                .map_err(|_| OpError::InvalidBinding("out of range".to_string()))?;
+            made.keys.push((element.id, property, Value::Number(to)));
+        }
+    }
+    Ok(())
+}
+
+/// A position without keys: its placement on the axes no expression holds, and a fixed end.
+fn placed(
+    scene: &Scene,
+    element: &Element,
+    mover: &Mover,
+    held: (bool, bool),
+    made: &mut Move,
+) -> Result<(), OpError> {
+    let (dx, dy) = mover.delta;
+    let bound = held.0 || held.1;
+    // What the placement moves by: nothing on an axis an expression holds.
+    let free = (
+        if held.0 { 0.0 } else { dx },
+        if held.1 { 0.0 } else { dy },
+    );
     // A move fixes an unbound element where it ends up, even one that goes nowhere.
     if !bound || free != (0.0, 0.0) {
         // The stored position, which on a bound axis may differ from the one shown.

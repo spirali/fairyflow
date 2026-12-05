@@ -111,7 +111,7 @@ elements their look, and every element that does not set a property itself follo
 
 | Property | How to write it |
 |---|---|
-| `fill`, `stroke_color`, `color` | `"#rrggbb"` or `"#rrggbbaa"`, a standard color name, or a color constant's name; `fill` also takes `"none"` |
+| `fill`, `stroke_color`, `color` | `"#rrggbb"` or `"#rrggbbaa"`, a standard color name, or a color constant's name; `fill` also takes `"none"` and a gradient (below) |
 | `stroke_width`, `dash_offset`, `corner_radius`, `start_head_size`, `end_head_size`, `size` | a number, or a number constant's name |
 | `dash` | `[12, 6]` (`[]` is solid), or a dash constant's name |
 | `line_cap` | `"flat"`, `"round"` or `"square"` |
@@ -120,6 +120,14 @@ elements their look, and every element that does not set a property itself follo
 | `weight` | 1 to 1000, `"normal"` or `"bold"` |
 | `italic` | `true` or `false` |
 | `base` | another style's name (not on a built-in style) |
+
+A gradient fill is an inline table with its angle in degrees and its stops as `[position, color]`
+pairs; a stop's color may be a color constant's name:
+
+```toml
+[styles.hero]
+fill = { linear = { angle = 135, stops = [[0, "navy"], [1, "accent"]] } }
+```
 
 ## Constants
 
@@ -213,6 +221,12 @@ appearance properties set on the element itself:
 ```json
 "style": "connector",
 "stroke_width": 6
+```
+
+A gradient fill, on an element or as a keyframe's value, is written the same way as in a style:
+
+```json
+"fill": { "linear": { "angle": 90, "stops": [[0, "#ff6347ff"], [0.4, "accent"], [1, "#ffd700ff"]] } }
 ```
 
 ## Changes on disk

@@ -131,6 +131,13 @@ fn is_css_color(text: &str) -> bool {
     fairyflow_core::Color::parse(text).is_ok()
 }
 
+/// A CSS color as the document stores it (`#rrggbbaa`), or `text` unchanged when it is not one,
+/// such as a constant's name. Lets console values compare colors by what they are.
+#[pyfunction]
+fn stored_color(text: &str) -> String {
+    fairyflow_core::Color::parse(text).map_or_else(|_| text.to_string(), |c| c.to_string())
+}
+
 fn refusal(error: fairyflow_core::OpError) -> PyErr {
     pyo3::exceptions::PyValueError::new_err(error.to_string())
 }
@@ -301,6 +308,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(automatic_size, module)?)?;
     module.add_function(wrap_pyfunction!(render::render_moments, module)?)?;
     module.add_function(wrap_pyfunction!(is_css_color, module)?)?;
+    module.add_function(wrap_pyfunction!(stored_color, module)?)?;
     module.add_function(wrap_pyfunction!(call_builtin, module)?)?;
     module.add_function(wrap_pyfunction!(shown_name, module)?)?;
     module.add_function(wrap_pyfunction!(members, module)?)?;

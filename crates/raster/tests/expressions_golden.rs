@@ -153,7 +153,7 @@ fn arrow() -> Element {
             vec![Node::corner(c(0), c(0)), Node::corner(c(10), c(10))],
             false,
         ),
-        None::<fairyflow_core::ColorRef>,
+        None::<fairyflow_core::Paint>,
         stroke(),
     )
     .with_heads(
@@ -254,7 +254,7 @@ fn riding() -> Scene {
                 ],
                 false,
             ),
-            None::<fairyflow_core::ColorRef>,
+            None::<fairyflow_core::Paint>,
             stroke(),
         )),
     )

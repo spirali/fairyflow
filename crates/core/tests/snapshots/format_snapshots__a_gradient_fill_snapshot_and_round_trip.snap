@@ -1,0 +1,40 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 9,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "rect1",
+      "name": "rect1",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 50,
+      "fill": {
+        "linear": {
+          "angle": 90,
+          "stops": [
+            [
+              0,
+              "#ff6347ff"
+            ],
+            [
+              0.3,
+              "accent"
+            ],
+            [
+              1,
+              "#ffd70080"
+            ]
+          ]
+        }
+      },
+      "stroke_width": 0,
+      "corner_radius": 0
+    }
+  ]
+}

@@ -12,7 +12,7 @@ pub struct Path {
     /// Like the stroke and the heads, derived from the element's style link, so not part of
     /// the file.
     #[serde(skip)]
-    pub(crate) fill: Option<ColorRef>,
+    pub(crate) fill: Option<Paint>,
     #[serde(skip)]
     pub(crate) stroke: Option<Stroke>,
     #[serde(skip)]
@@ -28,7 +28,7 @@ pub struct Path {
 }
 
 impl Path {
-    pub fn new(shape: Shape, fill: impl Into<Option<ColorRef>>, stroke: Option<Stroke>) -> Path {
+    pub fn new(shape: Shape, fill: impl Into<Option<Paint>>, stroke: Option<Stroke>) -> Path {
         Path {
             shape,
             fill: fill.into(),
@@ -60,7 +60,7 @@ impl Path {
             ],
             false,
         );
-        Path::new(shape, None::<ColorRef>, Some(stroke))
+        Path::new(shape, None::<Paint>, Some(stroke))
     }
 
     /// A pinned path with heads, as the arrow tool and `Arrow()` make: `body` in the chord
@@ -77,7 +77,7 @@ impl Path {
             end_head,
             end: Some(end),
             arrow: true,
-            ..Path::new(body, None::<ColorRef>, Some(stroke))
+            ..Path::new(body, None::<Paint>, Some(stroke))
         }
     }
 
@@ -121,7 +121,7 @@ impl Path {
     pub fn shape(&self) -> &Shape {
         &self.shape
     }
-    pub fn fill(&self) -> Option<&ColorRef> {
+    pub fn fill(&self) -> Option<&Paint> {
         self.fill.as_ref()
     }
     pub fn stroke(&self) -> Option<&Stroke> {

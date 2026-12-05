@@ -401,6 +401,8 @@ PUBLIC_NAMES = [
     "Playhead", "Point", "PortPoint", "Ports", "Project", "RUNS", "SLIDE", "SceneRef", "Scenes",
     "Segment", "Segments", "Slide", "Style", "Styles", "Var", "Vars", "bindings", "element_names", "expr", "ff", "fill",
     "rel",
+    # Added since the split, with the features that made them.
+    "Gradient", "gradient",
 ]
 
 

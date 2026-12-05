@@ -5,6 +5,7 @@
 //! requested while it is being computed is a real cycle.
 
 mod clip;
+mod fill;
 mod geometry;
 pub use geometry::*;
 mod diagnostic;
@@ -17,6 +18,7 @@ pub use stroke::ResolvedStroke;
 use crate::color::{Color, ColorRef};
 use crate::coord::Coord;
 use crate::expr::{EvalValue, Problem};
+use crate::gradient::Gradient;
 use crate::ids::ElementId;
 use crate::model::{
     Anchor, Code, Direction, Element, ElementKind, Group, LineCap, Math, Part, Placement, Scene,
@@ -237,6 +239,9 @@ struct Resolver<'a, M: Measurer> {
     place: Place,
     order: SegmentOrder<'a>,
     animated: Vec<Animated>,
+    /// A fill's keyed gradient at this moment, per node (feature 033); a keyed color is in
+    /// `animated`.
+    gradients: Vec<Option<Arc<Gradient>>>,
     /// Lazily evaluated bound properties, one slot per (element, property).
     values: HashMap<(usize, PropKey), Slot<EvalValue>>,
     /// Lazily evaluated variables, per owning group (`None` for the slide) and name.
@@ -335,6 +340,15 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                 sample(track, &order, moment.segment, moment.t, &settings.constants)
             })
         };
+        // A keyed fill that is a gradient at this moment (feature 033); a keyed color is in
+        // `animated`.
+        let gradients = nodes
+            .iter()
+            .map(|n| match sampled(n.element, Property::Fill) {
+                Some(Value::Linear(gradient)) => Some(gradient),
+                _ => None,
+            })
+            .collect();
         let shapes = nodes
             .iter()
             .map(|n| sampled(n.element, Property::Shape).and_then(|v| v.as_shape().cloned()))
@@ -364,6 +378,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             place,
             order,
             animated,
+            gradients,
             values: HashMap::new(),
             var_values: HashMap::new(),
             names: HashMap::new(),
@@ -1043,16 +1058,20 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         }
         match self.nodes[node].element.kind() {
             ElementKind::Rect(rect) => ResolvedKind::Rect {
-                fill: animated
-                    .fill
-                    .or_else(|| rect.fill().map(|c| self.settings.resolve(c))),
+                fill: {
+                    let size = self.size(node);
+                    self.fill_of(node, &animated, rect.fill(), || (0.0, 0.0, size.w, size.h))
+                },
                 stroke: self.stroke_of(node, &animated, rect.stroke()),
                 corner_radius: rect.corner_radius().to_f64(),
             },
             ElementKind::Ellipse(ellipse) => ResolvedKind::Ellipse {
-                fill: animated
-                    .fill
-                    .or_else(|| ellipse.fill().map(|c| self.settings.resolve(c))),
+                fill: {
+                    let size = self.size(node);
+                    self.fill_of(node, &animated, ellipse.fill(), || {
+                        (0.0, 0.0, size.w, size.h)
+                    })
+                },
                 stroke: self.stroke_of(node, &animated, ellipse.stroke()),
             },
             ElementKind::Text(text) => ResolvedKind::Text {
@@ -1087,10 +1106,12 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             ElementKind::Path(path) => {
                 let shape = self.shapes[node].clone();
                 let shape = shape.as_deref().unwrap_or(path.shape());
-                let fill = animated
-                    .fill
-                    .or_else(|| path.fill().map(|c| self.settings.resolve(c)))
-                    .filter(|_| shape.is_closed());
+                let fill = if shape.is_closed() {
+                    let segments = shape.segments();
+                    self.fill_of(node, &animated, path.fill(), || fill::curve_box(&segments))
+                } else {
+                    None
+                };
                 let mut stroke = self.stroke_of(node, &animated, path.stroke());
                 let pair = |p: kurbo::Point| (p.x, p.y);
                 if shape.is_closed() {

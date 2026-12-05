@@ -13,7 +13,7 @@ use crate::color::Color;
 use crate::expr::interp::{self, Level};
 use crate::expr::types::SHORT_FORM_MESSAGE;
 use crate::expr::{Env, EvalValue, Expr, Problem, eval};
-use crate::model::{ElementKind, Origin, Part, Variable};
+use crate::model::{ElementKind, Origin, Paint, Part, Variable};
 use crate::track::{PropKey, Value, ValueType, sample};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -279,7 +279,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             Value::Point(x, y) => EvalValue::Point(x.to_f64(), y.to_f64()),
             Value::Bool(b) => EvalValue::Bool(*b),
             Value::Str(s) => EvalValue::Str(s.clone()),
-            Value::Dash(_) | Value::Shape(_) => EvalValue::Number(0.0),
+            Value::Dash(_) | Value::Shape(_) | Value::Linear(_) => EvalValue::Number(0.0),
         }
     }
 
@@ -826,7 +826,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     fn stored_fill(&self, node: usize) -> Option<Color> {
         let settings = self.settings;
         let kind = self.nodes[node].element.kind();
-        kind.fill().map(|c| settings.resolve(c))
+        kind.fill()
+            .and_then(Paint::color)
+            .map(|c| settings.resolve(c))
     }
 
     fn element_member(
@@ -902,6 +904,13 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             ("fill" | "stroke_color", true) => {
                 let animated = self.full(node);
                 let color = if name == "fill" {
+                    // A gradient has no one color, and none of its stops stands in for it (R-06).
+                    if self.gradient_fill_shown(node, &animated, element) {
+                        return Err(Problem::Type(format!(
+                            "fill of {} is a gradient, not a color",
+                            element.label()
+                        )));
+                    }
                     animated.fill.or_else(|| self.stored_fill(node))
                 } else {
                     animated.stroke_color.or_else(|| {

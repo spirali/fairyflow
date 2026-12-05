@@ -6,6 +6,7 @@ import json
 import typing
 
 from .. import checks
+from ..gradient import Gradient
 
 from ._common import _labelled, _number
 
@@ -30,6 +31,8 @@ def _changing(ctx: Context, action):
 
 def _shown(value):
     """A stored property value as the console shows it."""
+    if isinstance(value, dict) and "linear" in value:
+        return Gradient.from_json(value)
     if checks.is_number(value):
         return _number(value)
     if isinstance(value, list):
@@ -41,6 +44,10 @@ def _stored(member: str, name: str, value) -> str:
     """A property value as JSON, refusing what no style property can hold."""
     if name == "dash" and value is None:
         value = []
+    if isinstance(value, Gradient):
+        if name != "fill":
+            checks._not_a_gradient(member, None, value)
+        value = value.to_json()
     if isinstance(value, tuple):
         value = list(value)
     try:
@@ -144,7 +151,7 @@ class Style:
             lambda: self._ctx.doc.update_style_from(self._name, element._scene, element._id),
         )
 
-    fill = _property("fill", 'The fill color of shapes, or `"none"` for no fill.')
+    fill = _property("fill", 'The fill of shapes: a color, a `gradient()`, or `"none"` for no fill.')
     stroke_color = _property("stroke_color", "The outline color of shapes and lines.")
     stroke_width = _property("stroke_width", "The outline width in slide pixels; 0 is no outline.")
     dash = _property("dash", "The dash pattern, such as `[12, 6]`; `[]` is solid.")

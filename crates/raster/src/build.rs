@@ -72,9 +72,9 @@ impl StrokeStyle {
     }
 
     /// A shape's painting style with this outline.
-    pub(crate) fn with_fill(self, fill: Color) -> Style {
+    pub(crate) fn with_fill(self, fill: impl Into<Paint>) -> Style {
         Style {
-            fill_color: Paint::Solid(fill),
+            fill_color: fill.into(),
             stroke_color: self.color,
             stroke_width: self.width,
             alpha: 1.0,

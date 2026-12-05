@@ -25,6 +25,32 @@ its outline. Fills, outlines and corner radii you do not give come from the shap
 Any color can also be a [color constant](project-files.md#constants) by name, such as
 `fill="accent"`. The shape then follows that color when its value changes in `project.toml`.
 
+## Gradients
+
+A fill can also be a linear gradient. `gradient()` takes colors spread evenly from one side to the
+other, or `(position, color)` pairs with positions from 0 to 1. Two stops at one position make a
+sharp edge:
+
+```fairyflow
+Rect(x=160, y=200, w=760, h=300, fill=gradient("tomato", "gold", angle=90))
+Rect(x=1000, y=200, w=760, h=300, fill=gradient((0, "black"), (0.3, "black"), (0.3, "white"), (1, "white"), angle=90))
+Ellipse(x=160, y=600, w=760, h=300, fill=gradient("navy", "teal", "white"))
+```
+
+`angle` is in degrees, as in CSS: `0` (the default) runs from bottom to top, and angles turn
+clockwise, so `90` runs from left to right and `180` from top to bottom. The gradient spans the
+shape's own box, or a path's curve, and turns with the shape when it is rotated. A stop may name a
+[color constant](project-files.md#constants) and then follows it.
+
+Reading a gradient fill gives a `Gradient`, which prints as the call that makes it; its `.stops`
+are `(position, color)` pairs and its `.angle` the degrees. In the properties panel, the fill row's
+mode picker switches between none, solid and gradient. The gradient shows a preview bar, its angle
+and its stops, which you can change, add and remove; each change is one undo step.
+
+Gradients are for fills only. Outlines, text, code and backgrounds refuse them with
+`expected a color, not a gradient`. [Expressions](expressions.md) give colors, so binding a fill to
+an expression makes it solid, and reading a gradient fill in an expression is an error.
+
 ## Lines
 
 ```fairyflow

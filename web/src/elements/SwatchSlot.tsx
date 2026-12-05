@@ -1,6 +1,7 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import type { Swatch } from "../connection/generated/Swatch";
 import { useEditor } from "../connection/store";
+import { cssGradient } from "../properties/fields/gradient";
 import { fileName } from "./fileStatus";
 import { DANGER } from "./FileStatus";
 import { swatchText } from "./swatchText";
@@ -51,7 +52,7 @@ export function SwatchSquare({ swatch }: { swatch: Swatch }) {
       title={swatchText(swatch)}
       className="h-3 w-3 rounded-[2px]"
       style={{
-        background: fill ?? "transparent",
+        background: shape && swatch.gradient ? cssGradient(swatch.gradient.stops, swatch.gradient.angle) : (fill ?? "transparent"),
         // The border shows the stroke's color, and only whether it is dashed: its width and
         // pattern would not fit the square.
         border: stroke ? `1.5px ${dashed ? "dashed" : "solid"} ${stroke}` : OUTLINE,

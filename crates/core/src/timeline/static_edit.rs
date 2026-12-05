@@ -1,6 +1,7 @@
 //! Static edit.
 
 use super::*;
+use crate::gradient::Gradient;
 use crate::style::{DashRef, Fill, NumberRef, StyleProps};
 
 pub(super) fn number(value: f64) -> Value {
@@ -27,10 +28,11 @@ pub fn static_value(element: &Element, property: Property) -> Value {
         Property::ClipTop => Value::Number(transform.clip_top()),
         Property::ClipRight => Value::Number(transform.clip_right()),
         Property::ClipBottom => Value::Number(transform.clip_bottom()),
-        Property::Fill => element
-            .kind()
-            .fill()
-            .map_or(transparent, |c| Value::Color(c.clone())),
+        Property::Fill => match element.kind().fill() {
+            None => transparent,
+            Some(crate::model::Paint::Color(c)) => Value::Color(c.clone()),
+            Some(crate::model::Paint::Linear(g)) => Value::Linear(std::sync::Arc::new(g.clone())),
+        },
         Property::StrokeColor => element
             .kind()
             .stroke()
@@ -281,7 +283,12 @@ pub fn static_op_with(
             let mut own = element.own().clone();
             let number = || coord_of(&value).map(NumberRef::Literal);
             match property {
-                Property::Fill => own.fill = Some(Fill::Color(color()?)),
+                Property::Fill => {
+                    own.fill = Some(match value.as_gradient() {
+                        Some(gradient) => Fill::Linear(Gradient::clone(gradient)),
+                        None => Fill::Color(color()?),
+                    })
+                }
                 Property::StrokeColor => own.stroke_color = Some(color()?),
                 Property::StrokeWidth => own.stroke_width = Some(number()?),
                 Property::DashOffset => own.dash_offset = Some(number()?),

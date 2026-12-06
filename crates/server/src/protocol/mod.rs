@@ -613,6 +613,8 @@ pub enum Change {
     DeleteStyle,
     /// A button of the multi-selection strip.
     Strip { action: String, gap: Option<f64> },
+    /// Makes the targets exist for the whole scene: `el.always()`.
+    Always,
     /// A fade-in or fade-out in seconds, or none.
     Fade { side: String, seconds: Option<f64> },
     /// A wipe in or out: a direction and its length in seconds, or none (feature 032).

@@ -23,16 +23,10 @@ function ParamRow({ id, param, readOnly }: { id: string; param: ParamView; readO
   const disabled = readOnly || !param.editable;
   const bound = param.kind === "expr";
   const display = bound && !focused ? (param.text ?? "") : paramText(param);
+  // A plain assignment: the console keys it, as it keys a property, when recording or keyed.
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
     [id],
-    (typed) => {
-      const change = paramChange(param, typed);
-      // A value typed on a keyed parameter keys it at the playhead.
-      if (change?.type === "param" && change.action === "set" && param.kind === "keys") {
-        return { ...change, action: "key" };
-      }
-      return change;
-    },
+    (typed) => paramChange(param, typed),
     display,
   );
   if (param.type.startsWith("list:")) {

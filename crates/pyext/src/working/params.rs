@@ -115,6 +115,43 @@ impl ConsoleDocument {
         )
     }
 
+    /// Gives scalar parameter `name` of component `id` the JSON `value` at the playhead, as an
+    /// assignment to a property: with record on, or when it has keys, it is keyed under the
+    /// editing rules, and the playhead moves to the end of a segment that grew. Returns whether
+    /// it was keyed; when not, nothing changed and the value is set as a constant instead.
+    fn edit_param(&mut self, scene: &str, id: &str, name: &str, value: &str) -> PyResult<bool> {
+        let (scene_value, id_value) = (scene_id(scene)?, element_id(id)?);
+        let (component, index, ty) = self.scalar_param(&scene_value, &id_value, name)?;
+        let json: serde_json::Value = serde_json::from_str(value).map_err(value_error)?;
+        let value = ty.value_from_json(json).map_err(PyValueError::new_err)?;
+        let ParamValue::Scalar(current) = &component.params[index].value else {
+            unreachable!("a scalar parameter");
+        };
+        let mut context = self.edit_context(None);
+        context.playhead = self.at_for(&scene_value);
+        let (keys, moved) = fairyflow_core::timeline::edit_var_keys(
+            self.scene(&scene_value)?,
+            current,
+            &value,
+            context,
+        );
+        let Some(keys) = keys else {
+            return Ok(false);
+        };
+        self.set_param_value(
+            scene_value.clone(),
+            id_value,
+            component,
+            index,
+            fairyflow_core::VarValue::Keys(keys),
+        )?;
+        if let Some(ms) = moved.filter(|_| scene_value == self.current) {
+            self.playhead.1 = f64::from(ms);
+            self.evaluated.lock().unwrap().clear();
+        }
+        Ok(true)
+    }
+
     /// Binds parameter `name` of component `id` to expression text, read from outside the
     /// component. Its fallback is the value the parameter has now.
     fn bind_param(&mut self, scene: &str, id: &str, name: &str, text: &str) -> PyResult<()> {

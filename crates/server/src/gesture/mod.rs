@@ -216,6 +216,17 @@ impl Gesture {
     }
 }
 
+/// A move's delta with Shift held: only the axis the pointer has moved further along (R-03).
+pub(crate) fn axis_locked((dx, dy): (f64, f64), constrain: bool) -> (f64, f64) {
+    if !constrain {
+        (dx, dy)
+    } else if dx.abs() >= dy.abs() {
+        (dx, 0.0)
+    } else {
+        (0.0, dy)
+    }
+}
+
 /// The box between two points, clipped to the slide.
 fn clipped_box(a: (f64, f64), b: (f64, f64), (w, h): (f64, f64)) -> ElementBounds {
     let clamp = |(x, y): (f64, f64)| (x.clamp(0.0, w), y.clamp(0.0, h));

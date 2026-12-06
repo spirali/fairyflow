@@ -468,23 +468,11 @@ pub fn edit_properties(
         }
     }
     let scene = &base;
-    let (index, ms) = context.playhead;
-    let index = index.min(scene.segments().len() - 1);
-    let durations = scene.durations();
-    let at = rounded_ms(ms);
-    let duration = durations[index];
-    // A change at a segment's end sets its end state: it moves over the whole segment, from
-    // its start (feature 034). Only an empty segment grows, to the transition length.
-    let transition = context.record && !context.preview && at >= duration;
-    let end = if duration == 0 {
-        context.settings.transition_ms
-    } else {
-        duration
-    };
+    let moment = EditMoment::of(scene, &context);
+    let (index, ms) = (moment.index, context.playhead.1);
 
     let mut draft = scene.clone();
     let mut ops = fixed;
-    let current = *scene.segments()[index].id();
 
     for (id, property, value) in edits {
         let (property, value) = (*property, value.clone());
@@ -500,93 +488,34 @@ pub fn edit_properties(
             &context.settings.constants,
         );
         let existing = element.track(property).map(<[Key]>::to_vec);
-        let track = if transition {
-            let mut track = existing.unwrap_or_default();
-            // A property with no keys here starts its move from its value at the start.
-            if !track.iter().any(|k| k.seg == current) {
-                let mut start_value = value_at(
-                    scene,
-                    &element,
-                    property,
-                    (index, 0.0),
-                    &context.settings.constants,
-                );
-                // An element without a stroke has width 0, which no key can hold: its
-                // stroke appears at once, with the new width.
-                if property == Property::StrokeWidth
-                    && start_value.as_number().is_none_or(|n| n <= 0.0)
-                {
-                    start_value = value.clone();
-                }
-                put_key(
-                    &draft,
-                    &mut track,
-                    Key {
-                        seg: current,
-                        at: 0,
-                        v: start_value,
-                        ease: context.settings.transition_ease,
-                    },
-                    true,
-                );
-            }
-            put_key(
-                &draft,
-                &mut track,
-                Key {
-                    seg: current,
-                    at: end,
-                    v: value.clone(),
-                    ease: context.settings.transition_ease,
-                },
-                true,
+        let start = || {
+            let start_value = value_at(
+                scene,
+                &element,
+                property,
+                (index, 0.0),
+                &context.settings.constants,
             );
-            Some(track)
-        } else if context.record {
-            let mut track = existing.unwrap_or_default();
-            put_key(
-                &draft,
-                &mut track,
-                Key {
-                    seg: current,
-                    at,
-                    v: value.clone(),
-                    ease: context.settings.transition_ease,
-                },
-                true,
-            );
-            Some(track)
-        } else if let Some(mut track) = existing {
-            if let Some(key) = track.iter_mut().find(|k| k.seg == current && k.at == at) {
-                key.v = value.clone();
-                Some(track)
-            } else if let Some(moved) = shifted(&track, &old, &value) {
-                Some(moved)
-            } else if property == Property::Dash {
-                // Lengths cannot go below 0, so a pattern is not shifted: the edit keys it
-                // here (feature 027).
-                let key = Key {
-                    seg: current,
-                    at,
-                    v: value.clone(),
-                    ease: context.settings.transition_ease,
-                };
-                put_key(&draft, &mut track, key, true);
-                Some(track)
+            // An element without a stroke has width 0, which no key can hold: its stroke
+            // appears at once, with the new width.
+            if property == Property::StrokeWidth && start_value.as_number().is_none_or(|n| n <= 0.0)
+            {
+                value.clone()
             } else {
-                // A color has no difference to shift by, so the nearest key changes.
-                let order = draft.segment_order();
-                let rank = |k: &Key| (order.get(&k.seg).copied().unwrap_or(0), k.at);
-                let nearest = track
-                    .iter()
-                    .rposition(|k| rank(k) <= (index, at))
-                    .unwrap_or(0);
-                track[nearest].v = value.clone();
-                Some(track)
+                start_value
             }
-        } else {
-            None
         };
+        // Lengths cannot go below 0, so a dash pattern is not shifted: the edit keys it here
+        // (feature 027).
+        let track = moment.keys(
+            &draft,
+            &context,
+            existing,
+            start,
+            &old,
+            &value,
+            property == Property::Dash,
+        );
         // Keys on a stroke that the element does not have show nothing: it also gets the
         // stroke, as a plain edit would give it (the keys then animate it).
         if track.is_some()
@@ -621,10 +550,155 @@ pub fn edit_properties(
         apply_element_op(&mut draft, op.clone(), context.settings)?;
         ops.push(op);
     }
-    let moved_ms = (transition && duration == 0).then_some(end);
     Ok(Edit {
         ops,
         hint: None,
-        moved_ms,
+        moved_ms: moment.moved_ms(),
     })
+}
+
+/// Where a change at the playhead keys: the segment, the moment in it, and whether record mode
+/// makes it a transition over the whole segment.
+struct EditMoment {
+    index: usize,
+    current: SegmentId,
+    at: u32,
+    duration: u32,
+    /// A change at a segment's end sets its end state: it moves over the whole segment, from
+    /// its start (feature 034).
+    transition: bool,
+    /// Where that move ends: the segment's end, or for an empty segment, which grows, the
+    /// transition length.
+    end: u32,
+}
+
+impl EditMoment {
+    fn of(scene: &Scene, context: &EditContext<'_>) -> Self {
+        let (index, ms) = context.playhead;
+        let index = index.min(scene.segments().len() - 1);
+        let duration = scene.durations()[index];
+        let at = rounded_ms(ms);
+        Self {
+            index,
+            current: *scene.segments()[index].id(),
+            at,
+            duration,
+            transition: context.record && !context.preview && at >= duration,
+            end: if duration == 0 {
+                context.settings.transition_ms
+            } else {
+                duration
+            },
+        }
+    }
+
+    /// Where the playhead should end up, if the segment grew.
+    fn moved_ms(&self) -> Option<u32> {
+        (self.transition && self.duration == 0).then_some(self.end)
+    }
+
+    /// The keys after `value` is given at this moment, or `None` for a static change: with
+    /// record on, a transition or a key here; without, a keyed value changes its key here or
+    /// shifts all its keys by the change (`key_unshifted`: keys here instead of changing the
+    /// nearest key when the values have no difference). `old` is the value now, `start` the
+    /// value at the segment's start.
+    #[allow(clippy::too_many_arguments)]
+    fn keys(
+        &self,
+        scene: &Scene,
+        context: &EditContext<'_>,
+        existing: Option<Track>,
+        start: impl FnOnce() -> Value,
+        old: &Value,
+        value: &Value,
+        key_unshifted: bool,
+    ) -> Option<Track> {
+        let (index, current, at) = (self.index, self.current, self.at);
+        let ease = context.settings.transition_ease;
+        if self.transition {
+            let mut track = existing.unwrap_or_default();
+            // A value with no keys here starts its move from its value at the start.
+            if !track.iter().any(|k| k.seg == current) {
+                let key = Key {
+                    seg: current,
+                    at: 0,
+                    v: start(),
+                    ease,
+                };
+                put_key(scene, &mut track, key, true);
+            }
+            let key = Key {
+                seg: current,
+                at: self.end,
+                v: value.clone(),
+                ease,
+            };
+            put_key(scene, &mut track, key, true);
+            Some(track)
+        } else if context.record {
+            let mut track = existing.unwrap_or_default();
+            let key = Key {
+                seg: current,
+                at,
+                v: value.clone(),
+                ease,
+            };
+            put_key(scene, &mut track, key, true);
+            Some(track)
+        } else {
+            let mut track = existing?;
+            if let Some(key) = track.iter_mut().find(|k| k.seg == current && k.at == at) {
+                key.v = value.clone();
+            } else if let Some(moved) = shifted(&track, old, value) {
+                track = moved;
+            } else if key_unshifted {
+                let key = Key {
+                    seg: current,
+                    at,
+                    v: value.clone(),
+                    ease,
+                };
+                put_key(scene, &mut track, key, true);
+            } else {
+                // A color has no difference to shift by, so the nearest key changes.
+                let order = scene.segment_order();
+                let rank = |k: &Key| (order.get(&k.seg).copied().unwrap_or(0), k.at);
+                let nearest = track
+                    .iter()
+                    .rposition(|k| rank(k) <= (index, at))
+                    .unwrap_or(0);
+                track[nearest].v = value.clone();
+            }
+            Some(track)
+        }
+    }
+}
+
+/// A scalar variable or component parameter given `value` at the playhead, under the rules
+/// `edit_properties` gives a property: with record on, or when it has keys, its keys after
+/// the change; `None` when it simply becomes the value. A bound one is replaced by the value.
+/// Also where the playhead should end up, if the segment grew.
+pub fn edit_var_keys(
+    scene: &Scene,
+    current: &crate::model::VarValue,
+    value: &Value,
+    context: EditContext<'_>,
+) -> (Option<Track>, Option<u32>) {
+    use crate::model::VarValue;
+    let moment = EditMoment::of(scene, &context);
+    let colors = &context.settings.constants;
+    let (existing, old, start) = match current {
+        VarValue::Const(old) => (None, old.clone(), old.clone()),
+        VarValue::Keys(keys) if !keys.is_empty() => {
+            let order = scene.segment_order();
+            let at = |ms: f64| sample(keys, &order, moment.index, ms, colors);
+            let old = at(context.playhead.1).unwrap_or_else(|| value.clone());
+            let start = at(0.0).unwrap_or_else(|| value.clone());
+            (Some(keys.clone()), old, start)
+        }
+        VarValue::Keys(_) | VarValue::Expr(_) => return (None, None),
+    };
+    let keys = moment.keys(scene, &context, existing, || start, &old, value, false);
+    let moved = keys.as_ref().and(moment.moved_ms());
+    (keys, moved)
 }

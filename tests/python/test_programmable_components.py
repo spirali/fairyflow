@@ -391,6 +391,48 @@ def test_keying_a_parameter_bakes_the_component(console):
     assert console.value("s.params.gap.definition()") in ("Const(10)", "Const(10.0)")
 
 
+def test_recording_a_parameter_keys_it_as_a_size_is_keyed(console):
+    console.ok(STACK)
+    console.ok("s = Component(stack, x=0, y=0, w=200, h=400, name='s')")
+    console.send(type="set_record", on=True)
+    console.wait_for("state")
+    # At the end of the empty segment: a transition from the old value, as for a size.
+    console.ok("playhead.time = 0\ns.params.gap = 20")
+    console.ok("s.w = 220")
+    assert console.value("playhead.time") == "0.5"
+    assert console.value("s.params.gap.definition()") == "Keys(2 keys)"
+    # Inside the segment: a key at the playhead.
+    console.ok("playhead.time = 0.2\ns.params.gap = 40")
+    assert console.value("s.params.gap.definition()") == "Keys(3 keys)"
+    assert float(console.value("s.params.gap")) == 40
+    console.ok("playhead.time = 0")
+    assert float(console.value("s.params.gap")) == 10
+    console.ok("playhead.time = 0.5")
+    assert float(console.value("s.params.gap")) == 20
+    # A list parameter is still set as a whole.
+    console.ok("s.params.items = ['x']")
+    assert console.value("s.params.items") == "['x']"
+
+
+def test_setting_a_keyed_parameter_shifts_its_keys_as_a_keyed_size(console):
+    console.ok(STACK)
+    console.ok("s = Component(stack, x=0, y=0, w=200, h=400, name='s')")
+    console.ok("s.params.gap.key(20, at=0); s.params.gap.key(30, at=1)")
+    console.ok("playhead.time = 0.5\ns.params.update(gap=40, items=['x'])")
+    assert console.value("s.params.gap.definition()") == "Keys(2 keys)"
+    assert float(console.value("s.params.gap")) == 40
+    assert console.value("s.params.items") == "['x']"
+    console.ok("playhead.time = 0")
+    assert float(console.value("s.params.gap")) == 35
+    # On a key, that key changes.
+    console.ok("s.params.gap = 5")
+    assert float(console.value("s.params.gap")) == 5
+    console.ok("undo()")
+    console.ok("undo()")
+    assert console.value("s.params.items") == "['a', 'b']"
+    assert float(console.value("s.params.gap")) == 20
+
+
 def test_list_parameters_are_not_keyed_or_bound(console):
     console.ok(STACK)
     console.ok("s = Component(stack, x=0, y=0, w=200, h=400, name='s')")

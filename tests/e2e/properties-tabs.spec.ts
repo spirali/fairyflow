@@ -67,6 +67,16 @@ test("the open tab stays from one text to another, and a rectangle has no Text t
   await editor.stop();
 });
 
+test("a text selected after a rectangle keeps the open Lifetime tab", async ({ page }) => {
+  const editor = await start(page);
+  await run(page, 'Text("One", x=100, y=100)\nRect(x=900, y=600)');
+  await selectInTree(page, "rect1");
+  await showTab(page, "lifetime");
+  await selectInTree(page, "text1");
+  await expect(panel(page)).toHaveAttribute("data-tab", "lifetime");
+  await editor.stop();
+});
+
 test("the chosen tab comes back after nothing was selected", async ({ page }) => {
   const editor = await start(page);
   await run(page, "Rect(x=100, y=100)\nRect(x=900, y=600)");

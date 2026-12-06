@@ -11,6 +11,9 @@ const pointer = createMoveBatcher(send);
 /** Sends pointer gestures on the slide to the server in slide coordinates. */
 export function usePointerGestures() {
   const dragging = useRef(false);
+  // The last move sent while dragging, so pressing or releasing Shift updates the axis lock
+  // without moving the pointer.
+  const lastMove = useRef<{ x: number; y: number; snap: boolean; alt: boolean } | null>(null);
 
   const position = (event: MouseEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -56,20 +59,24 @@ export function usePointerGestures() {
     // The pen previews its next segment without a press, and the node tool shows what a press
     // would grab (feature 012).
     const { tool, nodeEdit } = useEditor.getState();
-    if (dragging.current || tool === "pen" || (tool === "node" && nodeEdit))
+    if (dragging.current || tool === "pen" || (tool === "node" && nodeEdit)) {
+      const at = position(event);
+      if (dragging.current) lastMove.current = { ...at, snap: event.ctrlKey, alt: event.altKey };
       pointer.move({
         type: "pointer_move",
-        ...position(event),
+        ...at,
         snap: event.ctrlKey,
         constrain: event.shiftKey,
         // Alt makes a selection box take only what it encloses (feature 015).
         alt: event.altKey,
       });
+    }
   }, []);
 
   const onPointerUp = useCallback((event: PointerEvent<HTMLElement>) => {
     if (!dragging.current) return;
     dragging.current = false;
+    lastMove.current = null;
     const tool = useEditor.getState().tool;
     if (tool === "text" || tool === "code" || tool === "math") useEditor.setState({ markupOpening: true });
     pointer.send({
@@ -85,11 +92,24 @@ export function usePointerGestures() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && dragging.current) {
         dragging.current = false;
+        lastMove.current = null;
         pointer.send({ type: "cancel_gesture" });
       }
     };
+    // Shift pressed or released mid-drag turns the axis lock on or off at once (R-03).
+    const onShift = (event: KeyboardEvent) => {
+      const last = lastMove.current;
+      if (event.key !== "Shift" || event.repeat || !dragging.current || !last) return;
+      pointer.move({ type: "pointer_move", ...last, constrain: event.type === "keydown" });
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onShift);
+    window.addEventListener("keyup", onShift);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onShift);
+      window.removeEventListener("keyup", onShift);
+    };
   }, []);
 
   // Keeps keyboard focus in the prompt when Ctrl+clicking to insert a name.

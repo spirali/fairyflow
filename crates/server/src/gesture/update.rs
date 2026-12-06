@@ -158,6 +158,7 @@ impl Session {
                 let Kind::Move { items, .. } = &gesture.kind else {
                     return;
                 };
+                let (dx, dy) = axis_locked((dx, dy), gesture.constrain);
                 if dx == 0.0 && dy == 0.0 {
                     Vec::new()
                 } else if snap {

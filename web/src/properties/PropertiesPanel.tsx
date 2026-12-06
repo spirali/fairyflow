@@ -1,6 +1,6 @@
 import { ParamsSection } from "./ParamsSection";
 import { ComponentNotice, EditCodeButton } from "./ComponentNotice";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import type { PanelTab } from "../connection/generated/PanelTab";
 import type { PropertyRow } from "../connection/generated/PropertyRow";
 import { useEditor } from "../connection/store";
@@ -22,17 +22,14 @@ function kindsText(kinds: { kind: string; count: number }[]): string {
 
 /**
  * The open tab for the current selection, kept in the store across selections (FR-013). A time
- * with nothing selected changes neither the tab nor which selection came before, so selecting
- * again works like switching directly. A new element's editor (`pending`) starts afresh.
+ * with nothing selected leaves the tab alone. A new element's editor (`pending`) shows no tabs.
  */
-function useOpenTab(tabs: readonly PanelTab[], pending: boolean): PanelTab | null {
+function useOpenTab(tabs: readonly PanelTab[]): PanelTab | null {
   const open = useEditor((s) => s.panelTab);
-  const previous = useRef<readonly PanelTab[]>([]);
-  const chosen = pickTab(open, previous.current, tabs);
+  const chosen = pickTab(open, tabs);
   useEffect(() => {
-    if (tabs.length > 0 || pending) previous.current = tabs;
     if (chosen !== null && chosen !== open) useEditor.setState({ panelTab: chosen });
-  }, [tabs.join(","), pending, chosen]);
+  }, [chosen]);
   return chosen;
 }
 
@@ -82,7 +79,7 @@ export function PropertiesPanel() {
   const readOnly = panel?.read_only ?? false;
   const lockedBy = panel?.locked_by ?? null;
   const tabs = single?.tabs ?? multi?.tabs ?? [];
-  const tab = useOpenTab(pending ? [] : tabs, pending);
+  const tab = useOpenTab(pending ? [] : tabs);
   const style = panel?.style ?? null;
   return (
     <section
@@ -111,8 +108,16 @@ export function PropertiesPanel() {
             {multi.count} elements · <span className="text-neutral-500">{kindsText(multi.kinds)}</span>
           </header>
           <PanelTabs tabs={multi.tabs} open={tab} />
-          {tab && (
+          {tab && tab !== "lifetime" && (
             <PropertyGrid targets={multi.ids} rows={rowsIn(multi.rows, tab)} readOnly={readOnly} />
+          )}
+          {tab === "lifetime" && (
+            <LifetimeSection
+              ids={multi.ids}
+              view={multi.lifetime}
+              mixed={multi.lifetime_mixed}
+              readOnly={readOnly}
+            />
           )}
           {tab === "style" && style && <StyleActions targets={multi.ids} style={style} readOnly={readOnly} />}
         </>
@@ -165,7 +170,7 @@ export function PropertiesPanel() {
             </>
           )}
           {tab === "lifetime" && (
-            <LifetimeSection id={single.id} view={single.lifetime} readOnly={readOnly} />
+            <LifetimeSection ids={[single.id]} view={single.lifetime} readOnly={readOnly} />
           )}
         </>
       ) : markupOpen ? (

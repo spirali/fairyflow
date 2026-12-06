@@ -13,24 +13,13 @@ const LABELS: Record<PanelTab, string> = {
   lifetime: "Lifetime",
 };
 
-/** The tabs that hold what an element is made of: a text's source, a component's parameters. */
-const CONTENT_TABS: readonly PanelTab[] = ["text", "parameters"];
-
 /**
- * The tab to show for a selection with `tabs` (FR-012, FR-013): the open tab when the selection
- * has it, except that a selection that newly has a Text or Parameters tab opens on it, so one
- * click on a text shows its source and one click on a component its parameters; otherwise the
- * first tab.
+ * The tab to show for a selection with `tabs` (FR-013): the open tab when the selection has it,
+ * otherwise the first tab. Texts and components list Text and Parameters first, so one click on
+ * one shows its source or parameters unless the open tab also applies to it (FR-012).
  */
-export function pickTab(
-  open: PanelTab | null,
-  previousTabs: readonly PanelTab[],
-  tabs: readonly PanelTab[],
-): PanelTab | null {
+export function pickTab(open: PanelTab | null, tabs: readonly PanelTab[]): PanelTab | null {
   if (tabs.length === 0) return null;
-  for (const content of CONTENT_TABS) {
-    if (tabs.includes(content) && !previousTabs.includes(content)) return content;
-  }
   if (open && tabs.includes(open)) return open;
   return tabs[0];
 }

@@ -212,8 +212,9 @@ class Param:
 class Params:
     """The parameters of a component: `s.params.gap`, `s.params.gap = 24`, `list(s.params)`.
 
-    Each assignment regenerates the children as one undo step. A value of the wrong type or
-    outside the declared range is refused and changes nothing."""
+    Each assignment regenerates the children as one undo step. Like a position, a parameter
+    that has keys, or any scalar one while recording, is keyed at the playhead instead. A value
+    of the wrong type or outside the declared range is refused and changes nothing."""
 
     __slots__ = ("_element",)
 

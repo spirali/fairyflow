@@ -63,9 +63,9 @@ test("Expand in the placement section fills the parent; the toolbar has none", a
   await run(page, "undo()");
   await expect(await value(page, "(rect1.x, rect1.w, rect1.h)")).toHaveText("(100, 200, 200)");
 
-  // A content-sized element says why it cannot expand. A text opens on its Text tab.
+  // A content-sized element says why it cannot expand. The Position tab stays open for a text.
   await run(page, 'Text("hi").select()');
-  await page.locator('[data-tab="position"]').click();
+  await expect(page.getByTestId("properties-panel")).toHaveAttribute("data-tab", "position");
   await expect(button).toBeDisabled();
   await expect(button).toHaveAttribute("title", "Only rectangles, ellipses, images and groups can expand.");
 

@@ -59,6 +59,51 @@ fn dragging_moves_every_selected_element_by_the_same_distance() {
     assert_eq!(rect_position(&session, "rect2"), (450.0, 130.0));
 }
 
+/// Drags from `from` through `via` to `to` with Shift held as given at each step.
+fn shift_drag(
+    session: &mut fairyflow_server::session::Session,
+    from: (f64, f64),
+    via: &[((f64, f64), bool)],
+    to: ((f64, f64), bool),
+) {
+    down(session, from.0, from.1, Tool::Select, false);
+    for &((x, y), constrain) in via {
+        session.handle(ClientMessage::PointerMove {
+            x,
+            y,
+            snap: false,
+            constrain,
+            alt: false,
+        });
+    }
+    let ((x, y), constrain) = to;
+    session.handle(ClientMessage::PointerUp {
+        x,
+        y,
+        snap: false,
+        constrain,
+        alt: false,
+    });
+}
+
+#[test]
+fn shift_locks_a_move_to_the_axis_moved_further_along() {
+    let (_dir, mut session) = project();
+    draw(&mut session, 100.0, 100.0);
+    shift_drag(&mut session, (150.0, 150.0), &[((200.0, 160.0), true)], ((250.0, 170.0), true));
+    assert_eq!(rect_position(&session, "rect1"), (200.0, 100.0));
+    shift_drag(&mut session, (250.0, 150.0), &[((260.0, 200.0), true)], ((270.0, 300.0), true));
+    assert_eq!(rect_position(&session, "rect1"), (200.0, 250.0));
+}
+
+#[test]
+fn shift_released_mid_drag_frees_the_move() {
+    let (_dir, mut session) = project();
+    draw(&mut session, 100.0, 100.0);
+    shift_drag(&mut session, (150.0, 150.0), &[((250.0, 170.0), true)], ((250.0, 170.0), false));
+    assert_eq!(rect_position(&session, "rect1"), (200.0, 120.0));
+}
+
 #[test]
 fn clicking_empty_slide_clears_the_selection() {
     let (_dir, mut session) = project();

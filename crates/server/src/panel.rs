@@ -513,6 +513,17 @@ fn set_command(
             EditValue::Null(_) => "None".to_string(),
             _ => number(value_number(member, value)?),
         },
+        // A segment number from 1, or `None` for the start or end of the scene.
+        "born" | "dies" => match value {
+            EditValue::Null(_) => "None".to_string(),
+            _ => {
+                let segment = value_number(member, value)?;
+                if segment < 1.0 || segment.fract() != 0.0 {
+                    return Err(wrong(member, "a segment number from 1"));
+                }
+                number(segment)
+            }
+        },
         "origin" | "pivot" | "align" | "align_self" => match value {
             EditValue::Null(_) if member == "pivot" => "None".to_string(),
             _ => {
@@ -982,6 +993,7 @@ pub fn command(
             Ok(format!("{group}.move_child({child}, {index})"))
         }
         Change::Strip { action, gap } => strip_command(targets, action, *gap),
+        Change::Always => Ok(format!("{}.always()", echo::target(targets))),
         Change::Fade { side, seconds } => {
             let member = match side.as_str() {
                 "in" => "fade_in",

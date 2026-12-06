@@ -86,3 +86,35 @@ test("a wipe over hand-made clip keys reads custom and cannot be chosen", async 
   await expect(section(page).getByTestId("wipe-in")).toBeDisabled();
   await editor.stop();
 });
+
+test("several elements share the Lifetime tab, showing mixed where they differ", async ({ page }) => {
+  const editor = await start(page);
+  await run(page, "r = Rect(x=100, y=100)\ne = Text('hi', x=600, y=100)\ncue('two')\ncue('three')\ncue()");
+  await run(page, "playhead.go(3, 0)\nr.born = 2");
+  await selectInTree(page, "rect1", "text1");
+  await showTab(page, "lifetime");
+  const born = section(page).getByTestId("lifetime-born");
+  await expect(born).toHaveValue("mixed");
+  await expect(section(page).getByTestId("lifetime-dies")).toHaveValue("");
+
+  await born.selectOption("2");
+  await expectEcho(page, 'scene.pick("rect1", "text1").born = 3');
+  await expect(born).toHaveValue("2");
+  await section(page).getByTestId("dies-here").click();
+  await expectEcho(page, 'scene.pick("rect1", "text1").dies = 3');
+  await expect(await value(page, "(r.born, r.dies, e.born, e.dies)")).toHaveText("(3, 3, 3, 3)");
+
+  const fade = section(page).getByTestId("fade-in");
+  await fade.click();
+  await fade.press("Control+a");
+  await fade.pressSequentially("0.4");
+  await fade.press("Enter");
+  await expectEcho(page, 'scene.pick("rect1", "text1").fade_in = 0.4');
+
+  await section(page).getByTestId("always").click();
+  await expectEcho(page, 'scene.pick("rect1", "text1").always()');
+  await expect(await value(page, "(r.born, r.dies, e.born, e.dies)")).toHaveText("(None, None, None, None)");
+  await undo(page);
+  await expect(await value(page, "(r.born, e.born)")).toHaveText("(3, 3)");
+  await editor.stop();
+});

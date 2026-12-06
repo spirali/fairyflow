@@ -338,7 +338,10 @@ class _ComponentMembers:
         registered = components.REGISTRY.get(data["generator"])
         specs = {p.name: p for p in registered.params} if registered else {}
         current = {s["name"]: s for s in data["params"]}
-        changed = []
+        doc = self._ctx.doc
+        if force:
+            doc.allow_break()
+        changed, keyed = [], False
         for name, value in values.items():
             if name not in current:
                 raise AttributeError(f"{data['generator']} has no parameter {name!r}")
@@ -346,13 +349,22 @@ class _ComponentMembers:
                 value = value.value
             type_ = _type_text(current[name]["type"])
             range_ = specs[name].range if name in specs else None
-            changed.append(_param_json(data["generator"], name, type_, value, range_))
+            checked = _param_json(data["generator"], name, type_, value, range_)
+            # Like a property: recording, or a parameter with keys, keys it at the playhead. A
+            # list parameter is set as a whole, and a bound one is replaced by the value.
+            if not type_.startswith("list:") and doc.edit_param(
+                self._scene, self._id, name, json.dumps(checked["value"])
+            ):
+                keyed = True
+                continue
+            changed.append(checked)
+        if keyed:
+            self._ctx.touch(self._scene, self._id, "keyed")
+            data = self._component_data()
         replaced = {p["name"]: p for p in changed}
         updated = [replaced.get(s["name"], s) for s in data["params"]]
         if updated == data["params"]:
             return
-        if force:
-            self._ctx.doc.allow_break()
         self._ctx.doc.set_fields(self._scene, self._id, json.dumps({"params": updated}))
         self._ctx.touch(self._scene, self._id, "changed")
 

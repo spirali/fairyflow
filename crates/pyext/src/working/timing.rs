@@ -242,7 +242,6 @@ impl ConsoleDocument {
         self.apply_all(ops)
     }
 
-    /// Whether changes to these properties go through the animation rules.
     /// Whether any of the properties has keys, whatever the record mode.
     pub(super) fn has_keys(
         &self,
@@ -259,6 +258,7 @@ impl ConsoleDocument {
         Ok(false)
     }
 
+    /// Whether changes to these properties go through the animation rules.
     pub(super) fn is_animated(
         &self,
         scene: &str,

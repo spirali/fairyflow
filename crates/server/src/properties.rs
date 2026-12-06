@@ -13,9 +13,10 @@ pub use style_view::{style_summaries, style_view};
 
 use crate::panel::{color_ref_text, parent_content_size, parent_of};
 use crate::protocol::{
-    ChildPlacement, ChildRow, CrossAxis, GroupDirection, GroupView, KindCount, MultiView, PanelTab,
-    PanelView, PlacementMode, PositionMode, PositionView, PropertyRow, RowOffer, RowPart,
-    RowSource, RowState, RowValue, SingleView, SizeModeView, StripState,
+    ChildPlacement, ChildRow, CrossAxis, GroupDirection, GroupView, KindCount, LifetimeMixed,
+    LifetimeView, MultiView, PanelTab, PanelView, PlacementMode, PositionMode, PositionView,
+    PropertyRow, RowOffer, RowPart, RowSource, RowState, RowValue, SingleView, SizeModeView,
+    StripState,
 };
 use fairyflow_core::eval::{Diagnostic, ResolvedKind};
 use fairyflow_core::model::{ElementKind, Placement};
@@ -1379,8 +1380,15 @@ fn multi_view(ctx: &PanelInput<'_>, elements: &[&Element]) -> MultiView {
         center: placed,
     };
     let mut tabs: Vec<PanelTab> = rows.iter().map(|r| r.tab).collect();
+    tabs.push(PanelTab::Lifetime);
     tabs.sort();
     tabs.dedup();
+    let lifetimes: Vec<LifetimeView> = elements.iter().map(|e| lifetime_view(ctx, e)).collect();
+    let lifetime_mixed = lifetime_mixed(&lifetimes);
+    let lifetime = lifetimes
+        .into_iter()
+        .next()
+        .expect("a multi-selection has elements");
     MultiView {
         ids: elements.iter().map(|e| e.id().to_string()).collect(),
         count,
@@ -1388,6 +1396,25 @@ fn multi_view(ctx: &PanelInput<'_>, elements: &[&Element]) -> MultiView {
         rows,
         tabs,
         strip,
+        lifetime,
+        lifetime_mixed,
+    }
+}
+
+/// Which parts of these lifetimes are not all the same.
+fn lifetime_mixed(views: &[LifetimeView]) -> LifetimeMixed {
+    fn differs<T: PartialEq>(views: &[LifetimeView], part: impl Fn(&LifetimeView) -> &T) -> bool {
+        views
+            .split_first()
+            .is_some_and(|(first, rest)| rest.iter().any(|view| part(view) != part(first)))
+    }
+    LifetimeMixed {
+        born: differs(views, |v| &v.born),
+        dies: differs(views, |v| &v.dies),
+        fade_in: differs(views, |v| &v.fade_in),
+        fade_out: differs(views, |v| &v.fade_out),
+        wipe_in: differs(views, |v| &v.wipe_in),
+        wipe_out: differs(views, |v| &v.wipe_out),
     }
 }
 

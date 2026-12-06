@@ -1,5 +1,6 @@
 import { send } from "../connection/client";
 import type { Fade } from "../connection/generated/Fade";
+import type { LifetimeMixed } from "../connection/generated/LifetimeMixed";
 import type { LifetimeView } from "../connection/generated/LifetimeView";
 import type { SegmentRef } from "../connection/generated/SegmentRef";
 import type { Wipe } from "../connection/generated/Wipe";
@@ -11,6 +12,9 @@ function segmentLabel(segment: SegmentRef): string {
   return `seg ${segment.index + 1}${segment.cue ? ` · ${segment.cue}` : ""}`;
 }
 
+/** The value a select shows when the selected elements differ. */
+const MIXED = "mixed";
+
 function fadeText(fade: Fade): string {
   if (fade.type === "seconds") return String(fade.value);
   if (fade.type === "custom") return "custom";
@@ -18,10 +22,22 @@ function fadeText(fade: Fade): string {
 }
 
 /** One side of the fade, in seconds; "none" or empty removes it (US4 scenario 5). */
-function FadeField({ id, side, fade, readOnly }: { id: string; side: "in" | "out"; fade: Fade; readOnly: boolean }) {
-  const custom = fade.type === "custom";
+function FadeField({
+  ids,
+  side,
+  fade,
+  mixed,
+  readOnly,
+}: {
+  ids: string[];
+  side: "in" | "out";
+  fade: Fade;
+  mixed: boolean;
+  readOnly: boolean;
+}) {
+  const custom = !mixed && fade.type === "custom";
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
-    [id],
+    ids,
     (typed) => {
       const trimmed = typed.trim().replace(/s$/, "");
       if (trimmed === "" || trimmed === "none") return { type: "fade", side, seconds: null };
@@ -30,7 +46,7 @@ function FadeField({ id, side, fade, readOnly }: { id: string; side: "in" | "out
       if (seconds === null) return { type: "set", member: `fade_${side}`, value: typed };
       return { type: "fade", side, seconds };
     },
-    fadeText(fade),
+    mixed ? "" : fadeText(fade),
   );
   return (
     <label className="flex min-w-0 flex-1 flex-col gap-[2px]">
@@ -41,6 +57,7 @@ function FadeField({ id, side, fade, readOnly }: { id: string; side: "in" | "out
           aria-label={`fade ${side}`}
           readOnly={readOnly || custom}
           title={custom ? "opacity is animated otherwise; edit the opacity row" : undefined}
+          placeholder={mixed ? MIXED : undefined}
           value={text}
           className={`${INPUT} ${inputBorder(state.error)} ${custom ? "text-neutral-500" : ""}`}
           onChange={(event) => dispatch({ type: "type", text: event.target.value })}
@@ -58,14 +75,26 @@ const WIPE_DIRECTIONS = ["right", "left", "down", "up", "center-x", "center-y", 
 const DEFAULT_WIPE_SECONDS = 0.3;
 
 /** One side of the wipe: a direction (or none) and its length in seconds. */
-function WipeRow({ id, side, wipe, readOnly }: { id: string; side: "in" | "out"; wipe: Wipe; readOnly: boolean }) {
-  const custom = wipe.kind === "custom";
+function WipeRow({
+  ids,
+  side,
+  wipe,
+  mixed,
+  readOnly,
+}: {
+  ids: string[];
+  side: "in" | "out";
+  wipe: Wipe;
+  mixed: boolean;
+  readOnly: boolean;
+}) {
+  const custom = !mixed && wipe.kind === "custom";
   const chosen = wipe.kind === "wipe" ? (wipe.direction ?? "") : "";
-  const seconds = wipe.seconds ?? DEFAULT_WIPE_SECONDS;
+  const seconds = mixed ? DEFAULT_WIPE_SECONDS : (wipe.seconds ?? DEFAULT_WIPE_SECONDS);
   const choose = (direction: string, length: number) =>
-    panelEdit([id], { type: "wipe", side, direction: direction === "" ? null : direction, seconds: length });
+    panelEdit(ids, { type: "wipe", side, direction: direction === "" ? null : direction, seconds: length });
   const { state, dispatch, text, commit, onKeyDown } = useTextCommit(
-    [id],
+    ids,
     (typed) => {
       const trimmed = typed.trim().replace(/s$/, "");
       const length = parseNumber(trimmed);
@@ -86,10 +115,15 @@ function WipeRow({ id, side, wipe, readOnly }: { id: string; side: "in" | "out";
             aria-label={`wipe ${side}`}
             disabled={readOnly || custom}
             title={hint}
-            value={custom ? "custom" : chosen}
+            value={mixed ? MIXED : custom ? "custom" : chosen}
             className={`${INPUT} ${inputBorder(state.error)} ${custom ? "text-neutral-500" : ""}`}
             onChange={(event) => choose(event.target.value, seconds)}
           >
+            {mixed && (
+              <option value={MIXED} disabled>
+                {MIXED}
+              </option>
+            )}
             <option value="">none</option>
             {custom && (
               <option value="custom" disabled>
@@ -102,7 +136,7 @@ function WipeRow({ id, side, wipe, readOnly }: { id: string; side: "in" | "out";
               </option>
             ))}
           </select>
-          {wipe.kind === "wipe" && (
+          {!mixed && wipe.kind === "wipe" && (
             <input
               data-testid={`wipe-${side}-seconds`}
               aria-label={`wipe ${side} seconds`}
@@ -121,13 +155,45 @@ function WipeRow({ id, side, wipe, readOnly }: { id: string; side: "in" | "out";
   );
 }
 
-/** The Lifetime section of the mock: born, dies, fade and the four buttons (FR-019). */
-export function LifetimeSection({ id, view, readOnly }: { id: string; view: LifetimeView; readOnly: boolean }) {
+const NOT_MIXED: LifetimeMixed = {
+  born: false,
+  dies: false,
+  fade_in: false,
+  fade_out: false,
+  wipe_in: false,
+  wipe_out: false,
+};
+
+/**
+ * The Lifetime section of the mock: born, dies, fade and the four buttons (FR-019), for one
+ * element or several; where several differ (`mixed`), the field shows "mixed".
+ */
+export function LifetimeSection({
+  ids,
+  view,
+  mixed = NOT_MIXED,
+  readOnly,
+}: {
+  ids: string[];
+  view: LifetimeView;
+  mixed?: LifetimeMixed;
+  readOnly: boolean;
+}) {
   const born = view.born?.index ?? null;
   const dies = view.dies?.index ?? null;
   const here = view.playhead_segment;
-  const setLifetime = (from: number | null, to: number | null) =>
-    send({ type: "set_lifetime", id, from, to });
+  // Segment numbers in the console count from 1.
+  const setEnd = (member: "born" | "dies", index: number | null) =>
+    panelEdit(ids, { type: "set", member, value: index === null ? null : index + 1 });
+  const setBorn = (index: number | null) =>
+    ids.length === 1 ? send({ type: "set_lifetime", id: ids[0], from: index, to: dies }) : setEnd("born", index);
+  const setDies = (index: number | null) =>
+    ids.length === 1 ? send({ type: "set_lifetime", id: ids[0], from: born, to: index }) : setEnd("dies", index);
+  const always = () =>
+    ids.length === 1
+      ? send({ type: "set_lifetime", id: ids[0], from: null, to: null })
+      : panelEdit(ids, { type: "always" });
+  const segmentIndex = (value: string) => (value === "" ? null : Number(value));
   return (
     <section data-testid="lifetime" className="flex flex-col gap-2 border-t border-divider pt-3">
       {/* The Lifetime tab names this section (feature 012 design addendum). */}
@@ -137,10 +203,15 @@ export function LifetimeSection({ id, view, readOnly }: { id: string; view: Life
           data-testid="lifetime-born"
           aria-label="born"
           disabled={readOnly}
-          value={born ?? ""}
+          value={mixed.born ? MIXED : (born ?? "")}
           className={`${INPUT} border-divider`}
-          onChange={(event) => setLifetime(event.target.value === "" ? null : Number(event.target.value), dies)}
+          onChange={(event) => setBorn(segmentIndex(event.target.value))}
         >
+          {mixed.born && (
+            <option value={MIXED} disabled>
+              {MIXED}
+            </option>
+          )}
           <option value="">start</option>
           {view.segments.map((segment) => (
             <option key={segment.index} value={segment.index}>
@@ -153,10 +224,15 @@ export function LifetimeSection({ id, view, readOnly }: { id: string; view: Life
           data-testid="lifetime-dies"
           aria-label="dies"
           disabled={readOnly}
-          value={dies ?? ""}
+          value={mixed.dies ? MIXED : (dies ?? "")}
           className={`${INPUT} border-divider`}
-          onChange={(event) => setLifetime(born, event.target.value === "" ? null : Number(event.target.value))}
+          onChange={(event) => setDies(segmentIndex(event.target.value))}
         >
+          {mixed.dies && (
+            <option value={MIXED} disabled>
+              {MIXED}
+            </option>
+          )}
           <option value="">end</option>
           {view.segments.map((segment) => (
             <option key={segment.index} value={segment.index}>
@@ -166,11 +242,11 @@ export function LifetimeSection({ id, view, readOnly }: { id: string; view: Life
         </select>
         <span className="text-neutral-400">fade</span>
         <div className="flex min-w-0 gap-2">
-          <FadeField id={id} side="in" fade={view.fade_in} readOnly={readOnly} />
-          <FadeField id={id} side="out" fade={view.fade_out} readOnly={readOnly} />
+          <FadeField ids={ids} side="in" fade={view.fade_in} mixed={mixed.fade_in} readOnly={readOnly} />
+          <FadeField ids={ids} side="out" fade={view.fade_out} mixed={mixed.fade_out} readOnly={readOnly} />
         </div>
-        <WipeRow id={id} side="in" wipe={view.wipe_in} readOnly={readOnly} />
-        <WipeRow id={id} side="out" wipe={view.wipe_out} readOnly={readOnly} />
+        <WipeRow ids={ids} side="in" wipe={view.wipe_in} mixed={mixed.wipe_in} readOnly={readOnly} />
+        <WipeRow ids={ids} side="out" wipe={view.wipe_out} mixed={mixed.wipe_out} readOnly={readOnly} />
       </div>
       <div className="flex flex-wrap gap-[6px]">
         <button
@@ -199,7 +275,7 @@ export function LifetimeSection({ id, view, readOnly }: { id: string; view: Life
           disabled={readOnly}
           className="btn btn-secondary"
           style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
-          onClick={() => setLifetime(born, here)}
+          onClick={() => setDies(here)}
         >
           Dies here
         </button>
@@ -209,7 +285,7 @@ export function LifetimeSection({ id, view, readOnly }: { id: string; view: Life
           disabled={readOnly}
           className="btn btn-secondary"
           style={{ height: 24, padding: "0 10px", fontSize: 11.5 }}
-          onClick={() => setLifetime(null, null)}
+          onClick={always}
         >
           Always
         </button>

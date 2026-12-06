@@ -480,6 +480,18 @@ pub struct LifetimeView {
     pub playhead_segment: u32,
 }
 
+/// Which parts of a multi-selection's lifetime differ between its elements; those show as mixed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct LifetimeMixed {
+    pub born: bool,
+    pub dies: bool,
+    pub fade_in: bool,
+    pub fade_out: bool,
+    pub wipe_in: bool,
+    pub wipe_out: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export, export_to = "../../../web/src/connection/generated/")]
 pub struct GroupView {
@@ -577,9 +589,12 @@ pub struct MultiView {
     pub kinds: Vec<KindCount>,
     /// The properties every selected element has.
     pub rows: Vec<PropertyRow>,
-    /// The tabs those rows are in, in order.
+    /// The tabs those rows are in, in order, and Lifetime, which every element has.
     pub tabs: Vec<PanelTab>,
     pub strip: StripState,
+    /// The first element's lifetime; the parts in `lifetime_mixed` differ in the others.
+    pub lifetime: LifetimeView,
+    pub lifetime_mixed: LifetimeMixed,
 }
 
 /// A project file the editor edits as text (feature 012, research R-14).

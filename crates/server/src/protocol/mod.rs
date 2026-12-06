@@ -287,6 +287,12 @@ pub enum ClientMessage {
     RemoveTime {
         ms: f64,
     },
+    /// Retimes the current scene's segment at this position to last `ms` milliseconds: every
+    /// key in it scales in proportion (the Duration field).
+    SetSegmentDuration {
+        index: u32,
+        ms: f64,
+    },
     /// Shortens the current scene's segment at this position to its latest key, removing the
     /// idle tail where nothing changes.
     RemoveIdleTime {

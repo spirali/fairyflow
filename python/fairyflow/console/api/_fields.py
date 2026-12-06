@@ -201,7 +201,7 @@ def _paint_field(doc: str | None = None):
 
     def getter(self):
         data = self._data_of(kinds, "fill")
-        if data.get("fill") is None and not self._ctx.doc.is_animated(self._scene, self._id, ["fill"]):
+        if data.get("fill") is None and not self._ctx.doc.has_keys(self._scene, self._id, ["fill"]):
             return None
         value = self._value_of("fill")
         return Gradient.from_json(value) if isinstance(value, dict) else value
@@ -212,7 +212,7 @@ def _paint_field(doc: str | None = None):
         member = f"{self._id}.fill"
         if value is None:
             # Rectangles, ellipses and paths may have no fill (feature 012, FR-022).
-            if self._ctx.doc.is_animated(self._scene, self._id, ["fill"]):
+            if self._ctx.doc.has_keys(self._scene, self._id, ["fill"]):
                 raise ValueError(f"{member}: fill is animated; clear its keys first")
             self._write(fill=None)
             return
@@ -292,7 +292,7 @@ def _stroke_member(name: str, doc: str, read, check):
     def getter(self):
         stroke = self._data_of(_SHAPES, name).get("stroke")
         names = ["stroke_color", "stroke_width"]
-        if stroke is None and not self._ctx.doc.is_animated(self._scene, self._id, names):
+        if stroke is None and not self._ctx.doc.has_keys(self._scene, self._id, names):
             return None
         return read(self, stroke or {})
 
@@ -356,7 +356,7 @@ def _stroke_field(kinds: tuple[str, ...], doc: str | None = None):
 
     def getter(self):
         stroke = self._data_of(kinds, "stroke").get("stroke")
-        if stroke is None and not self._ctx.doc.is_animated(self._scene, self._id, names):
+        if stroke is None and not self._ctx.doc.has_keys(self._scene, self._id, names):
             return None
         return (self._value_of("stroke_color"), _number(self._value_of("stroke_width")))
 
@@ -364,7 +364,7 @@ def _stroke_field(kinds: tuple[str, ...], doc: str | None = None):
     def setter(self, value):
         self._data_of(kinds, "stroke")
         if value is None:
-            if self._ctx.doc.is_animated(self._scene, self._id, names):
+            if self._ctx.doc.has_keys(self._scene, self._id, names):
                 raise ValueError(f"{self._id}.stroke: the stroke is animated; clear its keys first")
             self._write(stroke_width=0)
             # The dashes and line ends set on the element go with the stroke.

@@ -569,6 +569,7 @@ CASES: dict[str, list[tuple[str, str | None, list[str]]]] = {
     ],
     # ---- segments, the playhead, scenes, the project ----
     "Segment.cue=": [("scene.segments[1].cue = {bad}", None, ["42", '"has space"'])],
+    "Segment.duration=": [("scene.segments[1].duration = {bad}", None, ["-1", "\"1.5\"", "float(\"nan\")"])],
     "Segments.__getitem__()": [("scene.segments[{bad}]", "key", ['"nosuchcue"', "None", "99"])],
     "Playhead.go()": [
         ("playhead.go({bad})", "segment", SEGMENT),
@@ -607,7 +608,7 @@ NO_ARGUMENTS = {
             "bottom_center", "bottom_right",
         )
     ),
-    "Segment.delete_cue()", "Segment.duration", "Segment.number",
+    "Segment.delete_cue()", "Segment.number",
     "Segments.__iter__()", "Segments.__len__()",
     "Scenes.__iter__()", "Scenes.__len__()",
     "Project.resolution", "Project.scenes",

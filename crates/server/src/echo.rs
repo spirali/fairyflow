@@ -147,6 +147,13 @@ pub fn rename_cue(index: usize, name: Option<&str>) -> String {
     }
 }
 
+pub fn segment_duration(index: usize, ms: u32) -> String {
+    format!(
+        "scene.segments[{index}].duration = {}",
+        seconds(f64::from(ms))
+    )
+}
+
 pub fn delete_cue(index: usize) -> String {
     format!("scene.segments[{index}].delete_cue()")
 }
@@ -403,6 +410,15 @@ pub fn key_here(id: &ElementId, property: Property, at: u32) -> String {
 #[cfg(test)]
 mod key_edit_tests {
     use super::*;
+
+    #[test]
+    fn a_duration_echoes_in_seconds() {
+        assert_eq!(
+            segment_duration(1, 1500),
+            "scene.segments[1].duration = 1.5"
+        );
+    }
+
     use fairyflow_core::{
         Color, Coord, Element, ElementKind, Key, Placement, Ratio, Rect, SceneId, Segment,
         SegmentId, Value,

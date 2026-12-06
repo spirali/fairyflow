@@ -130,3 +130,70 @@ fn a_segment_without_idle_time_is_refused() {
     assert_eq!(refusals(&mut session).len(), 1);
     assert_eq!(durations(&session), [500, 300]);
 }
+
+#[test]
+fn setting_a_duration_retimes_the_segment_in_one_undo_step() {
+    let (_dir, mut session) = lengthened();
+    session.handle(ClientMessage::SetSegmentDuration {
+        index: 1,
+        ms: 1600.0,
+    });
+    assert_eq!(durations(&session), [500, 1600]);
+    assert_eq!(echoes(&mut session), ["scene.segments[1].duration = 1.6"]);
+    let keys = |session: &Session| -> Vec<u32> {
+        let scene = session.document().scene(session.current_scene()).unwrap();
+        scene.elements()[0]
+            .track(Property::X)
+            .unwrap()
+            .iter()
+            .map(|k| k.at)
+            .collect()
+    };
+    assert_eq!(keys(&session), [0, 600]);
+    session.handle(ClientMessage::Undo);
+    assert_eq!(durations(&session), [500, 800]);
+    assert_eq!(keys(&session), [0, 300]);
+}
+
+#[test]
+fn retiming_moves_the_playhead_with_its_segment() {
+    let (_dir, mut session) = lengthened();
+    session.handle(ClientMessage::Seek {
+        segment: SegmentId::new(90).to_string(),
+        ms: 400.0,
+    });
+    session.handle(ClientMessage::SetSegmentDuration {
+        index: 1,
+        ms: 1600.0,
+    });
+    assert_eq!(session.playhead_ms(), 800.0);
+    session.handle(ClientMessage::Seek {
+        segment: SegmentId::new(90).to_string(),
+        ms: 1600.0,
+    });
+    session.handle(ClientMessage::SetSegmentDuration {
+        index: 1,
+        ms: 1000.0,
+    });
+    assert_eq!(session.playhead_ms(), 1000.0);
+}
+
+#[test]
+fn a_refused_or_unchanged_duration_makes_no_undo_step() {
+    let (_dir, mut session) = lengthened();
+    session.handle(ClientMessage::SetSegmentDuration { index: 1, ms: 0.0 });
+    session.handle(ClientMessage::SetSegmentDuration {
+        index: 7,
+        ms: 500.0,
+    });
+    let reasons = refusals(&mut session);
+    assert_eq!(reasons.len(), 2);
+    assert!(reasons[0].contains("at least one frame"), "{reasons:?}");
+    assert!(reasons[1].contains("does not exist"), "{reasons:?}");
+    session.handle(ClientMessage::SetSegmentDuration {
+        index: 1,
+        ms: 800.0,
+    });
+    assert!(echoes(&mut session).is_empty());
+    assert_eq!(durations(&session), [500, 800]);
+}

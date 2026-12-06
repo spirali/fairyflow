@@ -48,13 +48,22 @@ def test_a_transition_stays_in_the_current_segment(box):
     assert box.value("r.keys('x')[0][0]") == "1"
 
 
-def test_a_long_segment_keeps_its_length(box):
+def test_a_long_segment_moves_over_its_whole_length(box):
     box.ok("r.key(y=100, at=0)\nr.key(y=100, at=2)")
     box.ok("playhead.time = 2")
     record(box)
     drag(box, (150, 150), (250, 150))
-    assert box.value("[k[1] for k in r.keys('x')]") == "[1.5, 2.0]"
+    assert box.value("[k[1] for k in r.keys('x')]") == "[0.0, 2.0]"
     assert box.state["segments"][0]["duration_ms"] == 2000
+
+
+def test_a_property_changed_at_the_end_of_a_retimed_segment_starts_at_zero(box):
+    box.ok("r.key(y=100, at=0)\nr.key(y=100, at=0.5)")
+    box.ok("scene.segments[0].duration = 1.5")
+    box.ok("playhead.time = 1.5")
+    record(box)
+    drag(box, (150, 150), (250, 150))
+    assert box.value("[k[1] for k in r.keys('x')]") == "[0.0, 1.5]"
 
 
 def test_elements_changed_at_one_cue_move_together(box):
@@ -135,3 +144,36 @@ def test_the_echo_of_a_drag_reproduces_it(box):
     box.ok("undo()")
     box.ok("rect1.move(22, 0)")
     assert box.value("r.keys('x')") == first
+
+
+def test_a_stroke_can_be_added_with_rec_on(box):
+    record(box)
+    box.ok("r.stroke = ('#ff0000', 3)")
+    assert box.value("[k[1:3] for k in r.keys('stroke_width')]") == "[(0.0, 2), (0.5, 3)]"
+
+
+def test_keys_on_a_stroke_the_element_lacks_give_it_the_stroke(box):
+    record(box)
+    box.ok("r.stroke = ('#ff0000', 3)")
+    assert box.value("r.stroke") == "('#ff0000ff', 3)"
+    assert "'type': 'stroke'" in str(box.view("rect1"))
+
+
+def test_a_keyed_stroke_can_be_switched_off_again(box):
+    record(box)
+    box.ok("r.stroke = ('#ff0000', 3)")
+    outcome = box.panel_edit(["rect1"], {"type": "switch", "member": "stroke", "on": False})
+    assert outcome["type"] == "property_applied", outcome
+    assert box.value("r.stroke") == "None"
+    assert box.value("r.keys('stroke_width')") == "[]"
+
+
+def test_the_fill_can_be_switched_off_with_rec_on_and_when_keyed(box):
+    record(box)
+    out = box.panel_edit(["rect1"], {"type": "switch", "member": "fill", "on": False})
+    assert out["type"] == "property_applied", out
+    assert box.value("r.fill") == "None"
+    box.ok("r.fill = 'green'")
+    out = box.panel_edit(["rect1"], {"type": "switch", "member": "fill", "on": False})
+    assert out["type"] == "property_applied", out
+    assert box.value("r.fill") == "None"

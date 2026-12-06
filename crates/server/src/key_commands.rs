@@ -222,6 +222,41 @@ impl Session {
         }
     }
 
+    /// Retimes a segment of the current scene to last `ms`, as one undo step: every key in it
+    /// scales in proportion (the Duration field, feature 034).
+    pub(crate) fn set_segment_duration(&mut self, index: usize, ms: f64) {
+        use fairyflow_core::timeline::round_to_frame;
+        const REQUEST: &str = "set_segment_duration";
+        self.commit_editor();
+        let scene = self.current().clone();
+        let Some(&old) = scene.durations().get(index) else {
+            return self.refuse(REQUEST, "that segment does not exist");
+        };
+        let playhead = self.timeline.ms();
+        let ops = match fairyflow_core::timeline::set_duration(&scene, index, ms) {
+            Ok(ops) => ops,
+            Err(error) => return self.refuse(REQUEST, error),
+        };
+        if ops.is_empty() {
+            return;
+        }
+        let new = round_to_frame(ms);
+        match self.commit(ops) {
+            Ok(()) => {
+                if index == self.timeline.index() {
+                    let moved = if playhead >= f64::from(old) {
+                        new
+                    } else {
+                        round_to_frame(playhead * f64::from(new) / f64::from(old))
+                    };
+                    self.move_playhead_within_segment(moved);
+                }
+                self.echo(echo::segment_duration(index, new));
+            }
+            Err(error) => self.refuse(REQUEST, error),
+        }
+    }
+
     /// Shortens a segment of the current scene to its latest key, as one undo step: Remove
     /// time over its idle tail.
     pub(crate) fn remove_idle_time(&mut self, index: usize) {

@@ -91,6 +91,34 @@ impl ConsoleDocument {
         Ok(changed)
     }
 
+    /// Retimes segment `index` to last `ms` (every key in it scales), moving the playhead with
+    /// it when it is in that segment. Returns whether anything changed.
+    pub(super) fn set_duration(&mut self, scene: &str, index: usize, ms: f64) -> PyResult<bool> {
+        let scene_value = scene_id(scene)?;
+        let target = self.scene(&scene_value)?;
+        let Some(&old) = target.durations().get(index) else {
+            return Err(PyValueError::new_err("that segment does not exist"));
+        };
+        let ops = fairyflow_core::timeline::set_duration(target, index, ms).map_err(py_error)?;
+        if ops.is_empty() {
+            return Ok(false);
+        }
+        self.apply_all(ops)?;
+        if scene_value == self.current && self.playhead.0 == index {
+            let new = f64::from(fairyflow_core::timeline::round_to_frame(ms));
+            let at = self.playhead.1;
+            self.playhead.1 = if at >= f64::from(old) {
+                new
+            } else {
+                f64::from(fairyflow_core::timeline::round_to_frame(
+                    at * new / f64::from(old),
+                ))
+            };
+            self.evaluated.lock().unwrap().clear();
+        }
+        Ok(true)
+    }
+
     /// Adds an empty segment at the end of the scene.
     pub(super) fn append_segment(&mut self, scene: &str) -> PyResult<()> {
         let scene_value = scene_id(scene)?;
@@ -215,6 +243,22 @@ impl ConsoleDocument {
     }
 
     /// Whether changes to these properties go through the animation rules.
+    /// Whether any of the properties has keys, whatever the record mode.
+    pub(super) fn has_keys(
+        &self,
+        scene: &str,
+        id: &str,
+        properties: Vec<String>,
+    ) -> PyResult<bool> {
+        let element = self.find(scene, id)?;
+        for name in properties {
+            if element.track(property(&name)?).is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn is_animated(
         &self,
         scene: &str,

@@ -250,6 +250,8 @@ pub enum OpError {
     KeysWouldMerge(String),
     #[error("there is no time after the playhead to remove")]
     NoTimeToRemove,
+    #[error("a segment with keyframes needs a duration of at least one frame")]
+    DurationTooShort,
     #[error("this change cannot be previewed")]
     NotPreviewable,
     #[error("the document cannot be changed while prologue.py loads")]

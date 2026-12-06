@@ -113,6 +113,52 @@ function TimeControls() {
   );
 }
 
+/** The current segment's duration in seconds; typing a new one retimes the segment (feature 034). */
+function DurationField({ index, duration }: { index: number; duration: number }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const cancelled = useRef(false);
+  const shown = String(Number(formatSeconds(duration)));
+  // A different segment, or a new length, replaces whatever was being typed.
+  useEffect(() => setDraft(null), [index, duration]);
+  const commit = () => {
+    const value = Number(draft);
+    setDraft(null);
+    if (cancelled.current) {
+      cancelled.current = false;
+      return;
+    }
+    if (draft === null || draft.trim() === "" || !Number.isFinite(value)) return;
+    const ms = Math.round(value * 1000);
+    if (ms !== Math.round(duration)) send({ type: "set_segment_duration", index, ms });
+  };
+  return (
+    <label className="mr-1 flex h-[24px] items-center gap-1 rounded-[4px] border border-divider pr-[5px] pl-[5px] font-mono text-[11px] text-neutral-400">
+      Duration
+      <input
+        aria-label="Segment duration, in seconds"
+        data-testid="segment-duration"
+        type="number"
+        min={0}
+        step={0.1}
+        value={draft ?? shown}
+        onChange={(event) => setDraft(event.target.value)}
+        onFocus={(event) => event.target.select()}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") {
+            cancelled.current = true;
+            event.currentTarget.blur();
+          }
+        }}
+        className="w-[44px] bg-transparent text-right text-neutral-200 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+      />
+      s
+    </label>
+  );
+}
+
 /** The playhead's frame and seconds. On its own, so only it draws again on every frame. */
 function Readout({ duration }: { duration: number }) {
   const ms = useEditor((s) => s.geometry?.ms ?? 0);
@@ -281,6 +327,7 @@ export function TimelinePanel() {
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <TimeControls />
+          <DurationField index={current} duration={duration} />
           <button
             type="button"
             aria-label="Fit segment"

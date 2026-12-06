@@ -143,7 +143,7 @@ fn record_at_the_end_of_an_empty_segment_grows_it_to_a_transition() {
 }
 
 #[test]
-fn record_at_the_end_of_a_long_segment_finishes_there_and_keeps_its_length() {
+fn record_at_the_end_of_a_long_segment_moves_over_the_whole_segment() {
     let element = keyed(vec![key(1, 0, 0.0), key(1, 2000, 100.0)]);
     let mut doc = document(element);
     let settings = Settings::default();
@@ -164,26 +164,32 @@ fn record_at_the_end_of_a_long_segment_finishes_there_and_keeps_its_length() {
     doc.apply_transaction(Transaction::new(done.ops)).unwrap();
     assert_eq!(
         track(&doc, Property::Y),
-        vec![t("s1", 1500, 0.0), t("s1", 2000, 50.0)]
+        vec![t("s1", 0, 0.0), t("s1", 2000, 50.0)]
     );
     assert_eq!(doc.scenes()[0].durations()[0], 2000);
 }
 
 #[test]
-fn the_transition_starts_from_the_value_at_its_start() {
-    // Another track makes the segment 1.2 s long, so the transition starts at 0.7 s.
+fn record_at_the_end_with_earlier_keys_adds_only_the_end_key() {
+    // Another track makes the segment 1.2 s long; X already has keys, so only the end is added.
     let element = keyed(vec![key(1, 0, 0.0), key(1, 1000, 100.0)])
         .with_track(Property::Y, vec![key(1, 1200, 1.0)]);
     let doc = edit(element, Property::X, number(300.0), (0, 1200.0), true);
     assert_eq!(
         track(&doc, Property::X),
-        vec![
-            t("s1", 0, 0.0),
-            t("s1", 700, 70.0),
-            t("s1", 1000, 100.0),
-            t("s1", 1200, 300.0)
-        ]
+        vec![t("s1", 0, 0.0), t("s1", 1000, 100.0), t("s1", 1200, 300.0)]
     );
+}
+
+#[test]
+fn record_at_the_end_of_a_short_segment_keeps_its_length() {
+    let element = rect().with_track(Property::Y, vec![key(1, 300, 1.0)]);
+    let doc = edit(element, Property::X, number(50.0), (0, 300.0), true);
+    assert_eq!(
+        track(&doc, Property::X),
+        vec![t("s1", 0, 7.0), t("s1", 300, 50.0)]
+    );
+    assert_eq!(doc.scenes()[0].durations()[0], 300);
 }
 
 #[test]

@@ -1501,7 +1501,9 @@ class Segment:
         """Removes the cue that ends this segment, joining it with the next one."""
     @property
     def duration(self) -> Any:
-        """How long the segment's animation lasts, in seconds. It is 0 on a static segment."""
+        """How long the segment lasts, in seconds; 0 on a static segment. Set it to retime the segment: every keyframe in it, of every element, moves in proportion, so its animations get slower or faster and keep their shape. An empty segment just gets that length. Other segments keep their timing. To add a hold without slowing anything, use `scene.insert_time()` at the segment's end."""
+    @duration.setter
+    def duration(self, value: Any) -> None: ...
     @property
     def number(self) -> builtins.int:
         """The segment's position, from 1."""

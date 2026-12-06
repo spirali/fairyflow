@@ -128,6 +128,62 @@ fn is_picked(key: &Key, picks: &[&KeyPick]) -> bool {
     picks.iter().any(|p| p.segment == key.seg && p.at == key.at)
 }
 
+/// The op that replaces a track (a property's, or a variable's, or `params.<name>`'s) with
+/// `track`, whose keys before were `old`.
+pub(crate) fn track_op(
+    scene: &Scene,
+    id: ElementId,
+    property: Property,
+    variable: Option<String>,
+    old: &Track,
+    track: Track,
+) -> Op {
+    match variable {
+        // A parameter without keys holds its first key's value, as a variable does.
+        Some(name) if name.starts_with("params.") => {
+            let value = match (track.is_empty(), old.first()) {
+                (true, Some(first)) => crate::model::VarValue::Const(first.v.clone()),
+                _ => crate::model::VarValue::Keys(track),
+            };
+            param_op(scene, &id, &name, value).expect("the track was read from the parameter")
+        }
+        None => Op::SetTrack {
+            scene: scene.id().clone(),
+            id,
+            property,
+            track,
+        },
+        Some(name) => {
+            let owner = (id != ElementId::slide_owner()).then_some(id);
+            if track.is_empty() {
+                // Without keys a variable holds the value of its first key.
+                let ty = variable_of(scene, owner.as_ref(), &name).map(|v| v.ty);
+                match (ty, old.first()) {
+                    (Some(ty), Some(first)) => Op::SetVariable {
+                        scene: scene.id().clone(),
+                        owner,
+                        name,
+                        var: Some(crate::model::Variable::constant(ty, first.v.clone())),
+                    },
+                    _ => Op::SetVariableTrack {
+                        scene: scene.id().clone(),
+                        owner,
+                        name,
+                        track,
+                    },
+                }
+            } else {
+                Op::SetVariableTrack {
+                    scene: scene.id().clone(),
+                    owner,
+                    name,
+                    track,
+                }
+            }
+        }
+    }
+}
+
 /// Builds the result from each track's old and new keys.
 fn finish(
     scene: &Scene,
@@ -137,49 +193,8 @@ fn finish(
     let ops = changed
         .into_iter()
         .filter(|(_, _, _, old, new)| old != new)
-        .map(|(id, property, variable, old, track)| match variable {
-            // A parameter without keys holds its first key's value, as a variable does.
-            Some(name) if name.starts_with("params.") => {
-                let value = match (track.is_empty(), old.first()) {
-                    (true, Some(first)) => crate::model::VarValue::Const(first.v.clone()),
-                    _ => crate::model::VarValue::Keys(track),
-                };
-                param_op(scene, &id, &name, value).expect("the track was read from the parameter")
-            }
-            None => Op::SetTrack {
-                scene: scene.id().clone(),
-                id,
-                property,
-                track,
-            },
-            Some(name) => {
-                let owner = (id != ElementId::slide_owner()).then_some(id);
-                if track.is_empty() {
-                    // Without keys a variable holds the value of its first key.
-                    let ty = variable_of(scene, owner.as_ref(), &name).map(|v| v.ty);
-                    match (ty, old.first()) {
-                        (Some(ty), Some(first)) => Op::SetVariable {
-                            scene: scene.id().clone(),
-                            owner,
-                            name,
-                            var: Some(crate::model::Variable::constant(ty, first.v.clone())),
-                        },
-                        _ => Op::SetVariableTrack {
-                            scene: scene.id().clone(),
-                            owner,
-                            name,
-                            track,
-                        },
-                    }
-                } else {
-                    Op::SetVariableTrack {
-                        scene: scene.id().clone(),
-                        owner,
-                        name,
-                        track,
-                    }
-                }
-            }
+        .map(|(id, property, variable, old, track)| {
+            track_op(scene, id, property, variable, &old, track)
         })
         .collect();
     KeyEditResult { ops, picks }

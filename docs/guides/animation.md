@@ -183,9 +183,15 @@ With different numbers of stops, the earlier gradient holds until the later keyf
 
 ## Record mode
 
-With **Rec** on, a change at the playhead creates a keyframe, and a change at the end of a segment
-becomes a transition finishing at that cue, so the element stays where you put it. Several changes at
-one cue move together. An empty segment grows to the default transition length.
+With **Rec** on, a change at the playhead creates a keyframe. A change at the end of a segment sets
+the segment's end state: the property moves over the whole segment, from its start, so the element
+stays where you put it. A property that already has a keyframe at the end just changes that keyframe,
+and one with earlier keyframes gets only the end keyframe. Several changes at one cue move together.
+Only an empty segment grows, to the default transition length.
+
+To make a start-to-end segment, turn Rec on, make the changes at the end (set the fill to green, say),
+and type the length you want in **Duration** in the timeline header: a black rectangle turns green over
+1.5 s when you type `1.5`.
 
 With Rec off, a change on a keyframe alters only that keyframe, a change elsewhere on an animated
 property shifts its whole track, and a change to a property with no keyframes simply sets it.
@@ -237,6 +243,11 @@ them, or for every animated element when nothing is selected. Each element has a
   longer, so the step holds before its cue. The playhead moves to the end of the inserted time.
   **Remove time** (scissors) takes up to that much time out
   after the playhead, deleting the keys inside it. A segment can now last longer than its last key.
+- **Duration**: the field in the timeline header shows how long the current segment lasts. Type a new
+  length and every keyframe in the segment, of every element, moves in proportion, rounded to whole
+  frames, so the animations get slower or faster and keep their shape. A segment with keyframes can't
+  be made shorter than a frame, and other segments keep their timing. To add a hold without slowing
+  anything, use Wait at the segment's end.
 - **Idle time**: the time from a segment's last key to its end (all of it, in a segment with no
   keys) is hatched in yellow and tagged **idle**. Nothing changes there, so when presenting, Next
   plays it with no visible effect before the cue: the press seems ignored. Waiting *before* a key
@@ -264,6 +275,7 @@ box.key("x", at=0.3)                  # a key holding x where it is at 0.3 s
 box.key("x", at=0.6, hold=True)       # stay at the previous key's x until 0.6 s
 scene.insert_time(0.5)                # wait half a second at the playhead
 scene.remove_time(0.5, at=1)          # and take it out again
+scene.segments[1].duration = 1.5      # retime segment 2 to 1.5 s
 scene.pick("rect1", "rect2").shift_keys(0.5)
 ```
 

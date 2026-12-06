@@ -480,3 +480,150 @@ fn removing_time_with_nothing_after_the_playhead_is_refused() {
         Err(OpError::NoTimeToRemove)
     );
 }
+
+// Feature 034: retiming a segment.
+
+fn retimed(doc: &mut Document, index: usize, ms: f64) -> Result<(), OpError> {
+    use fairyflow_core::timeline::set_duration;
+    let ops = set_duration(doc.scene(&id()).unwrap(), index, ms)?;
+    apply(doc, ops);
+    Ok(())
+}
+
+fn three_keys() -> Document {
+    one_segment(vec![rect(1).with_track(
+        Property::X,
+        vec![key(1, 0, 0.0), key(1, 233, 50.0), key(1, 500, 100.0)],
+    )])
+}
+
+#[test]
+fn setting_a_duration_scales_the_keys_to_whole_frames() {
+    let mut doc = three_keys();
+    retimed(&mut doc, 0, 1500.0).unwrap();
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (700, 50.0), (1500, 100.0)]);
+    assert_eq!(scene(&doc).durations(), vec![1500]);
+    assert_eq!(scene(&doc).segments()[0].min_ms(), None);
+}
+
+#[test]
+fn a_typed_duration_is_rounded_to_a_frame() {
+    let mut doc = moving();
+    retimed(&mut doc, 0, 1234.0).unwrap();
+    let frame = fairyflow_core::timeline::round_to_frame(1234.0);
+    assert_eq!(scene(&doc).durations(), vec![frame]);
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (frame, 100.0)]);
+}
+
+#[test]
+fn an_idle_tail_scales_with_the_keys_and_stays_idle() {
+    let mut doc = moving();
+    let ops = fairyflow_core::timeline::insert_time(scene(&doc), &[], 0, 1000.0, 1000.0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(scene(&doc).durations(), vec![2000]);
+    retimed(&mut doc, 0, 1000.0).unwrap();
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (500, 100.0)]);
+    assert_eq!(scene(&doc).segments()[0].min_ms(), Some(1000));
+}
+
+#[test]
+fn shortening_keys_onto_one_frame_keeps_the_later_value() {
+    let mut doc = one_segment(vec![rect(1).with_track(
+        Property::X,
+        vec![key(1, 0, 0.0), key(1, 1000, 50.0), key(1, 1033, 100.0)],
+    )]);
+    retimed(&mut doc, 0, 100.0).unwrap();
+    let keys = x_keys(&doc);
+    assert_eq!(keys.first(), Some(&(0, 0.0)));
+    assert_eq!(keys.last(), Some(&(100, 100.0)));
+    assert!(keys.windows(2).all(|w| w[0].0 < w[1].0));
+}
+
+#[test]
+fn retiming_leaves_other_segments_alone() {
+    let mut doc = two_segments(vec![rect(1).with_track(
+        Property::X,
+        vec![key(1, 0, 0.0), key(1, 500, 50.0), key(2, 800, 100.0)],
+    )]);
+    retimed(&mut doc, 0, 1000.0).unwrap();
+    assert_eq!(x_keys(&doc), vec![(0, 0.0), (1000, 50.0), (800, 100.0)]);
+    assert_eq!(scene(&doc).durations(), vec![1000, 800]);
+}
+
+#[test]
+fn retiming_scales_slide_variables_too() {
+    use fairyflow_core::{VarType, VarValue, Variable};
+    let mut doc = moving();
+    let var = Variable {
+        ty: VarType::Number,
+        value: VarValue::Keys(vec![key(1, 0, 0.0), key(1, 1000, 1.0)]),
+    };
+    let op = Op::SetVariable {
+        scene: id(),
+        owner: None,
+        name: "v".to_string(),
+        var: Some(var),
+    };
+    apply(&mut doc, vec![op]);
+    retimed(&mut doc, 0, 2000.0).unwrap();
+    let VarValue::Keys(keys) = &scene(&doc).vars()["v"].value else {
+        panic!("still keyed");
+    };
+    assert_eq!(keys.iter().map(|k| k.at).collect::<Vec<_>>(), vec![0, 2000]);
+}
+
+#[test]
+fn an_empty_segment_just_gets_the_length() {
+    use fairyflow_core::timeline::set_duration;
+    let doc = one_segment(vec![rect(1)]);
+    let ops = set_duration(scene(&doc), 0, 1500.0).unwrap();
+    assert!(matches!(
+        ops.as_slice(),
+        [Op::SetSegmentLength {
+            min_ms: Some(1500),
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn an_unchanged_duration_gives_no_ops() {
+    use fairyflow_core::timeline::set_duration;
+    let doc = moving();
+    assert!(set_duration(scene(&doc), 0, 1000.0).unwrap().is_empty());
+    let empty = one_segment(vec![rect(1)]);
+    assert!(set_duration(scene(&empty), 0, 0.0).unwrap().is_empty());
+}
+
+#[test]
+fn bad_durations_are_refused() {
+    use fairyflow_core::timeline::set_duration;
+    let doc = moving();
+    for ms in [0.0, 10.0] {
+        assert_eq!(
+            set_duration(scene(&doc), 0, ms),
+            Err(OpError::DurationTooShort)
+        );
+    }
+    for ms in [-1.0, f64::NAN, f64::INFINITY] {
+        let error = set_duration(scene(&doc), 0, ms).unwrap_err();
+        assert!(error.to_string().contains("0 or more seconds"), "{error}");
+    }
+    assert_eq!(
+        set_duration(scene(&doc), 5, 500.0),
+        Err(OpError::IndexOutOfRange)
+    );
+}
+
+#[test]
+fn retiming_undoes_in_one_step() {
+    use fairyflow_core::timeline::set_duration;
+    let mut doc = three_keys();
+    let before = doc.clone();
+    let ops = set_duration(scene(&doc), 0, 1500.0).unwrap();
+    let inverse = doc
+        .apply_transaction(fairyflow_core::Transaction::new(ops))
+        .unwrap();
+    doc.apply_transaction(inverse).unwrap();
+    assert_eq!(doc, before);
+}

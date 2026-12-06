@@ -58,6 +58,7 @@ CASES = {
     },
     "wait in the middle": lambda seg: {"type": "insert_time", "ms": 400},
     "remove time": lambda seg: {"type": "remove_time", "ms": 300},
+    "set the duration": lambda seg: {"type": "set_segment_duration", "index": 0, "ms": 1500},
     "hold the previous value": lambda seg: {
         "type": "key_hold_here",
         "element": "rect1",

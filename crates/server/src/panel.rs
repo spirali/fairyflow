@@ -576,6 +576,28 @@ fn switch_command(
 ) -> Result<String, String> {
     let who = echo::target(ids);
     if !on {
+        // A keyed stroke or fill goes off with its keys: the console refuses to switch it
+        // off otherwise.
+        let keyed: &[(&str, Property)] = match member {
+            "stroke" => &[
+                ("stroke_color", Property::StrokeColor),
+                ("stroke_width", Property::StrokeWidth),
+            ],
+            "fill" => &[("fill", Property::Fill)],
+            _ => &[],
+        };
+        let mut clears = Vec::new();
+        for id in ids {
+            let element = find(context, id)?;
+            for (name, property) in keyed {
+                if element.track(*property).is_some() {
+                    clears.push(format!("{id}.clear_key(\"{name}\")"));
+                }
+            }
+        }
+        if !clears.is_empty() {
+            return Ok(format!("{}; {who}.{member} = None", clears.join("; ")));
+        }
         return match member {
             "stroke" | "fill" | "w" | "h" | "pivot" | "color" => {
                 Ok(format!("{who}.{member} = None"))

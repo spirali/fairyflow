@@ -473,10 +473,14 @@ pub fn edit_properties(
     let durations = scene.durations();
     let at = rounded_ms(ms);
     let duration = durations[index];
-    // A change at a segment's end animates into that end, in this segment.
+    // A change at a segment's end sets its end state: it moves over the whole segment, from
+    // its start (feature 034). Only an empty segment grows, to the transition length.
     let transition = context.record && !context.preview && at >= duration;
-    let length = context.settings.transition_ms;
-    let (start, end) = (duration.saturating_sub(length), duration.max(length));
+    let end = if duration == 0 {
+        context.settings.transition_ms
+    } else {
+        duration
+    };
 
     let mut draft = scene.clone();
     let mut ops = fixed;
@@ -498,21 +502,29 @@ pub fn edit_properties(
         let existing = element.track(property).map(<[Key]>::to_vec);
         let track = if transition {
             let mut track = existing.unwrap_or_default();
-            let already_at_end = track.iter().any(|k| k.seg == current && k.at == end);
-            if !already_at_end {
+            // A property with no keys here starts its move from its value at the start.
+            if !track.iter().any(|k| k.seg == current) {
+                let mut start_value = value_at(
+                    scene,
+                    &element,
+                    property,
+                    (index, 0.0),
+                    &context.settings.constants,
+                );
+                // An element without a stroke has width 0, which no key can hold: its
+                // stroke appears at once, with the new width.
+                if property == Property::StrokeWidth
+                    && start_value.as_number().is_none_or(|n| n <= 0.0)
+                {
+                    start_value = value.clone();
+                }
                 put_key(
                     &draft,
                     &mut track,
                     Key {
                         seg: current,
-                        at: start,
-                        v: value_at(
-                            scene,
-                            &element,
-                            property,
-                            (index, f64::from(start)),
-                            &context.settings.constants,
-                        ),
+                        at: 0,
+                        v: start_value,
                         ease: context.settings.transition_ease,
                     },
                     true,
@@ -575,6 +587,22 @@ pub fn edit_properties(
         } else {
             None
         };
+        // Keys on a stroke that the element does not have show nothing: it also gets the
+        // stroke, as a plain edit would give it (the keys then animate it).
+        if track.is_some()
+            && matches!(property, Property::StrokeColor | Property::StrokeWidth)
+            && element.kind().stroke().is_none()
+        {
+            let appear = static_op_with(
+                &draft,
+                &element,
+                property,
+                value.clone(),
+                crate::style::line_width(context.settings),
+            )?;
+            apply_element_op(&mut draft, appear.clone(), context.settings)?;
+            ops.push(appear);
+        }
         let op = match track {
             Some(track) => Op::SetTrack {
                 scene: scene.id().clone(),
@@ -593,7 +621,7 @@ pub fn edit_properties(
         apply_element_op(&mut draft, op.clone(), context.settings)?;
         ops.push(op);
     }
-    let moved_ms = (transition && end > duration).then_some(end);
+    let moved_ms = (transition && duration == 0).then_some(end);
     Ok(Edit {
         ops,
         hint: None,

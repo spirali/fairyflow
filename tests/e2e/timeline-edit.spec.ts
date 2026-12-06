@@ -373,3 +373,25 @@ test("the timeline marks a single frame, and where a short segment ends", async 
   expect(Math.abs(range.x - ruler.x)).toBeLessThan(1);
   expect(Math.abs(range.x + range.width - line.x)).toBeLessThan(1);
 });
+
+test("typing a duration retimes the segment, in one undo step", async ({ page }) => {
+  await animated(page);
+  const field = page.getByTestId("segment-duration");
+  await expect(field).toHaveValue("1");
+  await field.fill("2");
+  await field.press("Enter");
+  await expectEcho(page, "scene.segments[0].duration = 2");
+  await expect(readout(page)).toContainText("/ 060");
+  await expect(await value(page, "[k[1] for k in r.keys('x')]")).toHaveText("[0.0, 1.0, 2.0]");
+  await undo(page);
+  await expect(readout(page)).toContainText("/ 030");
+});
+
+test("a duration of 0 on a keyed segment is refused and the field shows the old value", async ({ page }) => {
+  await animated(page);
+  const field = page.getByTestId("segment-duration");
+  await field.fill("0");
+  await field.press("Enter");
+  await expect(field).toHaveValue("1");
+  await expect(readout(page)).toContainText("/ 030");
+});

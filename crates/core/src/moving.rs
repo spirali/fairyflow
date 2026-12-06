@@ -183,10 +183,7 @@ fn placed(
     let (dx, dy) = mover.delta;
     let bound = held.0 || held.1;
     // What the placement moves by: nothing on an axis an expression holds.
-    let free = (
-        if held.0 { 0.0 } else { dx },
-        if held.1 { 0.0 } else { dy },
-    );
+    let free = (if held.0 { 0.0 } else { dx }, if held.1 { 0.0 } else { dy });
     // A move fixes an unbound element where it ends up, even one that goes nowhere.
     if !bound || free != (0.0, 0.0) {
         // The stored position, which on a bound axis may differ from the one shown.

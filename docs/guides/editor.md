@@ -31,7 +31,7 @@ box.select()
 | Properties | Everything about the selection: values, keyframes, expressions, lifetime and layout. See [The Properties panel](#the-properties-panel). |
 | Console | Python commands that edit the document. See [The console](console.md). |
 | Segment strip | One thumbnail per segment. Click to jump. Shows the selected element's lifetime. See [The segment strip](#the-segment-strip). |
-| Timeline | The keyframes of the current segment. Scrub, play the segment, and toggle record mode. |
+| Timeline | The keyframes of the current segment. Scrub, play the segment, set its duration, and toggle record mode. |
 
 ## The element tree
 

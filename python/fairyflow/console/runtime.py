@@ -276,7 +276,11 @@ class Runtime:
                         if spec.name in args
                     }
                     generator.fn(context, **values)
-                return {"added": list(context._added), "ports": list(context._ports)}
+                return {
+                    "added": list(context._added),
+                    "ports": list(context._ports),
+                    "outputs": list(context._outputs),
+                }
             except KeyboardInterrupt:
                 return {"error": "the generator was interrupted"}
             except BaseException as error:

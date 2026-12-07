@@ -300,9 +300,47 @@ impl PyGenerators {
                 });
             }
             validate(name, &children, &ports)?;
-            Ok(Output { children, ports })
+            let values = output_values(name, &result["outputs"])?;
+            Ok(Output {
+                children,
+                ports,
+                values,
+            })
         })
     }
+}
+
+/// The values `c.output()` reported, sorted by name. A value of another type is refused.
+fn output_values(
+    name: &str,
+    reported: &serde_json::Value,
+) -> Result<Vec<fairyflow_core::OutputValue>, GenerateError> {
+    use fairyflow_core::{ColorRef, OutputValue, Ratio, Value};
+    let mut values = Vec::new();
+    for entry in reported.as_array().into_iter().flatten() {
+        let output = entry["name"].as_str().unwrap_or_default().to_string();
+        let value = if let Some(n) = entry.get("number").and_then(|v| v.as_f64()) {
+            Ratio::from_f64(n)
+                .map(Value::Number)
+                .map_err(|_| error(name, format!("output {output} is out of range")))?
+        } else if let Some(b) = entry.get("bool").and_then(|v| v.as_bool()) {
+            Value::Bool(b)
+        } else if let Some(text) = entry.get("string").and_then(|v| v.as_str()) {
+            Value::Str(text.to_string())
+        } else if let Some(text) = entry.get("color").and_then(|v| v.as_str()) {
+            let color: ColorRef = serde_json::from_value(serde_json::json!(text))
+                .map_err(|_| error(name, format!("output {output} is not a color")))?;
+            Value::Color(color)
+        } else {
+            return Err(error(
+                name,
+                format!("output {output} must be a number, bool, string or color"),
+            ));
+        };
+        values.push(OutputValue::new(output, value));
+    }
+    values.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(values)
 }
 
 /// The output must be something a component can hold: names unique, no component inside, and
@@ -365,6 +403,14 @@ impl Generators for PyGenerators {
                 let range = entry["range"]
                     .as_array()
                     .and_then(|r| Some((r.first()?.as_f64()?, r.get(1)?.as_f64()?)));
+                let choices: Vec<String> = entry["choices"]
+                    .as_array()
+                    .map(|c| {
+                        c.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 Some(ParamSpec {
                     name: param_name.clone(),
                     ty,
@@ -372,6 +418,8 @@ impl Generators for PyGenerators {
                         name: param_name,
                         ty,
                         value: default,
+                        choices,
+                        carry: None,
                     },
                     range,
                 })

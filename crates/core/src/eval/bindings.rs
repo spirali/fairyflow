@@ -10,7 +10,7 @@ use super::{
 };
 use crate::Direction;
 use crate::color::Color;
-use crate::expr::interp::{self, Level};
+use crate::expr::interp::{self, Level, When};
 use crate::expr::types::SHORT_FORM_MESSAGE;
 use crate::expr::{Env, EvalValue, Expr, Problem, eval};
 use crate::model::{ElementKind, Origin, Paint, Part, Variable};
@@ -18,6 +18,9 @@ use crate::track::{PropKey, Value, ValueType, sample};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+mod clamp;
+use clamp::clamp;
+mod outputs;
 mod ports;
 
 /// A text or code element as it is drawn: with its substitutions made.
@@ -849,6 +852,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             ("ports", true) if matches!(element.kind(), ElementKind::Component(_)) => {
                 return Ok(EvalValue::Ports(node));
             }
+            ("outputs", true) if matches!(element.kind(), ElementKind::Component(_)) => {
+                return Ok(EvalValue::Outputs(node, When::Now));
+            }
             ("tag", false) => {
                 return match args {
                     [EvalValue::Str(tag)] => Ok(EvalValue::Part(node, Part::Tag(tag.clone()))),
@@ -1128,26 +1134,6 @@ const CLIP_KEYS: [PropKey; 4] = [
     PropKey::ClipBottom,
 ];
 
-/// Keeps a result in the range its property accepts; the second value says it was out of range.
-fn clamp(key: PropKey, value: EvalValue) -> (EvalValue, bool) {
-    let EvalValue::Number(n) = value else {
-        return (value, false);
-    };
-    let clamped = match key {
-        PropKey::Opacity
-        | PropKey::AlignX
-        | PropKey::AlignY
-        | PropKey::ClipLeft
-        | PropKey::ClipTop
-        | PropKey::ClipRight
-        | PropKey::ClipBottom => n.clamp(0.0, 1.0),
-        PropKey::ScaleX | PropKey::ScaleY => n.max(0.0001),
-        PropKey::StrokeWidth | PropKey::Gap | PropKey::Padding => n.max(0.0),
-        _ => n,
-    };
-    (EvalValue::Number(clamped), clamped != n)
-}
-
 struct ResolverEnv<'r, 'a, M: Measurer> {
     resolver: &'r mut Resolver<'a, M>,
     context: Context,
@@ -1393,6 +1379,7 @@ impl<'a, M: Measurer> Env for ResolverEnv<'_, 'a, M> {
                     }
                 }
             }
+            EvalValue::Outputs(index, when) => r.outputs_member(*index, *when, member, args),
             EvalValue::Content(_) | EvalValue::Part(..) => {
                 r.box_member(context, base, member, args)
             }

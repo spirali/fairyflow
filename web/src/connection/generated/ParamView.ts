@@ -32,4 +32,20 @@ editable: boolean,
 /**
  * Where the value comes from at the playhead, as for a variable (feature 019).
  */
-source: RowSource, };
+source: RowSource, 
+/**
+ * The values a choice parameter allows, in order; empty for a plain parameter.
+ */
+choices: Array<string>, 
+/**
+ * The carry expression, when the parameter has one (feature 035).
+ */
+carry: string | null, 
+/**
+ * The component reports an output with this parameter's name, so it can be carried.
+ */
+carry_available: boolean, 
+/**
+ * A stored value is not among the current choices (the component is stale for it).
+ */
+invalid_choice: boolean, };

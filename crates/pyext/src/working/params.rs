@@ -191,6 +191,43 @@ impl ConsoleDocument {
         )
     }
 
+    /// Sets the carry of parameter `name` of component `id` to the expression `text`, or removes
+    /// it when `text` is none. The parameter's own value and keys stay.
+    fn set_param_carry(
+        &mut self,
+        scene: &str,
+        id: &str,
+        name: &str,
+        text: Option<&str>,
+    ) -> PyResult<()> {
+        let (scene_value, id_value) = (scene_id(scene)?, element_id(id)?);
+        let (mut component, index, ty) = self.scalar_param(&scene_value, &id_value, name)?;
+        component.params[index].carry = match text {
+            None => None,
+            Some(text) => {
+                let target = self.scene(&scene_value)?;
+                let parent = target
+                    .locate(&id_value)
+                    .and_then(|(parent, _)| parent.map(|p| *p.id()));
+                let expr = fairyflow_core::expr::scope::check_variable_with_functions(
+                    target,
+                    self.working.document().settings(),
+                    parent.as_ref(),
+                    ty,
+                    text,
+                    &|name| self.calls.has(name),
+                )
+                .map_err(|e| check_error(text, e))?;
+                Some(expr.with_fallback(ty.zero()))
+            }
+        };
+        self.apply(Op::SetElementKind {
+            scene: scene_value,
+            id: id_value,
+            kind: ElementKind::Component(component),
+        })
+    }
+
     /// How parameter `name` of component `id` is defined: `const`, `keys` or `expr`, with the
     /// key count or the expression text.
     fn param_definition(&self, scene: &str, id: &str, name: &str) -> PyResult<(String, String)> {
@@ -246,6 +283,28 @@ impl ConsoleDocument {
             fairyflow_core::component::ParamArg::List(values) => serde_json::to_string(values),
         };
         json.map_err(value_error)
+    }
+
+    /// The values the generator reported for component `id` at the playhead, as a JSON object
+    /// in name order.
+    fn outputs_at(&self, scene: &str, id: &str) -> PyResult<String> {
+        let (scene_value, id_value) = (scene_id(scene)?, element_id(id)?);
+        let target = self.scene(&scene_value)?;
+        let (segment, ms) = self.at_for(&scene_value);
+        let element = target
+            .element(&id_value)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        let ElementKind::Component(component) = element.kind() else {
+            return Err(PyValueError::new_err(format!("{id} is not a component")));
+        };
+        let values = match fairyflow_core::component::materialize_output(element, segment, ms) {
+            Some(output) => output.into_owned().values,
+            None => component.outputs.clone(),
+        };
+        let json =
+            fairyflow_core::model::output_values::serialize(&values, serde_json::value::Serializer)
+                .map_err(value_error)?;
+        Ok(json.to_string())
     }
 
     /// Removes the key of parameter `name` at `ms` in segment `segment` (0-based), or changes

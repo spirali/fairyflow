@@ -312,6 +312,7 @@ fn the_component_itself_can_be_changed_and_its_output_replaced() {
             id: component_id(),
             children: vec![rect(7)],
             ports: vec![],
+            outputs: vec![],
             bake: None,
         })
         .unwrap();

@@ -592,7 +592,7 @@ NO_ARGUMENTS = {
     "Project.edit()", "Project.edit_prologue()", "Project.setup_code_editor()", "SceneRef.Col()", "SceneRef.delete()", "SceneRef.open()", "SceneRef.elements", "SceneRef.all_elements", "SceneRef.id",
     "SceneRef.segments",
     "Element.always()", "Element.alive", "Element.children", "Element.descendants", "Element.delete()",
-    "Element.edit()", "Element.generator", "Element.params", "Element.ports", "Element.stale", "Element.regenerate()", "Element.id", "Element.kind", "Element.nodes", "Element.parent",
+    "Element.edit()", "Element.generator", "Element.params", "Element.ports", "Element.outputs", "Element.stale", "Element.regenerate()", "Element.id", "Element.kind", "Element.nodes", "Element.parent",
     "Element.scene", "Element.select()", "Element.ungroup()",
     "Collection.__iter__()", "Collection.__len__()", "Collection.always()",
     "Collection.delete()", "Collection.select()",

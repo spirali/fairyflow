@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ComponentView } from "../connection/generated/ComponentView";
 import type { ParamView } from "../connection/generated/ParamView";
 import { focusInput, INPUT, inputBorder, useTextCommit } from "./fields/Field";
 import { ListField } from "./fields/ListField";
 import { LabelMenu } from "./LabelMenu";
-import { paramActions, paramChange, paramText } from "./paramText";
+import { choiceOptions, paramActions, paramChange, paramText } from "./paramText";
 import { SourceGlyph } from "./SourceGlyph";
 import { panelEdit } from "./usePanelEdit";
 
@@ -16,6 +16,24 @@ function listText(param: ParamView): string {
   } catch {
     return "";
   }
+}
+
+/** The carry under a parameter's value, spanning the label and value columns. */
+function CarryLine({ param }: { param: ParamView }) {
+  if (param.carry === null) return null;
+  return (
+    <>
+      <span />
+      <span />
+      <span
+        data-testid={`param-carry-${param.name}`}
+        className="truncate text-[11px] text-bound"
+        title="Carried from the previous segment"
+      >
+        ⤺ {param.carry}
+      </span>
+    </>
+  );
 }
 
 function ParamRow({ id, param, readOnly }: { id: string; param: ParamView; readOnly: boolean }) {
@@ -46,6 +64,35 @@ function ParamRow({ id, param, readOnly }: { id: string; param: ParamView; readO
             if (change) panelEdit([id], change);
           }}
         />
+      </>
+    );
+  }
+  if (param.choices.length > 0 && !bound) {
+    return (
+      <>
+        <span className="pt-[6px]">
+          <SourceGlyph source={param.source} id={null} member={`param-${param.name}`} />
+        </span>
+        <ParamName id={id} param={param} disabled={disabled} />
+        <select
+          data-testid={`param-field-${param.name}`}
+          data-kind={param.kind}
+          aria-label={param.name}
+          value={paramText(param)}
+          disabled={disabled}
+          className={`${INPUT} ${param.invalid_choice ? "border-red-500" : ""} min-w-0`}
+          onChange={(event) => {
+            const change = paramChange(param, event.target.value);
+            if (change) panelEdit([id], change);
+          }}
+        >
+          {choiceOptions(param).map((option) => (
+            <option key={option.value} value={option.value} disabled={option.disabled}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <CarryLine param={param} />
       </>
     );
   }
@@ -83,6 +130,7 @@ function ParamRow({ id, param, readOnly }: { id: string; param: ParamView; readO
         }}
         onKeyDown={onKeyDown}
       />
+      <CarryLine param={param} />
     </>
   );
 }
@@ -107,6 +155,8 @@ function ParamName({ id, param, disabled }: { id: string; param: ParamView; disa
       items={items.map((item) => ({
         id: item.id,
         label: item.label,
+        disabled: item.disabled,
+        title: item.title,
         run: item.change ? () => panelEdit([id], item.change!) : undefined,
         afterClose: item.change
           ? undefined
@@ -120,29 +170,61 @@ function ParamName({ id, param, disabled }: { id: string; param: ParamView; disa
   );
 }
 
+/** The values the generator reported, read-only, after the parameters (feature 035). */
+function OutputsBlock({ view }: { view: ComponentView }) {
+  if (view.outputs.length === 0) return null;
+  return (
+    <section data-testid="component-outputs" className="flex flex-col gap-1.5">
+      <header className="text-[11px] uppercase tracking-wide text-neutral-500">Outputs</header>
+      <div
+        className="grid items-start gap-x-[6px] gap-y-[2px] text-[12px]"
+        style={{ gridTemplateColumns: "12px minmax(52px,auto) minmax(0,1fr)" }}
+      >
+        {view.outputs.map((output) => (
+          <Fragment key={output.name}>
+            <span />
+            <span className="truncate text-neutral-400" title={output.name}>
+              {output.name}
+            </span>
+            <span data-testid={`output-${output.name}`} className="truncate text-neutral-200">
+              {output.value}
+            </span>
+          </Fragment>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** One row per parameter of a component, in declaration order (feature 023, FR-021). */
 export function ParamsSection({ id, view, readOnly }: { id: string; view: ComponentView; readOnly: boolean }) {
   if (view.params.length === 0) {
     return (
-      <p data-testid="component-no-params" className="m-0 text-[12px] text-neutral-500">
-        <span className="text-neutral-300">{view.generator}</span> has no parameters.
-      </p>
+      <>
+        <p data-testid="component-no-params" className="m-0 text-[12px] text-neutral-500">
+          <span className="text-neutral-300">{view.generator}</span> has no parameters.
+        </p>
+        <OutputsBlock view={view} />
+      </>
     );
   }
   return (
-    <section data-testid="component-params" className="flex flex-col gap-1.5">
-      <header className="text-[11px] uppercase tracking-wide text-neutral-500">
-        Parameters · <span className="normal-case">{view.generator}</span>
-      </header>
-      {/* The columns of a property row (PropertyGrid): glyph, label, value. */}
-      <div
-        className="grid items-start gap-x-[6px] gap-y-[6px] text-[12px]"
-        style={{ gridTemplateColumns: "12px minmax(52px,auto) minmax(0,1fr)" }}
-      >
-        {view.params.map((param) => (
-          <ParamRow key={param.name} id={id} param={param} readOnly={readOnly} />
-        ))}
-      </div>
-    </section>
+    <>
+      <section data-testid="component-params" className="flex flex-col gap-1.5">
+        <header className="text-[11px] uppercase tracking-wide text-neutral-500">
+          Parameters · <span className="normal-case">{view.generator}</span>
+        </header>
+        {/* The columns of a property row (PropertyGrid): glyph, label, value. */}
+        <div
+          className="grid items-start gap-x-[6px] gap-y-[6px] text-[12px]"
+          style={{ gridTemplateColumns: "12px minmax(52px,auto) minmax(0,1fr)" }}
+        >
+          {view.params.map((param) => (
+            <ParamRow key={param.name} id={id} param={param} readOnly={readOnly} />
+          ))}
+        </div>
+      </section>
+      <OutputsBlock view={view} />
+    </>
   );
 }

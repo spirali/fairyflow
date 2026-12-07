@@ -601,7 +601,7 @@ class SceneRef:
         if unknown:
             raise TypeError(f"{found} has no parameter {unknown[0]!r}")
         stored = [
-            _param_json(found, p.name, p.type, params.get(p.name, p.default), p.range)
+            _param_json(found, p.name, p.type, params.get(p.name, p.default), p.range, p.choices)
             for p in registered.params
         ]
         return self._create("component", x, y, name, generator=found, w=w, h=h, params=stored)

@@ -132,6 +132,16 @@ pub struct ComponentView {
     pub code_unavailable: Option<String>,
     /// One row per parameter, in declaration order (FR-021).
     pub params: Vec<ParamView>,
+    /// The values the generator reported, at the playhead, read-only (feature 035).
+    pub outputs: Vec<OutputView>,
+}
+
+/// One reported output value of a component, as text.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct OutputView {
+    pub name: String,
+    pub value: String,
 }
 
 /// One parameter row of a component.
@@ -157,6 +167,14 @@ pub struct ParamView {
     pub editable: bool,
     /// Where the value comes from at the playhead, as for a variable (feature 019).
     pub source: RowSource,
+    /// The values a choice parameter allows, in order; empty for a plain parameter.
+    pub choices: Vec<String>,
+    /// The carry expression, when the parameter has one (feature 035).
+    pub carry: Option<String>,
+    /// The component reports an output with this parameter's name, so it can be carried.
+    pub carry_available: bool,
+    /// A stored value is not among the current choices (the component is stale for it).
+    pub invalid_choice: bool,
 }
 
 /// A stale component's notice.

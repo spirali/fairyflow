@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 npm --prefix web ci
 # The wheel ships the licenses of what it contains (needs web/node_modules, so after `npm ci`).
-python3 scripts/third_party_licenses.py
+"${PYTHON:-python3}" scripts/third_party_licenses.py
 npm --prefix web run build
 rm -rf python/fairyflow/web
 cp -r web/dist python/fairyflow/web

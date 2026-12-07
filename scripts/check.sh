@@ -19,10 +19,17 @@ node scripts/wasm-bits.mjs
 PROPTEST_CASES=10000 cargo test -p fairyflow-core op_roundtrip
 npm --prefix web test
 # Tests marked `timing` assert on wall-clock time, so they run alone after the parallel run.
+# FAIRYFLOW_SKIP_TIMING=1 leaves them out (CI: shared runners make wall-clock budgets random).
 uv run --no-sync pytest tests/python -n auto -m "not timing"
-uv run --no-sync pytest tests/python -m timing
+if [ "${FAIRYFLOW_SKIP_TIMING:-}" != 1 ]; then
+    uv run --no-sync pytest tests/python -m timing
+fi
 # Runs in parallel, then the @timing tests alone. The present window also runs in Firefox
 # (one-time setup: npm --prefix web run playwright -- install firefox).
-npm --prefix web run playwright -- test
+if [ "${FAIRYFLOW_SKIP_TIMING:-}" = 1 ]; then
+    npm --prefix web run playwright -- test --project=chromium --project=firefox
+else
+    npm --prefix web run playwright -- test
+fi
 uv run --no-sync pytest tests/docs
 uv run --no-sync fairyflow-docs check

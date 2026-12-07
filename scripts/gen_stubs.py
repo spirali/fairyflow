@@ -33,7 +33,7 @@ __version__: str
 CLASSES = (
     api.Point, api.Node, api.Element, api.Part, api.Collection, api.SceneRef, api.Scenes,
     api.Slide, api.Project, api.Styles, api.Style, api.Constants, api.Vars, api.Var, api.Params,
-    api.Param, api.Ports, api.PortPoint, api.NodeList, api.NodeRef, api.Segments, api.Segment,
+    api.Param, api.Ports, api.Outputs, api.PortPoint, api.NodeList, api.NodeRef, api.Segments, api.Segment,
     api.Playhead, expr.Expr, expr.Definition, expr.Const, expr.Keys, expr.Bound,
     components.Range, components.GenContext, gradient.Gradient,
 )

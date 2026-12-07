@@ -212,6 +212,7 @@ impl Generators for Formula {
         Ok(Output {
             children: vec![formula(1, &source.unwrap_or_default()).with_name("f")],
             ports: Vec::new(),
+            values: Vec::new(),
         })
     }
     fn generation(&self, _: &str) -> u64 {

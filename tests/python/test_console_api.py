@@ -397,7 +397,7 @@ def test_the_console_namespace_is_ff():
 # FR-024): the split must not take one away or add one.
 PUBLIC_NAMES = [
     "Bound", "CONTAINERS", "Collection", "ColorValue", "Const", "Constants", "Context", "Element",
-    "Expr", "GROUPS", "HEAD_STYLES", "Keys", "Node", "NodeList", "NodeRef", "Param", "Params", "Part",
+    "Expr", "GROUPS", "HEAD_STYLES", "Keys", "Node", "NodeList", "NodeRef", "Outputs", "Param", "Params", "Part",
     "Playhead", "Point", "PortPoint", "Ports", "Project", "RUNS", "SLIDE", "SceneRef", "Scenes",
     "Segment", "Segments", "Slide", "Style", "Styles", "Var", "Vars", "bindings", "element_names", "expr", "ff", "fill",
     "rel",

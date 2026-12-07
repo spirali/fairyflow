@@ -452,6 +452,9 @@ class Element:
     @origin.setter
     def origin(self, value: Any) -> None: ...
     @property
+    def outputs(self) -> Outputs:
+        """The values the generator reported, at the playhead: `s.outputs.theta`. Read-only."""
+    @property
     def overrides(self) -> builtins.dict:
         """The appearance properties set on the element itself, such as `{"stroke_width": 6}`.
         Everything else comes from its style. Read-only: set a member, or clear one with
@@ -1385,8 +1388,9 @@ class Var:
 class Params:
     """The parameters of a component: `s.params.gap`, `s.params.gap = 24`, `list(s.params)`.
 
-    Each assignment regenerates the children as one undo step. A value of the wrong type or
-    outside the declared range is refused and changes nothing."""
+    Each assignment regenerates the children as one undo step. Like a position, a parameter
+    that has keys, or any scalar one while recording, is keyed at the playhead instead. A value
+    of the wrong type or outside the declared range is refused and changes nothing."""
     def __getattr__(self, name) -> Any: ...
     def __iter__(self) -> Iterator[Any]: ...
     def __len__(self) -> builtins.int: ...
@@ -1415,6 +1419,16 @@ class Param:
     def __rsub__(self, o): ...
     def __sub__(self, o): ...
     def __truediv__(self, o): ...
+    @property
+    def carry(self) -> Any:
+        """The expression that carries the parameter from an earlier segment's outputs, or None.
+        Where it has something to read it wins; elsewhere the parameter's own value and keys
+        stand: `q.params.theta.carry = expr("self.outputs.previous.theta")`."""
+    @carry.setter
+    def carry(self, value: Any) -> None: ...
+    @property
+    def choices(self) -> builtins.tuple:
+        """The values a choice parameter accepts, in declaration order; empty for a plain one."""
     def definition(self):
         """How the parameter gets its value: `Const`, `Keys` or `Bound`."""
     def ease_key(self, ease, at, segment=1) -> None:
@@ -1431,6 +1445,15 @@ class Param:
 class Ports:
     """The ports of a component, by name: `s.ports.input`, `s.ports["input"]`, `list(s.ports)`.
     Each is a point on the slide that also has a `.ref` for expressions."""
+    def __getattr__(self, name) -> Any: ...
+    def __getitem__(self, name) -> Any: ...
+    def __iter__(self) -> Iterator[Any]: ...
+    def __len__(self) -> builtins.int: ...
+    def __setattr__(self, name, value): ...
+
+class Outputs:
+    """The values a component's generator reported, at the playhead: `s.outputs.theta`,
+    `list(s.outputs)`. They are read-only; the generator sets them."""
     def __getattr__(self, name) -> Any: ...
     def __getitem__(self, name) -> Any: ...
     def __iter__(self) -> Iterator[Any]: ...
@@ -1581,6 +1604,9 @@ class GenContext:
     def measure(self, text, style=None, **props):
         """The `(w, h)` of `text` set with the project's fonts: `c.measure("Hello", size=40)`.
         `style` names a style, and `size`, `font`, `weight` and `italic` are set as on a text."""
+    def output(self, name, value):
+        """Reports a named value with the output: `c.output("theta", 90.0)`. A number, bool,
+        string or color, read back as `q.outputs.theta` and in expressions."""
     def port(self, name, at=None, child=None, anchor='center'):
         """Declares a port: a named point of the component that arrows and expressions can use.
         Give `at=(x, y)` in the box, or a `child` added with `c.add()` and one of its anchors."""

@@ -325,7 +325,7 @@ impl Session {
             stale: self
                 .stale_marks()
                 .iter()
-                .map(|((scene, id), reason)| (scene.clone(), *id, reason.text().to_string()))
+                .map(|((scene, id), reason)| (scene.clone(), *id, reason.message()))
                 .collect(),
         })
     }

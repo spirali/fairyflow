@@ -2,25 +2,6 @@
 
 use super::*;
 
-/// The moments in one segment at which the given rows have keys, in order.
-/// The moments in one segment at which the given rows have keys, in order.
-pub fn key_times(scene: &Scene, ids: Option<&[ElementId]>, index: usize) -> BTreeSet<u32> {
-    let segment = scene.segments()[index].id();
-    let mut times = BTreeSet::new();
-    scene.walk(&mut |e| {
-        if ids.is_none_or(|ids| ids.contains(e.id())) {
-            times.extend(
-                e.tracks()
-                    .values()
-                    .flatten()
-                    .filter(|k| &k.seg == segment)
-                    .map(|k| k.at),
-            );
-        }
-    });
-    times
-}
-
 /// The shape a path stores, if it has one.
 pub fn static_shape(element: &Element) -> Option<&Shape> {
     match element.kind() {

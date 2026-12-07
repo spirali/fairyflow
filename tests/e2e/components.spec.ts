@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "./support/test";
 import { click, drag, screen } from "./support/editor";
-import { echoes, run, selectInTree, start, value } from "./support/panel";
+import { echoes, run, selectInTree, start, undo, value } from "./support/panel";
 
 // Feature 023: a programmable component on the canvas and in the panel. One editor for the file.
 
@@ -72,4 +72,78 @@ test("a component is one object outside, locked inside, with one row per paramet
   await expect(params.getByTestId("param-field-gap")).toBeFocused();
   await expect(params.getByTestId("param-field-gap")).toHaveValue("=");
   await editor.stop();
+});
+
+// Feature 035: a choice parameter is a dropdown; picking a value echoes and undoes.
+test("a choice parameter shows a dropdown whose pick changes the children and undoes", async ({ page }) => {
+  await start(page);
+  await run(
+    page,
+    `from typing import Literal
+
+@ff.component
+def qubit(c, axis: Literal["", "x", "y", "z", "h"] = "x"):
+    c.add(Rect(w=10, h=10, name=f"r_{axis or 'none'}"), at=(0, 0))
+`,
+  );
+  await run(page, "s = Component(qubit, x=200, y=200, w=300, h=100, name='s')");
+  await selectInTree(page, "component1");
+  const axis = page.getByTestId("component-params").getByTestId("param-field-axis");
+  await expect(axis).toHaveJSProperty("tagName", "SELECT");
+  await expect(axis.locator("option")).toHaveText(["(none)", "x", "y", "z", "h"]);
+  await axis.selectOption("z");
+  await expect.poll(() => echoes(page)).toContain('component1.params.axis = "z"');
+  expect(await (await value(page, "[c.name for c in s.children]")).textContent()).toBe("['r_z']");
+  await undo(page);
+  await expect.poll(async () => (await value(page, "[c.name for c in s.children]")).textContent()).toBe("['r_x']");
+});
+
+// Feature 035: what the generator reports is listed read-only after the parameters.
+test("the panel lists a component's outputs read-only", async ({ page }) => {
+  await start(page);
+  await run(
+    page,
+    `@ff.component
+def gate(c, angle: float = 90.0):
+    c.add(Rect(w=10, h=10, name="r"), at=(0, 0))
+    c.output("theta", angle)
+`,
+  );
+  await run(page, "s = Component(gate, x=200, y=200, w=300, h=100, name='s', angle=45)");
+  await selectInTree(page, "component1");
+  const outputs = page.getByTestId("component-outputs");
+  await expect(outputs).toBeVisible();
+  await expect(outputs.getByTestId("output-theta")).toHaveText("45");
+  await run(page, "s.params.angle = 60");
+  await expect(outputs.getByTestId("output-theta")).toHaveText("60");
+});
+
+// Feature 035: carry a parameter from the previous segment through its name's menu.
+test("a parameter is carried from the previous segment and uncarried through its name menu", async ({ page }) => {
+  await start(page);
+  await run(
+    page,
+    `@ff.component
+def turn(c, theta: float = 0.0, angle: float = 90.0):
+    c.add(Rect(w=10, h=10, name="r"), at=(0, 0))
+    c.output("theta", theta + angle)
+`,
+  );
+  await run(page, "s = Component(turn, x=200, y=200, w=300, h=100, name='s')");
+  await selectInTree(page, "component1");
+  const params = page.getByTestId("component-params");
+  // `angle` is no output, so it cannot be carried.
+  await params.getByTestId("param-name-angle").click();
+  await expect(page.getByTestId("param-menu-carry-angle")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await params.getByTestId("param-name-theta").click();
+  await page.getByTestId("param-menu-carry-theta").click();
+  await expect.poll(() => echoes(page)).toContain(
+    'component1.params.theta.carry = expr("self.outputs.previous.theta")',
+  );
+  await expect(params.getByTestId("param-carry-theta")).toContainText("self.outputs.previous.theta");
+  await params.getByTestId("param-name-theta").click();
+  await page.getByTestId("param-menu-remove-carry-theta").click();
+  await expect.poll(() => echoes(page)).toContain("component1.params.theta.carry = None");
+  await expect(params.getByTestId("param-carry-theta")).toHaveCount(0);
 });

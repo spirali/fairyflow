@@ -316,7 +316,10 @@ impl Session {
                 self.send(ServerMessage::EditHint { text: None });
                 let ids: Vec<ElementId> = items.iter().map(|i| i.id).collect();
                 let coord = |value: f64| Coord::from_f64(value).unwrap_or(Coord::ZERO);
-                let (dx, dy) = axis_locked((x - gesture.start.0, y - gesture.start.1), gesture.constrain);
+                let (dx, dy) = axis_locked(
+                    (x - gesture.start.0, y - gesture.start.1),
+                    gesture.constrain,
+                );
                 let (dx, dy) = (coord(dx), coord(dy));
                 let count = crate::clipboard::drawing_count(self.current(), &ids);
                 if count > 0 {
@@ -334,7 +337,10 @@ impl Session {
             Kind::Move { items, .. } => {
                 if changed {
                     self.send(ServerMessage::EditHint { text: None });
-                    let (dx, dy) = axis_locked((x - gesture.start.0, y - gesture.start.1), gesture.constrain);
+                    let (dx, dy) = axis_locked(
+                        (x - gesture.start.0, y - gesture.start.1),
+                        gesture.constrain,
+                    );
                     let mut ops = gesture.ops;
                     let mut moved_ms = None;
                     // While dragging, a transition is shown in place. Now it is made.

@@ -19,10 +19,12 @@ def _type_text(stored) -> str:
     return f"list:{stored['list']}" if isinstance(stored, dict) else stored
 
 
-def _param_json(generator: str, name: str, type_: str, value, range_=None) -> dict:
+def _param_json(generator: str, name: str, type_: str, value, range_=None, choices=()) -> dict:
     """A parameter as the file stores it, after the type and range checks of the console."""
     label = f"{generator}.params.{name}"
     value = components._check_value(label, type_, value)
+    if choices and value not in choices:
+        raise ValueError(f"parameter {name}: '{value}' is not one of {components.choice_text(choices)}")
     if range_ is not None and type_ == "number" and not range_[0] <= value <= range_[1]:
         raise ValueError(
             f"{label} must be between {range_[0]:g} and {range_[1]:g}, got {value:g}"
@@ -34,7 +36,10 @@ def _param_json(generator: str, name: str, type_: str, value, range_=None) -> di
     elif type_.startswith("list:"):
         inner = type_[5:]
         value = [list(v) if inner == "point" else (str(v) if inner == "color" else v) for v in value]
-    return {"name": name, "type": _type_json(type_), "value": value}
+    found = {"name": name, "type": _type_json(type_), "value": value}
+    if choices:
+        found["choices"] = list(choices)
+    return found
 
 
 def _param_value(stored: dict):
@@ -75,6 +80,11 @@ class Param:
         raise AttributeError(f"no parameter {self._name}")
 
     @property
+    def choices(self) -> tuple:
+        """The values a choice parameter accepts, in declaration order; empty for a plain one."""
+        return tuple(self._stored().get("choices", ()))
+
+    @property
     def value(self):
         """The parameter's value at the playhead."""
         stored = self._stored()
@@ -98,7 +108,9 @@ class Param:
             checks.non_negative(member, "at", at)
         if ease is not None:
             checks.choice(member, "ease", ease, _EASES)
-        checked = _param_json(self._element._data()["generator"], self._name, type_, value)["value"]
+        checked = _param_json(
+            self._element._data()["generator"], self._name, type_, value, None, stored.get("choices", ())
+        )["value"]
         element = self._element
         index = None
         if segment is not None:
@@ -131,6 +143,32 @@ class Param:
         member = f"{self._label()}.ease_key()"
         checks.choice(member, "ease", ease, _EASES)
         self._key_edit(member, "ease", at, segment, ease)
+
+    @property
+    def carry(self):
+        """The expression that carries the parameter from an earlier segment's outputs, or None.
+        Where it has something to read it wins; elsewhere the parameter's own value and keys
+        stand: `q.params.theta.carry = expr("self.outputs.previous.theta")`."""
+        carry = self._stored().get("carry")
+        if carry is None:
+            return None
+        element = self._element
+        return Expr(carry["="], 9, (element._ctx, element._scene))
+
+    @carry.setter
+    def carry(self, value) -> None:
+        element = self._element
+        stored = self._stored()
+        if _type_text(stored["type"]).startswith("list:"):
+            raise TypeError("list parameters are set as a whole, not keyed or bound")
+        if value is None:
+            text = None
+        elif isinstance(value, Expr):
+            text = value._named() if value._scene_of is not None else value._text
+        else:
+            raise TypeError("a carry is an expression: expr(\"self.outputs.previous.x\"), or None")
+        element._ctx.doc.set_param_carry(element._scene, element._id, self._name, text)
+        element._ctx.touch(element._scene, element._id, "changed")
 
     def definition(self):
         """How the parameter gets its value: `Const`, `Keys` or `Bound`."""
@@ -324,6 +362,58 @@ class Ports:
 
     def __dir__(self):
         return self._names()
+
+
+class Outputs:
+    """The values a component's generator reported, at the playhead: `s.outputs.theta`,
+    `list(s.outputs)`. They are read-only; the generator sets them."""
+
+    __slots__ = ("_element",)
+
+    def __init__(self, element):
+        object.__setattr__(self, "_element", element)
+
+    def _values(self) -> dict:
+        element = self._element
+        raw = json.loads(element._ctx.doc.outputs_at(element._scene, element._id))
+        return {name: self._convert(value) for name, value in raw.items()}
+
+    @staticmethod
+    def _convert(value):
+        if isinstance(value, dict) and "color" in value:
+            return ColorValue(value["color"])
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+
+    def __getitem__(self, name):
+        values = self._values()
+        if name not in values:
+            label = self._element._data().get("name") or self._element._id
+            have = ", ".join(values) or "none"
+            raise KeyError(f"{label} has no output {name!r}; it has {have}")
+        return values[name]
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        try:
+            return self[name]
+        except KeyError as error:
+            raise AttributeError(str(error.args[0])) from None
+
+    def __setattr__(self, name, value):
+        raise AttributeError("outputs are read-only; the generator reports them")
+
+    def __iter__(self):
+        return iter(self._values())
+
+    def __len__(self):
+        return len(self._values())
+
+    def __dir__(self):
+        return list(self._values())
+
+    def __repr__(self):
+        return "Outputs(" + ", ".join(f"{k}={v!r}" for k, v in self._values().items()) + ")"
 
 
 _LATE: dict[str, tuple[str, ...]] = {}

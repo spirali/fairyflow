@@ -66,17 +66,18 @@ def _scalar_type(hint, owner: str, name: str) -> str:
 class Param:
     """One declared parameter: name, type, default and range."""
 
-    __slots__ = ("default", "name", "range", "type")
+    __slots__ = ("choices", "default", "name", "range", "type")
 
-    def __init__(self, name, type_, default, range_):
+    def __init__(self, name, type_, default, range_, choices=()):
         self.name = name
         self.type = type_
         self.default = default
         self.range = range_
+        self.choices = tuple(choices)
 
     def as_tuple(self):
         low, high = self.range if self.range else (None, None)
-        return (self.name, self.type, self.default, low, high)
+        return (self.name, self.type, self.default, low, high, self.choices)
 
 
 def signature_of(fn, name: str) -> list[Param]:
@@ -104,6 +105,10 @@ def signature_of(fn, name: str) -> list[Param]:
                 if isinstance(extra, Range):
                     range_ = (extra.low, extra.high)
             hint = base
+        choices = ()
+        if typing.get_origin(hint) is typing.Literal:
+            choices = _literal_choices(name, parameter.name, hint, parameter.default)
+            hint = str
         if typing.get_origin(hint) is list:
             (item,) = typing.get_args(hint) or (None,)
             if item is None:
@@ -118,8 +123,29 @@ def signature_of(fn, name: str) -> list[Param]:
             _check_value(f"{name}.params.{parameter.name}", type_, default)
         if range_ is not None and type_ != "number":
             raise TypeError(f"{name}(): ff.range applies to number parameters only")
-        found.append(Param(parameter.name, type_, default, range_))
+        found.append(Param(parameter.name, type_, default, range_, choices))
     return found
+
+
+def choice_text(choices) -> str:
+    return ", ".join(choices)
+
+
+def _literal_choices(owner: str, name: str, hint, default) -> tuple:
+    """The values of a `Literal[...]` parameter, refusing a declaration a dropdown cannot show."""
+    values = typing.get_args(hint)
+    where = f"{owner}(): parameter {name!r}"
+    if not values:
+        raise TypeError(f"{where} has an empty Literal")
+    if not all(isinstance(v, str) for v in values):
+        raise TypeError(f"{where}: a Literal must hold strings only")
+    if len(set(values)) != len(values):
+        raise TypeError(f"{where}: a Literal must not repeat a value")
+    if default not in values:
+        raise TypeError(
+            f"{where} defaults to {default!r}, which is not one of {choice_text(values)}"
+        )
+    return tuple(values)
 
 
 def _describe(value) -> str:
@@ -298,6 +324,7 @@ class Registry:
                     "type": p.type,
                     "default": p.default,
                     "range": list(p.range) if p.range else None,
+                    "choices": list(p.choices) if p.choices else None,
                 }
                 for p in generator.params
             ]
@@ -366,6 +393,7 @@ class GenContext:
         self._h = h
         self._added: list[str] = []
         self._ports: list[dict] = []
+        self._outputs: list[dict] = []
         self._open = True
 
     def _live(self):
@@ -431,6 +459,30 @@ class GenContext:
             else:
                 child_id = child._id
             self._ports.append({"name": name, "child": child_id, "anchor": anchor})
+
+    def output(self, name, value):
+        """Reports a named value with the output: `c.output("theta", 90.0)`. A number, bool,
+        string or color, read back as `q.outputs.theta` and in expressions."""
+        import math
+
+        from .expr import ColorValue
+
+        self._live()
+        if not isinstance(name, str) or not NAME.match(name) or name in ("previous", "at_end"):
+            raise ValueError(f"c.output(): {name!r} is not a valid output name")
+        if any(o["name"] == name for o in self._outputs):
+            raise ValueError(f"c.output(): there is already an output named {name!r}")
+        if isinstance(value, ColorValue):
+            stored = {"color": str(value)}
+        elif isinstance(value, bool):
+            stored = {"bool": value}
+        elif isinstance(value, str):
+            stored = {"string": value}
+        elif checks.is_number(value) and math.isfinite(value):
+            stored = {"number": float(value)}
+        else:
+            raise TypeError(f"c.output(): {name!r} must be a number, bool, string or color")
+        self._outputs.append({"name": name, **stored})
 
     _MEASURE_PROPS = ("size", "font", "weight", "italic")
 

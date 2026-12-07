@@ -116,6 +116,8 @@ fn a_list_parameter_is_constant() {
         name: "items".into(),
         ty: ParamType::List(VarType::Str),
         value: ParamValue::Scalar(VarValue::Const(Value::Str("a".into()))),
+        choices: Vec::new(),
+        carry: None,
     };
     let error = refused(component(1, c, two_cells()));
     assert_eq!(
@@ -270,4 +272,99 @@ fn keyed_parameters_alone_give_the_segment_its_length() {
     flip.params = vec![t];
     let scene = scene_with(vec![component(1, flip, vec![rect(1, "face")])]);
     assert_eq!(scene.durations(), vec![1000]);
+}
+
+// ----- Choice parameters (feature 035) -----
+
+fn axis(value: &str, choices: &[&str]) -> Param {
+    let mut p = Param::constant("axis", VarType::Str, Value::Str(value.into()));
+    p.choices = choices.iter().map(|c| c.to_string()).collect();
+    p
+}
+
+fn with_param(p: Param) -> Element {
+    let mut c = stack();
+    c.params = vec![p];
+    component(1, c, two_cells())
+}
+
+#[test]
+fn a_choice_parameter_accepts_listed_values_only() {
+    let all = ["", "x", "y", "z", "h"];
+    scene_with(vec![with_param(axis("x", &all))])
+        .validate()
+        .unwrap();
+    assert_eq!(
+        refused(with_param(axis("diag", &all))),
+        OpError::InvalidKey("parameter axis: 'diag' is not one of , x, y, z, h".into())
+    );
+}
+
+#[test]
+fn choices_need_a_string_and_no_duplicates() {
+    let mut number_param = gap();
+    number_param.choices = vec!["a".into()];
+    assert!(matches!(
+        refused(with_param(number_param)),
+        OpError::InvalidKey(_)
+    ));
+    assert!(matches!(
+        refused(with_param(axis("a", &["a", "a"]))),
+        OpError::InvalidKey(_)
+    ));
+}
+
+// ----- Carry (feature 035) -----
+
+fn carried(text: &str) -> Param {
+    let mut p = gap();
+    p.carry = Some(Expr::parse_for_variable(text, number(0.0)).unwrap());
+    p
+}
+
+fn with_carry(p: Param) -> Element {
+    let mut c = stack();
+    c.params = vec![p];
+    component(1, c, two_cells())
+}
+
+#[test]
+fn a_carry_needs_an_earlier_segment_reading() {
+    scene_with(vec![with_carry(carried("self.outputs.previous.gap"))])
+        .validate()
+        .unwrap();
+    scene_with(vec![with_carry(carried("self.outputs.at_end(1).gap"))])
+        .validate()
+        .unwrap();
+    let error = refused(with_carry(carried("self.outputs.gap")));
+    assert!(
+        matches!(&error, OpError::InvalidBinding(m) if m.contains("a carry reads an earlier segment")),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_carry_on_a_list_is_refused() {
+    let mut list = items();
+    list.carry = Some(Expr::parse_for_variable("self.outputs.previous.x", number(0.0)).unwrap());
+    assert!(matches!(
+        refused(with_carry(list)),
+        OpError::InvalidBinding(_)
+    ));
+}
+
+#[test]
+fn carry_and_value_are_independent() {
+    // The carry survives a new value and keys, and the value survives the carry's removal.
+    let mut p = carried("self.outputs.previous.gap");
+    p.value = ParamValue::Scalar(VarValue::Const(number(99.0)));
+    assert!(p.carry.is_some());
+    let text = serde_json::to_string(&p).unwrap();
+    assert!(text.contains("\"carry\"") && text.contains("99"));
+    let back: Param = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, p);
+    let mut removed = back;
+    removed.carry = None;
+    assert_eq!(removed.value, p.value);
+    assert!(!serde_json::to_string(&removed).unwrap().contains("carry"));
 }

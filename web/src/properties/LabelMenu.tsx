@@ -9,6 +9,9 @@ export type LabelMenuItem = {
   run?: () => void;
   /** Runs after the menu has closed and given focus back, such as moving it into a field. */
   afterClose?: () => void;
+  /** The item cannot be chosen; `title` says why. */
+  disabled?: boolean;
+  title?: string;
 };
 
 /**
@@ -45,6 +48,8 @@ export function LabelMenu({
             <DropdownMenu.Item
               key={item.id}
               data-testid={testId(item.id)}
+              disabled={item.disabled}
+              title={item.title}
               className="cursor-default rounded-sm px-2 py-1 text-neutral-200 outline-none data-[highlighted]:bg-accent-900"
               onSelect={() => {
                 item.run?.();

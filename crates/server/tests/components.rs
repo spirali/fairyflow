@@ -95,6 +95,7 @@ impl Generators for Stack {
         Ok(Output {
             children,
             ports: Vec::new(),
+            values: Vec::new(),
         })
     }
     fn generation(&self, _name: &str) -> u64 {
@@ -376,6 +377,7 @@ impl Generators for Many {
         Ok(Output {
             children,
             ports: Vec::new(),
+            values: Vec::new(),
         })
     }
     fn generation(&self, _name: &str) -> u64 {
@@ -832,6 +834,8 @@ fn bound_gap(text: &str) -> Param {
         value: ParamValue::Scalar(fairyflow_core::VarValue::Expr(
             fairyflow_core::Expr::parse_for_variable(text, number(10.0)).unwrap(),
         )),
+        choices: Vec::new(),
+        carry: None,
     }
 }
 
@@ -974,6 +978,8 @@ fn a_binding_to_a_part_missing_at_some_times_warns_and_is_not_broken() {
             key(0, 3.0, fairyflow_core::Ease::Linear),
             key(1000, 5.0, fairyflow_core::Ease::Step),
         ])),
+        choices: Vec::new(),
+        carry: None,
     };
     s.commit_for_tests(vec![Op::SetSegmentLength {
         scene: scene.clone(),
@@ -1061,4 +1067,528 @@ fn a_click_on_a_child_selects_the_component_and_editing_inside_is_refused_with_a
             .any(|t| t.contains("changes only through its parameters")),
         "{said:?}"
     );
+}
+
+// ----- Choice parameters (feature 035) -----
+
+const AXES: [&str; 5] = ["", "x", "y", "z", "h"];
+
+/// `stack` with a signature that declares `axis` as a choice among `allowed`.
+struct Choosy {
+    inner: Stack,
+    allowed: std::sync::Mutex<Vec<String>>,
+}
+
+impl Choosy {
+    fn new(allowed: &[&str]) -> Arc<Choosy> {
+        Arc::new(Choosy {
+            inner: Stack::default(),
+            allowed: std::sync::Mutex::new(allowed.iter().map(|a| a.to_string()).collect()),
+        })
+    }
+}
+
+impl Generators for Choosy {
+    fn has(&self, name: &str) -> bool {
+        self.inner.has(name)
+    }
+    fn signature(&self, _name: &str) -> Option<Vec<ParamSpec>> {
+        let mut default = axis_param(&AXES, Value::Str("x".into()));
+        default.choices = self.allowed.lock().unwrap().clone();
+        Some(vec![ParamSpec {
+            name: "axis".into(),
+            ty: default.ty,
+            default,
+            range: None,
+        }])
+    }
+    fn generate(
+        &self,
+        name: &str,
+        inputs: &Inputs,
+        env: &dyn std::any::Any,
+    ) -> Result<Output, GenerateError> {
+        self.inner.generate(name, inputs, env)
+    }
+    fn generation(&self, name: &str) -> u64 {
+        self.inner.generation(name)
+    }
+    fn changes(&self) -> u64 {
+        self.inner.changes()
+    }
+}
+
+fn axis_param(choices: &[&str], value: Value) -> Param {
+    let mut p = Param::constant("axis", VarType::Str, value);
+    p.choices = choices.iter().map(|c| c.to_string()).collect();
+    p
+}
+
+fn bound_axis(text: &str) -> Param {
+    let mut p = axis_param(&AXES, Value::Str("x".into()));
+    p.value = ParamValue::Scalar(fairyflow_core::VarValue::Expr(
+        fairyflow_core::Expr::parse_for_variable(text, Value::Str("x".into())).unwrap(),
+    ));
+    p
+}
+
+fn notices(s: &mut Session) -> Vec<String> {
+    s.take_outbound()
+        .into_iter()
+        .filter_map(|m| match m {
+            fairyflow_server::protocol::ServerMessage::Notice { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_bound_choice_outside_the_list_keeps_the_last_valid_output_and_warns_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session_at(&dir.path().join("talk"));
+    s.set_generators(Arc::new(Stack::default()));
+    insert(&mut s, slider());
+    insert(
+        &mut s,
+        stack_component(vec![
+            items(2),
+            gap(10.0),
+            axis_param(&AXES, Value::Str("x".into())),
+        ]),
+    );
+    s.take_outbound();
+    let ops = vec![set_param(
+        &s,
+        bound_axis(r#"if(slider.x > 150, "diag", "x")"#),
+    )];
+    s.commit_for_tests(ops).unwrap();
+    assert_eq!(ys(&s), vec![0.0, 50.0]);
+    s.take_outbound();
+    let ops = move_slider(&s, 300);
+    s.commit_for_tests(ops).unwrap();
+    // The output is the one of the last valid value, and one warning says why.
+    assert_eq!(ys(&s), vec![0.0, 50.0]);
+    let warnings: Vec<String> = notices(&mut s)
+        .into_iter()
+        .filter(|w| w.contains("axis") && w.contains("diag"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("s"), "{warnings:?}");
+}
+
+#[test]
+fn a_stored_choice_the_signature_no_longer_allows_marks_the_component_stale_and_refuses_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let generators = Choosy::new(&AXES);
+    let mut s = session_at(&dir.path().join("talk"));
+    s.set_generators(generators.clone());
+    insert(
+        &mut s,
+        stack_component(vec![
+            items(2),
+            gap(10.0),
+            axis_param(&AXES, Value::Str("h".into())),
+        ]),
+    );
+    // The generator drops `h`.
+    *generators.allowed.lock().unwrap() = ["", "x", "y", "z"].map(String::from).to_vec();
+    let component = component(&s);
+    let ElementKind::Component(c) = component.kind() else {
+        panic!()
+    };
+    assert_eq!(
+        fairyflow_server::components::disallowed_choice(&*generators, c).as_deref(),
+        Some("axis = 'h'")
+    );
+    let ops = set_gap(&s, 20.0);
+    let error = s.commit_for_tests(ops).unwrap_err().to_string();
+    assert!(
+        error.contains("choice no longer allowed: axis = 'h'"),
+        "{error}"
+    );
+}
+
+// ----- Outputs (feature 035) -----
+
+/// `stack`, and `gate`, which reports `theta` = its `angle` parameter (unless told to stop).
+#[derive(Default)]
+struct Duo {
+    stack: Stack,
+    silent: AtomicBool,
+}
+
+impl Generators for Duo {
+    fn has(&self, name: &str) -> bool {
+        name == "stack" || name == "gate"
+    }
+    fn signature(&self, _name: &str) -> Option<Vec<ParamSpec>> {
+        None
+    }
+    fn generate(
+        &self,
+        name: &str,
+        inputs: &Inputs,
+        env: &dyn std::any::Any,
+    ) -> Result<Output, GenerateError> {
+        if name == "stack" {
+            return self.stack.generate(name, inputs, env);
+        }
+        let angle = inputs
+            .params
+            .iter()
+            .find_map(|(n, a)| match (n.as_str(), a) {
+                ("angle", ParamArg::Scalar(v)) => v.as_number(),
+                _ => None,
+            })
+            .unwrap_or(0.0);
+        let values = if self.silent.load(Ordering::SeqCst) {
+            Vec::new()
+        } else {
+            vec![fairyflow_core::OutputValue::new("theta", number(angle))]
+        };
+        Ok(Output {
+            children: Vec::new(),
+            ports: Vec::new(),
+            values,
+        })
+    }
+    fn generation(&self, _name: &str) -> u64 {
+        self.stack.generation("stack")
+    }
+    fn changes(&self) -> u64 {
+        0
+    }
+}
+
+fn gate_component(angle: f64) -> Element {
+    let mut component = Component::new("gate", Coord::from_pixels(100), Coord::from_pixels(100));
+    component.params = vec![Param::constant("angle", VarType::Number, number(angle))];
+    Element::new(
+        ElementId::new("component", 2),
+        Placement::at(Coord::from_pixels(500), Coord::from_pixels(100)),
+        ElementKind::Component(component),
+    )
+    .with_name("g")
+}
+
+fn set_angle(s: &Session, angle: f64) -> Vec<Op> {
+    let id = ElementId::new("component", 2);
+    let scene = s.document().scene(s.current_scene()).unwrap();
+    let ElementKind::Component(mut component) = scene.element(&id).unwrap().kind().clone() else {
+        panic!()
+    };
+    component.params[0] = Param::constant("angle", VarType::Number, number(angle));
+    vec![Op::SetElementKind {
+        scene: s.current_scene().clone(),
+        id,
+        kind: ElementKind::Component(component),
+    }]
+}
+
+fn duo_session(dir: &tempfile::TempDir) -> (Session, Arc<Duo>) {
+    let generators = Arc::new(Duo::default());
+    let mut s = session_at(&dir.path().join("talk"));
+    s.set_generators(generators.clone());
+    (s, generators)
+}
+
+#[test]
+fn a_component_reading_anothers_output_is_regenerated_from_its_new_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = duo_session(&dir);
+    // The reader comes first in the document, so only an ordered refresh gets it right.
+    insert(&mut s, gate_component(90.0));
+    insert(&mut s, stack_component(vec![items(2), gap(10.0)]));
+    let ops = vec![set_param(&s, bound_gap("g.outputs.theta / 10"))];
+    s.commit_for_tests(ops).unwrap();
+    // gap = 90 / 10.
+    assert_eq!(ys(&s), vec![0.0, 49.0]);
+    // One edit to the gate changes its output and the reader in the same commit.
+    let ops = set_angle(&s, 200.0);
+    s.commit_for_tests(ops).unwrap();
+    assert_eq!(ys(&s), vec![0.0, 60.0]);
+    // And one undo restores both.
+    s.handle(ClientMessage::Undo);
+    assert_eq!(ys(&s), vec![0.0, 49.0]);
+}
+
+#[test]
+fn a_regeneration_that_stops_reporting_a_read_output_asks_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, generators) = duo_session(&dir);
+    insert(&mut s, gate_component(90.0));
+    insert(&mut s, stack_component(vec![items(2), gap(10.0)]));
+    let ops = vec![set_param(&s, bound_gap("g.outputs.theta / 10"))];
+    s.commit_for_tests(ops).unwrap();
+    generators.silent.store(true, Ordering::SeqCst);
+    let ops = set_angle(&s, 120.0);
+    let error = s.commit_for_tests(ops).unwrap_err().to_string();
+    assert!(
+        error.contains("would break") && error.contains("outputs.theta"),
+        "{error}"
+    );
+}
+
+// ----- Chaining segments (feature 035) -----
+
+/// `turn`: reports `theta` = `start` + `turn`, counting its runs.
+#[derive(Default)]
+struct Turner {
+    calls: AtomicU64,
+}
+
+impl Generators for Turner {
+    fn has(&self, name: &str) -> bool {
+        name == "turn"
+    }
+    fn signature(&self, _name: &str) -> Option<Vec<ParamSpec>> {
+        None
+    }
+    fn generate(
+        &self,
+        _name: &str,
+        inputs: &Inputs,
+        _env: &dyn std::any::Any,
+    ) -> Result<Output, GenerateError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let read = |name: &str| {
+            inputs
+                .params
+                .iter()
+                .find_map(|(n, a)| match a {
+                    ParamArg::Scalar(v) if n == name => v.as_number(),
+                    _ => None,
+                })
+                .unwrap_or(0.0)
+        };
+        Ok(Output {
+            children: Vec::new(),
+            ports: Vec::new(),
+            values: vec![fairyflow_core::OutputValue::new(
+                "theta",
+                number(read("start") + read("turn")),
+            )],
+        })
+    }
+    fn generation(&self, _name: &str) -> u64 {
+        1
+    }
+}
+
+/// Three segments with a `turn` component whose `start` carries `theta` from the segment before
+/// and whose `turn` steps through `turns`.
+fn turner_session(dir: &tempfile::TempDir, turns: [f64; 3]) -> (Session, Arc<Turner>) {
+    let generators = Arc::new(Turner::default());
+    let mut s = session_at(&dir.path().join("talk"));
+    s.set_generators(generators.clone());
+    let scene = s.current_scene().clone();
+    let first = *s.document().scene(&scene).unwrap().segments()[0].id();
+    let mut ops = Vec::new();
+    for n in 2..=3u64 {
+        ops.push(Op::InsertSegment {
+            scene: scene.clone(),
+            index: n as usize - 1,
+            segment: fairyflow_core::Segment::new(fairyflow_core::SegmentId::new(n), None),
+        });
+    }
+    s.commit_for_tests(ops).unwrap();
+    let segments = [
+        first,
+        fairyflow_core::SegmentId::new(2),
+        fairyflow_core::SegmentId::new(3),
+    ];
+    let keys = |turns: [f64; 3]| {
+        segments
+            .iter()
+            .zip(turns)
+            .map(|(seg, v)| fairyflow_core::Key {
+                seg: *seg,
+                at: 0,
+                v: number(v),
+                ease: fairyflow_core::Ease::Step,
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut start = Param::constant("start", VarType::Number, number(0.0));
+    start.carry = Some(
+        fairyflow_core::Expr::parse_for_variable("self.outputs.previous.theta", number(0.0))
+            .unwrap(),
+    );
+    let mut turn = Param::constant("turn", VarType::Number, number(0.0));
+    turn.value = ParamValue::Scalar(fairyflow_core::VarValue::Keys(keys(turns)));
+    let mut component = Component::new("turn", Coord::from_pixels(100), Coord::from_pixels(100));
+    component.params = vec![start, turn];
+    insert(
+        &mut s,
+        Element::new(
+            ElementId::new("component", 1),
+            Placement::at(Coord::from_pixels(0), Coord::from_pixels(0)),
+            ElementKind::Component(component),
+        )
+        .with_name("q"),
+    );
+    (s, generators)
+}
+
+/// `theta` at the end of each segment, from the stored bake.
+fn thetas(s: &Session) -> Vec<f64> {
+    let scene = s.document().scene(s.current_scene()).unwrap();
+    let element = scene.element(&ElementId::new("component", 1)).unwrap();
+    (0..scene.segments().len())
+        .map(|segment| {
+            fairyflow_core::component::materialize_output(element, segment, 0.0)
+                .and_then(|o| o.values.first().and_then(|v| v.value.as_number()))
+                .unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn a_chain_runs_segment_by_segment_and_one_edit_changes_every_later_segment() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = turner_session(&dir, [90.0, 180.0, 90.0]);
+    assert_eq!(thetas(&s), vec![90.0, 270.0, 360.0]);
+    // Changing the first turn flows through the later segments, in the same commit.
+    let scene = s.current_scene().clone();
+    let id = ElementId::new("component", 1);
+    let ElementKind::Component(mut component) = s
+        .document()
+        .scene(&scene)
+        .unwrap()
+        .element(&id)
+        .unwrap()
+        .kind()
+        .clone()
+    else {
+        panic!()
+    };
+    let ParamValue::Scalar(fairyflow_core::VarValue::Keys(keys)) = &mut component.params[1].value
+    else {
+        panic!()
+    };
+    keys[0].v = number(45.0);
+    s.commit_for_tests(vec![Op::SetElementKind {
+        scene,
+        id,
+        kind: ElementKind::Component(component),
+    }])
+    .unwrap();
+    assert_eq!(thetas(&s), vec![45.0, 225.0, 315.0]);
+    // One undo restores them all.
+    s.handle(ClientMessage::Undo);
+    assert_eq!(thetas(&s), vec![90.0, 270.0, 360.0]);
+}
+
+#[test]
+fn an_edit_elsewhere_runs_no_generator_for_the_chain() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, generators) = turner_session(&dir, [90.0, 180.0, 90.0]);
+    insert(&mut s, slider());
+    let before = generators.calls.load(Ordering::SeqCst);
+    let ops = move_slider(&s, 300);
+    s.commit_for_tests(ops).unwrap();
+    assert_eq!(generators.calls.load(Ordering::SeqCst), before);
+}
+
+#[test]
+fn same_moment_cycles_among_outputs_are_refused_and_earlier_segment_readings_are_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = duo_session(&dir);
+    insert(&mut s, gate_component(90.0));
+    let bound = |text: &str| {
+        let mut p = Param::constant("angle", VarType::Number, number(1.0));
+        p.value = ParamValue::Scalar(fairyflow_core::VarValue::Expr(
+            fairyflow_core::Expr::parse_for_variable(text, number(1.0)).unwrap(),
+        ));
+        p
+    };
+    let rebind = |s: &Session, id: u64, p: Param| {
+        let id = ElementId::new("component", id);
+        let scene = s.document().scene(s.current_scene()).unwrap();
+        let ElementKind::Component(mut c) = scene.element(&id).unwrap().kind().clone() else {
+            panic!()
+        };
+        c.params[0] = p;
+        Op::SetElementKind {
+            scene: s.current_scene().clone(),
+            id,
+            kind: ElementKind::Component(c),
+        }
+    };
+    // Its own output at the same moment.
+    let ops = vec![rebind(&s, 2, bound("g.outputs.theta"))];
+    let error = s.commit_for_tests(ops).unwrap_err().to_string();
+    assert!(error.contains("cycle"), "{error}");
+    // Two gates reading each other's.
+    let mut second = gate_component(5.0).with_name("k");
+    second = Element::new(
+        ElementId::new("component", 3),
+        Placement::at(Coord::from_pixels(700), Coord::from_pixels(100)),
+        second.kind().clone(),
+    )
+    .with_name("k");
+    insert(&mut s, second);
+    let ops = vec![
+        rebind(&s, 2, bound("k.outputs.theta")),
+        rebind(&s, 3, bound("g.outputs.theta")),
+    ];
+    let error = s.commit_for_tests(ops).unwrap_err().to_string();
+    assert!(
+        error.contains("cycle") && error.contains("g") && error.contains("k"),
+        "{error}"
+    );
+    // Each reading the other's previous segment is no cycle.
+    let ops = vec![
+        rebind(&s, 2, bound("k.outputs.previous.theta")),
+        rebind(&s, 3, bound("g.outputs.previous.theta")),
+    ];
+    s.commit_for_tests(ops).unwrap();
+}
+
+#[test]
+fn a_carry_from_the_end_of_a_segment_the_component_is_alive_in_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, _) = turner_session(&dir, [90.0, 180.0, 90.0]);
+    let scene = s.current_scene().clone();
+    let id = ElementId::new("component", 1);
+    let with_carry = |s: &Session, text: &str| {
+        let ElementKind::Component(mut c) = s
+            .document()
+            .scene(&scene)
+            .unwrap()
+            .element(&id)
+            .unwrap()
+            .kind()
+            .clone()
+        else {
+            panic!()
+        };
+        c.params[0].carry =
+            Some(fairyflow_core::Expr::parse_for_variable(text, number(0.0)).unwrap());
+        Op::SetElementKind {
+            scene: scene.clone(),
+            id,
+            kind: ElementKind::Component(c),
+        }
+    };
+    let ops = vec![with_carry(&s, "self.outputs.at_end(2).theta")];
+    let error = s.commit_for_tests(ops).unwrap_err().to_string();
+    assert!(
+        error.contains("segment 2") && error.contains("cycle"),
+        "{error}"
+    );
+    // Alive from segment 3 only, the same carry reads a finished segment.
+    let third = fairyflow_core::SegmentId::new(3);
+    let ops = vec![
+        Op::SetLifetime {
+            scene: scene.clone(),
+            id,
+            lifetime: fairyflow_core::Lifetime {
+                from: Some(third),
+                to: None,
+            },
+        },
+        with_carry(&s, "self.outputs.at_end(2).theta"),
+    ];
+    s.commit_for_tests(ops).unwrap();
 }

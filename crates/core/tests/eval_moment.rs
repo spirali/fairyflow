@@ -490,3 +490,89 @@ fn dashes_follow_their_keys_and_a_bound_offset() {
     close(drawn(1).dash_offset, 30.0);
     assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
 }
+
+// ----- Carry (feature 035) -----
+
+/// A component with a `theta` parameter of 7 and a carry from the previous segment, whose bake
+/// holds `theta` = 10, 20, 30 and `label` = "a" at the three segments.
+fn carry_scene(carry: &str, ty: fairyflow_core::VarType) -> Scene {
+    use fairyflow_core::bake::TimePoint;
+    use fairyflow_core::component::Output;
+    use fairyflow_core::component::bake::{BakeSegment, ComponentBake, OutputRun, RunBody};
+    use fairyflow_core::{Component, Expr, OutputValue, Param, VarType};
+    let number = |n: f64| Value::Number(Ratio::from_f64(n).unwrap());
+    let mut component = Component::new("gate", px(100), px(100));
+    let mut param = Param::constant("theta", VarType::Number, number(7.0));
+    param.carry = Some(Expr::parse_for_variable(carry, number(0.0)).unwrap());
+    let _ = ty;
+    component.params = vec![param];
+    component.bake = Some(ComponentBake {
+        segments: [10.0, 20.0, 30.0]
+            .iter()
+            .map(|n| BakeSegment {
+                runs: vec![OutputRun {
+                    start: TimePoint::Frame(0),
+                    body: RunBody::Held {
+                        output: Output {
+                            values: vec![
+                                OutputValue::new("label", Value::Str("a".into())),
+                                OutputValue::new("theta", number(*n)),
+                            ],
+                            ..Output::default()
+                        },
+                    },
+                }],
+            })
+            .collect(),
+    });
+    let element = Element::new(
+        ElementId::new("component", 1),
+        at(0, 0),
+        ElementKind::Component(component),
+    )
+    .with_name("q");
+    Scene::new(SceneId::parse("s").unwrap(), "s".to_string(), vec![element]).with_segments(vec![
+        Segment::new(SegmentId::new(1), None),
+        Segment::new(SegmentId::new(2), None),
+        Segment::new(SegmentId::new(3), None),
+    ])
+}
+
+fn theta_at(scene: &Scene, segment: usize) -> f64 {
+    let inputs = fairyflow_core::eval::component_inputs(
+        scene,
+        &Settings::default(),
+        segment,
+        0.0,
+        &Fake,
+        &fairyflow_core::NoCalls,
+        &fairyflow_core::Place::alone(scene),
+        &ElementId::new("component", 1),
+    )
+    .unwrap();
+    match &inputs.params[0].1 {
+        fairyflow_core::component::ParamArg::Scalar(v) => v.as_number().unwrap(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_carry_wins_where_it_reads_something_and_the_own_value_stands_elsewhere() {
+    let scene = carry_scene(
+        "self.outputs.previous.theta",
+        fairyflow_core::VarType::Number,
+    );
+    // Nothing before the first segment: the parameter's own value.
+    assert_eq!(theta_at(&scene, 0), 7.0);
+    assert_eq!(theta_at(&scene, 1), 10.0);
+    assert_eq!(theta_at(&scene, 2), 20.0);
+}
+
+#[test]
+fn a_carry_of_the_wrong_type_leaves_the_own_value() {
+    let scene = carry_scene(
+        "self.outputs.previous.label",
+        fairyflow_core::VarType::Number,
+    );
+    assert_eq!(theta_at(&scene, 1), 7.0);
+}

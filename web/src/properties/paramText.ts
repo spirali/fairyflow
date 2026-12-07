@@ -57,7 +57,14 @@ export function paramChange(param: ParamView, text: string): Change | null {
 }
 
 /** One entry of a parameter's menu: an edit, or moving the keyboard into its field. */
-export type ParamAction = { id: string; label: string; change?: Change; focus?: "=" | "" };
+export type ParamAction = {
+  id: string;
+  label: string;
+  change?: Change;
+  focus?: "=" | "";
+  disabled?: boolean;
+  title?: string;
+};
 
 /**
  * The name menu of a parameter, with the actions of a variable's (feature 019): keys from the
@@ -65,6 +72,27 @@ export type ParamAction = { id: string; label: string; change?: Change; focus?: 
  */
 export function paramActions(param: ParamView, disabled: boolean): ParamAction[] {
   if (disabled || param.type.startsWith("list:")) return [];
+  return [...valueActions(param), ...carryActions(param)];
+}
+
+/** Carry the parameter from the previous segment's output of the same name (feature 035). */
+function carryActions(param: ParamView): ParamAction[] {
+  const edit = (action: string): Change => ({ type: "param", action, name: param.name, value: null, text: null });
+  const items: ParamAction[] = [
+    param.carry_available
+      ? { id: "carry", label: "Carry from previous segment…", change: edit("carry") }
+      : {
+          id: "carry",
+          label: "Carry from previous segment…",
+          disabled: true,
+          title: `the generator reports no output named ${param.name}`,
+        },
+  ];
+  if (param.carry !== null) items.push({ id: "remove-carry", label: "Remove carry", change: edit("remove_carry") });
+  return items;
+}
+
+function valueActions(param: ParamView): ParamAction[] {
   const edit = (action: string, value: string | null): Change => ({
     type: "param",
     action,
@@ -90,4 +118,30 @@ export function paramActions(param: ParamView, disabled: boolean): ParamAction[]
     default:
       return [];
   }
+}
+
+/** One entry of a choice parameter's dropdown. */
+export interface ChoiceOption {
+  value: string;
+  label: string;
+  disabled: boolean;
+}
+
+/**
+ * The dropdown entries of a choice parameter: the values in order, `""` as "(none)", and a
+ * stored value that is no longer allowed as an extra disabled "not allowed" entry.
+ */
+export function choiceOptions(param: ParamView): ChoiceOption[] {
+  const options = param.choices.map((value) => ({
+    value,
+    label: value === "" ? "(none)" : value,
+    disabled: false,
+  }));
+  if (param.invalid_choice) {
+    const stored = paramText(param);
+    if (!param.choices.includes(stored)) {
+      options.push({ value: stored, label: `${stored} (not allowed)`, disabled: true });
+    }
+  }
+  return options;
 }

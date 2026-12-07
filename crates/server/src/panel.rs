@@ -930,6 +930,12 @@ pub fn command(
                     }
                     Ok(format!("{param} = expr({})", literal(text)))
                 }
+                // Carry the parameter from the previous segment's output of the same name
+                // (feature 035).
+                "carry" => Ok(format!(
+                    "{param}.carry = expr(\"self.outputs.previous.{name}\")"
+                )),
+                "remove_carry" => Ok(format!("{param}.carry = None")),
                 // The key under the playhead, as a variable's (feature 019).
                 "remove_key" => Ok(format!(
                     "{param}.remove_key({}, {})",

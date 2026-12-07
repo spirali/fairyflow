@@ -256,6 +256,8 @@ pub const RESERVED: &[&str] = &[
     "inherit",
     "params",
     "ports",
+    "outputs",
+    "at_end",
     "generator",
     "stale",
     "regenerate",

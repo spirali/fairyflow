@@ -794,6 +794,26 @@ fn any_var_name() -> impl Strategy<Value = String> {
     proptest::sample::select(vec!["v", "speed", "rect1", "x"]).prop_map(str::to_string)
 }
 
+/// Output values of every type an output can hold, sorted by name as stored ones are.
+fn any_output_values() -> impl Strategy<Value = Vec<fairyflow_core::OutputValue>> {
+    use fairyflow_core::{OutputValue, Ratio, Value};
+    let value = prop_oneof![
+        (-1000i32..1000).prop_map(|n| Value::Number(Ratio::from_f64(f64::from(n) / 4.0).unwrap())),
+        any::<bool>().prop_map(Value::Bool),
+        prop_oneof![Just("a b"), Just("|+>"), Just("")].prop_map(|s| Value::Str(s.to_string())),
+    ];
+    proptest::collection::btree_map(
+        prop_oneof![Just("theta"), Just("phi"), Just("label"), Just("on_axis")],
+        value,
+        0..4,
+    )
+    .prop_map(|map| {
+        map.into_iter()
+            .map(|(name, value)| OutputValue::new(name, value))
+            .collect()
+    })
+}
+
 fn any_op() -> impl Strategy<Value = Op> {
     let scene = any::<u8>().prop_map(scene_id);
     let element = any_element_id();
@@ -809,15 +829,22 @@ fn any_op() -> impl Strategy<Value = Op> {
         Just("bad name".to_string()),
     ];
     prop_oneof![
-        (scene.clone(), any_component_output(), any::<bool>()).prop_map(
-            |(scene, (children, ports), baked)| Op::SetComponentOutput {
-                scene,
-                id: ElementId::new("component", 1),
-                children,
-                ports,
-                bake: baked.then(fairyflow_core::component::ComponentBake::default),
-            }
-        ),
+        (
+            scene.clone(),
+            any_component_output(),
+            any::<bool>(),
+            any_output_values()
+        )
+            .prop_map(|(scene, (children, ports), baked, outputs)| {
+                Op::SetComponentOutput {
+                    scene,
+                    id: ElementId::new("component", 1),
+                    children,
+                    ports,
+                    outputs,
+                    bake: baked.then(fairyflow_core::component::ComponentBake::default),
+                }
+            }),
         (
             scene.clone(),
             any_parent(),

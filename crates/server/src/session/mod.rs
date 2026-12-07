@@ -19,7 +19,7 @@ use crate::protocol::{
 use crate::render_worker::RenderJob;
 use fairyflow_core::eval::Diagnostic;
 use fairyflow_core::ids::is_available_for_new_name;
-use fairyflow_core::timeline::{add_cue, born_here, delete_cue, key_times};
+use fairyflow_core::timeline::{add_cue, born_here, delete_cue};
 use fairyflow_core::{
     Document, Element, ElementId, History, IdAllocator, Lifetime, Op, OpError, ResolvedScene,
     Scene, SceneId, SegmentId, Transaction,

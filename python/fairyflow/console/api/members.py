@@ -12,7 +12,7 @@ from fairyflow import _native
 from ._common import _CLIP_PARTS, _NO_HEAD, _TRANSFORM_DEFAULTS, _element_label, _is_point, _labelled, _number
 from ._fields import _BINDABLE, _MEMBERS, _align_value, _check_head, _dash_lengths, _length, _shown_kind, _stored_length
 from .geometry import Point
-from .params import Param, Params, Ports, _param_json, _type_text
+from .params import Outputs, Param, Params, Ports, _param_json, _type_text
 from .paths import NodeList, _nodes_json
 
 if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only annotations use
@@ -305,6 +305,12 @@ class _ComponentMembers:
         return Ports(self)
 
     @property
+    def outputs(self) -> Outputs:
+        """The values the generator reported, at the playhead: `s.outputs.theta`. Read-only."""
+        self._component_data()
+        return Outputs(self)
+
+    @property
     def generator(self) -> str:
         """The name of the generator that builds this component's children."""
         return self._component_data()["generator"]
@@ -349,7 +355,9 @@ class _ComponentMembers:
                 value = value.value
             type_ = _type_text(current[name]["type"])
             range_ = specs[name].range if name in specs else None
-            checked = _param_json(data["generator"], name, type_, value, range_)
+            checked = _param_json(
+                data["generator"], name, type_, value, range_, current[name].get("choices", ())
+            )
             # Like a property: recording, or a parameter with keys, keys it at the playhead. A
             # list parameter is set as a whole, and a bound one is replaced by the value.
             if not type_.startswith("list:") and doc.edit_param(
@@ -357,6 +365,8 @@ class _ComponentMembers:
             ):
                 keyed = True
                 continue
+            if "carry" in current[name]:
+                checked["carry"] = current[name]["carry"]
             changed.append(checked)
         if keyed:
             self._ctx.touch(self._scene, self._id, "keyed")

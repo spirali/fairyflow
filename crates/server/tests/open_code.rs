@@ -204,6 +204,7 @@ impl Generators for Sourced {
         Ok(Output {
             children: Vec::new(),
             ports: Vec::new(),
+            values: Vec::new(),
         })
     }
     fn generation(&self, _: &str) -> u64 {

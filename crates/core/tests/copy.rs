@@ -582,10 +582,12 @@ fn copying_an_animated_component_gives_its_baked_children_fresh_ids_by_path() {
             rect(7, 0.0, 120.0).with_name("cell2"),
         ],
         ports: Vec::new(),
+        values: Vec::new(),
     };
     let first = Output {
         children: element.children().to_vec(),
         ports: Vec::new(),
+        values: Vec::new(),
     };
     let points = [TimePoint::Frame(0), TimePoint::Frame(1)];
     let outputs = [&first, &later];
@@ -634,4 +636,59 @@ fn copying_an_animated_component_gives_its_baked_children_fresh_ids_by_path() {
     let cell2 = id_of(outputs.last().unwrap(), "cell2");
     assert_ne!(cell2, ElementId::new("rect", 7));
     assert_ne!(base_cell1, ElementId::new("rect", 2));
+}
+
+#[test]
+fn copying_a_component_keeps_its_outputs_and_baked_values() {
+    use fairyflow_core::OutputValue;
+    use fairyflow_core::bake::TimePoint;
+    use fairyflow_core::component::Output;
+    use fairyflow_core::component::bake::{SegmentSamples, build_bake};
+    let theta = |n: f64| {
+        vec![OutputValue::new(
+            "theta",
+            fairyflow_core::Value::Number(fairyflow_core::Ratio::from_f64(n).unwrap()),
+        )]
+    };
+    let element = component_with_cells();
+    let at = |n: f64| Output {
+        children: element.children().to_vec(),
+        ports: Vec::new(),
+        values: theta(n),
+    };
+    let (a, b) = (at(0.0), at(90.0));
+    let points = [TimePoint::Frame(0), TimePoint::Frame(1)];
+    let outputs = [&a, &b];
+    let bake = build_bake(&[SegmentSamples {
+        points: &points,
+        outputs: &outputs,
+    }]);
+    let ElementKind::Component(mut component) = element.kind().clone() else {
+        panic!()
+    };
+    component.bake = Some(bake.clone());
+    component.outputs = theta(0.0);
+    let element = Element::new(
+        *element.id(),
+        element.placement().clone(),
+        ElementKind::Component(component),
+    )
+    .with_name("s")
+    .with_children(a.children.clone());
+    let home = scene("a", 1, vec![element]);
+    let clip = snap(&home, &["component1"]);
+    let made = copy_into(&clip, &home, &options("a")).unwrap();
+    let ElementKind::Component(copy) = made.roots[0].kind() else {
+        panic!()
+    };
+    assert_eq!(copy.outputs, theta(0.0));
+    let values: Vec<_> = copy
+        .bake
+        .as_ref()
+        .unwrap()
+        .outputs()
+        .into_iter()
+        .map(|o| o.values)
+        .collect();
+    assert_eq!(values, vec![theta(0.0), theta(90.0)]);
 }

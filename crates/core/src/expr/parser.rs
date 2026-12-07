@@ -49,6 +49,7 @@ pub const METHODS: &[&str] = &[
     "tangent",
     "edge_toward",
     "point",
+    "at_end",
 ];
 
 const KEYWORDS: &[&str] = &["and", "or", "not", "true", "false"];

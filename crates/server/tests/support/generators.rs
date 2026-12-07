@@ -62,6 +62,7 @@ impl Generators for Cells {
         Ok(Output {
             children,
             ports: Vec::new(),
+            values: Vec::new(),
         })
     }
     fn generation(&self, _name: &str) -> u64 {

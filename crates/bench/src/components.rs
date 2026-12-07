@@ -14,6 +14,8 @@ use fairyflow_server::session::Session;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 const CHILDREN: usize = 20;
 const DELAY: Duration = Duration::from_millis(5);
 
@@ -63,11 +65,143 @@ impl Generators for Cells {
         Ok(Output {
             children,
             ports: Vec::new(),
+            values: Vec::new(),
         })
     }
     fn generation(&self, _: &str) -> u64 {
         1
     }
+}
+
+/// `turn`: reports `theta` = `start` + `turn`, in 5 ms, counting its runs (feature 035).
+#[derive(Default)]
+struct Turn {
+    runs: AtomicU64,
+}
+
+impl Generators for Turn {
+    fn has(&self, name: &str) -> bool {
+        name == "turn"
+    }
+    fn signature(&self, _: &str) -> Option<Vec<ParamSpec>> {
+        None
+    }
+    fn generate(
+        &self,
+        _: &str,
+        inputs: &Inputs,
+        _: &dyn std::any::Any,
+    ) -> Result<Output, GenerateError> {
+        std::thread::sleep(DELAY);
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        let read = |name: &str| {
+            inputs
+                .params
+                .iter()
+                .find_map(|(n, a)| match a {
+                    ParamArg::Scalar(v) if n == name => v.as_number(),
+                    _ => None,
+                })
+                .unwrap_or(0.0)
+        };
+        Ok(Output {
+            children: Vec::new(),
+            ports: Vec::new(),
+            values: vec![fairyflow_core::OutputValue::new(
+                "theta",
+                Value::Number(Ratio::from_f64(read("start") + read("turn")).unwrap()),
+            )],
+        })
+    }
+    fn generation(&self, _: &str) -> u64 {
+        1
+    }
+}
+
+/// A chain of three one-second segments: the first edit re-bakes all of them segment by segment,
+/// and an unchanged commit runs no generator. Returns (re-bake ms, runs by an unchanged commit).
+fn chain() -> (f64, u64) {
+    let dir = tempfile::tempdir().unwrap();
+    let generators = Arc::new(Turn::default());
+    let project =
+        fairyflow_project::open_or_create(&dir.path().join("talk")).expect("project opens");
+    let mut s = Session::new(project);
+    s.set_generators(generators.clone());
+    let scene = s.current_scene().clone();
+    let first = *s.document().scene(&scene).unwrap().segments()[0].id();
+    let ids = [
+        first,
+        fairyflow_core::SegmentId::new(2),
+        fairyflow_core::SegmentId::new(3),
+    ];
+    s.commit_for_tests(
+        (2..=3u64)
+            .map(|n| Op::InsertSegment {
+                scene: scene.clone(),
+                index: n as usize - 1,
+                segment: fairyflow_core::Segment::new(fairyflow_core::SegmentId::new(n), None),
+            })
+            .collect(),
+    )
+    .unwrap();
+    s.commit_for_tests(
+        ids.iter()
+            .map(|id| Op::SetSegmentLength {
+                scene: scene.clone(),
+                id: *id,
+                min_ms: Some(1000),
+            })
+            .collect(),
+    )
+    .unwrap();
+    let key = |seg, v: f64| fairyflow_core::Key {
+        seg,
+        at: 0,
+        v: number(v),
+        ease: fairyflow_core::Ease::Step,
+    };
+    let mut start = Param::constant("start", fairyflow_core::VarType::Number, number(0.0));
+    start.carry = Some(
+        fairyflow_core::Expr::parse_for_variable("self.outputs.previous.theta", number(0.0))
+            .unwrap(),
+    );
+    let mut turn = Param::constant("turn", fairyflow_core::VarType::Number, number(0.0));
+    turn.value = ParamValue::Scalar(VarValue::Keys(
+        ids.iter().map(|id| key(*id, 90.0)).collect(),
+    ));
+    let mut c = Component::new("turn", Coord::from_pixels(100), Coord::from_pixels(100));
+    c.params = vec![start, turn];
+    insert(
+        &mut s,
+        Element::new(
+            ElementId::new("component", 1),
+            Placement::at(Coord::ZERO, Coord::ZERO),
+            ElementKind::Component(c),
+        )
+        .with_name("q"),
+    );
+    // Editing the first turn re-bakes the chain.
+    let op = kind_with(&s, |c| {
+        c.params[1].value = ParamValue::Scalar(VarValue::Keys(
+            ids.iter()
+                .enumerate()
+                .map(|(i, id)| key(*id, if i == 0 { 45.0 } else { 90.0 }))
+                .collect(),
+        ))
+    });
+    let begin = Instant::now();
+    s.commit_for_tests(vec![op]).expect("re-bakes the chain");
+    let rebake = ms(begin.elapsed());
+    // A commit elsewhere runs nothing.
+    insert(&mut s, rect(90, "slider", 40));
+    let before = generators.runs.load(Ordering::SeqCst);
+    s.commit_for_tests(vec![Op::SetPlacement {
+        scene,
+        id: ElementId::new("rect", 90),
+        placement: Placement::at(Coord::from_pixels(50), Coord::ZERO),
+    }])
+    .expect("moves");
+    (rebake, generators.runs.load(Ordering::SeqCst) - before)
 }
 
 fn number(v: f64) -> Value {
@@ -80,6 +214,8 @@ fn component(gap: ParamValue) -> Element {
         name: "gap".into(),
         ty: ParamType::Number,
         value: gap,
+        choices: Vec::new(),
+        carry: None,
     }];
     Element::new(
         ElementId::new("component", 1),
@@ -209,7 +345,10 @@ pub fn run() -> serde_json::Value {
         .expect("moves");
     }
     let unaffected = start.elapsed() / moves as u32;
+    let (chain_rebake, chain_idle_runs) = chain();
     serde_json::json!({
+        "chain_rebake_ms": chain_rebake,
+        "chain_idle_generator_runs": chain_idle_runs,
         "children": CHILDREN,
         "generator_ms": DELAY.as_millis() as u64,
         "resize_update_ms": ms(resize),

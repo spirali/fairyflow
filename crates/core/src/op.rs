@@ -6,8 +6,8 @@ use crate::expr::Expr;
 use crate::ids::{ElementId, SceneId, SegmentId, is_valid_element_name, is_valid_scene_name};
 use crate::markup::MarkupError;
 use crate::model::{
-    Document, Element, ElementKind, Lifetime, Placement, Port, Scene, Segment, Settings, Transform,
-    VarValue, Variable,
+    Document, Element, ElementKind, Lifetime, OutputValue, Placement, Port, Scene, Segment,
+    Settings, Transform, VarValue, Variable,
 };
 use crate::style::{
     StyleProps, builtin_style_for, is_builtin, materialize_element, materialize_tree,
@@ -77,6 +77,8 @@ pub enum Op {
         id: ElementId,
         children: Vec<Element>,
         ports: Vec<Port>,
+        /// The values the generator reported (feature 035), sorted by name.
+        outputs: Vec<OutputValue>,
         bake: Option<ComponentBake>,
     },
     /// Replaces an element's kind. Its appearance fields are ignored: they follow from the
@@ -546,6 +548,7 @@ pub(crate) fn apply_element_op(
             id,
             mut children,
             ports,
+            outputs,
             bake,
             ..
         } => {
@@ -561,6 +564,7 @@ pub(crate) fn apply_element_op(
                 )));
             };
             let previous_ports = std::mem::replace(&mut component.ports, ports);
+            let previous_outputs = std::mem::replace(&mut component.outputs, outputs);
             let previous_bake = std::mem::replace(&mut component.bake, bake);
             let previous_children = std::mem::replace(&mut element.children, children);
             after.validate()?;
@@ -570,6 +574,7 @@ pub(crate) fn apply_element_op(
                 id,
                 children: previous_children,
                 ports: previous_ports,
+                outputs: previous_outputs,
                 bake: previous_bake,
             })
         }

@@ -1761,3 +1761,112 @@ fn reading_a_gradient_fill_is_a_problem_and_the_fallback_is_drawn() {
     };
     assert_eq!(fill, &Some(fairyflow_core::ResolvedFill::Solid(fallback)));
 }
+
+// ----- Component outputs (feature 035) -----
+
+/// A component with outputs: `theta` is 5 in its base output, and 10, 20 and 30 at the three
+/// segments of its bake.
+fn outputs_scene(readers: Vec<Element>) -> Scene {
+    use fairyflow_core::bake::TimePoint;
+    use fairyflow_core::component::Output;
+    use fairyflow_core::component::bake::{BakeSegment, ComponentBake, OutputRun, RunBody};
+    use fairyflow_core::{Component, OutputValue};
+    let theta = |n: f64| vec![OutputValue::new("theta", number(n))];
+    let mut component = Component::new("gate", px(100), px(100));
+    component.outputs = theta(5.0);
+    component.bake = Some(ComponentBake {
+        segments: [10.0, 20.0, 30.0]
+            .iter()
+            .map(|n| BakeSegment {
+                runs: vec![OutputRun {
+                    start: TimePoint::Frame(0),
+                    body: RunBody::Held {
+                        output: Output {
+                            values: theta(*n),
+                            ..Output::default()
+                        },
+                    },
+                }],
+            })
+            .collect(),
+    });
+    let element = Element::new(
+        ElementId::new("component", 1),
+        Placement::at(px(0), px(0)),
+        ElementKind::Component(component),
+    )
+    .with_name("q");
+    let mut elements = vec![element];
+    elements.extend(readers);
+    scene(elements).with_segments(vec![
+        Segment::new(SegmentId::new(1), None),
+        Segment::new(SegmentId::new(2), Some("gate1".to_string())),
+        Segment::new(SegmentId::new(3), None),
+    ])
+}
+
+fn read_x(n: u64, text: &str) -> Element {
+    bind(rect(n, 0, 0, 5, 5), PropKey::X, text, -1.0)
+}
+
+fn x_in(scene: &Scene, segment: usize, n: u64) -> f64 {
+    let resolved = evaluate(scene, &Settings::default(), segment, 0.0, &NullMeasurer);
+    local(&resolved, &rect_id(n)).0
+}
+
+#[test]
+fn an_output_reads_as_a_value_at_the_moment() {
+    let scene = outputs_scene(vec![read_x(5, "q.outputs.theta")]);
+    close(x_in(&scene, 0, 5), 10.0);
+    close(x_in(&scene, 2, 5), 30.0);
+}
+
+#[test]
+fn a_missing_output_is_unresolved_and_the_fallback_stands_in() {
+    let scene = outputs_scene(vec![read_x(5, "q.outputs.nope")]);
+    let resolved = evaluate(&scene, &Settings::default(), 0, 0.0, &NullMeasurer);
+    close(local(&resolved, &rect_id(5)).0, -1.0);
+    assert!(
+        problems(&resolved)
+            .iter()
+            .any(|(_, _, p)| matches!(p, Problem::Unresolved(name) if name == "nope"))
+    );
+}
+
+#[test]
+fn previous_and_at_end_read_the_last_frame_of_earlier_segments() {
+    let scene = outputs_scene(vec![
+        read_x(5, "q.outputs.previous.theta"),
+        read_x(6, "q.outputs.at_end(1).theta"),
+        read_x(7, "q.outputs.at_end(\"gate1\").theta"),
+        read_x(8, "q.outputs.at_end(3).theta"),
+    ]);
+    // In segment 3: previous is segment 2's.
+    close(x_in(&scene, 2, 5), 20.0);
+    close(x_in(&scene, 1, 5), 10.0);
+    // Numbers count from 1, cues by name, and any segment can be named.
+    close(x_in(&scene, 2, 6), 10.0);
+    close(x_in(&scene, 2, 7), 20.0);
+    close(x_in(&scene, 0, 8), 30.0);
+    // Nothing before the first segment: absent, not a problem.
+    let resolved = evaluate(&scene, &Settings::default(), 0, 0.0, &NullMeasurer);
+    assert!(problems(&resolved).is_empty(), "{:?}", problems(&resolved));
+}
+
+#[test]
+fn at_end_counts_from_one() {
+    let scene = outputs_scene(vec![read_x(5, "q.outputs.at_end(0).theta")]);
+    let resolved = evaluate(&scene, &Settings::default(), 1, 0.0, &NullMeasurer);
+    assert!(
+        problems(&resolved)
+            .iter()
+            .any(|(_, _, p)| matches!(p, Problem::Type(m) if m.contains("count from 1"))),
+        "{:?}",
+        problems(&resolved)
+    );
+}
+
+#[test]
+fn outputs_is_reserved_as_an_element_name() {
+    assert!(fairyflow_core::ids::RESERVED.contains(&"outputs"));
+}

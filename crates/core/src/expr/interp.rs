@@ -26,10 +26,23 @@ pub enum EvalValue {
     Params(usize),
     /// A component's ports, for `s.ports.name`.
     Ports(usize),
+    /// A component's reported outputs, read at a moment: `s.outputs.theta` (feature 035).
+    Outputs(usize, When),
     /// `scene` or `deck`: where playback is, for `scene.progress` and the like (feature 022).
     Progress(Level),
     /// `ids`: every element of the scene by its ID, for `ids.rect4`.
     Ids,
+}
+
+/// The moment a component's outputs are read at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    /// The moment being evaluated.
+    Now,
+    /// The last frame of the segment before the evaluated one.
+    Previous,
+    /// The last frame of a segment, by its position from 0.
+    End(usize),
 }
 
 /// What a `Progress` value counts over.
@@ -55,6 +68,7 @@ impl EvalValue {
             EvalValue::Vars(_) => "variables",
             EvalValue::Params(_) => "parameters",
             EvalValue::Ports(_) => "ports",
+            EvalValue::Outputs(..) => "outputs",
             EvalValue::Progress(_) => "progress",
             EvalValue::Ids => "ids",
         }

@@ -238,10 +238,15 @@ impl Session {
     }
 
     pub(super) fn go_key(&mut self, forward: bool) {
+        // The keys the timeline shows, so every diamond on it can be reached: the selection's
+        // descendants, component params and variables included.
+        let times: std::collections::BTreeSet<u32> = self
+            .track_rows()
+            .iter()
+            .flat_map(|row| row.keys.iter().map(|k| k.at))
+            .collect();
         let scene = self.current().clone();
-        let ids = (!self.selection.is_empty()).then(|| self.selection.clone());
         let index = self.timeline.index();
-        let times = key_times(&scene, ids.as_deref(), index);
         let ms = self.timeline.ms();
         let target = if forward {
             times.iter().copied().find(|t| f64::from(*t) > ms)

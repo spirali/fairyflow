@@ -92,9 +92,14 @@ pub fn component_inputs<M: Measurer>(
             let arg = match &param.value {
                 crate::model::ParamValue::List(values) => ParamArg::List(values.clone()),
                 crate::model::ParamValue::Scalar(_) => {
-                    let value = super::bindings::to_value(
-                        resolver.var_value(Some(node), &format!("params.{}", param.name)),
-                    )
+                    let carried = param
+                        .carry
+                        .as_ref()
+                        .zip(param.ty.scalar())
+                        .and_then(|(expr, ty)| resolver.carry_value(node, &param.name, ty, expr));
+                    let value = super::bindings::to_value(carried.unwrap_or_else(|| {
+                        resolver.var_value(Some(node), &format!("params.{}", param.name))
+                    }))
                     .or_else(|| param.ty.scalar().map(|ty| ty.zero()))
                     .expect("a scalar parameter has a type");
                     ParamArg::Scalar(value)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParamView } from "../connection/generated/ParamView";
-import { paramActions, paramChange, paramText } from "./paramText";
+import { choiceOptions, paramActions, paramChange, paramText } from "./paramText";
 
 const param = (over: Partial<ParamView>): ParamView => ({
   name: "gap",
@@ -13,6 +13,10 @@ const param = (over: Partial<ParamView>): ParamView => ({
   max: 80,
   editable: true,
   source: "static",
+  choices: [],
+  invalid_choice: false,
+  carry: null,
+  carry_available: false,
   ...over,
 });
 
@@ -42,7 +46,11 @@ describe("parameter rows", () => {
 });
 
 describe("parameter menus", () => {
-  const ids = (p: ParamView, disabled = false) => paramActions(p, disabled).map((a) => a.id);
+  // The carry items have their own test below.
+  const ids = (p: ParamView, disabled = false) =>
+    paramActions(p, disabled)
+      .map((a) => a.id)
+      .filter((id) => !id.includes("carry"));
 
   it("offer what a variable's menu offers for where the value comes from", () => {
     expect(ids(param({}))).toEqual(["add-key", "set-expression"]);
@@ -61,5 +69,37 @@ describe("parameter menus", () => {
   it("are empty for a list or a locked parameter", () => {
     expect(ids(param({ type: "list:string", value: "[]" }))).toEqual([]);
     expect(ids(param({}), true)).toEqual([]);
+  });
+});
+
+describe("choice parameters", () => {
+  const axis = (over: Partial<ParamView> = {}) =>
+    param({ name: "axis", type: "string", value: '"x"', min: null, max: null, choices: ["", "x", "z"], ...over });
+
+  it("lists the values in order and shows the empty one as (none)", () => {
+    expect(choiceOptions(axis()).map((o) => o.label)).toEqual(["(none)", "x", "z"]);
+  });
+
+  it("adds a disabled entry for a stored value that is no longer allowed", () => {
+    const options = choiceOptions(axis({ value: '"h"', invalid_choice: true }));
+    expect(options.at(-1)).toEqual({ value: "h", label: "h (not allowed)", disabled: true });
+  });
+
+  it("picking a value sets it", () => {
+    expect(paramChange(axis(), "z")).toMatchObject({ action: "set", value: '"z"' });
+  });
+});
+
+describe("carry", () => {
+  it("offers carrying a parameter the generator reports as an output, and removing it", () => {
+    const base = param({ name: "theta" });
+    const carry = (p: ParamView) => paramActions(p, false).find((a) => a.id === "carry");
+    expect(carry({ ...base, carry_available: true })?.change).toMatchObject({ action: "carry", name: "theta" });
+    const refused = carry(base);
+    expect(refused?.disabled).toBe(true);
+    expect(refused?.title).toBe("the generator reports no output named theta");
+    expect(paramActions({ ...base, carry: "self.outputs.previous.theta" }, false).map((a) => a.id)).toContain(
+      "remove-carry",
+    );
   });
 });

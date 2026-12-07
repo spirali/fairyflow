@@ -21,7 +21,6 @@ use crate::model::{
 use crate::op::{Op, OpError, apply_element_op};
 use crate::shape::Shape;
 use crate::track::{Ease, Key, Property, Track, Value, sample};
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 /// How the editor divides a second. Keyframe edits made in the timeline land on whole frames.

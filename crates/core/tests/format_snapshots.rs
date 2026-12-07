@@ -1036,6 +1036,14 @@ fn baked_scene_snapshot_and_round_trip() {
 }
 
 fn component_scene() -> Scene {
+    component_scene_with(Vec::new())
+}
+
+fn component_scene_with(extra: Vec<Param>) -> Scene {
+    component_scene_full(extra, Vec::new())
+}
+
+fn component_scene_full(extra: Vec<Param>, outputs: Vec<fairyflow_core::OutputValue>) -> Scene {
     use fairyflow_core::{Ratio, Value, VarType};
     let cell = |n: u64, x: i32| {
         Element::new(
@@ -1064,6 +1072,8 @@ fn component_scene() -> Scene {
             Value::Number(Ratio::from_f64(12.0).unwrap()),
         ),
     ];
+    component.params.extend(extra);
+    component.outputs = outputs;
     component.ports = vec![
         Port {
             name: "input".into(),
@@ -1151,6 +1161,7 @@ fn animated_component_snapshot_and_round_trip() {
     let bars = |count: u64, h: i32| Output {
         children: (1..=count).map(|n| bar(n, h)).collect(),
         ports: Vec::new(),
+        values: Vec::new(),
     };
     // Frames 0-2 held at 40, a blend to 43 over frames 2-5, then a step at 200 ms to 5 bars.
     let mut points: Vec<TimePoint> = (0..6).map(TimePoint::Frame).collect();
@@ -1221,4 +1232,51 @@ fn a_clip_is_written_only_when_it_is_not_zero() {
     insta::assert_snapshot!(text);
     let parsed = parse_scene("demo", &text).unwrap();
     assert_eq!(write_scene(&parsed), text);
+}
+
+/// Feature 035 (R-12): a choice parameter's `choices` re-save byte-identically, and a plain
+/// parameter writes no `choices` key.
+#[test]
+fn choices_round_trip_and_are_skipped_when_empty() {
+    use fairyflow_core::{Value, VarType};
+    let plain = write_scene(&component_scene());
+    assert!(!plain.contains("choices"));
+    let mut axis = Param::constant("axis", VarType::Str, Value::Str("x".into()));
+    axis.choices = ["", "x", "y", "z", "h"].map(String::from).to_vec();
+    let text = write_scene(&component_scene_with(vec![axis]));
+    assert!(text.contains(r#""choices": ["#));
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+}
+
+/// Feature 035 (R-04): a component's `outputs` and its bake's `values` re-save byte-identically,
+/// in name order whatever the order they were reported in, and are skipped when empty.
+#[test]
+fn outputs_round_trip_in_name_order_and_are_skipped_when_empty() {
+    use fairyflow_core::{OutputValue, Ratio, Value};
+    let plain = write_scene(&component_scene());
+    assert!(!plain.contains("\"outputs\"") && !plain.contains("\"values\""));
+    let number = |n: f64| Value::Number(Ratio::from_f64(n).unwrap());
+    let text_of = |values: Vec<OutputValue>| write_scene(&component_scene_full(Vec::new(), values));
+    let mut reported = vec![
+        OutputValue::new("theta", number(90.0)),
+        OutputValue::new("label", Value::Str("a".into())),
+        OutputValue::new("on_axis", Value::Bool(true)),
+        OutputValue::new("word", Value::Str("tomato".into())),
+        OutputValue::new(
+            "tint",
+            Value::Color(fairyflow_core::ColorRef::Literal(Color::from_rgba8(
+                255, 99, 71, 255,
+            ))),
+        ),
+    ];
+    reported.sort_by(|a, b| a.name.cmp(&b.name));
+    let text = text_of(reported.clone());
+    assert!(text.find("label").unwrap() < text.find("theta").unwrap());
+    let parsed = parse_scene("demo", &text).unwrap();
+    assert_eq!(write_scene(&parsed), text);
+    let ElementKind::Component(c) = parsed.elements()[0].kind() else {
+        panic!()
+    };
+    assert_eq!(c.outputs, reported);
 }

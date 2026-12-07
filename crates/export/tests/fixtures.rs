@@ -269,6 +269,7 @@ fn animated_scenes() -> Vec<Scene> {
             })
             .collect(),
         ports: Vec::new(),
+        values: Vec::new(),
     };
     let points: Vec<TimePoint> = segment_points(2000, &[1000].into_iter().collect());
     let outputs: Vec<Output> = points
@@ -291,6 +292,8 @@ fn animated_scenes() -> Vec<Scene> {
                     ..key(1, 1000, 5.0)
                 },
             ])),
+            choices: Vec::new(),
+            carry: None,
         },
         Param {
             name: "grow".into(),
@@ -299,6 +302,8 @@ fn animated_scenes() -> Vec<Scene> {
                 key(1, 0, 100.0),
                 key(1, 2000, 300.0),
             ])),
+            choices: Vec::new(),
+            carry: None,
         },
     ];
     component.bake = Some(build_bake(&[SegmentSamples {

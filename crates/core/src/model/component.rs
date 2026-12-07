@@ -13,8 +13,111 @@ pub struct Component {
     pub params: Vec<Param>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<Port>,
+    /// The values the generator reported with its output, sorted by name (feature 035).
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "output_values")]
+    pub outputs: Vec<OutputValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bake: Option<ComponentBake>,
+}
+
+/// A named value a generator reports next to its children: `c.output("theta", 90)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputValue {
+    pub name: String,
+    pub value: Value,
+}
+
+impl OutputValue {
+    pub fn new(name: impl Into<String>, value: Value) -> OutputValue {
+        OutputValue {
+            name: name.into(),
+            value,
+        }
+    }
+
+    /// Whether `value` can be an output: a number, bool, string or color.
+    pub fn accepts(value: &Value) -> bool {
+        matches!(
+            value,
+            Value::Number(_) | Value::Bool(_) | Value::Str(_) | Value::Color(_)
+        )
+    }
+}
+
+/// Checks a list of output values: sorted by name, valid unique names (not `previous` or
+/// `at_end`), and values of a type an output can hold.
+pub fn validate_output_values(values: &[OutputValue]) -> Result<(), OpError> {
+    for pair in values.windows(2) {
+        if pair[0].name >= pair[1].name {
+            return Err(OpError::InvalidName(pair[1].name.clone()));
+        }
+    }
+    for item in values {
+        if !is_valid_member_name(&item.name) || matches!(item.name.as_str(), "previous" | "at_end")
+        {
+            return Err(OpError::InvalidName(item.name.clone()));
+        }
+        if !OutputValue::accepts(&item.value) {
+            return Err(OpError::InvalidBinding(format!(
+                "output {} must be a number, bool, string or color",
+                item.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Output values are written as an object, in name order, and read back in that order. A string
+/// stays a string (it is never read as a color); a color is written `{"color": "#rrggbbaa"}`.
+pub mod output_values {
+    use super::OutputValue;
+    use crate::color::ColorRef;
+    use crate::coord::Ratio;
+    use crate::track::Value;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Wire {
+        Number(Ratio),
+        Bool(bool),
+        Text(String),
+        Color { color: ColorRef },
+    }
+
+    pub fn serialize<S: Serializer>(values: &[OutputValue], s: S) -> Result<S::Ok, S::Error> {
+        let map: BTreeMap<&str, Wire> = values
+            .iter()
+            .filter_map(|v| {
+                let wire = match &v.value {
+                    Value::Number(n) => Wire::Number(*n),
+                    Value::Bool(b) => Wire::Bool(*b),
+                    Value::Str(t) => Wire::Text(t.clone()),
+                    Value::Color(c) => Wire::Color { color: c.clone() },
+                    _ => return None,
+                };
+                Some((v.name.as_str(), wire))
+            })
+            .collect();
+        map.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<OutputValue>, D::Error> {
+        let map = BTreeMap::<String, Wire>::deserialize(d)?;
+        Ok(map
+            .into_iter()
+            .map(|(name, wire)| OutputValue {
+                name,
+                value: match wire {
+                    Wire::Number(n) => Value::Number(n),
+                    Wire::Bool(b) => Value::Bool(b),
+                    Wire::Text(t) => Value::Str(t),
+                    Wire::Color { color } => Value::Color(color),
+                },
+            })
+            .collect())
+    }
 }
 
 impl Component {
@@ -39,6 +142,9 @@ impl Component {
                 return Err(OpError::InvalidName(param.name.clone()));
             }
         }
+        // Outputs have their own namespace (`s.outputs.theta`), so one may share a parameter's
+        // name: `theta` is both what a segment starts from and what it ends at.
+        validate_output_values(&self.outputs)?;
         for port in &self.ports {
             if !is_valid_member_name(&port.name) || !names.insert(port.name.as_str()) {
                 return Err(OpError::InvalidName(port.name.clone()));
@@ -80,6 +186,7 @@ impl Component {
             h,
             params: Vec::new(),
             ports: Vec::new(),
+            outputs: Vec::new(),
             bake: None,
         }
     }
@@ -140,6 +247,11 @@ pub struct Param {
     pub name: String,
     pub ty: ParamType,
     pub value: ParamValue,
+    /// The allowed values of a choice parameter, in declaration order. Empty for a plain one.
+    pub choices: Vec<String>,
+    /// Read from an earlier segment's outputs (`outputs.previous.x`); it wins over `value`
+    /// wherever it has something to read, and `value` stands elsewhere (feature 035).
+    pub carry: Option<Expr>,
 }
 
 impl Param {
@@ -155,6 +267,8 @@ impl Param {
             name: name.into(),
             ty,
             value: ParamValue::Scalar(VarValue::Const(value)),
+            choices: Vec::new(),
+            carry: None,
         }
     }
 
@@ -163,10 +277,84 @@ impl Param {
             name: name.into(),
             ty: ParamType::List(item),
             value: ParamValue::List(values),
+            choices: Vec::new(),
+            carry: None,
         }
     }
 
+    /// The message for a value outside the choices.
+    pub fn not_a_choice(&self, value: &str) -> String {
+        format!(
+            "parameter {}: '{}' is not one of {}",
+            self.name,
+            value,
+            self.choices.join(", ")
+        )
+    }
+
+    fn validate_choices(&self) -> Result<(), OpError> {
+        if self.choices.is_empty() {
+            return Ok(());
+        }
+        if self.ty != ParamType::Str {
+            return Err(OpError::InvalidKey(format!(
+                "parameter {}: choices need a string parameter",
+                self.name
+            )));
+        }
+        let mut seen = HashSet::new();
+        if !self.choices.iter().all(|c| seen.insert(c.as_str())) {
+            return Err(OpError::InvalidKey(format!(
+                "parameter {}: choices must be distinct",
+                self.name
+            )));
+        }
+        let bad = |v: &Value| match v {
+            Value::Str(s) => (!self.choices.contains(s)).then(|| s.clone()),
+            _ => Some(String::new()),
+        };
+        if let ParamValue::Scalar(var) = &self.value {
+            let mut found = None;
+            match var {
+                VarValue::Const(v) => found = bad(v),
+                VarValue::Keys(keys) => {
+                    for key in keys {
+                        if let Some(b) = bad(&key.v) {
+                            found = Some(b);
+                            break;
+                        }
+                    }
+                }
+                VarValue::Expr(_) => {}
+            }
+            if let Some(b) = found {
+                return Err(OpError::InvalidKey(self.not_a_choice(&b)));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_carry(&self) -> Result<(), OpError> {
+        let Some(carry) = &self.carry else {
+            return Ok(());
+        };
+        if matches!(self.ty, ParamType::List(_)) {
+            return Err(OpError::InvalidBinding(
+                "list parameters are set as a whole, not keyed or bound".to_string(),
+            ));
+        }
+        if !reads_earlier_segment(carry.ast()) {
+            return Err(OpError::InvalidBinding(format!(
+                "a carry reads an earlier segment (outputs.previous or outputs.at_end(...)); use q.params.{0} = expr(...) for a plain binding",
+                self.name
+            )));
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self, order: &track::SegmentOrder<'_>) -> Result<(), OpError> {
+        self.validate_choices()?;
+        self.validate_carry()?;
         match (&self.ty, &self.value) {
             (ParamType::List(item), ParamValue::List(values)) => {
                 if values.iter().all(|v| item.accepts(v)) {
@@ -193,6 +381,21 @@ impl Param {
     }
 }
 
+/// Whether an expression reads `outputs.previous` or `outputs.at_end(..)`.
+fn reads_earlier_segment(ast: &crate::expr::ast::Ast) -> bool {
+    use crate::expr::ast::Node;
+    let mut found = false;
+    ast.walk(&mut |node| {
+        if let Node::Member(inner, name, _) = &node.node
+            && matches!(name.as_str(), "previous" | "at_end")
+            && matches!(&inner.node, Node::Member(_, outputs, _) if outputs == "outputs")
+        {
+            found = true;
+        }
+    });
+    found
+}
+
 #[derive(Serialize)]
 #[serde(untagged)]
 pub(super) enum ParamValueOut<'a> {
@@ -211,6 +414,10 @@ pub(super) struct ParamOut<'a> {
     pub(super) keys: Option<&'a Track>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) expr: Option<&'a Expr>,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    pub(super) choices: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) carry: Option<&'a Expr>,
 }
 
 impl Serialize for Param {
@@ -221,6 +428,8 @@ impl Serialize for Param {
             value: None,
             keys: None,
             expr: None,
+            choices: &self.choices,
+            carry: self.carry.as_ref(),
         };
         match &self.value {
             ParamValue::List(values) => out.value = Some(ParamValueOut::Many(values)),
@@ -248,8 +457,22 @@ impl<'de> Deserialize<'de> for Param {
                 .ok_or_else(|| D::Error::custom("a parameter needs a `type`"))?,
         )
         .map_err(D::Error::custom)?;
+        let choices: Vec<String> = match file.remove("choices") {
+            None | Some(serde_json::Value::Null) => Vec::new(),
+            Some(v) => serde_json::from_value(v).map_err(D::Error::custom)?,
+        };
+        let carry: Option<Expr> = match file.remove("carry") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => Some(serde_json::from_value(v).map_err(D::Error::custom)?),
+        };
         match ty {
             ParamType::List(item) => {
+                if carry.is_some() {
+                    return Err(D::Error::custom("a list parameter has no `carry`"));
+                }
+                if !choices.is_empty() {
+                    return Err(D::Error::custom("a list parameter has no `choices`"));
+                }
                 let Some(serde_json::Value::Array(items)) = file.remove("value") else {
                     return Err(D::Error::custom("a list parameter holds `value`: [..]"));
                 };
@@ -261,6 +484,8 @@ impl<'de> Deserialize<'de> for Param {
                     name,
                     ty,
                     value: ParamValue::List(values),
+                    choices,
+                    carry: None,
                 })
             }
             scalar => {
@@ -275,6 +500,8 @@ impl<'de> Deserialize<'de> for Param {
                     name,
                     ty,
                     value: ParamValue::Scalar(variable.value),
+                    choices,
+                    carry,
                 })
             }
         }

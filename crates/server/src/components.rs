@@ -28,13 +28,20 @@ pub(crate) struct Live {
     /// The current drag, `0` when none; a result for another drag is ignored.
     drag: u64,
     counter: u64,
-    outputs: std::collections::HashMap<ElementId, (Vec<Element>, Vec<fairyflow_core::Port>)>,
+    outputs: std::collections::HashMap<ElementId, LiveOutput>,
     /// The latest failure, kept for the drag's end.
     error: Option<GenerateError>,
     jobs: Vec<GenerateJob>,
     /// Warnings of the last regeneration, shown once its edit is committed (US5-8).
     pub(crate) warnings: Vec<String>,
 }
+
+/// The children, ports and reported values a drag last generated for a component.
+type LiveOutput = (
+    Vec<Element>,
+    Vec<fairyflow_core::Port>,
+    Vec<fairyflow_core::OutputValue>,
+);
 
 /// The values a component's generator reads, for the base output: constants as they are, and
 /// keyed or bound parameters at their first value. Sampling over time comes with animation.
@@ -89,10 +96,11 @@ pub(crate) fn is_animated(scene: &Scene, element: &Element) -> bool {
         return false;
     };
     let params = component.params.iter().any(|p| {
-        matches!(
-            p.value,
-            ParamValue::Scalar(VarValue::Keys(_) | VarValue::Expr(_))
-        )
+        p.carry.is_some()
+            || matches!(
+                p.value,
+                ParamValue::Scalar(VarValue::Keys(_) | VarValue::Expr(_))
+            )
     });
     let size = element.track(Property::W).is_some()
         || element.track(Property::H).is_some()
@@ -115,6 +123,34 @@ pub(crate) struct SampleEnv<'a> {
 
 /// Samples what `element`'s generator reads, evaluating `scene` where it must (R-06).
 pub(crate) fn sample(scene: &Scene, element: &Element, env: &SampleEnv<'_>) -> Sampled {
+    sample_noting(scene, element, env, &mut Vec::new())
+}
+
+/// The choice parameters of `inputs` whose value is not among the choices: `(name, value)`.
+fn unlisted_choice(component: &Component, inputs: &Inputs) -> Option<(String, String)> {
+    component.params.iter().find_map(|param| {
+        if param.choices.is_empty() {
+            return None;
+        }
+        let (_, arg) = inputs.params.iter().find(|(n, _)| *n == param.name)?;
+        match arg {
+            ParamArg::Scalar(fairyflow_core::Value::Str(text)) if !param.choices.contains(text) => {
+                Some((param.name.clone(), text.clone()))
+            }
+            _ => None,
+        }
+    })
+}
+
+/// `sample`, with a warning for each choice value that is not allowed, once per parameter and
+/// value. The previous point's inputs stand in for such a point, so its output is the last valid
+/// one (R-03).
+pub(crate) fn sample_noting(
+    scene: &Scene,
+    element: &Element,
+    env: &SampleEnv<'_>,
+    warnings: &mut Vec<String>,
+) -> Sampled {
     let ElementKind::Component(component) = element.kind() else {
         return Sampled::Constant(Inputs {
             w: 0.0,
@@ -127,6 +163,7 @@ pub(crate) fn sample(scene: &Scene, element: &Element, env: &SampleEnv<'_>) -> S
     }
     let durations = scene.durations();
     let fallback = base_inputs(component);
+    let mut last_valid = fallback.clone();
     Sampled::Animated(
         (0..scene.segments().len())
             .map(|segment| {
@@ -135,7 +172,7 @@ pub(crate) fn sample(scene: &Scene, element: &Element, env: &SampleEnv<'_>) -> S
                 let inputs = points
                     .iter()
                     .map(|point| {
-                        fairyflow_core::eval::component_inputs(
+                        let found = fairyflow_core::eval::component_inputs(
                             scene,
                             env.settings,
                             segment,
@@ -145,7 +182,23 @@ pub(crate) fn sample(scene: &Scene, element: &Element, env: &SampleEnv<'_>) -> S
                             &env.place,
                             element.id(),
                         )
-                        .unwrap_or_else(|| fallback.clone())
+                        .unwrap_or_else(|| fallback.clone());
+                        if let Some((name, value)) = unlisted_choice(component, &found) {
+                            let text = format!(
+                                "{}: parameter {name} = '{value}' at segment {}, {:.2} s is not a choice; the last valid output is kept",
+                                element.label(),
+                                segment + 1,
+                                point.ms() / 1000.0
+                            );
+                            let seen = format!("{}: parameter {name} = '{value}'", element.label());
+                            if !warnings.iter().any(|w| w.starts_with(&seen)) {
+                                warnings.push(text);
+                            }
+                            last_valid.clone()
+                        } else {
+                            last_valid = found.clone();
+                            found
+                        }
                     })
                     .collect();
                 SegmentInputs { points, inputs }
@@ -154,11 +207,45 @@ pub(crate) fn sample(scene: &Scene, element: &Element, env: &SampleEnv<'_>) -> S
     )
 }
 
+/// The first stored constant or key value of a choice parameter that the generator's current
+/// signature no longer allows, as `axis = 'h'`.
+pub fn disallowed_choice(
+    generators: &dyn fairyflow_core::component::Generators,
+    component: &Component,
+) -> Option<String> {
+    let signature = generators.signature(&component.generator)?;
+    for spec in &signature {
+        if spec.default.choices.is_empty() {
+            continue;
+        }
+        let Some(param) = component.param(&spec.name) else {
+            continue;
+        };
+        let ParamValue::Scalar(var) = &param.value else {
+            continue;
+        };
+        let values: Vec<&fairyflow_core::Value> = match var {
+            VarValue::Const(v) => vec![v],
+            VarValue::Keys(keys) => keys.iter().map(|k| &k.v).collect(),
+            VarValue::Expr(_) => Vec::new(),
+        };
+        for value in values {
+            if let fairyflow_core::Value::Str(text) = value
+                && !spec.default.choices.contains(text)
+            {
+                return Some(format!("{} = '{text}'", spec.name));
+            }
+        }
+    }
+    None
+}
+
 /// What one regeneration made, with document IDs.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Produced {
     pub children: Vec<Element>,
     pub ports: Vec<fairyflow_core::Port>,
+    pub values: Vec<fairyflow_core::OutputValue>,
     pub bake: Option<fairyflow_core::component::ComponentBake>,
 }
 
@@ -168,6 +255,10 @@ pub(crate) fn stored_outputs(element: &Element) -> Vec<Output> {
         children: element.children().to_vec(),
         ports: match element.kind() {
             ElementKind::Component(c) => c.ports.clone(),
+            _ => Vec::new(),
+        },
+        values: match element.kind() {
+            ElementKind::Component(c) => c.outputs.clone(),
             _ => Vec::new(),
         },
     }];
@@ -195,6 +286,7 @@ pub(crate) fn produce(
         return Ok(Produced {
             children: Vec::new(),
             ports: Vec::new(),
+            values: Vec::new(),
             bake: None,
         });
     };
@@ -220,6 +312,7 @@ pub(crate) fn produce(
             Ok(Produced {
                 children: output.children,
                 ports: output.ports,
+                values: output.values,
                 bake: None,
             })
         }
@@ -268,6 +361,7 @@ pub(crate) fn produce(
             Ok(Produced {
                 children: base.children,
                 ports: base.ports,
+                values: base.values,
                 bake: Some(bake),
             })
         }
@@ -315,6 +409,8 @@ impl std::fmt::Display for Refusal {
                             RefTarget::Child(path) => path.join("."),
                             RefTarget::Port(name) => format!("ports.{name}"),
                             RefTarget::Param(name) => format!("params.{name}"),
+                            RefTarget::Output(name) => format!("outputs.{name}"),
+                            RefTarget::EarlierOutput(name) => format!("outputs.previous.{name}"),
                         };
                         format!(
                             "scene \"{}\" {owner}.{} -> {component}.{target}",
@@ -360,17 +456,77 @@ fn adds_component(op: &Op) -> bool {
     }
 }
 
-/// Refuses a parameter or box bound to an expression that reads the component's own children:
-/// the output would depend on itself (FR-024).
+/// The input expressions of a component: its bound parameters and carries, with the parameter
+/// they belong to.
+fn input_exprs(component: &Component) -> Vec<(&str, &fairyflow_core::Expr)> {
+    let mut found = Vec::new();
+    for param in &component.params {
+        if let ParamValue::Scalar(VarValue::Expr(expr)) = &param.value {
+            found.push((param.name.as_str(), expr));
+        }
+        if let Some(carry) = &param.carry {
+            found.push((param.name.as_str(), carry));
+        }
+    }
+    found
+}
+
+/// The segments (from 0) a component reads of its own outputs with `at_end(..)` in its inputs,
+/// by parameter name.
+fn own_at_end_reads(
+    scene: &Scene,
+    element: &Element,
+    component: &Component,
+) -> Vec<(String, usize)> {
+    use fairyflow_core::expr::ast::Node;
+    let mut found = Vec::new();
+    for (param, expr) in input_exprs(component) {
+        expr.ast().walk(&mut |node| {
+            let Node::Call(callee, args) = &node.node else {
+                return;
+            };
+            let Node::Member(receiver, method, _) = &callee.node else {
+                return;
+            };
+            let Node::Member(base, outputs, _) = &receiver.node else {
+                return;
+            };
+            let own = matches!(&base.node, Node::Name(n) if n == "self" || Some(n.as_str()) == element.name());
+            if method != "at_end" || outputs != "outputs" || !own {
+                return;
+            }
+            let at = match args.first().map(|a| &a.node) {
+                Some(Node::Number(n)) if *n >= 1.0 => Some(*n as usize - 1),
+                Some(Node::Str(cue)) => scene
+                    .segments()
+                    .iter()
+                    .position(|s| s.cue() == Some(cue.as_str())),
+                _ => None,
+            };
+            if let Some(at) = at {
+                found.push((param.to_string(), at));
+            }
+        });
+    }
+    found
+}
+
+/// Refuses inputs that would make a component's output depend on itself at the same moment:
+/// a parameter or box bound to its own children, outputs or ports, or components that read each
+/// other's (FR-024, R-09). Reading an earlier segment is fine, unless it reads a segment the
+/// component is itself alive in.
 fn check_cycles(scene: &Scene) -> Result<(), Refusal> {
-    for id in components_of(scene) {
-        let Some(element) = scene.element(&id) else {
+    let ids = components_of(scene);
+    // Same-moment edges: reader -> read.
+    let mut edges: Vec<(ElementId, ElementId, String)> = Vec::new();
+    for id in &ids {
+        let Some(element) = scene.element(id) else {
             continue;
         };
-        for reference in references_in(scene, &id) {
+        for reference in references_in(scene, id) {
             let input = reference.site.starts_with("params.")
                 || matches!(reference.site.as_str(), "w" | "h");
-            if reference.owner == Some(id)
+            if reference.owner == Some(*id)
                 && input
                 && matches!(reference.target, RefTarget::Child(_))
             {
@@ -381,9 +537,167 @@ fn check_cycles(scene: &Scene) -> Result<(), Refusal> {
                     reference.text
                 ))));
             }
+            let same_moment = matches!(
+                reference.target,
+                RefTarget::Child(_) | RefTarget::Port(_) | RefTarget::Output(_)
+            );
+            if input
+                && same_moment
+                && let Some(owner) = reference.owner
+                && ids.contains(&owner)
+            {
+                if owner == *id {
+                    return Err(Refusal::Op(OpError::InvalidBinding(format!(
+                        "{}.{} = {} would depend on itself (cycle)",
+                        element.label(),
+                        reference.site,
+                        reference.text
+                    ))));
+                }
+                edges.push((owner, *id, reference.text.clone()));
+            }
+        }
+    }
+    // A cycle among components: walk the readers' edges.
+    for (start, _, _) in &edges {
+        let mut path = vec![*start];
+        if let Some(cycle) = find_cycle(&edges, &mut path) {
+            let names: Vec<String> = cycle
+                .iter()
+                .map(|id| {
+                    scene
+                        .element(id)
+                        .map_or_else(|| id.to_string(), |e| e.label().to_string())
+                })
+                .collect();
+            return Err(Refusal::Op(OpError::InvalidBinding(format!(
+                "these components would depend on each other (cycle): {}",
+                names.join(" -> ")
+            ))));
+        }
+    }
+    // A component that reads the end of a segment it is alive in reads what it is making.
+    for id in &ids {
+        let Some(element) = scene.element(id) else {
+            continue;
+        };
+        let ElementKind::Component(component) = element.kind() else {
+            continue;
+        };
+        let (first, last) = scene.lifetime_range(element.lifetime());
+        for (param, at) in own_at_end_reads(scene, element, component) {
+            if (first..=last).contains(&at) {
+                return Err(Refusal::Op(OpError::InvalidBinding(format!(
+                    "{}.params.{param} reads its own outputs at the end of segment {}, which it is alive in: it would depend on itself (cycle)",
+                    element.label(),
+                    at + 1
+                ))));
+            }
         }
     }
     Ok(())
+}
+
+/// A cycle that starts at `path[0]`, following reader -> read edges.
+fn find_cycle(
+    edges: &[(ElementId, ElementId, String)],
+    path: &mut Vec<ElementId>,
+) -> Option<Vec<ElementId>> {
+    let last = *path.last()?;
+    for (reader, read, _) in edges {
+        if *reader != last {
+            continue;
+        }
+        if *read == path[0] {
+            let mut cycle = path.clone();
+            cycle.push(*read);
+            return Some(cycle);
+        }
+        if !path.contains(read) {
+            path.push(*read);
+            if let Some(found) = find_cycle(edges, path) {
+                return Some(found);
+            }
+            path.pop();
+        }
+    }
+    None
+}
+
+/// The components of `scene` in the order they must be regenerated: one that reads another's
+/// children, ports or outputs (at the same moment) comes after it. Otherwise document order.
+fn dependency_order(scene: &Scene) -> Vec<ElementId> {
+    let ids = components_of(scene);
+    let mut needs: Vec<Vec<ElementId>> = vec![Vec::new(); ids.len()];
+    for (at, id) in ids.iter().enumerate() {
+        for reference in references_in(scene, id) {
+            let same_moment = matches!(
+                reference.target,
+                RefTarget::Child(_) | RefTarget::Port(_) | RefTarget::Output(_)
+            );
+            if let Some(owner) = reference.owner
+                && owner != *id
+                && same_moment
+                && let Some(reader) = ids.iter().position(|other| *other == owner)
+            {
+                needs[reader].push(ids[at]);
+            }
+        }
+    }
+    let mut done: Vec<ElementId> = Vec::new();
+    while done.len() < ids.len() {
+        let next = ids
+            .iter()
+            .enumerate()
+            .find(|(at, id)| !done.contains(id) && needs[*at].iter().all(|n| done.contains(n)));
+        match next {
+            Some((_, id)) => done.push(*id),
+            // A cycle: the rest keep their order (cycles are refused by `check_cycles`).
+            None => done.extend(
+                ids.iter()
+                    .filter(|id| !done.contains(id))
+                    .copied()
+                    .collect::<Vec<_>>(),
+            ),
+        }
+    }
+    done
+}
+
+/// The components that read an earlier segment's outputs, through a carry or an expression, and
+/// the components they read: the ones whose output depends on its own past.
+fn chain_members(scene: &Scene) -> Vec<ElementId> {
+    let mut members: Vec<ElementId> = Vec::new();
+    for id in components_of(scene) {
+        if let Some(ElementKind::Component(c)) = scene.element(&id).map(Element::kind)
+            && c.params.iter().any(|p| p.carry.is_some())
+            && !members.contains(&id)
+        {
+            members.push(id);
+        }
+        for reference in references_in(scene, &id) {
+            if matches!(reference.target, RefTarget::EarlierOutput(_)) {
+                if !members.contains(&id) {
+                    members.push(id);
+                }
+                if let Some(owner) = reference.owner
+                    && components_of(scene).contains(&owner)
+                    && !members.contains(&owner)
+                {
+                    members.push(owner);
+                }
+            }
+        }
+    }
+    members
+}
+
+/// `members` in the order of `dependency_order`.
+fn order_of(scene: &Scene, members: &[ElementId]) -> Vec<ElementId> {
+    dependency_order(scene)
+        .into_iter()
+        .filter(|id| members.contains(id))
+        .collect()
 }
 
 /// The references into animated components whose target exists at some moments and not at
@@ -546,17 +860,21 @@ impl Session {
                 .filter(|op| op.scene() == Some(&scene_id) && op.is_element_op())
                 .cloned()
                 .collect();
-            let after = self
+            let mut after = self
                 .document
                 .preview_scene(&scene_id, &scene_ops)
                 .map_err(Refusal::from)?;
             check_cycles(&after)?;
             let before = self.document.scene(&scene_id);
             let start = added.len();
-            for id in components_of(&after) {
-                let Some(element) = after.element(&id) else {
+            // A component that reads another's children, ports or outputs comes after it, and
+            // reads what that one has just made (R-10).
+            let order = dependency_order(&after);
+            for id in order {
+                let Some(element) = after.element(&id).cloned() else {
                     continue;
                 };
+                let element = &element;
                 let ElementKind::Component(component) = element.kind() else {
                     continue;
                 };
@@ -567,7 +885,9 @@ impl Session {
                 });
                 let is_new = previous.is_none();
                 let asked = regenerate.contains(&(scene_id.clone(), id));
-                let sampled = sample(&after, element, &self.sample_env(&after));
+                let mut noted = Vec::new();
+                let sampled = sample_noting(&after, element, &self.sample_env(&after), &mut noted);
+                self.live.borrow_mut().warnings.extend(noted);
                 // Its own parameters, box, keys or bindings changed, as opposed to something
                 // its bound inputs read.
                 let own = previous_element.is_some_and(|p| {
@@ -588,6 +908,12 @@ impl Session {
                 if !needs {
                     continue;
                 }
+                if let Some(value) = disallowed_choice(&*self.generators, component) {
+                    return Err(Refusal::Op(OpError::InvalidKey(format!(
+                        "{}: choice no longer allowed: {value}",
+                        element.label()
+                    ))));
+                }
                 if !self.generators.has(&component.generator) {
                     if changed && (own || asked) {
                         return Err(locked(component, &element.label()).into());
@@ -606,7 +932,65 @@ impl Session {
                     alloc,
                     force,
                 };
-                added.extend(self.regenerate(&after, element, &sampled, &mut run)?);
+                let made = self.regenerate(&after, element, &sampled, &mut run)?;
+                if made.is_some() {
+                    added.extend(made);
+                    // What the next components read is this output, not the old one.
+                    let mut so_far = scene_ops.clone();
+                    so_far.extend(added[start..].iter().cloned());
+                    if let Ok(next) = self.document.preview_scene(&scene_id, &so_far) {
+                        after = next;
+                    }
+                }
+            }
+            // Components linked through earlier segments are made segment by segment: each round
+            // reads the ends the last one wrote, so the chain settles within as many rounds as
+            // there are segments (R-10). Nothing changed, nothing to settle.
+            if added.len() > start {
+                let chain = chain_members(&after);
+                let rounds = after.segments().len();
+                for _ in 0..rounds {
+                    let mut moved = false;
+                    for id in order_of(&after, &chain) {
+                        let Some(element) = after.element(&id).cloned() else {
+                            continue;
+                        };
+                        if !self.generators.has(&match element.kind() {
+                            ElementKind::Component(c) => c.generator.clone(),
+                            _ => continue,
+                        }) {
+                            continue;
+                        }
+                        let mut noted = Vec::new();
+                        let sampled =
+                            sample_noting(&after, &element, &self.sample_env(&after), &mut noted);
+                        let mut run = Run {
+                            env: &env,
+                            alloc,
+                            force: true,
+                        };
+                        let Some(made) = self.regenerate(&after, &element, &sampled, &mut run)?
+                        else {
+                            continue;
+                        };
+                        moved = true;
+                        // One output per component in the edit: the last round's replaces the
+                        // one before.
+                        added.retain(|op| {
+                            !matches!(op, Op::SetComponentOutput { scene, id: made_id, .. }
+                                if *scene == scene_id && *made_id == id)
+                        });
+                        added.push(made);
+                        let mut so_far = scene_ops.clone();
+                        so_far.extend(added[start..].iter().cloned());
+                        if let Ok(next) = self.document.preview_scene(&scene_id, &so_far) {
+                            after = next;
+                        }
+                    }
+                    if !moved {
+                        break;
+                    }
+                }
             }
             // References to parts that the new outputs have only at some moments (US5-8).
             let mut all_ops = scene_ops.clone();
@@ -885,7 +1269,9 @@ impl Session {
                         generators: self.generators.clone(),
                     });
                 }
-                if let Some((children, ports)) = self.live.borrow().outputs.get(&id).cloned() {
+                if let Some((children, ports, outputs)) =
+                    self.live.borrow().outputs.get(&id).cloned()
+                {
                     let mut children = children;
                     assign_ids(&[element.children()], &mut children, &mut allocator, &after);
                     // A drag shows the base output; the commit bakes again.
@@ -894,6 +1280,7 @@ impl Session {
                         id,
                         children,
                         ports,
+                        outputs,
                         bake: None,
                     });
                 }
@@ -945,7 +1332,7 @@ impl Session {
                 Ok(output) => {
                     live.error = None;
                     live.outputs
-                        .insert(done.id, (output.children, output.ports));
+                        .insert(done.id, (output.children, output.ports, output.values));
                 }
                 Err(error) => live.error = Some(error),
             }
@@ -986,6 +1373,7 @@ impl Session {
         }
         if produced.children == element.children()
             && produced.ports == component.ports
+            && produced.values == component.outputs
             && produced.bake == component.bake
         {
             return Ok(None);
@@ -995,6 +1383,7 @@ impl Session {
             id: *element.id(),
             children: produced.children,
             ports: produced.ports,
+            outputs: produced.values,
             bake: produced.bake,
         }))
     }
@@ -1027,6 +1416,7 @@ fn broken_references(scene: &Scene, element: &Element, produced: &Produced) -> V
     let mut after_outputs = vec![Output {
         children: produced.children.clone(),
         ports: produced.ports.clone(),
+        values: produced.values.clone(),
     }];
     if let Some(bake) = &produced.bake {
         after_outputs.extend(bake.outputs());
@@ -1034,20 +1424,25 @@ fn broken_references(scene: &Scene, element: &Element, produced: &Produced) -> V
     let collect = |outputs: &[Output]| {
         let mut found = Vec::new();
         let mut ports = Vec::new();
+        let mut values = Vec::new();
         for output in outputs {
             paths(&output.children, &mut Vec::new(), &mut found);
             ports.extend(output.ports.iter().map(|p| p.name.clone()));
+            values.extend(output.values.iter().map(|v| v.name.clone()));
         }
-        (found, ports)
+        (found, ports, values)
     };
-    let (before, before_ports) = collect(&before_outputs);
-    let (after, after_ports) = collect(&after_outputs);
+    let (before, before_ports, before_values) = collect(&before_outputs);
+    let (after, after_ports, after_values) = collect(&after_outputs);
     references_in(scene, element.id())
         .into_iter()
         .filter(|reference| match &reference.target {
             RefTarget::Child(path) => before.contains(path) && !after.contains(path),
             RefTarget::Port(name) => before_ports.contains(name) && !after_ports.contains(name),
             RefTarget::Param(_) => false,
+            RefTarget::Output(name) | RefTarget::EarlierOutput(name) => {
+                before_values.contains(name) && !after_values.contains(name)
+            }
         })
         .collect()
 }

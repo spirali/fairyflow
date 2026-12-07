@@ -90,9 +90,19 @@ fn shift_drag(
 fn shift_locks_a_move_to_the_axis_moved_further_along() {
     let (_dir, mut session) = project();
     draw(&mut session, 100.0, 100.0);
-    shift_drag(&mut session, (150.0, 150.0), &[((200.0, 160.0), true)], ((250.0, 170.0), true));
+    shift_drag(
+        &mut session,
+        (150.0, 150.0),
+        &[((200.0, 160.0), true)],
+        ((250.0, 170.0), true),
+    );
     assert_eq!(rect_position(&session, "rect1"), (200.0, 100.0));
-    shift_drag(&mut session, (250.0, 150.0), &[((260.0, 200.0), true)], ((270.0, 300.0), true));
+    shift_drag(
+        &mut session,
+        (250.0, 150.0),
+        &[((260.0, 200.0), true)],
+        ((270.0, 300.0), true),
+    );
     assert_eq!(rect_position(&session, "rect1"), (200.0, 250.0));
 }
 
@@ -100,7 +110,12 @@ fn shift_locks_a_move_to_the_axis_moved_further_along() {
 fn shift_released_mid_drag_frees_the_move() {
     let (_dir, mut session) = project();
     draw(&mut session, 100.0, 100.0);
-    shift_drag(&mut session, (150.0, 150.0), &[((250.0, 170.0), true)], ((250.0, 170.0), false));
+    shift_drag(
+        &mut session,
+        (150.0, 150.0),
+        &[((250.0, 170.0), true)],
+        ((250.0, 170.0), false),
+    );
     assert_eq!(rect_position(&session, "rect1"), (200.0, 120.0));
 }
 

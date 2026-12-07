@@ -445,6 +445,29 @@ fn double_clicking_a_rect_in_a_column_selects_it() {
     assert_eq!(view.single.unwrap().id, "rect1");
 }
 
+#[test]
+fn the_keyframe_buttons_reach_the_keys_of_a_selected_groups_children() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("talk");
+    let id = session_at(&root).current_scene().to_string();
+    let scene = format!(
+        r##"{{ "schema_version": 9, "id": "{id}", "elements": [
+            {{ "id": "column1", "kind": "group", "x": 100, "y": 100, "direction": "column",
+               "children": [
+                 {{ "id": "rect1", "kind": "rect", "w": 100, "h": 40, "fill": "#112233ff", "corner_radius": 0 }}
+               ] }}
+        ] }}"##
+    );
+    std::fs::write(root.join("scenes/scene-1.json"), scene).unwrap();
+    let mut s = session_at(&root);
+    keyed(&mut s, "rect1", Property::W, &[(0, 100.0), (500, 200.0)]);
+    select(&mut s, &["column1"]);
+    s.handle(ClientMessage::GoKey { forward: true });
+    assert_eq!(s.playhead_ms(), 500.0);
+    s.handle(ClientMessage::GoKey { forward: false });
+    assert_eq!(s.playhead_ms(), 0.0);
+}
+
 fn add_images(session: &mut Session, stretch: &[bool]) {
     use fairyflow_core::{Coord, Element, ElementKind, Image, Placement};
     let scene = session.current_scene().clone();

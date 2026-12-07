@@ -328,12 +328,24 @@ fn element(value: &mut Element, f: &mut Visit<'_>) {
 
 /// Visits every slot of `output` in the fixed order.
 fn visit(output: &mut Output, f: &mut Visit<'_>) {
-    for child in &mut output.children {
+    // Destructured without `..`: a new field must be classed as a slot or as structure.
+    let Output {
+        children,
+        ports,
+        values,
+    } = output;
+    for child in children {
         element(child, f);
     }
-    for port in &mut output.ports {
+    for port in ports {
         if let PortAt::Point { at } = &mut port.at {
             pair(at, f);
+        }
+    }
+    // A number is a slot, in ten-thousandths like a ratio; text, bool and color are structure.
+    for item in values {
+        if let crate::track::Value::Number(n) = &mut item.value {
+            ratio(n, f);
         }
     }
 }

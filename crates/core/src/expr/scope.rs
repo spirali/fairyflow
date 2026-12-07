@@ -85,7 +85,7 @@ fn member_type(base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
         "fill" | "stroke_color" => Ty::Color,
         "tag" | "line" | "lines" => Ty::Part,
         "content" => Ty::Element,
-        "vars" | "params" | "ports" => Ty::Any,
+        "vars" | "params" | "ports" | "outputs" | "previous" | "at_end" => Ty::Any,
         // A child of a group; its kind is not known here.
         _ if base == Ty::Element => Ty::Element,
         _ => return None,

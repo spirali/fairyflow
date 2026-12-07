@@ -41,6 +41,7 @@ def stack(c, items: list[str] = ["a", "b"], gap: Annotated[float, ff.range(0, 80
 | `bool`, `str` | a switch, a piece of text |
 | `ff.Color`, `ff.Point` | a color, a point |
 | `list[T]` | a list of one of the above (constant: it cannot be keyed or bound) |
+| `Literal["a", "b"]` | a choice among strings: a dropdown, see [Choice parameters](#choice-parameters) |
 
 A parameter without a hint or a default is refused, naming it.
 
@@ -92,6 +93,69 @@ apply`, and `s.params.update(items=["x"], force=True)` goes ahead.
 A generator can name points of its output with `c.port("input", at=(0, 25))` or
 `c.port("output", child=box, anchor="right")`. Read them with `s.ports.input` (a point on the
 slide, which follows the component) and bind to them with `s.ports.output.ref`.
+
+## Choice parameters
+
+Declare a parameter as a `typing.Literal` of strings to give it a fixed list of values:
+
+```python
+from typing import Literal
+
+@ff.component
+def qubit(c, axis: Literal["", "x", "y", "z", "h"] = "", angle: float = 0.0): ...
+```
+
+The Parameters tab shows a dropdown (the empty string reads as "(none)"). Every entry point
+refuses a value outside the list: `q.params.axis = "diag"` fails with `parameter axis: 'diag' is
+not one of , x, y, z, h` and changes nothing. A choice parameter can be keyed, and the value
+switches at the key's frame without blending. `q.params.axis.choices` lists the values.
+
+The choices are stored with the component, so the dropdown still works when the generator is
+missing. If the generator later drops a value that is stored (`axis = 'h'`), the component is
+marked stale with `choice no longer allowed: axis = 'h'` and cannot be updated until you pick
+another value. An expression that gives a value outside the list keeps the last valid output at
+those frames, and the editor warns once.
+
+## Outputs
+
+A generator can report values next to its children, with `c.output(name, value)`: a number, a
+switch, text or a color.
+
+```python
+@ff.component
+def gate(c, angle: float = 90.0):
+    c.add(Rect(w=60, h=60, name="box"), at=(0, 0))
+    c.output("theta", angle)
+```
+
+They are stored with the component, like its children and ports. Read them as `s.outputs.theta`
+in the console and as `s.outputs.theta` in any expression (`label.x = expr("s.outputs.theta")`).
+The panel lists them read-only after the parameters. `outputs` is read-only: the generator reports
+them. A regeneration that stops reporting an output something reads asks first, as for a removed
+port, and a component that reads another's output is regenerated after it, in the same step.
+Outputs stay readable when the generator is missing.
+
+## Chaining segments
+
+`s.outputs.previous.theta` is the value `theta` had at the last frame of the segment before, and
+`s.outputs.at_end(2).theta` (or `at_end("cue-name")`) at the end of another one; segments count
+from 1 here, as for keys. Where there is no earlier segment, or the component did not exist
+there, there is nothing to read.
+
+A parameter's **carry** puts such a reading on top of its own value and keys. Where the carry has
+something to read it wins; elsewhere the parameter's own value stands:
+
+```python
+q.params.theta.carry = expr("self.outputs.previous.theta")   # start where the last gate ended
+q.params.theta.carry = None                                    # the own value and keys remain
+```
+
+In the panel, the name menu offers **Carry from previous segment…** for a parameter that has an
+output of the same name. For a row of gates, give each segment's turn as keys and carry the
+angle, and the whole chain follows when you change the first turn: components linked this way are
+regenerated segment by segment, in one undo step. A component cannot read its own output at the
+same moment, two components cannot read each other's at the same moment, and a carry from the
+end of a segment the component is itself alive in is refused as a cycle.
 
 ## When the generator is missing
 
@@ -150,5 +214,5 @@ parameter (moving the slider above) is refused, naming the component.
 
 ## Copying
 
-Copying a component copies its generator name, parameters, ports and children, so a copy keeps
+Copying a component copies its generator name, parameters, ports, outputs and children, so a copy keeps
 working in a project that does not have the generator.

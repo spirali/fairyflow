@@ -24,6 +24,8 @@ pub enum StaleReason {
     Impure,
     /// The generator failed; the stored output stays in use.
     Failed(String),
+    /// A stored value is no longer among the generator's choices: `axis = 'h'`.
+    ChoiceNotAllowed(String),
 }
 
 impl StaleReason {
@@ -33,6 +35,15 @@ impl StaleReason {
             StaleReason::CodeChanged => "code changed",
             StaleReason::Impure => "not pure",
             StaleReason::Failed(_) => "failed",
+            StaleReason::ChoiceNotAllowed(_) => "choice no longer allowed",
+        }
+    }
+
+    /// The full reason, as `s.stale` prints it.
+    pub fn message(&self) -> String {
+        match self {
+            StaleReason::ChoiceNotAllowed(value) => format!("choice no longer allowed: {value}"),
+            other => other.text().to_string(),
         }
     }
 }
@@ -101,13 +112,18 @@ fn regenerated(job: &StaleJob, element: &Element, fresh: bool) -> Result<Produce
 }
 
 fn stored(element: &Element) -> Produced {
-    let (ports, bake) = match element.kind() {
-        ElementKind::Component(component) => (component.ports.clone(), component.bake.clone()),
-        _ => (Vec::new(), None),
+    let (ports, values, bake) = match element.kind() {
+        ElementKind::Component(component) => (
+            component.ports.clone(),
+            component.outputs.clone(),
+            component.bake.clone(),
+        ),
+        _ => (Vec::new(), Vec::new(), None),
     };
     Produced {
         children: element.children().to_vec(),
         ports,
+        values,
         bake,
     }
 }
@@ -125,6 +141,11 @@ impl StaleJob {
             };
             let generation = self.generators.generation(&component.generator);
             let check = || -> Result<Option<StaleReason>, GenerateError> {
+                if let Some(value) =
+                    crate::components::disallowed_choice(&*self.generators, component)
+                {
+                    return Ok(Some(StaleReason::ChoiceNotAllowed(value)));
+                }
                 let first = regenerated(&self, element, false)?;
                 if first == stored(element) {
                     return Ok(None);

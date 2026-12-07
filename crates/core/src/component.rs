@@ -5,7 +5,9 @@
 pub mod bake;
 
 use crate::ids::{ElementId, SceneId};
-use crate::model::{Document, Element, ElementKind, Param, ParamType, Port, Scene, VarValue};
+use crate::model::{
+    Document, Element, ElementKind, OutputValue, Param, ParamType, Port, Scene, VarValue,
+};
 use crate::op::OpError;
 use crate::track::Value;
 use std::collections::HashSet;
@@ -19,6 +21,13 @@ pub struct Output {
     pub children: Vec<Element>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<Port>,
+    /// The values reported with the output, sorted by name (feature 035).
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        with = "crate::model::output_values"
+    )]
+    pub values: Vec<OutputValue>,
 }
 
 /// The children and ports of a component at a moment, from stored data only (R-08): the base
@@ -66,6 +75,7 @@ pub fn materialize_scene(scene: &Scene, segment: usize, t: f64) -> std::borrow::
                     let mut copy = element.with_children_replaced(output.children);
                     if let ElementKind::Component(component) = &mut copy.kind {
                         component.ports = output.ports;
+                        component.outputs = output.values;
                     }
                     copy
                 } else if animated(element.children()) {
@@ -351,6 +361,11 @@ pub enum RefTarget {
     Child(Vec<String>),
     Port(String),
     Param(String),
+    /// A value the generator reports, read at the same moment: `outputs.theta`.
+    Output(String),
+    /// A value read at the end of an earlier segment: `outputs.previous.theta`, or
+    /// `outputs.at_end(2)...` (the name is empty there, as the chain stops at the call).
+    EarlierOutput(String),
 }
 
 /// An expression that resolves into a component.
@@ -436,6 +451,14 @@ pub fn references_in(home: &Scene, component: &ElementId) -> Vec<Reference> {
                         expr.text(),
                     );
                 }
+                if let Some(carry) = &param.carry {
+                    scan(
+                        scope.as_ref(),
+                        Some(e),
+                        format!("params.{}", param.name),
+                        carry.text(),
+                    );
+                }
             }
         }
     });
@@ -497,6 +520,14 @@ fn reach(
     match next.as_str() {
         "params" => tail.first().map(|name| RefTarget::Param(name.clone())),
         "ports" => tail.first().map(|name| RefTarget::Port(name.clone())),
+        "outputs" => match tail.first().map(String::as_str) {
+            Some("previous") => Some(RefTarget::EarlierOutput(
+                tail.get(1).cloned().unwrap_or_default(),
+            )),
+            Some("at_end") => Some(RefTarget::EarlierOutput(String::new())),
+            Some(name) => Some(RefTarget::Output(name.to_string())),
+            None => None,
+        },
         _ => {
             let mut path = vec![next.clone()];
             // The base output, then what an animated component has at other moments (R-11).

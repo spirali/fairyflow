@@ -589,3 +589,136 @@ def test_measure_names_an_argument_it_does_not_take(console):
     console.ok("@ff.component\ndef bad(c):\n    c.measure('x', colour='red')\n")
     text = " ".join(errors(console.run("Component(bad, x=0, y=0, w=100, h=100)")))
     assert "c.measure() has no argument 'colour'; it takes style, size, font, weight, italic" in text, text
+
+
+# ----- Choice parameters (feature 035) -----
+
+QUBIT = '''
+from typing import Literal
+
+@ff.component
+def qubit(c, axis: Literal["", "x", "y", "z", "h"] = "", angle: float = 0.0):
+    c.add(Rect(w=10, h=10, name=f"r_{axis or 'none'}"), at=(0, 0))
+'''
+
+
+def test_a_literal_declares_a_choice_parameter(console):
+    console.ok(QUBIT)
+    console.ok("s = Component(qubit, x=0, y=0, w=100, h=50, name='s', axis='x')")
+    assert console.value("s.params.axis.choices") == "('', 'x', 'y', 'z', 'h')"
+    assert console.value("s.params.angle.choices") == "()"
+    assert console.value("[c.name for c in s.children]") == "['r_x']"
+
+
+def test_a_bad_literal_declaration_is_refused_by_name(console):
+    for source in (
+        'def bad(c, a: Literal[1, 2] = 1): pass',
+        'def bad(c, a: Literal["a", "b"] = "q"): pass',
+    ):
+        text = errors(console.run("from typing import Literal\n@ff.component\n" + source))[0]
+        assert "TypeError" in text and "'a'" in text
+
+
+def test_an_unlisted_choice_is_refused_and_changes_nothing(console):
+    console.ok(QUBIT)
+    console.ok("s = Component(qubit, x=0, y=0, w=100, h=50, name='s', axis='x')")
+    text = errors(console.run("s.params.axis = 'diag'"))[0]
+    assert "parameter axis: 'diag' is not one of" in text
+    assert console.value("s.params.axis") == "'x'"
+    console.ok("s.params.axis = 'z'")
+    assert console.value("s.params.axis") == "'z'"
+
+
+def test_a_choice_can_be_keyed_with_listed_values_only(console):
+    console.ok(QUBIT)
+    console.ok("s = Component(qubit, x=0, y=0, w=100, h=50, name='s', axis='x')")
+    text = errors(console.run("s.params.axis.key('diag', at=1)"))[0]
+    assert "is not one of" in text
+    console.ok("s.params.axis.key('z', at=1)")
+    assert console.value("s.params.axis.definition()").startswith("Keys")
+
+
+# ----- Outputs (feature 035) -----
+
+GATE = '''
+@ff.component
+def gate(c, angle: float = 90.0):
+    c.add(Rect(w=10, h=10, name="r"), at=(0, 0))
+    c.output("theta", angle)
+    c.output("label", "a")
+    c.output("on_axis", True)
+'''
+
+
+def test_outputs_are_reported_and_read_back_at_the_playhead(console):
+    console.ok(GATE)
+    console.ok("s = Component(gate, x=0, y=0, w=100, h=50, name='s', angle=45)")
+    assert console.value("s.outputs.theta") == "45.0"
+    assert console.value("s.outputs.label") == "'a'"
+    assert console.value("s.outputs.on_axis") == "True"
+    assert console.value("list(s.outputs)") == "['label', 'on_axis', 'theta']"
+    assert console.value("s.outputs") == "Outputs(label='a', on_axis=True, theta=45.0)"
+    console.ok("s.params.angle = 10")
+    assert console.value("s.outputs.theta") == "10.0"
+
+
+def test_outputs_are_read_only_and_unknown_names_say_what_exists(console):
+    console.ok(GATE)
+    console.ok("s = Component(gate, x=0, y=0, w=100, h=50, name='s')")
+    text = errors(console.run("s.outputs.theta = 1"))[0]
+    assert "outputs are read-only" in text
+    text = errors(console.run("s.outputs.nope"))[0]
+    assert "has no output 'nope'" in text and "theta" in text
+
+
+def test_a_bad_output_fails_the_run_and_keeps_the_previous_output(console):
+    for body, message in (
+        ('c.output("a", 1); c.output("a", 2)', "already an output named 'a'"),
+        ('c.output("previous", 1)', "not a valid output name"),
+        ('c.output("at_end", 1)', "not a valid output name"),
+        ('c.output("a", float("nan"))', "must be a number, bool, string or color"),
+        ('c.output("a", [1, 2])', "must be a number, bool, string or color"),
+    ):
+        console.ok(f"@ff.component\ndef bad(c):\n    c.add(Rect(w=1, h=1, name='r'), at=(0, 0))\n    {body}\n")
+        text = errors(console.run("s = Component(bad, x=0, y=0, w=10, h=10, name='s')"))
+        assert any(message in line for line in text), (body, text)
+
+
+def test_outputs_are_readable_from_expressions(console):
+    console.ok(GATE)
+    console.ok("s = Component(gate, x=0, y=0, w=100, h=50, name='s', angle=30)")
+    console.ok("r = Rect(w=10, h=10, name='reader')")
+    console.ok("r.x = expr('s.outputs.theta')")
+    assert float(console.value("r.x")) == 30.0
+
+
+# ----- Carry (feature 035) -----
+
+TURN = '''
+@ff.component
+def turn(c, theta: float = 0.0, angle: float = 90.0):
+    c.add(Rect(w=10, h=10, name="r"), at=(0, 0))
+    c.output("theta", theta + angle)
+'''
+
+
+def test_a_carry_is_set_read_and_removed_and_leaves_the_value_alone(console):
+    console.ok(TURN)
+    console.ok("s = Component(turn, x=0, y=0, w=100, h=50, name='s', theta=5)")
+    assert console.value("s.params.theta.carry") == "None"
+    console.ok('s.params.theta.carry = expr("self.outputs.previous.theta")')
+    assert "self.outputs.previous.theta" in console.value("s.params.theta.carry")
+    # Setting the value keeps the carry, and removing the carry keeps the value.
+    console.ok("s.params.theta = 7")
+    assert "self.outputs.previous.theta" in console.value("s.params.theta.carry")
+    console.ok("s.params.theta.carry = None")
+    assert console.value("s.params.theta.carry") == "None"
+    assert float(console.value("s.params.theta")) == 7.0
+
+
+def test_a_carry_without_an_earlier_segment_reading_is_refused(console):
+    console.ok(TURN)
+    console.ok("s = Component(turn, x=0, y=0, w=100, h=50, name='s')")
+    text = errors(console.run('s.params.theta.carry = expr("self.outputs.theta")'))[0]
+    assert "a carry reads an earlier segment" in text
+    assert console.value("s.params.theta.carry") == "None"

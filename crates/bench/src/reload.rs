@@ -43,7 +43,7 @@ fn saved_drawing(shade: u8) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(&mut out));
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).unwrap();
-        let name = file.name().to_string();
+        let name = file.name().unwrap().to_string();
         let mut data = Vec::new();
         file.read_to_end(&mut data).unwrap();
         if name == "mergedimage.png" {

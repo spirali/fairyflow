@@ -19,5 +19,5 @@ fairyflow-server = { workspace = true }
 fairyflow-project = { workspace = true }
 fairyflow-assets = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 tempfile = "3"

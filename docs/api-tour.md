@@ -75,7 +75,7 @@ label.left = box.ref.right + 30
 box.move(200, -100)
 ```
 
-Reference: [Anchor](reference/anchor.md), [Expressions guide](guides/expressions.md).
+Reference: [`ref`](reference/element.md#element-ref), [Expression language](reference/expressions.md), [Expressions guide](guides/expressions.md).
 
 ## Layout commands
 

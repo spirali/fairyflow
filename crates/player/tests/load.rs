@@ -78,7 +78,7 @@ fn rebuilt(bytes: &[u8], name: &str, change: impl Fn(String) -> Option<String>) 
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..archive.len() {
         let mut file = archive.by_index(index).unwrap();
-        let entry = file.name().to_string();
+        let entry = file.name().unwrap().to_string();
         let mut content = Vec::new();
         file.read_to_end(&mut content).unwrap();
         if entry == name {

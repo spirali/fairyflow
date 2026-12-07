@@ -1581,9 +1581,11 @@ class Definition:
     ...
 
 class Const(Definition):
+    """A property with one value, neither keyed nor bound."""
     ...
 
 class Keys(Definition):
+    """A keyed property: its value changes over time between keyframes."""
     ...
 
 class Bound(Definition):
@@ -1600,7 +1602,8 @@ class GenContext:
         """Makes `element` part of the output, and returns it. `at=(x, y)` puts its top left
         there, `center=(x, y)` its center, both in the component's box."""
     @property
-    def h(self) -> builtins.float: ...
+    def h(self) -> builtins.float:
+        """The height of the component's box, which the generator fills."""
     def measure(self, text, style=None, **props):
         """The `(w, h)` of `text` set with the project's fonts: `c.measure("Hello", size=40)`.
         `style` names a style, and `size`, `font`, `weight` and `italic` are set as on a text."""
@@ -1611,7 +1614,8 @@ class GenContext:
         """Declares a port: a named point of the component that arrows and expressions can use.
         Give `at=(x, y)` in the box, or a `child` added with `c.add()` and one of its anchors."""
     @property
-    def w(self) -> builtins.float: ...
+    def w(self) -> builtins.float:
+        """The width of the component's box, which the generator fills."""
 
 class Gradient:
     """A linear gradient fill: `.stops` is a tuple of `(position, color)` from 0 to 1, and
@@ -1619,12 +1623,14 @@ class Gradient:
     one with `gradient()`."""
     def __setattr__(self, name, value): ...
     @property
-    def angle(self) -> builtins.float: ...
+    def angle(self) -> builtins.float:
+        """The direction in degrees: 0 runs from bottom to top, and angles turn clockwise, as in CSS."""
     @builtins.classmethod
     def from_json(cls, value: builtins.dict) -> Gradient:
         """The value of the form `to_json()` writes, as the document gives it back."""
     @property
-    def stops(self) -> builtins.tuple[builtins.tuple[builtins.float, builtins.str], ...]: ...
+    def stops(self) -> builtins.tuple[builtins.tuple[builtins.float, builtins.str], ...]:
+        """The stops as `(position, color)` pairs, positions from 0 to 1, in order."""
     def to_json(self) -> builtins.dict:
         """The form scene files and keys write: `{"linear": {"angle": …, "stops": [[pos, color], …]}}`."""
 
@@ -1757,31 +1763,45 @@ def Text(markup, x=None, y=None, name=None, style=None) -> Element:
     spans and `«name:…»` tags. Break lines with newlines. `style` names a style; without it the
     built-in `text` style applies."""
 
-def abs(*arguments):
-    """The expression function `abs`."""
+def abs(x):
+    """`x` without its sign.
 
-def acos(*arguments):
-    """The expression function `acos`."""
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `abs(...)`."""
+
+def acos(x):
+    """The angle, in radians, whose cosine is `x`.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `acos(...)`."""
 
 def allow_break():
     """Lets this command go ahead where regenerating a component removes children or ports
     that arrows or expressions refer to; they then report the missing element. The editor
     writes it before a command whose "would break references" dialog you accepted."""
 
-def asin(*arguments):
-    """The expression function `asin`."""
+def asin(x):
+    """The angle, in radians, whose sine is `x`.
 
-def atan(*arguments):
-    """The expression function `atan`."""
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `asin(...)`."""
 
-def atan2(*arguments):
-    """The expression function `atan2`."""
+def atan(x):
+    """The angle, in radians, whose tangent is `x`.
 
-def ceil(*arguments):
-    """The expression function `ceil`."""
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `atan(...)`."""
 
-def clamp(*arguments):
-    """The expression function `clamp`."""
+def atan2(y, x):
+    """The angle, in radians, of the point `(x, y)` seen from `(0, 0)`. Note the order: `y` first.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `atan2(...)`."""
+
+def ceil(x):
+    """`x` rounded up to a whole number.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `ceil(...)`."""
+
+def clamp(x, low, high):
+    """`x` limited to the range from `low` to `high`.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `clamp(...)`."""
 
 def color(text):
     """A color value for a variable: `clock.vars.tint = ff.color("#f80")`."""
@@ -1799,8 +1819,10 @@ def component(fn: None = None, *, name: builtins.str | None = None) -> Callable[
 def components():
     """`{name: origin}` of every registered generator."""
 
-def cos(*arguments):
-    """The expression function `cos`."""
+def cos(a):
+    """The cosine of the angle `a`, in radians.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `cos(...)`."""
 
 def cue(name=None) -> None:
     """Adds a cue at the playhead, optionally named.
@@ -1808,11 +1830,15 @@ def cue(name=None) -> None:
     On a static segment it adds a new empty segment after the playhead. Inside an animated
     segment it splits that segment at the playhead."""
 
-def deg(*arguments):
-    """The expression function `deg`."""
+def deg(radians):
+    """An angle in radians, in degrees.
 
-def distance(*arguments):
-    """The expression function `distance`."""
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `deg(...)`."""
+
+def distance(a, b):
+    """The distance between the points `a` and `b`.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `distance(...)`."""
 
 def export_package(path=None) -> builtins.str:
     """Writes the whole project to a single package that the player plays on any computer,
@@ -1851,8 +1877,10 @@ def expr(text: builtins.str) -> Expr:
 
 fill: Expr
 
-def floor(*arguments):
-    """The expression function `floor`."""
+def floor(x):
+    """`x` rounded down to a whole number.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `floor(...)`."""
 
 @overload
 def function(fn: _F) -> _F:
@@ -1903,23 +1931,35 @@ def grid(source, cols, rows=1, gap=0, at=None, cell=None, order='rows', by='posi
 def if_(condition, a, b):
     """`if(condition, a, b)`: only the chosen branch is evaluated."""
 
-def length(*arguments):
-    """The expression function `length`."""
+def length(p):
+    """The distance of the point `p` from `(0, 0)`.
 
-def lerp(*arguments):
-    """The expression function `lerp`."""
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `length(...)`."""
 
-def max(*arguments):
-    """The expression function `max`."""
+def lerp(a, b, t):
+    """The value `t` of the way from `a` to `b`: `a` at 0, `b` at 1. `a` and `b` are two numbers or two points; `t` outside 0 to 1 goes beyond them.
 
-def min(*arguments):
-    """The expression function `min`."""
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `lerp(...)`."""
 
-def mix(*arguments):
-    """The expression function `mix`."""
+def max(a, b, *more):
+    """The largest of two or more numbers.
 
-def normalize(*arguments):
-    """The expression function `normalize`."""
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `max(...)`."""
+
+def min(a, b, *more):
+    """The smallest of two or more numbers.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `min(...)`."""
+
+def mix(a, b, t):
+    """The color `t` of the way from color `a` to color `b`; `t` is clamped to 0 to 1: `mix("#000000", accent, 0.5)`.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `mix(...)`."""
+
+def normalize(p):
+    """The point `p` scaled to length 1, a direction. Fails for `(0, 0)`.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `normalize(...)`."""
 
 def paste(drawings='copy') -> Collection:
     """Pastes the editor clipboard (from `copy()`, `cut()` or Ctrl+C) into the current scene
@@ -1931,16 +1971,22 @@ pi: builtins.float
 
 playhead: Playhead
 
-def polar(*arguments):
-    """The expression function `polar`."""
+def polar(r, angle):
+    """The point at distance `r` from `(0, 0)` in the direction `angle` (radians): add it to a center, `hub.center + polar(200, rad(30))`.
 
-def pow(*arguments):
-    """The expression function `pow`."""
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `polar(...)`."""
+
+def pow(x, y):
+    """`x` to the power `y`.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `pow(...)`."""
 
 project: Project
 
-def rad(*arguments):
-    """The expression function `rad`."""
+def rad(degrees):
+    """An angle in degrees, in radians.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `rad(...)`."""
 
 def range(low, high) -> Range:
     """`Annotated[float, ff.range(0, 80)]`: the values a number parameter accepts."""
@@ -1962,23 +2008,31 @@ def reload_prologue() -> None:
 
     Running it this way trusts the project's code."""
 
-def rotate(*arguments):
-    """The expression function `rotate`."""
+def rotate(p, center, angle):
+    """The point `p` turned by `angle` radians around `center`, clockwise on the slide because y grows downward.
 
-def round(*arguments):
-    """The expression function `round`."""
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `rotate(...)`."""
+
+def round(x):
+    """`x` rounded to the nearest whole number; halves round away from zero.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `round(...)`."""
 
 scene: SceneRef
 
 sel: Collection
 
-def sin(*arguments):
-    """The expression function `sin`."""
+def sin(a):
+    """The sine of the angle `a`, in radians.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `sin(...)`."""
 
 slide: Slide
 
-def sqrt(*arguments):
-    """The expression function `sqrt`."""
+def sqrt(x):
+    """The square root of `x`. Fails for a negative `x`, because the result is not a finite number.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `sqrt(...)`."""
 
 def stale():
     """The components of the open scene whose stored children differ from what their
@@ -1988,8 +2042,10 @@ def stale():
 def str(value):
     """The value as text."""
 
-def tan(*arguments):
-    """The expression function `tan`."""
+def tan(a):
+    """The tangent of the angle `a`, in radians.
+
+    Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `tan(...)`."""
 
 tau: builtins.float
 

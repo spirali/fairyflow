@@ -12,7 +12,7 @@ class Point:
     and adds, subtracts and scales like a vector: `box.top_right + (8, -8)`, `2 * p`.
     """
 
-    __slots__ = ("x", "y")
+    __slots__ = {"x": "The horizontal position, in slide pixels.", "y": "The vertical position, in slide pixels; it grows downward."}
 
     def __init__(self, x, y):
         self.x = _number(x)

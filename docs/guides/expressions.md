@@ -34,7 +34,8 @@ the label menu) replaces the expression by the value it gives now.
 Expressions can use `+ - * / %`, comparisons, `and`, `or`, `not`, `if(c, a, b)`, points such as
 `(10, 20)`, and functions: `sin`, `cos`, `sqrt`, `min`, `max`, `clamp`, `lerp`, `mix`,
 `polar(r, a)`, `rotate`, `distance` and more. They give the same result everywhere, in the editor,
-exports and the player.
+exports and the player. The [expression language reference](../reference/expressions.md) lists every
+name, member and function.
 
 ## Binding in the panel
 

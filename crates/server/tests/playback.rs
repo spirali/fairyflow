@@ -42,6 +42,14 @@ mod through_the_session {
     }
 
     #[test]
+    fn the_heartbeat_does_not_stop_playback() {
+        let (_dir, mut session, _) = animated();
+        assert!(playing(&mut session));
+        session.handle(ClientMessage::Ping);
+        assert!(session.is_playing());
+    }
+
+    #[test]
     fn a_console_command_stops_playback() {
         let (_dir, mut session, _) = animated();
         assert!(playing(&mut session));

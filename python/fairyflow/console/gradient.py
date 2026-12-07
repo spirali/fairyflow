@@ -61,10 +61,12 @@ class Gradient:
 
     @property
     def stops(self) -> tuple[tuple[float, str], ...]:
+        """The stops as `(position, color)` pairs, positions from 0 to 1, in order."""
         return self._stops
 
     @property
     def angle(self) -> float:
+        """The direction in degrees: 0 runs from bottom to top, and angles turn clockwise, as in CSS."""
         return self._angle
 
     def _key(self):

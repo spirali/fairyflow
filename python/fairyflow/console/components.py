@@ -31,7 +31,7 @@ RUN_LOCK = threading.RLock()
 class Range:
     """`Annotated[float, ff.range(0, 80)]`: the values a number parameter accepts."""
 
-    __slots__ = ("high", "low")
+    __slots__ = {"high": "The highest value accepted.", "low": "The lowest value accepted."}
 
     def __init__(self, low, high):
         self.low = float(low)
@@ -402,11 +402,13 @@ class GenContext:
 
     @property
     def w(self) -> float:
+        """The width of the component's box, which the generator fills."""
         self._live()
         return self._w
 
     @property
     def h(self) -> float:
+        """The height of the component's box, which the generator fills."""
         self._live()
         return self._h
 

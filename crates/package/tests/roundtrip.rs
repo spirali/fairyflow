@@ -311,7 +311,7 @@ fn entries_are_sorted_dated_1980_and_compressed_by_kind() {
     let mut names = Vec::new();
     for index in 0..archive.len() {
         let file = archive.by_index(index).unwrap();
-        let name = file.name().to_string();
+        let name = file.name().unwrap().to_string();
         let date = file.last_modified().unwrap();
         assert_eq!(
             (date.year(), date.month(), date.day()),
@@ -324,7 +324,10 @@ fn entries_are_sorted_dated_1980_and_compressed_by_kind() {
             "{name}"
         );
         assert_eq!(file.unix_mode().unwrap() & 0o777, 0o644, "{name}");
-        assert!(file.extra_data().is_none_or(<[u8]>::is_empty), "{name}");
+        assert!(
+            file.extra_data().is_none_or(|data| data.is_empty()),
+            "{name}"
+        );
         let stored = name.ends_with(".png") || name.ends_with(".jpeg");
         let method = if stored {
             CompressionMethod::Stored
@@ -370,7 +373,7 @@ fn rebuilt(bytes: &[u8], name: &str, change: impl Fn(String) -> Option<String>) 
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..archive.len() {
         let mut file = archive.by_index(index).unwrap();
-        let entry = file.name().to_string();
+        let entry = file.name().unwrap().to_string();
         let mut content = Vec::new();
         file.read_to_end(&mut content).unwrap();
         if entry == name {

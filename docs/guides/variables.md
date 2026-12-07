@@ -6,7 +6,7 @@ icon: lucide/variable
 
 A group can hold named values, **variables**, that expressions inside it read by name. A variable
 is a number, a color, a bool, a string or a point, and it can be constant, keyed in the timeline or
-bound to an expression of its own.
+bound to an expression of its own. See also the [Variables reference](../reference/variables.md).
 
 ```fairyflow
 clock = Group(Rect(w=300, h=300, x=0, y=0, name="face"),

@@ -58,16 +58,16 @@ softbuffer = "0.4"
 rayon = "1"
 
 # Content-hash entry names in packages.
-sha2 = "0.10"
-zip = { version = "8", default-features = false, features = ["deflate"] }
+sha2 = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
-notify = "8"
-notify-debouncer-full = "0.7"
+notify = "9"
+notify-debouncer-full = "0.8"
 axum = { version = "0.8", features = ["ws"] }
 
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-csscolorparser = "0.8"
+csscolorparser = "0.9"
 thiserror = "2"
 anyhow = "1"
 tracing = "0.1"

@@ -21,7 +21,7 @@ icon: lucide/keyboard
 | Alt while dragging a box | Select only what lies fully inside the box |
 | Shift while dragging a box | Add to the selection |
 | Ctrl+G | Group menu: Group, Wrap in column, Wrap in row, Arrange in grid |
-| Ctrl+K | Commands: the tools and layout actions by their console names |
+| Ctrl+K | Command palette: every action by name, see below |
 | Delete | Delete the selection, or the scene when the scene list is focused. In the node tool, delete the selected nodes |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | Ctrl+D | Duplicate the selected elements; with the scene list focused or nothing selected, duplicate the scene |
@@ -103,6 +103,7 @@ window of twin view.
 | Esc | Leave full screen (it never quits) |
 | Q or Ctrl+Q, twice within 2 s | Quit |
 
-!!! todo "Command palette"
-    The command palette (Ctrl+K) lists the tools and layout actions so far; more commands will
-    join it.
+!!! note "Command palette"
+    The command palette (Ctrl+K) lists the tools, copy and paste, layout actions (group, wrap in a
+    row or column, grid, expand, stagger births), components (regenerate, update stale), variables,
+    and project actions such as **Project settings**, **Edit prologue** and **Trust project code**.

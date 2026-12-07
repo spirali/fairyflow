@@ -94,5 +94,4 @@ you type, and Ctrl+T or Alt+T wraps the selected words in a tag. From the consol
 title.markup = "<text size='96'>A better title</text>"
 ```
 
-!!! todo "Math"
-    Formulas typeset with Typst are planned after the MVP.
+For formulas, use a math element instead: see [Math](math.md).

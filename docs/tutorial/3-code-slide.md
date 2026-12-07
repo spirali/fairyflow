@@ -62,7 +62,7 @@ pointer.born = 2
 `code.tag("ret")` is the tagged `return`, and the note follows it. Both ends of the arrow are
 expressions too, one to the note and one to the end of the line, so editing the code moves the note
 and the arrow with it. See
-[Paths and arrows](paths-arrows.md).
+[Paths and arrows](../guides/paths-arrows.md).
 
 !!! todo "Highlight properties"
     Dimming and emphasizing lines and tokens as keyframable properties of the code element is

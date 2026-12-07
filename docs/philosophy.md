@@ -42,7 +42,7 @@ The same layer echoes mouse edits into the console as the command they stand for
 
 ## Console first
 
-Every editing action has a console equivalent, and the planned command palette will use the same
+Every editing action has a console equivalent, and the command palette (Ctrl+K) uses the same
 names. New capabilities arrive in the console first, and get dedicated buttons and panels once using
 them from the console feels slow. Precise work (exact positions, many elements, alignment)
 often stays faster in the console anyway.

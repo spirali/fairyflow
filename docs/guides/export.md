@@ -84,10 +84,9 @@ ExportError: export_package: 2 problems, nothing was written:
 
 A component's children are stored in the scene, so the package carries them like any other
 element. Export never runs a [generator](components.md). A component the editor marks as out of
-date is exported as stored, with a warning.
-
-!!! todo "Stale component warnings"
-    The editor does not mark components as out of date yet, so there is nothing to warn about.
+date (stale) is exported as stored, with a warning such as `component chart is stale (…)`.
+Run **Update stale components** in the command palette, or `ff.update_stale()`, before exporting to
+bring them up to date.
 
 ## Play a package
 

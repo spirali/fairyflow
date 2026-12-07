@@ -7,7 +7,8 @@ icon: lucide/puzzle
 A **component** is an element whose children a Python function builds from parameters and a box.
 Use one for something you would otherwise build by hand again and again: a stack of labelled
 cells, a bar chart, a row of icons. Change a parameter or resize the box and the children are
-rebuilt for you.
+rebuilt for you. The [Components reference](../reference/components.md) lists everything a
+generator's `c` and a placed component offer.
 
 What the function makes is **stored with the component**. The slide renders, plays and
 [exports](export.md#components) without Python, and a project opens correctly even when the

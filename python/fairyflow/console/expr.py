@@ -7,6 +7,7 @@ the same as one typed by hand and copies and pastes like one.
 """
 
 import functools
+import inspect
 import math
 import re
 
@@ -201,7 +202,9 @@ class Definition:
 
 
 class Const(Definition):
-    __slots__ = ("value",)
+    """A property with one value, neither keyed nor bound."""
+
+    __slots__ = {"value": "The value."}
 
     def __init__(self, value):
         self.value = value
@@ -216,7 +219,9 @@ class Const(Definition):
 
 
 class Keys(Definition):
-    __slots__ = ("count",)
+    """A keyed property: its value changes over time between keyframes."""
+
+    __slots__ = {"count": "How many keys the property has."}
 
     def __init__(self, count: int):
         self.count = count
@@ -233,11 +238,13 @@ class Keys(Definition):
 class Bound(Definition):
     """A property bound to an expression. It equals an `Expr` with the same text."""
 
-    __slots__ = ("text", "functions")
+    __slots__ = {
+        "text": "The expression's text as stored, with element names: `title.bottom + 24`.",
+        "functions": "The registered Python functions the expression calls, in order of appearance.",
+    }
 
     def __init__(self, text: str, functions=()):
         self.text = text
-        # The Python functions the expression calls, in order of appearance.
         self.functions = tuple(functions)
 
     def __eq__(self, other):
@@ -302,9 +309,51 @@ def _builtin(name: str):
     return plain
 
 
+# The expression language's functions: their parameters and what they give. Angles are in
+# radians, as in Python's `math`; `deg()` and `rad()` convert. Each is also `ff.<name>()`.
+LANGUAGE_FUNCTIONS = {
+    "sin": ("a", "The sine of the angle `a`, in radians."),
+    "cos": ("a", "The cosine of the angle `a`, in radians."),
+    "tan": ("a", "The tangent of the angle `a`, in radians."),
+    "asin": ("x", "The angle, in radians, whose sine is `x`."),
+    "acos": ("x", "The angle, in radians, whose cosine is `x`."),
+    "atan": ("x", "The angle, in radians, whose tangent is `x`."),
+    "atan2": ("y, x", "The angle, in radians, of the point `(x, y)` seen from `(0, 0)`. Note the order: `y` first."),
+    "sqrt": ("x", "The square root of `x`. Fails for a negative `x`, because the result is not a finite number."),
+    "pow": ("x, y", "`x` to the power `y`."),
+    "abs": ("x", "`x` without its sign."),
+    "floor": ("x", "`x` rounded down to a whole number."),
+    "ceil": ("x", "`x` rounded up to a whole number."),
+    "round": ("x", "`x` rounded to the nearest whole number; halves round away from zero."),
+    "min": ("a, b, *more", "The smallest of two or more numbers."),
+    "max": ("a, b, *more", "The largest of two or more numbers."),
+    "clamp": ("x, low, high", "`x` limited to the range from `low` to `high`."),
+    "lerp": ("a, b, t", "The value `t` of the way from `a` to `b`: `a` at 0, `b` at 1. `a` and `b` are two numbers or two points; `t` outside 0 to 1 goes beyond them."),
+    "mix": ("a, b, t", "The color `t` of the way from color `a` to color `b`; `t` is clamped to 0 to 1: `mix(\"#000000\", accent, 0.5)`."),
+    "deg": ("radians", "An angle in radians, in degrees."),
+    "rad": ("degrees", "An angle in degrees, in radians."),
+    "polar": ("r, angle", "The point at distance `r` from `(0, 0)` in the direction `angle` (radians): add it to a center, `hub.center + polar(200, rad(30))`."),
+    "rotate": ("p, center, angle", "The point `p` turned by `angle` radians around `center`, clockwise on the slide because y grows downward."),
+    "distance": ("a, b", "The distance between the points `a` and `b`."),
+    "length": ("p", "The distance of the point `p` from `(0, 0)`."),
+    "normalize": ("p", "The point `p` scaled to length 1, a direction. Fails for `(0, 0)`."),
+}
+
+
+def _language_signature(params: str) -> inspect.Signature:
+    found = []
+    for param in (p.strip() for p in params.split(",")):
+        if param.startswith("*"):
+            found.append(inspect.Parameter(param[1:], inspect.Parameter.VAR_POSITIONAL))
+        else:
+            found.append(inspect.Parameter(param, inspect.Parameter.POSITIONAL_OR_KEYWORD))
+    return inspect.Signature(found)
+
+
 def _function(name: str):
     """A language function: a number or `Point` when every argument is plain, else an `Expr`."""
     plain = _builtin(name)
+    params, doc = LANGUAGE_FUNCTIONS[name]
 
     def call(*arguments):
         if all(_is_plain(a) for a in arguments):
@@ -315,7 +364,11 @@ def _function(name: str):
         return Expr(f"{name}({', '.join(_text(a) for a in arguments)})", _ATOM)
 
     call.__name__ = name
-    call.__doc__ = f"The expression function `{name}`."
+    call.__doc__ = (
+        f"{doc}\n\nGiven plain numbers or points it gives the value now; given a reference such as "
+        f"`box.ref.x` it builds the expression `{name}(...)`."
+    )
+    call.__signature__ = _language_signature(params)
     return call
 
 
@@ -332,7 +385,9 @@ class ColorValue(str):
 
 
 class _Namespace:
-    """`ff.sin`, `ff.polar`, … : the expression language's functions."""
+    """`ff` in the console, and `import fairyflow as ff` in project code: the expression
+    language's functions (`ff.sin`, `ff.polar`, …), and the decorators that register Python
+    functions and component generators."""
 
     pi = math.pi
     tau = math.tau

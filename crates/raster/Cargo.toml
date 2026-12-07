@@ -18,14 +18,14 @@ tracing = { workspace = true }
 tiny-skia = { workspace = true }
 resvg = { workspace = true }
 usvg = { workspace = true }
-parley = "0.7.0"
-skrifa = "0.37.0"
+parley = "0.14"
+skrifa = "0.50"
 # The Unicode script of each text run, which font fallback is chosen by (feature 014, R-07).
 unicode-script = "0.5"
 fontdb = "0.23"
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 xmltree = "0.12"
 
 [dev-dependencies]

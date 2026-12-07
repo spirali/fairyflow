@@ -10,7 +10,10 @@ use support::{krita_dir, krita_export};
 
 fn entries(bytes: &[u8]) -> Vec<String> {
     let archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    archive.file_names().map(str::to_string).collect()
+    archive
+        .file_names()
+        .map(|name| name.unwrap().to_string())
+        .collect()
 }
 
 fn entry(bytes: &[u8], name: &str) -> Vec<u8> {

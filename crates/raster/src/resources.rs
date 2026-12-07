@@ -227,8 +227,8 @@ impl RenderContext {
                     .filter_map(|family| font_cx.collection.family_id(family))
                     .collect();
                 let key = match locale {
-                    Some(locale) => FallbackKey::from((Script(tag), locale.as_str())),
-                    None => FallbackKey::from(Script(tag)),
+                    Some(locale) => FallbackKey::from((Script::from_bytes(tag), locale.as_str())),
+                    None => FallbackKey::from(Script::from_bytes(tag)),
                 };
                 font_cx.collection.append_fallbacks(key, ids.into_iter());
             }

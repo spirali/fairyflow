@@ -903,6 +903,7 @@ fn stops_playback(message: &ClientMessage) -> bool {
         message,
         ClientMessage::Viewport { .. }
             | ClientMessage::FrameAck { .. }
+            | ClientMessage::Ping
             | ClientMessage::HitTest { .. }
             | ClientMessage::PointerMove { .. }
             | ClientMessage::ConsolePreview { .. }

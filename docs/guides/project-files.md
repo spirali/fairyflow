@@ -268,6 +268,5 @@ commit `.history/` is up to you: it is convenient across machines, and nothing e
 `pyrightconfig.json`, from [`project.setup_code_editor()`](prologue.md#your-code-editor), holds a
 path on your computer, so it is best left out.
 
-!!! todo "Export"
-    Packaging a talk into a single file, with every asset and font embedded, comes with
-    [Export](export.md).
+To hand the talk to someone who does not use git, [export](export.md) it to a single `.ffpkg`
+file, which embeds every image and font, or to a PDF.

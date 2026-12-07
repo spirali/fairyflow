@@ -4,9 +4,10 @@ use crate::glyph_cache::{self, CachedLine, FontKey, FontRun, PathVerb, VectorPat
 use crate::resources::RenderContext;
 use crate::{TextAlign, TextChild, TextGroup, TextSpan};
 use parley::{
-    Alignment, AlignmentOptions, FontContext, FontStack, FontWeight, LayoutContext,
+    Alignment, AlignmentOptions, FontContext, FontFamily, FontWeight, LayoutContext,
     PositionedLayoutItem, StyleProperty,
-    style::{FontFeature, FontSettings},
+    setting::Tag,
+    style::{FontFeature, FontFeatures},
 };
 use skrifa::{
     GlyphId, MetadataProvider,
@@ -30,7 +31,7 @@ const DEFAULT_FONT_SIZE: f32 = 16.0;
 /// otherwise be one glyph with one brush); spans are shaped independently,
 /// so kerning/ligatures *within* a span are untouched.
 const RUN_SPLIT_FEATURE: [FontFeature; 1] = [FontFeature {
-    tag: u32::from_be_bytes(*b"zzzy"),
+    tag: Tag::new(b"zzzy"),
     value: 1,
 }];
 
@@ -96,14 +97,12 @@ impl TextLayoutEngine {
     ///
     /// Fast path: if every line resolves to `Left` alignment (the default —
     /// this is the common case), skip straight to the align+extract pass
-    /// with a constant `alignment_width` of `0.0`. This is sound because
-    /// parley's `align()` is a documented no-op for `Left` regardless of the
-    /// width passed to it (verified against parley 0.7.0's
-    /// `layout/alignment.rs`: the `Left` branch of `align_impl` is literally
-    /// "do nothing"), and `align()` never touches `Layout::width()` (a
-    /// separate field) — so each line's own cached `.width` is always its
-    /// true natural width, giving us `block_width` for free instead of
-    /// needing a separate measure pass first.
+    /// with a constant `alignment_width` of `0.0`. This is sound because a
+    /// `Left` line is broken at the wrap width alone and never reads
+    /// `alignment_width` (see `build_cached_line`), and alignment never
+    /// touches `Layout::width()` — so each line's own cached `.width` is
+    /// always its true natural width, giving us `block_width` for free
+    /// instead of needing a separate measure pass first.
     ///
     /// Slow path: `Center`/`Right`/`Justify` alignment genuinely need the
     /// cross-line reference width (the widest line, possibly after wrap)
@@ -280,7 +279,7 @@ impl TextLayoutEngine {
             builder.push(StyleProperty::Brush(*span_idx), range.clone());
             if split_feature[*span_idx] {
                 builder.push(
-                    StyleProperty::FontFeatures(FontSettings::List(std::borrow::Cow::Borrowed(
+                    StyleProperty::FontFeatures(FontFeatures::List(std::borrow::Cow::Borrowed(
                         &RUN_SPLIT_FEATURE,
                     ))),
                     range.clone(),
@@ -291,7 +290,7 @@ impl TextLayoutEngine {
                 range.clone(),
             );
             builder.push(
-                StyleProperty::FontStack(FontStack::Source(
+                StyleProperty::FontFamily(FontFamily::Source(
                     (span.text_style.font_family.value().as_str()).into(),
                 )),
                 range.clone(),
@@ -328,11 +327,16 @@ impl TextLayoutEngine {
         }
 
         let mut layout = self.shaped_layout(&full_text, spans, &ranges, wrap);
-        layout.align(
-            Some(alignment_width),
-            to_parley_alignment(align),
-            AlignmentOptions::default(),
-        );
+        // parley aligns each line within its line box, whose width is the width the lines were
+        // broken at, so a non-left line is broken again at the width the block's lines share.
+        // Every line already fits in it, so the breaks stay the same. Left is set explicitly:
+        // parley's default is Start, which is the right edge for right-to-left text.
+        layout.set_alignment(to_parley_alignment(align), AlignmentOptions::default());
+        let width = match align {
+            TextAlign::Left => wrap,
+            _ => Some(alignment_width),
+        };
+        layout.break_all_lines(width);
 
         let width = layout.width();
         let height = layout.height();
@@ -348,7 +352,7 @@ impl TextLayoutEngine {
             // behavior where a `CachedLine` was always exactly one row.
             // Distinct from a glyph's own baseline (`gy` below), which also
             // includes that row's ascent.
-            let row_top = layout_line.metrics().min_coord;
+            let row_top = layout_line.metrics().block_min_coord;
 
             // Per underlying Run: how many glyphs have already been consumed by
             // earlier GlyphRuns that share the same font run.  Parley can split
@@ -373,8 +377,7 @@ impl TextLayoutEngine {
                 let synthesis = run.synthesis();
                 let settings: glyph_cache::Variations = synthesis
                     .variation_settings()
-                    .iter()
-                    .map(|(tag, value)| (tag.to_be_bytes(), *value))
+                    .map(|(tag, value)| (tag.to_bytes(), value))
                     .collect();
                 if !settings.is_empty() && !variations.iter().any(|(k, _)| *k == font_key) {
                     variations.push((font_key, settings));
@@ -383,7 +386,7 @@ impl TextLayoutEngine {
                 let normalized_coords: Vec<NormalizedCoord> = run
                     .normalized_coords()
                     .iter()
-                    .map(|c| NormalizedCoord::from_bits(*c))
+                    .map(|c| NormalizedCoord::from_bits(c.to_bits()))
                     .collect();
 
                 let font_ref = ReadFontsRef::from_index(font.data.as_ref(), font.index).unwrap();
@@ -432,7 +435,7 @@ impl TextLayoutEngine {
 
                     let span_idx = layout
                         .styles()
-                        .get(glyph.style_index())
+                        .get(usize::from(glyph_run.style_index()))
                         .map(|s| s.brush)
                         .unwrap_or(0)
                         .min(spans.len().saturating_sub(1));

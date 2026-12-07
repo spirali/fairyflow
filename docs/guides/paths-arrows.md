@@ -4,6 +4,8 @@ icon: lucide/spline
 
 # Paths and arrows
 
+**Reference:** [`Path()`](../reference/constructors.md#constructors-path), [`Arrow()`](../reference/constructors.md#constructors-arrow)
+
 Arrows that point at things are one of the main reasons FairyFlow exists, together with code slides.
 An arrow's end can be attached to an element, a tag in text or code, or a code line, so it follows
 whatever it points at.
@@ -17,7 +19,7 @@ something. `element.kind` reads `"path"` for all of them.
 ## Arrows
 
 ```fairyflow
-box = Rect(x=1200, y=360, w=420, h=260, fill="#56b6c2")
+box = Rect(x=1200, y=360, w=420, h=260, fill="#1f9aab")
 code1 = Code("def f():\n    «ret:return» 42", "python", x=160, y=420, size=48)
 Arrow((0, 0), (10, 10), stroke_width=4, name="note")
 note.start = code1.ref.tag("ret").right_center + (12, 0)
@@ -32,7 +34,7 @@ the side facing `point`; [Expressions](expressions.md#arrows) connects two shape
 Move the box and the arrow follows it:
 
 ```fairyflow
-box = Rect(x=1200, y=200, w=420, h=260, fill="#56b6c2")
+box = Rect(x=1200, y=200, w=420, h=260, fill="#1f9aab")
 a = Arrow((300, 540), (900, 540), stroke_width=4)
 a.end = box.ref.left_center
 box.move(0, 400)
@@ -41,7 +43,7 @@ box.move(0, 400)
 Assign an anchor to attach an end, and unbind it to detach it:
 
 ```fairyflow
-box = Rect(x=1200, y=360, w=420, h=260, fill="#56b6c2")
+box = Rect(x=1200, y=360, w=420, h=260, fill="#1f9aab")
 code1 = Code("def f():\n    «ret:return» 42", "python", x=160, y=420, size=48)
 a = Arrow((900, 300), (900, 700), stroke_width=4)
 a.end = box.ref.bottom_center + (0, 10)      # attached, 10 pixels below the box
@@ -94,7 +96,7 @@ turns as they move.
 ```fairyflow
 Arrow((260, 360), (1660, 360), stroke_width=6, dash=[24, 12], start_head="dot")
 Path([(0, 300), Node(250, 0, out=(140, 0), smooth=True), (500, 300)],
-     x=700, y=520, stroke="#f5c542", stroke_width=16, dash=[1, 32], line_cap="round")
+     x=700, y=520, stroke="#d99a06", stroke_width=16, dash=[1, 32], line_cap="round")
 ```
 
 `dash`, `dash_offset` and `line_cap` work on every path, as on
@@ -106,8 +108,8 @@ head covers the path's end, so `line_cap` shows only at ends without one.
 
 ```fairyflow
 Path([(0, 300), Node(250, 0, out=(140, 0), smooth=True), (500, 300)],
-     x=200, y=300, stroke="#f5c542", stroke_width=8)
-Path([(0, 0), (400, 0), (200, 360)], closed=True, x=1100, y=300, fill="#968ae0")
+     x=200, y=300, stroke="#d99a06", stroke_width=8)
+Path([(0, 0), (400, 0), (200, 360)], closed=True, x=1100, y=300, fill="#6c5fd0")
 ```
 
 `Path(nodes, closed=False, x=0, y=0)` takes points for sharp corners and `Node` values for nodes
@@ -160,7 +162,7 @@ between keyframes, with the keyframe's easing:
 
 ```fairyflow animate
 p = Path([(0, 300), Node(300, 0, out=(160, 0), smooth=True), (600, 300)],
-         x=660, y=360, closed=True, fill="#968ae0")
+         x=660, y=360, closed=True, fill="#6c5fd0")
 cue()
 p.key("shape", at=0)
 p.key(shape=[(660, 660), (960, 900), (1260, 660)], at=1.5, ease="ease-in-out")

@@ -62,9 +62,9 @@ Edits are saved automatically. There is no Save command.
 ## A tour of the editor
 
 ```fairyflow-shot show_code="false"
-Text("<text size='88' weight='bold'>Hello, FairyFlow</text>", x=160, y=140, name="title")
+Text("Hello, FairyFlow", size=88, weight="bold", x=160, y=140, name="title")
 box = Rect(x=160, y=420, w=420, h=260, corner_radius=20)
-Ellipse(x=700, y=420, w=260, h=260, fill="#f5c542")
+Ellipse(x=700, y=420, w=260, h=260, fill="#d99a06")
 cue()
 box.select()
 ```
@@ -82,7 +82,7 @@ box.select()
 Pick the rectangle tool (R) and drag on the canvas, or type in the console and press Shift+Enter:
 
 ```fairyflow
-title = Text("<text size='96' weight='bold'>My first slide</text>", x=160, y=140)
+title = Text("My first slide", size=96, weight="bold", x=160, y=140)
 Rect(x=160, y=380, w=500, h=300, corner_radius=24)
 ```
 
@@ -90,16 +90,16 @@ Every element gets an automatic ID (`text1`, `rect1`), shown in the element tree
 command on, the console knows each element by its ID:
 
 ```python
-rect1.fill = "#f5c542"
+rect1.fill = "#d99a06"
 rect1.w = 900
 ```
 
 Within one command, use the value a constructor returns:
 
 ```fairyflow
-title = Text("<text size='96' weight='bold'>My first slide</text>", x=160, y=140)
+title = Text("My first slide", size=96, weight="bold", x=160, y=140)
 box = Rect(x=160, y=380, w=500, h=300, corner_radius=24)
-box.fill = "#f5c542"
+box.fill = "#d99a06"
 box.w = 900
 ```
 

@@ -36,12 +36,12 @@ paths = ["../fonts"]                # relative to the project, or absolute
 monospace = "JetBrains Mono"
 
 [constants]
-accent = { color = "#f5a623" }
+accent = { color = "#e08a00" }
 thick  = 6
 dashed = { dash = [12, 6] }
 
 [styles.shape]
-fill = "#968ae0"
+fill = "#6c5fd0"
 stroke_width = 0
 corner_radius = 0
 
@@ -138,8 +138,8 @@ guesses it from the text of a string.
 [constants]
 margin = 24                          # number
 numbered = false                     # bool
-title  = "#f5a623"                   # text, always
-accent = { color = "#f5a623" }       # color
+title  = "#e08a00"                   # text, always
+accent = { color = "#e08a00" }       # color
 ink    = { color = "white" }         # color, by a standard name
 spot   = { point = [100, 200] }      # point
 dashed = { dash = [12, 6] }          # dash pattern

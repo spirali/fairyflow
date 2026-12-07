@@ -9,7 +9,7 @@ from .. import checks, components
 from ..expr import Expr, fill
 
 from ._common import HEAD_STYLES, _content_sized, _curved_body, _is_point, _labelled
-from ._fields import GROUPS, RUNS, _align_value, _dash_lengths, _is_auto, _length, _line_cap, _offset_value, _optional_length, _position, _shown_kind
+from ._fields import GROUPS, RUNS, _align_value, _font_name, _dash_lengths, _is_auto, _length, _line_cap, _offset_value, _optional_length, _position, _shown_kind
 from .params import _param_json
 from .paths import _nodes_json
 
@@ -18,6 +18,23 @@ if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only 
     from .collection import Collection, _arrange, _flatten_checked, _free_name, _grid, _group
     from .element import Element
     from .timeline import Segments, _segment_position
+
+
+# What the text, code and math constructors set on the element itself, checked as the element's
+# own members check them.
+_TEXT_LOOK_CHECKS = {
+    "font": _font_name, "size": checks.positive, "weight": checks.weight,
+    "italic": checks.boolean, "color": checks.color,
+}
+
+
+def _text_looks(member: str, **values) -> dict:
+    """The given font, size, weight, italic and color, checked, as the element stores them."""
+    return {
+        key: _TEXT_LOOK_CHECKS[key](member, key, value)
+        for key, value in values.items()
+        if value is not None
+    }
 
 
 class SceneRef:
@@ -400,62 +417,69 @@ class SceneRef:
 
     @_labelled('Text()')
     @_content_sized
-    def Text(self, markup, x=None, y=None, name=None, style=None) -> Element:
+    def Text(
+        self, markup, x=None, y=None, font=None, size=None, weight=None, italic=None, color=None,
+        name=None, style=None,
+    ) -> Element:
         """Creates a text element from `markup` with its top left at `(x, y)`, or, with no position,
         placed by its parent (centered on the slide at the top level).
 
-        Markup is plain words plus `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>`
-        spans and `«name:…»` tags. Break lines with newlines. `style` names a style; without it the
-        built-in `text` style applies.
+        `font`, `size`, `weight`, `italic` and `color` set the look of the whole text on the element
+        itself: `Text("Results", size=72, weight="bold")`. What is not given comes from `style`;
+        without it the built-in `text` style applies. Markup is plain words plus
+        `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>` spans, for a
+        part of the text, and `«name:…»` tags. Break lines with newlines.
         """
         checks.text("Text()", "markup", markup)
         _position("Text()", x, y)
+        looks = _text_looks("Text()", font=font, size=size, weight=weight, italic=italic, color=color)
         checks.name("Text()", "name", name)
         checks.optional_text("Text()", "style", style)
-        return self._create("text", x, y, name, style=style, markup=markup)
+        return self._create("text", x, y, name, style=style, markup=markup, **looks)
 
     @_labelled('Code()')
     @_content_sized
     def Code(
-        self, source, language="text", x=None, y=None, theme=None, font=None, size=None, name=None,
-        style=None,
+        self, source, language="text", x=None, y=None, theme=None, font=None, size=None,
+        weight=None, italic=None, color=None, name=None, style=None,
     ) -> Element:
         """Creates a highlighted code element at `(x, y)`, or placed by its parent when no position
         is given.
 
-        `language` picks the highlighting (`text` for none). `style` names a style; without it the
-        built-in `code` style applies. `theme`, `font` and `size` are set on the element itself.
-        Mark parts with `«name:…»` tags to point at them later.
+        `language` picks the highlighting (`text` for none). `theme`, `font`, `size`, `weight`,
+        `italic` and `color` are set on the element itself; what is not given comes from `style`,
+        and without it from the built-in `code` style. Highlighting colors win over `color`, which
+        shows where the theme gives none. Mark parts with `«name:…»` tags to point at them later.
         """
         checks.text("Code()", "source", source)
         checks.text("Code()", "language", language)
         _position("Code()", x, y)
         checks.optional_text("Code()", "theme", theme)
-        checks.optional_text("Code()", "font", font)
-        checks.optional_positive("Code()", "size", size)
+        looks = _text_looks("Code()", font=font, size=size, weight=weight, italic=italic, color=color)
         checks.name("Code()", "name", name)
         checks.optional_text("Code()", "style", style)
         return self._create(
-            "code", x, y, name, style=style, source=source, language=language, theme=theme,
-            font=font, size=size,
+            "code", x, y, name, style=style, source=source, language=language, theme=theme, **looks,
         )
 
     @_labelled('Math()')
     @_content_sized
-    def Math(self, source, x=None, y=None, name=None, style=None) -> Element:
+    def Math(self, source, x=None, y=None, size=None, color=None, name=None, style=None) -> Element:
         """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with
         its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide
         at the top level).
 
         `source` is what goes between `$…$` in a Typst document; write its line break `\\` in a
-        Python string. Source that does not typeset is refused. The color and size come from
-        `style`; without it the built-in `text` style applies.
+        Python string. Source that does not typeset is refused. `size` and `color` are set on the
+        element itself; what is not given comes from `style`, and without it from the built-in
+        `text` style.
         """
         checks.text("Math()", "source", source)
         _position("Math()", x, y)
+        looks = _text_looks("Math()", size=size, color=color)
         checks.name("Math()", "name", name)
         checks.optional_text("Math()", "style", style)
-        return self._create("math", x, y, name, style=style, source=source)
+        return self._create("math", x, y, name, style=style, source=source, **looks)
 
     @_labelled('Image()')
     def Image(self, path, x=None, y=None, w=None, h=None, name=None) -> Element:

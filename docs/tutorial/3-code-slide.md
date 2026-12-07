@@ -1,3 +1,7 @@
+---
+icon: lucide/code
+---
+
 # 3. A code slide
 
 ```python
@@ -50,10 +54,10 @@ mark.center = code.ref.lines(2, 2).center
 cue()
 mark.born = 2
 
-note = Text("<text size='40' color='#f5c542'>the result</text>", name="note")
+note = Text("the result", size=40, color="#d99a06", name="note")
 note.left = code.ref.tag("ret").right + 440
 note.born = 2
-pointer = Arrow((0, 0), (10, 10), stroke="#f5c542", stroke_width=4, name="pointer")
+pointer = Arrow((0, 0), (10, 10), stroke="#d99a06", stroke_width=4, name="pointer")
 pointer.start = note.ref.left_center + (-20, 0)
 pointer.end = code.ref.lines(2, 2).right_center + (16, 0)
 pointer.born = 2

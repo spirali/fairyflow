@@ -4,6 +4,8 @@ icon: lucide/layers
 
 # Groups, rows and columns
 
+**Reference:** [`Group()`](../reference/constructors.md#constructors-group), [`Row()`](../reference/constructors.md#constructors-row), [`Column()`](../reference/constructors.md#constructors-column)
+
 A group is the one container: it holds elements so they move, scale, rotate and fade together. A
 group can also lay its children out in a **row** or a **column**, have a fixed size and padding,
 and place its content by alignment.
@@ -14,7 +16,7 @@ A group's box is the box around its children, and it can be read in expressions 
 
 ```fairyflow
 a = Rect(x=300, y=360, w=240, h=240)
-b = Ellipse(x=600, y=360, w=240, h=240, fill="#f5c542")
+b = Ellipse(x=600, y=360, w=240, h=240, fill="#d99a06")
 pair = Group(a, b, name="pair")
 pair.rotation = -10
 pair.scale = 1.2
@@ -34,13 +36,13 @@ They are groups with a `direction`; `Col(...)` is short for `Column(...)`. Like 
 without a position, they are centered on the slide:
 
 ```fairyflow
-Column(Text("<text size='72'>Hello</text>"), Text("<text size='72'>World</text>"), gap=20)
+Column(Text("Hello", size=72), Text("World", size=72), gap=20)
 ```
 
 ```fairyflow
-items = [Text(f"<text size='52'>Point {n}</text>") for n in (1, 2, 3)]
+items = [Text(f"Point {n}", size=52) for n in (1, 2, 3)]
 bullets = Column(*items, gap=30, x=200, y=240, align="start", name="bullets")
-bullets.add(Text("<text size='52' color='#f5c542'>A late addition</text>"), index=1)
+bullets.add(Text("A late addition", size=52, color="#d99a06"), index=1)
 ```
 
 | Member | Meaning |
@@ -70,7 +72,7 @@ In a free group without a fixed size, automatically placed children overlay each
 box around the group's other children, so they share one center:
 
 ```fairyflow
-Group(Text("<text size='120' color='#2a2b3d'>BACK</text>"), Text("<text size='56'>front</text>"))
+Group(Text("BACK", size=120, color="#c9c4e6"), Text("front", size=56))
 ```
 
 Moving an automatically placed element, on the canvas or with `move()`, gives it a position of its
@@ -83,8 +85,8 @@ is aligned inside it, `padding` slide pixels in from the edges, and stays there 
 or resizes:
 
 ```fairyflow
-card = Group(Rect(w="fill", h="fill", fill="#2a2b3d"),
-             Group(Text("<text size='56'>Top left</text>"), w="fill", h="fill", padding=40,
+card = Group(Rect(w="fill", h="fill", fill="#e6e3f3"),
+             Group(Text("Top left", size=56), w="fill", h="fill", padding=40,
                    align=(0, 0)),
              w=900, h=500)
 ```
@@ -116,8 +118,8 @@ size the background from the content: `bg.w = label.ref.w + 48`. Relative sizes 
 out, so put the padding on an inner group:
 
 ```fairyflow
-Group(Rect(w="fill", h="fill", fill="#2a2b3d"),
-      Group(Text("<text size='56'>A label with padding</text>"), padding=24),
+Group(Rect(w="fill", h="fill", fill="#e6e3f3"),
+      Group(Text("A label with padding", size=56), padding=24),
       w=800, h=200)
 ```
 
@@ -130,7 +132,7 @@ With `reserve` on, a row or column keeps room for every child that exists at any
 so revealing items one by one never moves the ones already shown:
 
 ```fairyflow show="cues"
-items = [Text(f"<text size='52'>Step {n}</text>") for n in (1, 2, 3)]
+items = [Text(f"Step {n}", size=52) for n in (1, 2, 3)]
 steps = Column(*items, gap=30)
 steps.children.stagger_births(start=1, cues=True)
 ```

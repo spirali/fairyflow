@@ -28,12 +28,12 @@ tree is dimmed. In the editor, the lifetime of the selected element shows as a b
 [segment strip](editor.md#the-segment-strip)'s thumbnails; drag its ends to change it.
 
 ```fairyflow show="cues"
-Text("<text size='64'>Always here</text>", x=200, y=200)
+Text("Always here", size=64, x=200, y=200)
 cue()
 cue()
-second = Text("<text size='64' color='#f5c542'>From segment 2</text>", x=200, y=400)
+second = Text("From segment 2", size=64, color="#d99a06", x=200, y=400)
 second.born = 2
-brief = Text("<text size='64' color='#56b6c2'>Only in segment 2</text>", x=200, y=600)
+brief = Text("Only in segment 2", size=64, color="#1f9aab", x=200, y=600)
 brief.born = 2
 brief.dies = 2
 ```
@@ -55,8 +55,8 @@ box = Rect(x=200, y=420, w=240, h=240)
 cue()
 box.key(x=200, at=0)
 box.key(x=1400, at=1.5, ease="ease-in-out")
-box.key(rotation=0, fill="#968ae0", at=0)
-box.key(rotation=180, fill="#f5c542", at=1.5)
+box.key(rotation=0, fill="#6c5fd0", at=0)
+box.key(rotation=180, fill="#d99a06", at=1.5)
 ```
 
 ```python
@@ -98,7 +98,7 @@ open from the middle. A wipe in to the right reveals from the left edge, and a w
 right hides from the left edge:
 
 ```fairyflow animate
-title = Text("<text size='96'>Wiped in</text>", x=600, y=420)
+title = Text("Wiped in", size=96, x=600, y=420)
 cue()
 title.wipe_in = ("right", 0.8)
 ```

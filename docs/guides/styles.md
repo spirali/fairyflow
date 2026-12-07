@@ -39,7 +39,7 @@ own fill still wins:
 ```fairyflow
 project.styles.shape.fill = gradient("navy", "teal", angle=135)
 Rect(x=160, y=200, w=420, h=260)
-Rect(x=660, y=200, w=420, h=260, fill="#e06c75")
+Rect(x=660, y=200, w=420, h=260, fill="#d94452")
 ```
 
 ## Making a style
@@ -48,7 +48,7 @@ Set up one element the way you want it, then make a style of it. In the Properti
 **New style from selection…** in the Style tab. From the console:
 
 ```fairyflow
-first = Line(x=160, y=300, x2=900, y2=300, stroke="#5fd38d", stroke_width=8)
+first = Line(x=160, y=300, x2=900, y2=300, stroke="#2fa865", stroke_width=8)
 project.styles.from_element(first, "connector")
 Line(x=160, y=500, x2=900, y2=500, style="connector")
 Line(x=160, y=700, x2=900, y2=700, style="connector")
@@ -60,7 +60,7 @@ Its `base` is the element's earlier style, if that was not the built-in one.
 You can also write a style out:
 
 ```fairyflow
-project.styles.new("card", base="shape", fill="#3f424d", stroke_color="white", stroke_width=3)
+project.styles.new("card", base="shape", fill="#e6e3f3", stroke_color="#6c5fd0", stroke_width=3)
 Rect(x=160, y=300, w=600, h=360, style="card")
 ```
 
@@ -89,7 +89,7 @@ style keeps what is set on the element. With several elements selected, the Styl
 `mixed` when they differ, and picking a style gives it to all of them.
 
 ```fairyflow
-project.styles.new("hot", stroke_color="#e06c75", stroke_width=10)
+project.styles.new("hot", stroke_color="#d94452", stroke_width=10)
 a = Line(x=160, y=300, x2=900, y2=300, stroke_width=24)
 a.style = "hot"
 b = Line(x=160, y=500, x2=900, y2=500, style="hot")
@@ -126,7 +126,7 @@ is set on the element moves into the style.
 A style can name one other style as its `base`, and takes from it every property it does not set:
 
 ```fairyflow
-project.styles.new("connector", stroke_color="#5fd38d", stroke_width=8)
+project.styles.new("connector", stroke_color="#2fa865", stroke_width=8)
 project.styles.new("optional", base="connector", dash=[24, 12])
 Line(x=160, y=300, x2=1700, y2=300, style="connector")
 Line(x=160, y=500, x2=1700, y2=500, style="optional")

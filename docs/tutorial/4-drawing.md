@@ -1,3 +1,7 @@
+---
+icon: lucide/brush
+---
+
 # 4. A drawing
 
 ```python
@@ -21,7 +25,7 @@ it again.
 Here the drawing is already painted (the documentation uses a sample file in place of Krita):
 
 ```fairyflow
-Text("<text size='72' weight='bold'>Drawn in Krita</text>", x=140, y=110)
+Text("Drawn in Krita", size=72, weight="bold", x=140, y=110)
 bird = Image("assets/bird.kra", x=760, y=360, w=400, name="bird")
 ```
 
@@ -29,7 +33,7 @@ A drawing is an ordinary image element: it moves, appears and animates like anyt
 it fly in on the next click:
 
 ```fairyflow animate hl_lines="3 4 5"
-Text("<text size='72' weight='bold'>Drawn in Krita</text>", x=140, y=110)
+Text("Drawn in Krita", size=72, weight="bold", x=140, y=110)
 bird = Image("assets/bird.kra", x=760, y=360, w=400, name="bird")
 cue()
 bird.key(x=-500, opacity=0, at=0)

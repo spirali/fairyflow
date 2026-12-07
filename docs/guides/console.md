@@ -65,7 +65,7 @@ elements too:
 
 ```python
 texts = scene.find(lambda e: e.kind == "text", deep=True)
-texts.color = "white"
+texts.color = "#1f2330"
 ```
 
 Element IDs and names become names from the next command on. Within one cell, use the value a

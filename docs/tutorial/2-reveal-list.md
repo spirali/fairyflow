@@ -1,3 +1,7 @@
+---
+icon: lucide/list-ordered
+---
+
 # 2. A list revealed point by point
 
 Add a second scene and open it:
@@ -12,11 +16,11 @@ A *column* lays out its children top to bottom (a *row* does it left to right), 
 them. Add a bullet and the others make room.
 
 ```fairyflow
-Text("<text size='72' weight='bold'>Why slides need cues</text>", x=140, y=110)
+Text("Why slides need cues", size=72, weight="bold", x=140, y=110)
 points = [
-    Text("<text size='48'>• Pause where you want</text>"),
-    Text("<text size='48'>• Reveal one point at a time</text>"),
-    Text("<text size='48'>• Go back without surprises</text>"),
+    Text("• Pause where you want", size=48),
+    Text("• Reveal one point at a time", size=48),
+    Text("• Go back without surprises", size=48),
 ]
 bullets = Column(*points, gap=28, x=180, y=300, align="start", name="bullets")
 ```
@@ -29,11 +33,11 @@ A *cue* is a point where playback stops and waits for a click. Cues split the sc
 `stagger_births` makes the bullets appear one per segment, adding the cues it needs:
 
 ```fairyflow show="cues" hl_lines="8 9"
-Text("<text size='72' weight='bold'>Why slides need cues</text>", x=140, y=110)
+Text("Why slides need cues", size=72, weight="bold", x=140, y=110)
 points = [
-    Text("<text size='48'>• Pause where you want</text>"),
-    Text("<text size='48'>• Reveal one point at a time</text>"),
-    Text("<text size='48'>• Go back without surprises</text>"),
+    Text("• Pause where you want", size=48),
+    Text("• Reveal one point at a time", size=48),
+    Text("• Go back without surprises", size=48),
 ]
 bullets = Column(*points, gap=28, x=180, y=300, align="start", name="bullets")
 cue()

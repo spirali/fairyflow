@@ -4,10 +4,10 @@ icon: lucide/compass
 
 # Philosophy
 
-FairyFlow 2 grew out of [FairyFlow 1](https://github.com/spirali/fairyflow), where a Python script *is*
-the scene. That model is powerful for generated animations, but most talks are made of slides
-you would rather arrange by hand: move this box a bit, line these three up, reveal that arrow on
-the next click. FairyFlow 2 turns the model around.
+Most talks are made of slides you would rather arrange by hand: move this box a bit, line these
+three up, reveal that arrow on the next click. Some parts are better written as code: ten evenly
+spaced boxes, a chart from a list of numbers, a label that always stays under its picture.
+FairyFlow puts both in one editor without making the talk a program.
 
 ## The document is the source of truth
 
@@ -26,9 +26,22 @@ and no hidden code that must run before the slide can be shown. The console keep
 what you typed, but only so you can find and reuse a command. Nothing is ever replayed to rebuild
 a scene.
 
-Expressions are the one place where something stays "live": `label.left = box.ref.right + 10`
-keeps the label next to the box when the box moves. An expression is stored as text in the
+Expressions are what stays "live", like formulas in a spreadsheet: `label.left = box.ref.right +
+10` keeps the label next to the box when the box moves. An expression is stored as text in the
 document, in a small language that cannot run code or touch files.
+
+## Code builds, the document keeps
+
+Some structure is worth writing once as code. A project's `prologue.py` can hold helper commands,
+Python functions that expressions call, and [components](guides/components.md): elements whose
+children a Python function builds from parameters, such as a chart from a list of numbers. Change a
+parameter and the children are built again.
+
+This code runs in the editor, and never in the talk you hand out. A component's children are
+stored in the scene file as plain elements, so playing and exporting never run its generator, and
+a project still opens when its code is missing or broken. Python functions in expressions are
+worked out over the whole scene before you play or export it, and the package keeps the results,
+so the [player](guides/export.md) runs no Python at all. A talk that uses no code loses nothing.
 
 ## Every change is one undoable step
 
@@ -70,19 +83,11 @@ Scene files are written by the editor, not by hand, but they live in git with yo
 - `project.toml` can be edited by hand, and the editor keeps your comments.
 - A `git checkout` while the editor is open loads like any other change, and can be undone.
 
-## How it differs from FairyFlow 1
+## Where it came from
 
-| | FairyFlow 1 | FairyFlow 2 |
-|---|---|---|
-| Source of truth | A Python script per scene | The document; Python edits it |
-| Making a slide | Write code, press Ctrl+Enter | Draw and drag, or type a command |
-| Animation | `wait()` and `dur=` in code | Keyframes within segments, cues between them |
-| Repeating structure | Loops in the scene | A loop in the console creates plain elements |
-| Drawing | Layered SVG and ORA files | Krita, reloaded on every save |
-
-FairyFlow 1 is still the better choice when an animation is *computed*: algorithm visualizations,
-data-driven charts, or anything you want to regenerate from parameters. FairyFlow 2 is for talks you
-compose by hand, with the console as a power tool.
+FairyFlow 2 grew out of [FairyFlow 1](https://github.com/spirali/fairyflow), where a Python script
+*is* the scene. FairyFlow 2 turns that around: the document is the talk, and Python is a tool that
+edits it and builds parts of it.
 
 A finished talk is [exported](guides/export.md) to a package that a standalone player plays, with
 no Python, or to a PDF.

@@ -4,42 +4,23 @@ icon: lucide/type
 
 # Text and markup
 
-A text element is written as markup: plain words, `<text>` spans for style, and tags that mark
-parts you want to point at.
+**Reference:** [`Text()`](../reference/constructors.md#constructors-text)
+
+A text element is written as markup: plain words, `<text>` spans that style a part of the text,
+and tags that mark parts you want to point at. The look of the whole text is set on the element:
 
 ```fairyflow
-Text("Plain and <text color='#f5c542' size='72' weight='bold'>styled</text> words", x=160, y=200)
-Text("<text size='64'>Big, <text italic='true'>italic</text> and <text font='DejaVu Sans Mono'>mono</text></text>", x=160, y=400)
+Text("Plain and <text color='#d99a06' size='72' weight='bold'>styled</text> words", x=160, y=200)
+Text("Big, <text italic='true'>italic</text> and <text font='DejaVu Sans Mono'>mono</text>", size=64, x=160, y=400)
 ```
 
-## Styles
+## The whole text
 
-`<text>` sets any of:
-
-| Attribute | Example |
-|---|---|
-| `color` | `color='red'`, `color='#a8a4c8'`, or a [color constant](project-files.md#constants) such as `color='accent'` |
-| `size` | `size='60'` (slide pixels) |
-| `font` | `font='DejaVu Sans Mono'` |
-| `weight` | `weight='bold'` |
-| `italic` | `italic='true'` |
-
-Spans nest, and inner spans override outer ones. Unset values come from the element's base style.
-Values may be in `'single'` or `"double"` quotes, as long as the ends match.
-
-Spans are on for text. `text.rich = False` (the **markup** switch in the Text tab) shows the words
-exactly as written, `<text …>` included, while `«name:…»` tags still work.
-
-## Base style
-
-`font`, `size`, `weight`, `italic` and `color` on the element itself style the whole text, beneath
-any spans. They are handy for restyling an existing text without touching its markup, and the
-Properties panel shows and edits them too:
+`font`, `size`, `weight`, `italic` and `color` style the whole text. Give them to `Text()`, or set
+them on the element later; the Properties panel shows and edits them too:
 
 ```fairyflow
-t = Text("Hello <text color='#f5c542'>world</text>", x=160, y=300)
-t.color = "#88ccff"
-t.size = 96
+t = Text("Hello <text color='#d99a06'>world</text>", size=96, color="#2b7fd4", x=160, y=300)
 t.font = "DejaVu Sans Mono"
 t.weight = 700        # or "bold"; 400 is "normal"
 t.italic = True
@@ -50,14 +31,35 @@ name another with `style=`, until you set it on the element. Changing the style 
 text that does not set that property itself. `t.inherit("size")` takes it from the style again;
 `None` is refused.
 
+Prefer these to a span around the whole text: a span always wins over the element's own values,
+so changing the size in the panel or in a style would then seem to do nothing.
+
+## Spans
+
+`<text>` styles a part of the text, with any of:
+
+| Attribute | Example |
+|---|---|
+| `color` | `color='red'`, `color='#77739a'`, or a [color constant](project-files.md#constants) such as `color='accent'` |
+| `size` | `size='60'` (slide pixels) |
+| `font` | `font='DejaVu Sans Mono'` |
+| `weight` | `weight='bold'` |
+| `italic` | `italic='true'` |
+
+Spans nest, and inner spans override outer ones. Unset values come from the element itself.
+Values may be in `'single'` or `"double"` quotes, as long as the ends match.
+
+Spans are on for text. `text.rich = False` (the **markup** switch in the Text tab) shows the words
+exactly as written, `<text …>` included, while `«name:…»` tags still work.
+
 ## Line breaks
 
 Lines break only where you put a newline. There is no automatic wrapping.
 
 ```fairyflow
-Text("""<text size='56'>First line
+Text("""First line
 Second line
-Third, a little longer line</text>""", x=160, y=240)
+Third, a little longer line""", size=56, x=160, y=240)
 ```
 
 ## Tags
@@ -66,8 +68,8 @@ Third, a little longer line</text>""", x=160, y=240)
 at, placed against and highlighted:
 
 ```fairyflow
-quote = Text("<text size='64'>Simple is better than «key:complex».</text>", x=160, y=300)
-note = Text("<text size='40' color='#f5c542'>↑ this word</text>")
+quote = Text("Simple is better than «key:complex».", size=64, x=160, y=300)
+note = Text("↑ this word", size=40, color="#d99a06")
 note.top = quote.ref.tag("key").bottom + 20
 ```
 

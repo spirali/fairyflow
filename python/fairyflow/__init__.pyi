@@ -928,13 +928,14 @@ class SceneRef:
         set the body's dashes and line ends, as on `Rect()`; heads are always solid. An arrow takes
         what is not given from its `style`, if one is named, and from the built-in `arrow` style,
         which has an end head."""
-    def Code(self, source, language='text', x=None, y=None, theme=None, font=None, size=None, name=None, style=None) -> Element:
+    def Code(self, source, language='text', x=None, y=None, theme=None, font=None, size=None, weight=None, italic=None, color=None, name=None, style=None) -> Element:
         """Creates a highlighted code element at `(x, y)`, or placed by its parent when no position
         is given.
 
-        `language` picks the highlighting (`text` for none). `style` names a style; without it the
-        built-in `code` style applies. `theme`, `font` and `size` are set on the element itself.
-        Mark parts with `«name:…»` tags to point at them later."""
+        `language` picks the highlighting (`text` for none). `theme`, `font`, `size`, `weight`,
+        `italic` and `color` are set on the element itself; what is not given comes from `style`,
+        and without it from the built-in `code` style. Highlighting colors win over `color`, which
+        shows where the theme gives none. Mark parts with `«name:…»` tags to point at them later."""
     def Col(self, *elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
         """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no
         `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same."""
@@ -984,14 +985,15 @@ class SceneRef:
         `Rect()`; without it the built-in `line` style applies.
 
         With no `(x, y)`, the line runs from its own origin to `(x2, y2)` and is placed by its parent."""
-    def Math(self, source, x=None, y=None, name=None, style=None) -> Element:
+    def Math(self, source, x=None, y=None, size=None, color=None, name=None, style=None) -> Element:
         """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with
         its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide
         at the top level).
 
         `source` is what goes between `$…$` in a Typst document; write its line break `\\` in a
-        Python string. Source that does not typeset is refused. The color and size come from
-        `style`; without it the built-in `text` style applies."""
+        Python string. Source that does not typeset is refused. `size` and `color` are set on the
+        element itself; what is not given comes from `style`, and without it from the built-in
+        `text` style."""
     def Path(self, nodes, closed=False, x=None, y=None, fill=None, stroke=None, stroke_width=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
         """Creates a Bézier path through `nodes`, each a point `(x, y)` for a corner or a `Node`.
 
@@ -1015,13 +1017,15 @@ class SceneRef:
     def Row(self, *elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
         """Lays elements out in a row, left to right: `Group(..., direction="row")`. With no
         `(x, y)` it is centered in its parent, or on the slide."""
-    def Text(self, markup, x=None, y=None, name=None, style=None) -> Element:
+    def Text(self, markup, x=None, y=None, font=None, size=None, weight=None, italic=None, color=None, name=None, style=None) -> Element:
         """Creates a text element from `markup` with its top left at `(x, y)`, or, with no position,
         placed by its parent (centered on the slide at the top level).
 
-        Markup is plain words plus `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>`
-        spans and `«name:…»` tags. Break lines with newlines. `style` names a style; without it the
-        built-in `text` style applies."""
+        `font`, `size`, `weight`, `italic` and `color` set the look of the whole text on the element
+        itself: `Text("Results", size=72, weight="bold")`. What is not given comes from `style`;
+        without it the built-in `text` style applies. Markup is plain words plus
+        `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>` spans, for a
+        part of the text, and `«name:…»` tags. Break lines with newlines."""
     def __getitem__(self, path) -> Element:
         """An element by its name or dotted path, such as `scene["card.title"]`. Each part is a
         name, else an ID; `scene["ids.rect3"]` is the element with that ID anywhere in the scene."""
@@ -1645,13 +1649,14 @@ def Arrow(start, end, start_head=None, end_head=None, head_size=None, stroke=Non
     what is not given from its `style`, if one is named, and from the built-in `arrow` style,
     which has an end head."""
 
-def Code(source, language='text', x=None, y=None, theme=None, font=None, size=None, name=None, style=None) -> Element:
+def Code(source, language='text', x=None, y=None, theme=None, font=None, size=None, weight=None, italic=None, color=None, name=None, style=None) -> Element:
     """Creates a highlighted code element at `(x, y)`, or placed by its parent when no position
     is given.
 
-    `language` picks the highlighting (`text` for none). `style` names a style; without it the
-    built-in `code` style applies. `theme`, `font` and `size` are set on the element itself.
-    Mark parts with `«name:…»` tags to point at them later."""
+    `language` picks the highlighting (`text` for none). `theme`, `font`, `size`, `weight`,
+    `italic` and `color` are set on the element itself; what is not given comes from `style`,
+    and without it from the built-in `code` style. Highlighting colors win over `color`, which
+    shows where the theme gives none. Mark parts with `«name:…»` tags to point at them later."""
 
 def Col(*elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
     """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no
@@ -1720,14 +1725,15 @@ def Line(x=None, y=None, x2=200, y2=0, stroke=None, stroke_width=None, name=None
 
     With no `(x, y)`, the line runs from its own origin to `(x2, y2)` and is placed by its parent."""
 
-def Math(source, x=None, y=None, name=None, style=None) -> Element:
+def Math(source, x=None, y=None, size=None, color=None, name=None, style=None) -> Element:
     """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with
     its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide
     at the top level).
 
     `source` is what goes between `$…$` in a Typst document; write its line break `\\` in a
-    Python string. Source that does not typeset is refused. The color and size come from
-    `style`; without it the built-in `text` style applies."""
+    Python string. Source that does not typeset is refused. `size` and `color` are set on the
+    element itself; what is not given comes from `style`, and without it from the built-in
+    `text` style."""
 
 def Path(nodes, closed=False, x=None, y=None, fill=None, stroke=None, stroke_width=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
     """Creates a Bézier path through `nodes`, each a point `(x, y)` for a corner or a `Node`.
@@ -1755,13 +1761,15 @@ def Row(*elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x
     """Lays elements out in a row, left to right: `Group(..., direction="row")`. With no
     `(x, y)` it is centered in its parent, or on the slide."""
 
-def Text(markup, x=None, y=None, name=None, style=None) -> Element:
+def Text(markup, x=None, y=None, font=None, size=None, weight=None, italic=None, color=None, name=None, style=None) -> Element:
     """Creates a text element from `markup` with its top left at `(x, y)`, or, with no position,
     placed by its parent (centered on the slide at the top level).
 
-    Markup is plain words plus `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>`
-    spans and `«name:…»` tags. Break lines with newlines. `style` names a style; without it the
-    built-in `text` style applies."""
+    `font`, `size`, `weight`, `italic` and `color` set the look of the whole text on the element
+    itself: `Text("Results", size=72, weight="bold")`. What is not given comes from `style`;
+    without it the built-in `text` style applies. Markup is plain words plus
+    `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>` spans, for a
+    part of the text, and `«name:…»` tags. Break lines with newlines."""
 
 def abs(x):
     """`x` without its sign.

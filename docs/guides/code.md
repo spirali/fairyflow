@@ -4,6 +4,8 @@ icon: lucide/code
 
 # Code slides
 
+**Reference:** [`Code()`](../reference/constructors.md#constructors-code)
+
 Code slides are one of the main reasons FairyFlow exists: highlighted code, with parts you can point at,
 annotate and reveal.
 
@@ -33,20 +35,20 @@ are, so generics and HTML need no escaping. By default that is all (see
 code = Code("""fn first<T: Clone>(items: &[T]) -> T {
     items[0].«clone:clone»()
 }""", language="rust", x=160, y=300, size=60)
-note = Text("<text size='40' color='#f5c542'>a copy, not a borrow</text>")
+note = Text("a copy, not a borrow", size=40, color="#d99a06")
 note.top = code.ref.tag("clone").bottom + 24
 ```
 
 ## Styling parts of code
 
 Set `rich = True` and `<text …>…</text>` spans work in code as they do in
-[text](text.md#styles): `color`, `font`, `size`, `weight` and `italic`, nested if you like. A span
+[text](text.md#spans): `color`, `font`, `size`, `weight` and `italic`, nested if you like. A span
 replaces the highlighting field by field, so a span that only sets `weight` keeps the theme's
 color, and one that sets `weight='300'` or `italic='false'` takes away what the theme made bold
 or italic.
 
 ```fairyflow
-code = Code("""fn <text weight="800" color="#ff6b6b">main</text>() {
+code = Code("""fn <text weight="800" color="#e03e3e">main</text>() {
     let v: Vec<u8> = vec![];
 }""", language="rust", x=160, y=300, size=60)
 code.rich = True
@@ -82,7 +84,7 @@ Combine parts with cues and lifetimes (see [Animation](animation.md)) to walk th
 code = Code("""def area(w, h):
     «ret:return» w * h""", language="python", x=160, y=300, size=64)
 cue()
-note = Text("<text size='40' color='#f5c542'>← the result</text>")
+note = Text("← the result", size=40, color="#d99a06")
 note.left = code.ref.tag("ret").right + 260
 note.born = 2
 ```

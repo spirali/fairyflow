@@ -1,10 +1,6 @@
----
-icon: lucide/pen-tool
----
+# Writing FairyFlow's documentation
 
-# Writing this documentation
-
-This page is for people who write FairyFlow's documentation. Pages are Markdown in `docs/`, built with
+This is for people who write FairyFlow's documentation. Pages are Markdown in `docs/`, built with
 [Zensical](https://zensical.org) from `zensical.toml`. Pictures of slides and of the editor are never
 made by hand: they are generated from the examples in the pages, by the real editor, every time the
 site is built.
@@ -125,9 +121,14 @@ marker, run `grep -rn '!!! todo' docs`, or look at the summary `fairyflow-docs c
   example, its options, the sample files it uses, the docs tooling and the installed editor. When
   any of these changes, the example runs again; otherwise its pictures are reused.
 - `docs/reference/` holds the API reference, generated from the console's docstrings on every
-  build. To change it, edit the docstrings in `python/fairyflow/console/api.py`.
+  build by `src/fairyflow_docs/reference.py`. To change an entry, edit its docstring under
+  `python/fairyflow/console/` (a slot's text is in its class's `__slots__` dict). The page layout,
+  the notes for names without a docstring and the expression language page are in
+  `console_pages()`. `fairyflow-docs check` fails when a console name, an `ff` member or a class
+  of `python/fairyflow/__init__.pyi` has no entry, or an entry has no text.
 - Both, and `site/`, are ignored by git and never committed.
 
-!!! todo "Publishing"
-    A CI job will build the site and publish it on GitHub Pages. It will set `FAIRYFLOW_DOCS_BASE_URL` to
-    the site's path (such as `/fairyflow`) so generated pictures load under that prefix.
+## Publishing (planned)
+
+A CI job will build the site and publish it on GitHub Pages. It will set `FAIRYFLOW_DOCS_BASE_URL`
+to the site's path (such as `/fairyflow`) so generated pictures load under that prefix.

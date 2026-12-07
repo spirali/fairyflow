@@ -4,6 +4,8 @@ icon: lucide/sigma
 
 # Math
 
+**Reference:** [`Math()`](../reference/constructors.md#constructors-math)
+
 A math element is one formula, written in [Typst's math syntax](https://typst.app/docs/reference/math/):
 what you would put between `$…$` in a Typst document. LaTeX syntax is not read.
 
@@ -48,7 +50,7 @@ unless you name another. So it matches the text beside it, and follows when the 
 `font`, `weight` and `italic` do not apply to math.
 
 ```fairyflow
-project.styles.new("body", base="text", color="#7fb4ff", size=64)
+project.styles.new("body", base="text", color="#2b6fd4", size=64)
 Text("Solve:", x=260, y=300, style="body")
 Math("a x^2 + b x + c = 0", x=560, y=300, style="body")
 Math("text(fill: #red, a) + b", x=560, y=500, style="body")
@@ -93,7 +95,7 @@ down to the baseline. To set a formula on the baseline of the words beside it, p
 [tag](text.md#tags) in the text and bind the formula's `y`:
 
 ```fairyflow
-words = Text("<text size='64'>so «x:the root» is</text>", x=480, y=420)
+words = Text("so «x:the root» is", size=64, x=480, y=420)
 root = Math("x_1", style="text")
 root.size = 64
 root.x = words.ref.tag("x").right + 160
@@ -122,14 +124,14 @@ pointer.end = quad.ref.left_center
 | Greek letters | `alpha beta gamma`, `Gamma Omega`, `pi` |
 | Words | `"if"`, `"area"` |
 | Operators | `integral_0^1 x dif x`, `lim_(x -> 0)`, `<=`, `!=`, `approx`, `times`, `dot` |
-| Color | `text(fill: #red, a)`, `text(fill: #rgb("#f5c542"), b)` |
+| Color | `text(fill: #red, a)`, `text(fill: #rgb("#d99a06"), b)` |
 
 ```fairyflow
 formulas = [
     "mat(a, b; c, d) vec(x, y) = vec(e, f)",
     "f(x) = cases(1 &\"if\" x > 0, 0 &\"otherwise\")",
     r"(a + b)^2 &= (a + b)(a + b) \ &= a^2 + 2 a b + b^2",
-    "integral_0^1 x^2 dif x = text(fill: #rgb(\"#f5c542\"), 1/3)",
+    "integral_0^1 x^2 dif x = text(fill: #rgb(\"#d99a06\"), 1/3)",
 ]
 for i, source in enumerate(formulas):
     Math(source, x=480, y=100 + i * 240)

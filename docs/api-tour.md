@@ -14,16 +14,16 @@ pixels; what you leave out comes from the element's [style](guides/styles.md).
 
 ```fairyflow
 Rect(x=160, y=160, w=360, h=220, corner_radius=20)
-Ellipse(x=600, y=160, w=220, h=220, fill="#f5c542")
-Line(x=900, y=160, x2=1300, y2=380, stroke="white", stroke_width=6)
-Text("<text size='64'>Text with <text color='#56b6c2'>markup</text></text>", x=160, y=520)
+Ellipse(x=600, y=160, w=220, h=220, fill="#d99a06")
+Line(x=900, y=160, x2=1300, y2=380, stroke="#1f2330", stroke_width=6)
+Text("Text with <text color='#1f9aab'>markup</text>", size=64, x=160, y=520)
 Code("print('hello')", language="python", x=160, y=720, size=56)
 Image("assets/bird.kra", x=1300, y=500, w=420)
 Path([(0, 0), Node(120, -90, out=(80, 0), smooth=True), (240, 0)], x=1300, y=320, stroke_width=6)
 Arrow((560, 760), (900, 900), end_head="chevron", stroke_width=4)
 ```
 
-Reference: [top-level names](reference/names.md).
+Reference: [element constructors](reference/constructors.md).
 
 ## Changing properties
 
@@ -33,7 +33,7 @@ Every element is an object with properties. Reading and setting them works like 
 box = Rect(x=160, y=300, w=360, h=220)
 box.x += 400
 box.w = box.w * 2
-box.fill = "#e06c75"
+box.fill = "#d94452"
 box.rotation = -6
 box.name = "hero"
 print(box.id, box.name, box.x)
@@ -50,7 +50,7 @@ every element:
 for i in range(10):
     Ellipse(x=120 + i * 170, y=440, w=140, h=140)
 right = scene.find(lambda e: e.x > 960)
-right.fill = "#f5c542"
+right.fill = "#d99a06"
 right.move(0, 160)
 ```
 
@@ -70,7 +70,7 @@ Anchors place one element relative to another, and keep it there:
 
 ```fairyflow
 box = Rect(x=300, y=360, w=420, h=260)
-label = Text("<text size='44'>stays to the right</text>")
+label = Text("stays to the right", size=44)
 label.left = box.ref.right + 30
 box.move(200, -100)
 ```
@@ -88,7 +88,7 @@ boxes.distribute_v(gap=30)
 ```
 
 ```fairyflow
-grid(Ellipse(w=120, h=120, fill="#56b6c2"), cols=8, rows=3, gap=60, at=(220, 200))
+grid(Ellipse(w=120, h=120, fill="#1f9aab"), cols=8, rows=3, gap=60, at=(220, 200))
 ```
 
 Reference: [`align`](reference/collection.md#collection-align),
@@ -97,8 +97,8 @@ Reference: [`align`](reference/collection.md#collection-align),
 ## Cues and lifetimes
 
 ```fairyflow show="cues"
-title = Text("<text size='72' weight='bold'>Three reasons</text>", x=160, y=120)
-reasons = [Text(f"<text size='52'>{n}. {r}</text>", x=200, y=300 + i * 100)
+title = Text("Three reasons", size=72, weight="bold", x=160, y=120)
+reasons = [Text(f"{n}. {r}", size=52, x=200, y=300 + i * 100)
            for i, (n, r) in enumerate([(1, "Clarity"), (2, "Pacing"), (3, "Focus")])]
 scene.pick(*[r.id for r in reasons]).stagger_births(start=1, cues=True)
 ```
@@ -109,7 +109,7 @@ Reference: [`cue`](reference/names.md#names-cue), [`born`](reference/element.md#
 ## Keyframes
 
 ```fairyflow animate
-ball = Ellipse(x=160, y=700, w=160, h=160, fill="#f5c542")
+ball = Ellipse(x=160, y=700, w=160, h=160, fill="#d99a06")
 cue()
 ball.key(x=160, y=700, at=0)
 ball.key(x=900, y=200, at=0.8, ease="ease-out")

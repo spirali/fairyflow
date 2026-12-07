@@ -4,18 +4,20 @@ icon: lucide/shapes
 
 # Shapes
 
-Rectangles, ellipses and lines. A line is a [path](paths-arrows.md) with two nodes. Colors are CSS colors (`"red"`, `"#968ae0"`, `"#f5c54280"` with
+**Reference:** [`Rect()`](../reference/constructors.md#constructors-rect), [`Ellipse()`](../reference/constructors.md#constructors-ellipse), [`Line()`](../reference/constructors.md#constructors-line)
+
+Rectangles, ellipses and lines. A line is a [path](paths-arrows.md) with two nodes. Colors are CSS colors (`"red"`, `"#6c5fd0"`, `"#d99a0680"` with
 alpha), and sizes are slide pixels on the 1920×1080 slide.
 
 ## Rectangles and ellipses
 
 ```fairyflow
 Rect(x=160, y=200, w=420, h=260)
-Rect(x=660, y=200, w=420, h=260, fill="#f5c542", corner_radius=40)
-r = Rect(x=1160, y=200, w=420, h=260, stroke="#f5c542", stroke_width=8)
+Rect(x=660, y=200, w=420, h=260, fill="#d99a06", corner_radius=40)
+r = Rect(x=1160, y=200, w=420, h=260, stroke="#d99a06", stroke_width=8)
 r.fill = None
-Ellipse(x=160, y=600, w=420, h=260, fill="#e06c75")
-Ellipse(x=660, y=600, w=260, h=260, fill="#56b6c2", stroke="white", stroke_width=6)
+Ellipse(x=160, y=600, w=420, h=260, fill="#d94452")
+Ellipse(x=660, y=600, w=260, h=260, fill="#1f9aab", stroke="#1f2330", stroke_width=6)
 ```
 
 `x` and `y` are the top left corner. A rectangle or an ellipse with `fill = None` has no fill, only
@@ -33,8 +35,8 @@ sharp edge:
 
 ```fairyflow
 Rect(x=160, y=200, w=760, h=300, fill=gradient("tomato", "gold", angle=90))
-Rect(x=1000, y=200, w=760, h=300, fill=gradient((0, "black"), (0.3, "black"), (0.3, "white"), (1, "white"), angle=90))
-Ellipse(x=160, y=600, w=760, h=300, fill=gradient("navy", "teal", "white"))
+Rect(x=1000, y=200, w=760, h=300, fill=gradient((0, "black"), (0.3, "black"), (0.3, "#d99a06"), (1, "#d99a06"), angle=90))
+Ellipse(x=160, y=600, w=760, h=300, fill=gradient("navy", "teal", "#a8e6ef"))
 ```
 
 `angle` is in degrees, as in CSS: `0` (the default) runs from bottom to top, and angles turn
@@ -54,8 +56,8 @@ an expression makes it solid, and reading a gradient fill in an expression is an
 ## Lines
 
 ```fairyflow
-Line(x=160, y=300, x2=1700, y2=300, stroke="white", stroke_width=4)
-Line(x=160, y=500, x2=900, y2=900, stroke="#f5c542", stroke_width=12)
+Line(x=160, y=300, x2=1700, y2=300, stroke="#1f2330", stroke_width=4)
+Line(x=160, y=500, x2=900, y2=900, stroke="#d99a06", stroke_width=12)
 ```
 
 A line's start is `(x, y)` and its end `(x2, y2)`. Set either afterwards like any property. A line
@@ -67,20 +69,20 @@ An outline or a line can be dashed. `dash` is a list of lengths in slide pixels:
 dash, and so on, repeated along the outline.
 
 ```fairyflow
-Rect(x=160, y=200, w=420, h=260, fill="transparent", stroke="white", stroke_width=4, dash=[12, 6])
-Ellipse(x=660, y=200, w=420, h=260, fill="transparent", stroke="#f5c542", stroke_width=4,
+Rect(x=160, y=200, w=420, h=260, fill="transparent", stroke="#1f2330", stroke_width=4, dash=[12, 6])
+Ellipse(x=660, y=200, w=420, h=260, fill="transparent", stroke="#d99a06", stroke_width=4,
         dash=[12, 6, 2, 6])
-Line(x=160, y=640, x2=1760, y2=640, stroke="white", stroke_width=8, dash=[32, 16])
-Line(x=160, y=760, x2=1760, y2=760, stroke="#56b6c2", stroke_width=12, dash=[0, 24],
+Line(x=160, y=640, x2=1760, y2=640, stroke="#1f2330", stroke_width=8, dash=[32, 16])
+Line(x=160, y=760, x2=1760, y2=760, stroke="#1f9aab", stroke_width=12, dash=[0, 24],
      line_cap="round")
-Line(x=160, y=880, x2=1760, y2=880, stroke="#e06c75", stroke_width=8, dash=[32, 16, 0, 16],
+Line(x=160, y=880, x2=1760, y2=880, stroke="#d94452", stroke_width=8, dash=[32, 16, 0, 16],
      line_cap="round")
 ```
 
 On an element that exists, set `dash`, `dash_offset` and `line_cap`:
 
 ```fairyflow
-box = Rect(x=560, y=300, w=800, h=480, fill="transparent", stroke="white", stroke_width=6)
+box = Rect(x=560, y=300, w=800, h=480, fill="transparent", stroke="#1f2330", stroke_width=6)
 box.dash = [40, 20]
 box.dash_offset = 20          # start 20 pixels into the pattern
 box.line_cap = "round"        # round the ends of every dash
@@ -110,9 +112,9 @@ time you choose it; dotted and dash-dot also set round ends.
 ```fairyflow
 box = Rect(x=160, y=300, w=400, h=240)
 box.w = 900
-box.fill = "#56b6c2"
+box.fill = "#1f9aab"
 box.corner_radius = 120
-box.stroke = ("white", 6)
+box.stroke = ("#1f2330", 6)
 box.rotation = 8
 ```
 

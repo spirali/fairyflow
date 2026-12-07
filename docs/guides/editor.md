@@ -14,9 +14,9 @@ leaves it running, and running the command again reopens the window. A project o
 window takes over, and the first window says so.
 
 ```fairyflow-shot show_code="false"
-Text("<text size='88' weight='bold'>The editor</text>", x=160, y=140)
+Text("The editor", size=88, weight="bold", x=160, y=140)
 box = Rect(x=160, y=420, w=420, h=260, corner_radius=20, name="box")
-Ellipse(x=700, y=420, w=260, h=260, fill="#f5c542")
+Ellipse(x=700, y=420, w=260, h=260, fill="#d99a06")
 cue()
 box.select()
 ```
@@ -214,7 +214,7 @@ in one step.
 
 ```fairyflow-shot show_code="false"
 box = Rect(x=160, y=200, w=420, h=260, corner_radius=20, name="box")
-label = Text("<text size='64'>Hello</text>")
+label = Text("Hello", size=64)
 label.left = box.ref.right + 40
 box.select()
 ```

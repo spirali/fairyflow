@@ -4,6 +4,8 @@ icon: lucide/image
 
 # Images and drawings
 
+**Reference:** [`Image()`](../reference/constructors.md#constructors-image), [`Drawing()`](../reference/constructors.md#constructors-drawing)
+
 ## Images
 
 PNG, SVG and Krita (`.kra`) files can be placed on a slide:

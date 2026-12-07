@@ -13,8 +13,9 @@ from fairyflow import Text
 
 def callout(text, target, gap=20):
     """Adds a yellow label to the right of `target` that follows it when it moves."""
-    label = Text(f"<text color='#f5c542' size='36'>{text}</text>")
+    label = Text(text, size=36, color="#d99a06")
     label.left = target.ref.right + gap
+    label.center_y = target.ref.center_y
     return label
 ```
 
@@ -23,7 +24,7 @@ The names the prologue defines at the top level, such as `callout`, are availabl
 ```fairyflow prologue="callout.py"
 box = Rect(x=300, y=360, w=420, h=260)
 callout("a box", box)
-circle = Ellipse(x=300, y=720, w=200, h=200, fill="#56b6c2")
+circle = Ellipse(x=300, y=720, w=200, h=200, fill="#1f9aab")
 callout("a circle", circle, gap=60)
 ```
 

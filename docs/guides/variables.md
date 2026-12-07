@@ -9,8 +9,8 @@ is a number, a color, a bool, a string or a point, and it can be constant, keyed
 bound to an expression of its own. See also the [Variables reference](../reference/variables.md).
 
 ```fairyflow
-clock = Group(Rect(w=300, h=300, x=0, y=0, name="face"),
-              Text("<text size='40'>{hours:.0f}:00</text>", name="readout"),
+clock = Group(Rect(w=300, h=300, x=0, y=0, fill="#e6e3f3", name="face"),
+              Text("{hours:.0f}:00", size=40, name="readout"),
               name="clock", x=200, y=200)
 clock.vars.hours = 3
 ```

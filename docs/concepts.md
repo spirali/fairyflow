@@ -41,10 +41,18 @@ element without a name is shown and reached by its ID. In the console you can us
 
 ```fairyflow
 box = Rect(x=200, y=300, w=400, h=240, name="box")
-Text("<text size='56'>rect1 is also called box</text>", x=700, y=380)
+Text("rect1 is also called box", size=56, x=700, y=380)
 ```
 
-Elements form a tree: groups, rows and columns hold other elements.
+## Groups
+
+Elements form a tree. A **group** holds other elements so they move, scale, rotate and fade
+together, and it can lay them out as a **row** or a **column** that rearranges itself when a child
+changes. See [Groups, rows and columns](guides/groups.md).
+
+```fairyflow
+Row(*[Rect(w=200, h=120 + i * 60) for i in range(4)], gap=40, align="end", x=200, y=300)
+```
 
 ## Cues and segments
 
@@ -53,9 +61,9 @@ into **segments**, numbered from 1. A segment is the unit of playback: Next play
 segment to its cue, Back plays it in reverse.
 
 ```fairyflow show="cues"
-Text("<text size='64'>Before the cue</text>", x=200, y=300)
+Text("Before the cue", size=64, x=200, y=300)
 cue("more")
-later = Text("<text size='64' color='#f5c542'>After the cue</text>", x=200, y=500)
+later = Text("After the cue", size=64, color="#d99a06", x=200, y=500)
 later.born = 2
 ```
 
@@ -96,9 +104,29 @@ box: `center`, `left`, `right`, `top`, `bottom` and the four corners.
 
 ```fairyflow
 box = Rect(x=300, y=360, w=420, h=260, name="box")
-label = Text("<text size='48'>follows the box</text>", name="label")
+label = Text("follows the box", size=48, name="label")
 label.left = box.ref.right + 30
 ```
 
 When `box` moves, `label` moves with it. Expressions are stored in the document as text, and
 form a dependency graph that the editor resolves for every frame. See [Expressions](guides/expressions.md).
+
+## Components
+
+A **component** is an element whose children a Python function, a **generator**, builds from
+parameters and the size of its box: a chart from a list of numbers, a stack of labelled cells.
+Change a parameter or resize the box and the children are built again.
+
+```fairyflow prologue="bars.py"
+Component("bars", x=510, y=240, w=900, h=560, values=[3, 5, 2, 6], name="chart")
+```
+
+What the generator made is stored in the scene like any other element, so the slide plays and
+exports without running it. See [Programmable components](guides/components.md).
+
+## Project code
+
+A project can carry Python code in `prologue.py`: helper commands for the console,
+[functions](guides/expressions.md#python-functions) that expressions call, and component
+generators. It runs while you edit, never while the talk plays: the results are stored, and a
+project opens and plays even without it. See [prologue.py and helpers](guides/prologue.md).

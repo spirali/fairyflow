@@ -32,7 +32,7 @@ fixed gap instead. `distribute_v()` does the same vertically.
 ## Center on the slide
 
 ```fairyflow
-title = Text("<text size='96' weight='bold'>Centered</text>")
+title = Text("Centered", size=96, weight="bold")
 title.center_on_slide()
 ```
 
@@ -69,7 +69,7 @@ grid(Rect(w=200, h=200, corner_radius=20), cols=6, rows=3, gap=40, at=(160, 120)
 
 ```fairyflow
 for i in range(7):
-    Ellipse(x=100 + i * 37, y=60 + (i % 3) * 300, w=180, h=180, fill="#56b6c2")
+    Ellipse(x=100 + i * 37, y=60 + (i % 3) * 300, w=180, h=180, fill="#1f9aab")
 scene.elements.arrange_grid(cols=4, gap=50, at=(300, 220))
 ```
 

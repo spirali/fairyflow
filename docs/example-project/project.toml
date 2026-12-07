@@ -3,23 +3,23 @@
 schema_version = 9
 resolution = [1920, 1080]
 scenes = ["intro"]
-background = "#14151fff"
+background = "#ffffffff"
 
 [fonts]
 paths = ["../fonts"]
 
 [styles.shape]
-fill = "#968ae0ff"
-stroke_color = "#968ae0ff"
+fill = "#6c5fd0ff"
+stroke_color = "#6c5fd0ff"
 stroke_width = 0
 corner_radius = 0
 
 [styles.line]
-stroke_color = "#968ae0ff"
+stroke_color = "#6c5fd0ff"
 stroke_width = 2
 
 [styles.arrow]
-stroke_color = "#968ae0ff"
+stroke_color = "#6c5fd0ff"
 stroke_width = 2
 end_head = "triangle"
 end_head_size = 20
@@ -29,11 +29,11 @@ font = "DejaVu Sans"
 size = 48
 weight = 400
 italic = false
-color = "#ffffffff"
+color = "#1f2330ff"
 
 [styles.code]
 font = "DejaVu Sans Mono"
 size = 32
 weight = 400
 italic = false
-theme = "base16-ocean.dark"
+theme = "InspiredGitHub"

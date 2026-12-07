@@ -4,6 +4,8 @@ icon: lucide/puzzle
 
 # Programmable components
 
+**Reference:** [`Component()`](../reference/constructors.md#constructors-component)
+
 A **component** is an element whose children a Python function builds from parameters and a box.
 Use one for something you would otherwise build by hand again and again: a stack of labelled
 cells, a bar chart, a row of icons. Change a parameter or resize the box and the children are

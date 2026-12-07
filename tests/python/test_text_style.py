@@ -138,3 +138,39 @@ def test_a_span_still_overrides_the_element_style(console):
     console.ok("u.weight = 300")
     console.ok("t.weight = 900")
     assert console.value("t.w") == console.value("u.w"), "the span keeps weight 300"
+
+
+def test_constructors_set_the_look_on_the_element(console):
+    console.ok('t = Text("Results", size=72, weight="bold", italic=True, color="red", font="DejaVu Serif")')
+    assert console.value("t.size") == "72"
+    assert console.value("t.weight") == "700"
+    assert console.value("t.italic") == "True"
+    assert console.value("t.color") == "'#ff0000ff'"
+    assert console.value("t.font") == "'DejaVu Serif'"
+    console.ok('c = Code("x = 1", language="python", weight=700, italic=True, color="#336699")')
+    assert console.value("c.weight") == "700"
+    assert console.value("c.italic") == "True"
+    assert console.value("c.color") == "'#336699ff'"
+    console.ok('m = Math("x^2", size=90, color="blue")')
+    assert console.value("m.size") == "90"
+    assert console.value("m.color") == "'#0000ffff'"
+
+
+def test_constructor_looks_are_checked_before_anything_is_made(console):
+    for command in (
+        'Text("a", size=0)',
+        'Text("a", weight=5000)',
+        'Text("a", italic="yes")',
+        'Text("a", color=12)',
+        'Code("a", weight="heavy")',
+        'Math("x", size=-1)',
+    ):
+        found = errors(console.run(command))
+        assert found and (command.split("(")[0] + "():") in found[0], (command, found)
+    assert console.value("len(scene.elements)") == "0"
+
+
+def test_a_constructor_look_is_one_undo_step_with_the_element(console):
+    console.ok('Text("a", size=72, name="t")')
+    console.ok("undo()")
+    assert console.value("len(scene.elements)") == "0"

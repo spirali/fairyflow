@@ -32,6 +32,8 @@ class Page:
     more: tuple = ()
     # Markdown written after the intro, for pages that are not made of entries.
     body: str = ""
+    # A table of the entries, with the first sentence of each, before them.
+    summary: bool = False
 
 
 def _signature(func, drop_first: bool) -> str:
@@ -77,13 +79,14 @@ def class_entries(cls: type) -> list[Entry]:
 
 
 def _entry_markdown(prefix: str, entry: Entry, used: set | None = None) -> str:
-    call = f"{entry.name}{entry.signature}" if entry.kind in ("method", "function", "constructor") else entry.name
-    anchor = f"{prefix}-{entry.name}".lower().replace("_", "-")
-    if used is not None and entry.name[:1].isupper() and anchor in used:
-        # `ff.Color` and `ff.color()` would share an anchor; the function keeps the plain one.
-        anchor += "-type"
+    anchor = _anchor(prefix, entry.name, used or set())
     doc = entry.doc or "!!! todo \"Not documented yet\""
-    return f"### `{call}` {{#{anchor}}}\n\n*{entry.kind}*\n\n{doc}\n"
+    if entry.kind in ("method", "function", "constructor") and entry.signature:
+        # The heading, which the page's table of contents lists, gets the bare name; the full
+        # signature follows as code.
+        signature = f"{entry.name}{entry.signature}"
+        return f"### `{entry.name}()` {{#{anchor}}}\n\n*{entry.kind}*\n\n```python\n{signature}\n```\n\n{doc}\n"
+    return f"### `{entry.name}` {{#{anchor}}}\n\n*{entry.kind}*\n\n{doc}\n"
 
 
 def page_entries(page: Page) -> list[Entry]:
@@ -100,6 +103,30 @@ def page_entries(page: Page) -> list[Entry]:
     return entries
 
 
+def _first_sentence(doc: str | None) -> str:
+    text = " ".join((doc or "").split("\n\n")[0].split())
+    end = text.find(". ")
+    return text if end < 0 else text[: end + 1]
+
+
+def _anchor(prefix: str, name: str, lowercase_names: set[str]) -> str:
+    """An entry's anchor. `ff.Color` and `ff.color()` would share one; the function keeps it."""
+    anchor = f"{prefix}-{name}".lower().replace("_", "-")
+    if name[:1].isupper() and anchor in lowercase_names:
+        anchor += "-type"
+    return anchor
+
+
+def _lowercase_anchors(prefix: str, entries: list[Entry]) -> set[str]:
+    return {f"{prefix}-{e.name}".lower().replace("_", "-") for e in entries if not e.name[:1].isupper()}
+
+
+def _summary_table(slug: str, entries: list[Entry]) -> str:
+    used = _lowercase_anchors(slug, entries)
+    rows = [f"| [`{e.name}`](#{_anchor(slug, e.name, used)}) | {_first_sentence(e.doc)} |" for e in entries]
+    return "| Name | What it does |\n|---|---|\n" + "\n".join(rows) + "\n"
+
+
 def render_page(page: Page) -> str:
     parts = [f"# {page.title}\n", page.intro.strip() + "\n"]
     if page.body:
@@ -107,7 +134,9 @@ def render_page(page: Page) -> str:
     if page.cls is not None and page.cls.__doc__:
         parts.append(inspect.getdoc(page.cls) + "\n")
     entries = page_entries(page)
-    used = {f"{page.slug}-{e.name}".lower().replace("_", "-") for e in entries if not e.name[:1].isupper()}
+    if page.summary:
+        parts.append(_summary_table(page.slug, entries))
+    used = _lowercase_anchors(page.slug, entries)
     for entry in entries:
         parts.append(_entry_markdown(page.slug, entry, used))
     for cls in page.more:
@@ -305,8 +334,7 @@ def console_pages() -> list[Page]:
         "redo": ("function", runtime.Runtime._redo, None),
         "reload_prologue": ("function", runtime.Runtime._reload_prologue, None),
     }
-    for name in CONSTRUCTORS:
-        top[name] = ("constructor", getattr(api.SceneRef, name), None)
+    constructors = {name: ("constructor", getattr(api.SceneRef, name), None) for name in CONSTRUCTORS}
     namespace = type(expr.ff)
     ff_constants = {
         "pi": ("constant", None, "π, for angles in radians."),
@@ -316,8 +344,9 @@ def console_pages() -> list[Page]:
         "GenContext": ("constructor", None, "The type of a generator's first parameter, for `c: ff.GenContext`. See [Components](components.md#components-gencontext)."),
         "CycleError": ("constructor", None, inspect.getdoc(namespace.CycleError) or "Raised when expressions depend on each other in a circle."),
     }
-    return [
-        Page("names", "Top-level names", "The names every command starts with, plus element constructors and every element ID of the current scene.", names=top),
+    pages = [
+        Page("constructors", "Element constructors", "`Rect`, `Text`, `Code`, `Math`, `Image`, `Group` and the others: the names that create elements in the current scene. Each returns the new [element](element.md).", names=constructors, summary=True),
+        Page("names", "Top-level names", "The names every command starts with besides the [constructors](constructors.md), plus every element ID and name of the current scene.", names=top, summary=True),
         Page("scene", "Scene", "The current scene (`scene`) and other scenes from `project.scenes`.", cls=api.SceneRef),
         Page("element", "Element", "An element of a scene: what constructors return and what element IDs name.", cls=api.Element),
         Page("collection", "Collections", "Several elements at once: `sel`, `scene.find(...)` and generator results.", cls=api.Collection),
@@ -338,6 +367,17 @@ def console_pages() -> list[Page]:
         Page("scenes", "Scenes", "The project's scenes, in order.", cls=api.Scenes),
         Page("slide", "Slide", "The slide's own box.", cls=api.Slide),
     ]
+    return sorted(pages, key=lambda page: PAGE_ORDER.index(page.slug))
+
+
+# The order of the pages in the reference index, the same as in zensical.toml's nav.
+PAGE_ORDER = [
+    "constructors", "names", "expressions", "ff",
+    "scene", "scenes", "element", "collection", "part", "node", "point",
+    "segment", "segments", "playhead",
+    "components", "variables", "values",
+    "project", "styles", "style", "slide",
+]
 
 
 def public_names() -> set[str]:

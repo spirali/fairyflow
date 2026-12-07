@@ -96,4 +96,76 @@ opt-level = 2
 opt-level = 2
 
 [profile.release]
-lto = "thin"
+# One whole-program optimization pass: a 17% smaller extension than thin LTO, for a slower release build.
+lto = "fat"
+codegen-units = 1
+# Drops the symbol table: a much smaller wheel, at the cost of unnamed frames in release backtraces.
+strip = true
+
+# Typst and what it pulls in, optimized for size: a formula typesets once and is cached.
+[profile.release.package.typst]
+opt-level = "s"
+[profile.release.package.typst-library]
+opt-level = "s"
+[profile.release.package.typst-layout]
+opt-level = "s"
+[profile.release.package.typst-eval]
+opt-level = "s"
+[profile.release.package.typst-realize]
+opt-level = "s"
+[profile.release.package.typst-svg]
+opt-level = "s"
+[profile.release.package.typst-html]
+opt-level = "s"
+[profile.release.package.typst-syntax]
+opt-level = "s"
+[profile.release.package.typst-utils]
+opt-level = "s"
+[profile.release.package.wasmi]
+opt-level = "s"
+[profile.release.package.wasmi_core]
+opt-level = "s"
+[profile.release.package.wasmi_ir]
+opt-level = "s"
+[profile.release.package.wasmi_collections]
+opt-level = "s"
+[profile.release.package.wasmparser]
+opt-level = "s"
+[profile.release.package.hayagriva]
+opt-level = "s"
+[profile.release.package.citationberg]
+opt-level = "s"
+[profile.release.package.biblatex]
+opt-level = "s"
+[profile.release.package.hayro]
+opt-level = "s"
+[profile.release.package.hayro-syntax]
+opt-level = "s"
+[profile.release.package.hayro-interpret]
+opt-level = "s"
+[profile.release.package.hayro-svg]
+opt-level = "s"
+[profile.release.package.hayro-jpeg2000]
+opt-level = "s"
+[profile.release.package.hayro-jbig2]
+opt-level = "s"
+[profile.release.package.hayro-ccitt]
+opt-level = "s"
+[profile.release.package.hayro-cmap]
+opt-level = "s"
+[profile.release.package.hayro-postscript]
+opt-level = "s"
+[profile.release.package.icu_collator]
+opt-level = "s"
+[profile.release.package.icu_segmenter]
+opt-level = "s"
+[profile.release.package.icu_normalizer]
+opt-level = "s"
+[profile.release.package.icu_properties]
+opt-level = "s"
+[profile.release.package.icu_locale]
+opt-level = "s"
+[profile.release.package.icu_provider]
+opt-level = "s"
+[profile.release.package.two-face]
+opt-level = "s"

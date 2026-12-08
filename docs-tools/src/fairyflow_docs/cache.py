@@ -116,9 +116,9 @@ def result_files(result: dict) -> list[str]:
     names = [still["file"] for still in result.get("stills", [])]
     for segment in (result.get("player") or {}).get("segments", []):
         names.extend(segment["frames"])
-    for single in ("video", "shot"):
-        if result.get(single):
-            names.append(result[single])
+    names.extend(shot["file"] for shot in result.get("shots", []))
+    if result.get("video"):
+        names.append(result["video"])
     return names
 
 

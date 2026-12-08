@@ -12,14 +12,15 @@ Run from the repository root after `scripts/dev_install.sh`:
 ```bash
 uv run fairyflow-docs serve          # preview with live reload
 uv run fairyflow-docs build          # build the site into site/
-uv run fairyflow-docs check          # run every example and check the API docstrings
+uv run fairyflow-docs check          # run every example and check the API reference
+uv run fairyflow-docs api            # only check the API reference
 uv run fairyflow-docs check docs/guides/shapes.md   # only some pages
 uv run fairyflow-docs check --no-cache              # run everything again
 ```
 
 `check` is part of `scripts/check.sh`. It reports each failing example as
 `docs/<page>:<line>: example <n>: <stage>: <message>`, then counts the TODO markers per page and
-the public console names without a docstring. Add `--verbose` to see each example as it runs, and
+lists what is wrong with the API reference. Add `--verbose` to see each example as it runs, and
 `--jobs N` to change how many editors run at once.
 
 Screenshots need Playwright's chromium, installed once with
@@ -80,17 +81,95 @@ playhead.
 | Option | Example | Effect |
 |---|---|---|
 | `typed` | `typed="scene.find(lambda e: e.x > 960)"` | Typed into the console but not run, so its dry-run glow shows |
-| `crop` | `crop="timeline"` | Only one area: `canvas`, `console`, `timeline`, `tree`, `properties`, `strip` or `scenes` |
+| `crop` | `crop="timeline"` | Only one area: `canvas`, `console`, `timeline`, `tree`, `properties`, `strip` or `scenes`, widened to take in any marks. `auto` crops to the marks alone |
 | `show_code` | `show_code="false"` | Show only the picture |
-| `width` | `width="960"` | Scale the screenshot. The default is 1920 |
+| `width` | `width="960"` | The width the screenshot is shown at. The default is 1920. It is taken at twice that, so it stays sharp on high-density screens |
 
 Use single quotes inside `typed`, since the option itself is in double quotes.
+
+#### GUI steps
+
+After a `--- gui` line, a block lists what to do in the editor's window before the picture is
+taken, one step per line. The code above the line runs first, as usual; the steps are never
+shown on the page.
+
+````markdown
+```fairyflow-shot crop="properties" show_code="false"
+Rect(fill="tomato").select()
+--- gui
+click tab "Style"
+select combobox "fill mode" gradient
+mark combobox "fill mode" 1 "Switch the fill to gradient"
+shot "Switch the fill to a gradient"
+click testid:swatch-fill_stop_2
+mark testid:color-picker 2 "Pick the stop's color"
+```
+````
+
+| Step | Does |
+|---|---|
+| `click ELEMENT`, `hover ELEMENT` | Clicks or hovers it |
+| `select ELEMENT VALUE` | Picks an option of a `<select>` |
+| `fill ELEMENT "text"` | Types into a field; add `press Enter` to commit it |
+| `press KEY` | Presses a key, such as `Enter`, `Escape` or `Control+z` |
+| `mark ELEMENT [NUMBER] ["label"]` | Outlines it in the next picture, with a numbered badge and a label with an arrow |
+| `shot ["caption"]` | Takes a picture now, with the marks so far. A block ending in other steps takes one more at the end |
+
+An ELEMENT is one of:
+
+- a role and its accessible name, exactly: `button "Add stop"`, `tab "Style"`,
+  `combobox "fill mode"` (also `checkbox`, `link`, `menuitem`, `option`, `slider`, `textbox`)
+- `label "…"` or `text "…"`: by its label or its exact text
+- `testid:NAME`: by its `data-testid`
+- `region:AREA`: one of the areas `crop` takes
+
+The callouts' numbers and labels become the picture's alt text.
+
+Each step waits up to five seconds for its element to show, and a step whose element is missing or
+matches several fails the block with a `capture` error naming the step. Several shots appear side by
+side, numbered. Labels sit outside the editor area their element is in, towards the middle of the
+window, so `crop` an area and let the marks widen it. Menus and popovers open outside their area:
+mark them, or they may be cut off. A native `<select>` list never shows in a screenshot; mark the
+picker itself.
 
 ### Illustrative snippets
 
 Any other language (`python`, `toml`, `bash`) is highlighted and never run. Use `python` for
 commands that need an earlier state, refer to elements by ID across commands, open Krita, or are
 otherwise not runnable on their own.
+
+## Console and editor boxes
+
+When a page shows one task both ways, put each way in its box, console first. The boxes are
+introduced to readers in `docs/philosophy.md` ("Two ways, one document"), so use them the same
+way everywhere:
+
+````markdown
+!!! console
+
+    `gradient()` takes colors spread evenly…
+
+    ```fairyflow
+    Rect(fill=gradient("tomato", "gold"))
+    ```
+
+!!! editor
+
+    On the Style tab, the fill row's mode picker…
+
+    ```fairyflow-shot crop="properties" show_code="false"
+    Rect(fill="tomato").select()
+    --- gui
+    click tab "Style"
+    mark combobox "fill mode" 1 "Switch the fill to gradient"
+    ```
+````
+
+- Text that holds for both ways (what a gradient is, what `angle` means) stays outside the boxes.
+- Inside a box, only what is specific to that way: the commands, or the controls and a screenshot.
+- Where only one way exists, use one box, or none: a page about the console needs no `console` box.
+- Skip editor screenshots of what is obvious, such as a swatch opening a color picker; picture
+  where things are, not every click.
 
 ## Rules for examples
 
@@ -120,13 +199,52 @@ marker, run `grep -rn '!!! todo' docs`, or look at the summary `fairyflow-docs c
 - `docs/assets/generated/` holds the pictures, one folder per example, named by a hash of the
   example, its options, the sample files it uses, the docs tooling and the installed editor. When
   any of these changes, the example runs again; otherwise its pictures are reused.
-- `docs/reference/` holds the API reference, generated from the console's docstrings on every
-  build by `src/fairyflow_docs/reference.py`. To change an entry, edit its docstring under
-  `python/fairyflow/console/` (a slot's text is in its class's `__slots__` dict). The page layout,
-  the notes for names without a docstring and the expression language page are in
-  `console_pages()`. `fairyflow-docs check` fails when a console name, an `ff` member or a class
-  of `python/fairyflow/__init__.pyi` has no entry, or an entry has no text.
-- Both, and `site/`, are ignored by git and never committed.
+- `site/` is the built site.
+- Both are ignored by git and never committed.
+
+## The API reference
+
+The pages in `docs/reference/` are written by hand, but their entries come from the type stub
+`python/fairyflow/__init__.pyi`, which [mkdocstrings](https://mkdocstrings.github.io/python/)
+reads without running any code. A page is a title, a few sentences and directives:
+
+```markdown
+::: fairyflow.Element
+    options:
+      heading_level: 1
+```
+
+A directive for the whole module, `::: fairyflow`, shows only the names listed under
+`members:`, as `constructors.md`, `names.md` and `ff.md` do. The shared options are in
+`zensical.toml`.
+
+`element.md` shows its class in parts, one per topic: a first directive with the class heading
+and `members: false`, then a `## Section` heading and a directive with `show_root_heading: false`,
+`heading_level: 3` and a `members:` list for each topic. The template override in
+`templates/python/material/class.html.jinja` keeps the class docstring out of the parts. A new
+member of `Element` must be added to one of the lists, or the check fails.
+
+To change an entry, edit its docstring under `python/fairyflow/console/` (a slot's text is in its
+class's `__slots__` dict), then regenerate the stub with `uv run python scripts/gen_stubs.py`.
+Types of properties and the docstrings of top-level values such as `scene` are in that script.
+The first sentence of a docstring is its summary in the tables at the top of a page.
+
+`fairyflow-docs check` (and `fairyflow-docs api`, which CI runs before building the site) fails
+when a console name, an `ff` member or a class of the stub is on no page, when a page shows a
+name twice, when a member of a class shown in parts is in no part or in two, when something shown has no
+docstring, or when the expression language page does not link to one of its functions.
+
+## Pages that tests check against the code
+
+Two hand-written pages are compared with the code by tests, which fail when they disagree:
+
+- `docs/shortcuts.md`: `web/src/app/shortcutsDoc.test.ts` presses every key with every set of
+  modifiers in several editor states and checks that the Editor, Playback and Timeline tables
+  list each key the editor handles, and no key it does not. Keys other components handle (the
+  console, the present window, the player) are not checked.
+- `docs/reference/expressions.md`: `tests/python/test_expression_language_doc.py` checks that
+  the Members table lists every member the expression language types (`member_type()` in
+  `crates/core/src/expr/scope.rs`), and binds every listed name and member in a real editor.
 
 ## Publishing (planned)
 

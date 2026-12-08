@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from fairyflow_docs import cache, runner
-from fairyflow_docs.options import ExampleOptions, OptionError, parse_options
+from fairyflow_docs.options import ExampleOptions, OptionError, parse_example
 
 
 @dataclass
@@ -41,7 +41,7 @@ def run(kind: str, source: str, options: ExampleOptions, key: str) -> dict:
 def prepare_one(kind: str, source: str, raw_options: dict, use_cache: bool = True,
                 location: str = "") -> Outcome:
     try:
-        options = parse_options(kind, raw_options)
+        source, options = parse_example(kind, source, raw_options)
     except OptionError as error:
         return Outcome(None, "failed", "options", str(error))
     key = key_for(kind, source, options)

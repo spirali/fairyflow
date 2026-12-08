@@ -16,42 +16,57 @@ pin.pos = box.ref.top_right
 pin.origin = "center"
 ```
 
-## Binding from the console
+## Binding
 
-Read an element as `.ref` to build an expression. Everything you do to a `.ref` is recorded, not
-calculated, and assigning the result binds the property:
+A property is bound from the console or from the Properties panel, and either way it is the
+same expression, stored as text in the document.
 
-```python
-label.y = title.ref.y + 50       # stored as: title.y + 50
-badge.pos = box.ref.top_right + (8, -8)
-```
+!!! console
 
-Without `.ref`, `title.y + 50` is a plain number and stores a constant. `expr("title.y + 50")`
-binds from text, and an error is reported with its position before anything changes.
-`el.definition("y")` tells how a property gets its value, and `el.unbind("y")` (or **Unbind** in
-the label menu) replaces the expression by the value it gives now.
+    Read an element as `.ref` to build an expression. Everything you do to a `.ref` is recorded, not
+    calculated, and assigning the result binds the property:
+
+    ```python
+    label.y = title.ref.y + 50       # stored as: title.y + 50
+    badge.pos = box.ref.top_right + (8, -8)
+    ```
+
+    Without `.ref`, `title.y + 50` is a plain number and stores a constant. `expr("title.y + 50")`
+    binds from text, and an error is reported with its position before anything changes.
+    `el.definition("y")` tells how a property gets its value, and `el.unbind("y")` replaces the
+    expression by the value it gives now.
+
+!!! editor
+
+    Type `=` and an expression in a number, length or color field: `=title.bottom + 24`. While you
+    type, the field shows what is wrong, or what the expression gives now (`→ 150`). A bound row has a
+    teal **=** in its first column and works like a spreadsheet cell: it shows the value, and shows
+    `= expression` while you edit it. Typing a plain value replaces the expression.
+
+    Click a row's label to open its menu. **Edit expression**, **Unbind** and **Select source element**
+    are there for a bound row, and **Set expression…** for any other number, length or color row. On
+    **x** and **y**, **Bind to element…** and **Bind x & y to element…** let you click another element
+    on the canvas: the property is bound to the nearest edge or corner of that element, and the element
+    stays where it is. Press Esc to cancel.
+
+    With several elements selected, a field bound on any of them shows the shared value, or
+    "mixed". Typing an expression into it binds them all.
+
+    ```fairyflow-shot crop="properties" show_code="false"
+    box = Rect(x=300, y=200, w=420, h=260, name="box")
+    label = Text("label", size=48, x=300, y=600, name="label")
+    label.select()
+    --- gui
+    click tab "Position"
+    fill testid:field-y "=box.bottom + 24"
+    mark testid:field-y 1 "Type = and an expression"
+    ```
 
 Expressions can use `+ - * / %`, comparisons, `and`, `or`, `not`, `if(c, a, b)`, points such as
 `(10, 20)`, and functions: `sin`, `cos`, `sqrt`, `min`, `max`, `clamp`, `lerp`, `mix`,
 `polar(r, a)`, `rotate`, `distance` and more. They give the same result everywhere, in the editor,
 exports and the player. The [expression language reference](../reference/expressions.md) lists every
 name, member and function.
-
-## Binding in the panel
-
-Type `=` and an expression in a number, length or color field: `=title.bottom + 24`. While you
-type, the field shows what is wrong, or what the expression gives now (`→ 150`). A bound row has a
-teal **=** in its first column and works like a spreadsheet cell: it shows the value, and shows
-`= expression` while you edit it. Typing a plain value replaces the expression.
-
-Click a row's label to open its menu. **Edit expression**, **Unbind** and **Select source element**
-are there for a bound row, and **Set expression…** for any other number, length or color row. On
-**x** and **y**, **Bind to element…** and **Bind x & y to element…** let you click another element
-on the canvas: the property is bound to the nearest edge or corner of that element, and the element
-stays where it is. Press Esc to cancel.
-
-With several elements selected, a field bound on any of them shows the shared value, or "mixed".
-Typing an expression into it binds them all.
 
 ## What an expression can read
 

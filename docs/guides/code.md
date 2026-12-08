@@ -4,7 +4,7 @@ icon: lucide/code
 
 # Code slides
 
-**Reference:** [`Code()`](../reference/constructors.md#constructors-code)
+**Reference:** [`Code()`](../reference/constructors.md#fairyflow.Code)
 
 Code slides are one of the main reasons FairyFlow exists: highlighted code, with parts you can point at,
 annotate and reveal.

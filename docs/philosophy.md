@@ -60,6 +60,14 @@ names. New capabilities arrive in the console first, and get dedicated buttons a
 them from the console feels slow. Precise work (exact positions, many elements, alignment)
 often stays faster in the console anyway.
 
+## Two ways, one document
+
+The console and the mouse are two ways into the same document, not two modes. Neither is the
+"real" one: select with the mouse and change `sel` in the console, or drag a shape and copy the
+command the console echoes for it into a loop. That is why this documentation shows a task both
+ways wherever it can, in a **Console** box and an **Editor** box; see
+[Console and editor boxes](getstarted.md#console-and-editor-boxes).
+
 ## What you see is what plays
 
 The canvas, the thumbnails, the pictures in this documentation, the player and every

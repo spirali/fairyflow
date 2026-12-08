@@ -1,50 +1,114 @@
-import sys
-from pathlib import Path
+"""The check of the hand-written API reference against the stub."""
 
-from fairyflow_docs.reference import Page, generate, missing_docstrings, render_page
+import textwrap
+from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).parent / "fixtures"))
-import fake_api
+from fairyflow_docs.reference import problems, shown_names
 
 
-def pages():
-    return [
-        Page("names", "Top-level names", "Names.", names={
-            "Rect": ("constructor", fake_api.Scene.Rect, None),
-            "cue": ("function", fake_api._cue_function(None), None),
-            "scene": ("read-only property", None, "The current scene."),
-        }),
-        Page("element", "Element", "An element.", cls=fake_api.Element),
-        Page("scene", "Scene", "A scene.", cls=fake_api.Scene),
+def obj(doc="Text.", **members):
+    return SimpleNamespace(docstring=doc, is_class=bool(members) or doc == "class",
+                           members={n: SimpleNamespace(docstring=d) for n, d in members.items()})
+
+
+PAGES = {
+    "element.md": "::: fairyflow.Element\n    options:\n      heading_level: 1\n",
+    "names.md": textwrap.dedent("""\
+        # Top-level names
+
+        `ff` is the module.
+
+        ::: fairyflow
+            options:
+              show_root_heading: false
+              members:
+                - scene
+                - cue
+        """),
+    "ff.md": "`BUILTIN_FUNCTIONS` is a set.\n",
+}
+OBJECTS = {"Element": obj(x="X.", _private=None), "scene": obj(), "cue": obj()}
+
+
+def test_directives_and_member_lists_are_read():
+    assert shown_names(PAGES) == {"Element": ["element.md"], "scene": ["names.md"], "cue": ["names.md"]}
+
+
+def test_a_complete_reference_has_no_problems():
+    public = {"Element", "scene", "cue", "ff", "BUILTIN_FUNCTIONS"}
+    assert problems(PAGES, OBJECTS, public) == []
+
+
+def test_unshown_names_and_missing_docstrings_are_reported():
+    objects = {**OBJECTS, "Element": obj(x=None), "cue": obj(doc=None)}
+    found = problems(PAGES, objects, {"Element", "scene", "cue", "undo"})
+    assert found == ["Element.x", "cue", "undo (not in the reference)"]
+
+
+def test_names_shown_twice_or_not_in_the_stub_are_reported():
+    pages = {**PAGES, "other.md": "::: fairyflow.Element\n::: fairyflow.Missing\n"}
+    found = problems(pages, OBJECTS, set())
+    assert "Element (shown more than once: element.md, other.md)" in found
+    assert "Missing (shown in other.md but not in the stub)" in found
+
+
+def test_hand_written_names_must_be_mentioned():
+    pages = {**PAGES, "ff.md": "Nothing here.\n"}
+    assert problems(pages, OBJECTS, set()) == ["BUILTIN_FUNCTIONS (not mentioned in ff.md)"]
+
+
+def test_expression_functions_must_be_linked():
+    pages = {**PAGES, "expressions.md": "[`sin(a)`][fairyflow.sin]\n"}
+    found = problems(pages, OBJECTS, set(), {"sin", "cos"})
+    assert found == ["cos (not linked from expressions.md)"]
+
+
+PARTS = {
+    "names.md": PAGES["names.md"].split("::: fairyflow")[0],
+    "ff.md": PAGES["ff.md"],
+    "element.md": textwrap.dedent("""\
+        ::: fairyflow.Element
+            options:
+              heading_level: 1
+              members: false
+
+        ## Position
+
+        ::: fairyflow.Element
+            options:
+              show_root_heading: false
+              members:
+                - x
+                - y
+
+        ## Look
+
+        ::: fairyflow.Element
+            options:
+              show_root_heading: false
+              members:
+                - fill
+        """),
+}
+
+
+def test_a_class_shown_in_parts_needs_every_member_once():
+    objects = {"Element": obj(x="X.", y="Y.", fill="Fill.")}
+    assert problems(PARTS, objects, {"Element"}) == []
+
+
+def test_members_missing_from_parts_or_shown_twice_are_reported():
+    objects = {"Element": obj(x="X.", y=None, fill="Fill.", w="W.")}
+    pages = {**PARTS, "element.md": PARTS["element.md"].replace("        - fill", "        - fill\n        - x")}
+    found = problems(pages, objects, {"Element"})
+    assert found == [
+        "Element.x (shown more than once in element.md)",
+        "Element.w (not in the reference)",
+        "Element.y",
     ]
 
 
-def test_members_have_signatures_without_self():
-    text = render_page(pages()[1])
-    assert "### `move(dx, dy)`" in text
-    assert "self" not in text
-    assert "_private" not in text
-
-
-def test_properties_are_marked_settable_or_read_only():
-    text = render_page(pages()[1])
-    assert "### `x` {#element-x}\n\n*property*" in text
-    assert "### `id` {#element-id}\n\n*read-only property*" in text
-
-
-def test_top_level_names_are_listed_as_typed():
-    text = render_page(pages()[0])
-    assert "### `Rect(x=0, y=0, w=200, h=100, name=None)`" in text
-    assert "Scene.Rect" not in text
-    assert "### `cue(name=None)`" in text
-
-
-def test_missing_docstrings_are_reported_exactly():
-    assert missing_docstrings(pages()) == ["Element.undocumented", "Scene"]
-
-
-def test_generate_writes_index_and_pages(tmp_path):
-    missing = generate(pages(), tmp_path)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["element.md", "index.md", "names.md", "scene.md"]
-    assert "[Element](element.md)" in (tmp_path / "index.md").read_text()
-    assert missing == ["Element.undocumented", "Scene"]
+def test_a_whole_class_and_parts_of_it_are_shown_twice():
+    pages = {**PARTS, "other.md": "::: fairyflow.Element\n"}
+    objects = {"Element": obj(x="X.", y="Y.", fill="Fill.")}
+    assert problems(pages, objects, {"Element"})[0].startswith("Element (shown more than once")

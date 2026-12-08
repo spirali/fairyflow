@@ -20,10 +20,10 @@ def parser() -> argparse.ArgumentParser:
     commands = result.add_subparsers(dest="command", required=True)
     commands.add_parser("build", parents=[common], help="render examples, then build the site into site/")
     commands.add_parser("serve", parents=[common], help="render examples, then serve the site with live reload")
-    check = commands.add_parser("check", parents=[common], help="run every example and check docstrings")
+    check = commands.add_parser("check", parents=[common], help="run every example and check the API reference")
     check.add_argument("--no-cache", action="store_true", help="run examples even if cached")
     check.add_argument("pages", nargs="*", help="only these pages")
-    commands.add_parser("api", parents=[common], help="only generate the API reference")
+    commands.add_parser("api", parents=[common], help="only check the API reference")
     return result
 
 
@@ -44,8 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     from fairyflow_docs import prepare
 
     if args.command == "api":
-        prepare.reference(report=True)
-        return 0
+        return 1 if prepare.reference(report=True) else 0
     if args.command == "check":
         return prepare.check(args)
     prepare.prepare(args)

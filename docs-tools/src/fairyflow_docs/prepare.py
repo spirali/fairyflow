@@ -1,4 +1,4 @@
-"""The steps that run before Zensical: examples and the API reference."""
+"""The steps that run before Zensical: examples, and the check of the API reference."""
 
 from __future__ import annotations
 
@@ -14,20 +14,20 @@ from fairyflow_docs.pages import Example, find_examples
 
 
 def reference(report: bool = False) -> list[str]:
-    """Generates the API reference. Returns public names without a docstring."""
-    from fairyflow_docs.reference import generate_console_reference
+    """Checks the API reference pages against the stub. Returns what is wrong."""
+    from fairyflow_docs.reference import check_console_reference
 
-    missing = generate_console_reference(paths.docs() / "reference")
-    if report or missing:
-        print(docstring_summary(missing))
-    return missing
+    found = check_console_reference(paths.docs(), paths.root() / "python")
+    if report or found:
+        print(reference_summary(found))
+    return found
 
 
-def docstring_summary(missing: list[str]) -> str:
-    if not missing:
-        return "Docstrings: 0 missing"
-    shown = ", ".join(missing[:10]) + (", …" if len(missing) > 10 else "")
-    return f"Docstrings: {len(missing)} missing ({shown})"
+def reference_summary(found: list[str]) -> str:
+    if not found:
+        return "API reference: complete"
+    shown = ", ".join(found[:10]) + (", …" if len(found) > 10 else "")
+    return f"API reference: {len(found)} problems ({shown})"
 
 
 def prune(keep: set[str]) -> None:
@@ -73,8 +73,6 @@ def todo_summary() -> str:
     per_page = {}
     for path in sorted(paths.docs().rglob("*.md")):
         relative = path.relative_to(paths.docs()).as_posix()
-        if relative.startswith("reference/"):
-            continue
         text = re.sub(r"^(\s*)(`{3,}|~{3,}).*?^\1\2\s*$", "", path.read_text(), flags=re.MULTILINE | re.DOTALL)
         count = len(re.findall(r"^\s*!!! todo\b", text, re.MULTILINE))
         if count:
@@ -85,7 +83,6 @@ def todo_summary() -> str:
 
 def prepare(args) -> None:
     run_examples(find_examples(paths.docs()), args.jobs, True, args.verbose, full=True)
-    reference()
 
 
 def check(args) -> int:

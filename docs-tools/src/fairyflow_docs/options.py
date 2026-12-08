@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass, field
+import shlex
+from dataclasses import asdict, dataclass, field, replace
 
 REGIONS = ("canvas", "console", "timeline", "tree", "properties", "strip", "scenes")
+GUI_MARKER = "--- gui"
+# ARIA roles a step may name an element by, as `button "Add stop"`.
+ROLES = ("button", "checkbox", "combobox", "link", "menuitem", "option", "slider", "tab", "textbox")
+ACTIONS = ("click", "hover", "select", "fill", "press", "mark", "shot")
 HIGHLIGHT = ("hl_lines", "linenums", "title")
 COMMON = {"width", "prologue", "position", *HIGHLIGHT}
 ALLOWED = {
@@ -45,6 +50,7 @@ class ExampleOptions:
     crop: str | None = None
     show_code: bool = True
     position: str = "bottom"
+    steps: tuple[dict, ...] = ()  # GUI steps after `--- gui`, see parse_steps
     highlight: dict = field(default_factory=dict)
 
     def normalized(self) -> str:
@@ -130,10 +136,97 @@ def parse_options(kind: str, raw: dict[str, str]) -> ExampleOptions:
     if "typed" in raw:
         values["typed"] = raw["typed"]
     if "crop" in raw:
-        if raw["crop"] not in REGIONS:
-            raise OptionError(f"crop is one of {', '.join(REGIONS)}, not {raw['crop']!r}")
+        crops = (*REGIONS, "auto")
+        if raw["crop"] not in crops:
+            raise OptionError(f"crop is one of {', '.join(crops)}, not {raw['crop']!r}")
         values["crop"] = raw["crop"]
     if "show_code" in raw:
         values["show_code"] = _flag("show_code", raw["show_code"])
     values["highlight"] = {k: raw[k] for k in HIGHLIGHT if k in raw}
     return ExampleOptions(**values)
+
+
+def split_steps(source: str) -> tuple[str, str | None]:
+    """Splits a block into its code and the GUI steps after a `--- gui` line, if any."""
+    lines = source.split("\n")
+    for index, line in enumerate(lines):
+        if line.strip() == GUI_MARKER:
+            return "\n".join(lines[:index]).rstrip(), "\n".join(lines[index + 1:])
+    return source, None
+
+
+def _target(tokens: list[str], line: str) -> dict:
+    """Takes an element's description off the front of `tokens`."""
+    if not tokens:
+        raise OptionError(f"step {line!r} names no element")
+    first = tokens.pop(0)
+    for prefix in ("testid", "region"):
+        if first.startswith(prefix + ":"):
+            name = first[len(prefix) + 1:]
+            if prefix == "region" and name not in REGIONS:
+                raise OptionError(f"region is one of {', '.join(REGIONS)}, not {name!r}")
+            return {"by": prefix, "name": name}
+    if first in (*ROLES, "text", "label"):
+        if not tokens:
+            raise OptionError(f'step {line!r}: {first} needs a quoted name, as {first} "Add stop"')
+        return {"by": "role" if first in ROLES else first, "role": first, "name": tokens.pop(0)}
+    raise OptionError(
+        f"step {line!r}: an element is testid:NAME, region:AREA, text \"…\", label \"…\""
+        f" or a role ({', '.join(ROLES)}) with a quoted name"
+    )
+
+
+def parse_step(line: str) -> dict:
+    try:
+        tokens = shlex.split(line)
+    except ValueError as error:
+        raise OptionError(f"step {line!r}: {error}") from None
+    action = tokens.pop(0)
+    if action not in ACTIONS:
+        raise OptionError(f"step {line!r}: the action is one of {', '.join(ACTIONS)}")
+    step: dict = {"action": action, "line": line}
+    if action == "press":
+        if len(tokens) != 1:
+            raise OptionError(f"step {line!r}: press takes one key, as press Enter")
+        step["key"] = tokens.pop()
+    elif action == "shot":
+        if len(tokens) > 1:
+            raise OptionError(f'step {line!r}: shot takes at most a caption, as shot "Pick a color"')
+        step["caption"] = tokens.pop() if tokens else ""
+    else:
+        step["target"] = _target(tokens, line)
+        if action in ("select", "fill"):
+            if len(tokens) != 1:
+                raise OptionError(f"step {line!r}: {action} takes an element and one value")
+            step["value"] = tokens.pop()
+        elif action == "mark":
+            if tokens and tokens[0].isdigit():
+                step["number"] = int(tokens.pop(0))
+            if tokens:
+                step["label"] = tokens.pop(0)
+    if tokens:
+        raise OptionError(f"step {line!r}: unexpected {' '.join(tokens)!r}")
+    return step
+
+
+def parse_steps(text: str) -> tuple[dict, ...]:
+    """One step per line; blank lines and `#` comments are skipped.
+
+    click/hover ELEMENT · select ELEMENT VALUE · fill ELEMENT TEXT · press KEY ·
+    mark ELEMENT [NUMBER] ["label"] · shot ["caption"]
+    """
+    return tuple(parse_step(line) for line in (raw.strip() for raw in text.splitlines())
+                 if line and not line.startswith("#"))
+
+
+def parse_example(kind: str, source: str, raw: dict[str, str]) -> tuple[str, ExampleOptions]:
+    """The code to run and the options of a block, its GUI steps included."""
+    code, steps_text = split_steps(source)
+    options = parse_options(kind, raw)
+    if steps_text is not None:
+        if kind != "shot":
+            raise OptionError(f"{GUI_MARKER} steps only work on fairyflow-shot blocks")
+        options = replace(options, steps=parse_steps(steps_text))
+    if options.crop == "auto" and not any(s["action"] == "mark" for s in options.steps):
+        raise OptionError('crop="auto" crops to the marks, so it needs a mark step')
+    return code, options

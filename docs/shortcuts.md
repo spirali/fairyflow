@@ -24,7 +24,9 @@ icon: lucide/keyboard
 | Ctrl+K | Command palette: every action by name, see below |
 | Delete | Delete the selection, or the scene when the scene list is focused. In the node tool, delete the selected nodes |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
+| Ctrl+N | Add a scene |
 | Ctrl+D | Duplicate the selected elements; with the scene list focused or nothing selected, duplicate the scene |
+| Ctrl+Shift+D | Duplicate the scene together with its console history, so its earlier cells come along |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste the selected elements, within or between scenes |
 | Ctrl while dragging selected elements | Drag copies and leave the originals in place |
 | Ctrl+], Ctrl+[ | Send the selection forward or backward in painting order (the physical bracket keys) |

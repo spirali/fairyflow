@@ -8,6 +8,8 @@ dependencies = [
     "zensical>=0.0.31",
     "pymdown-extensions>=10.0",
     "websockets>=17",
+    "mkdocstrings-python>=1.16",
+    "ruff>=0.6",
 ]
 
 [project.scripts]

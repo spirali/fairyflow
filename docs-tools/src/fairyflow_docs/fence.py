@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fairyflow_docs.options import OptionError, parse_options
+from fairyflow_docs.options import OptionError, parse_example, split_steps
 from fairyflow_docs.pages import normalize_source
 from fairyflow_docs.results import error_html
 
@@ -27,14 +27,16 @@ def _arrange(code: str, output: str, position: str) -> str:
 
 def _format(kind: str, source: str, options: dict, md, **kwargs) -> str:
     raw = options.pop("fairyflow_raw", {})
+    source = normalize_source(source)
     try:
-        parsed = parse_options(kind, raw)
+        source, parsed = parse_example(kind, source, raw)
     except OptionError as error:
-        return _arrange(_highlight(source, {}, md, **kwargs), error_html(f"options: {error}"), "bottom")
+        shown = split_steps(source)[0]
+        return _arrange(_highlight(shown, {}, md, **kwargs), error_html(f"options: {error}"), "bottom")
     code = _highlight(source, parsed.highlight, md, **kwargs)
     if kind == "shot" and not parsed.show_code:
         code = ""
-    output = _output(kind, normalize_source(source), parsed)
+    output = _output(kind, source, parsed)
     return _arrange(code, output, parsed.position)
 
 
@@ -45,9 +47,21 @@ def _output(kind: str, source: str, parsed) -> str:
     return results.output_html(kind, source, parsed)
 
 
+def _safe_format(kind: str, source: str, options: dict, md, **kwargs) -> str:
+    """superfences turns a block whose formatter raises into plain text, without a word, and
+    Zensical caches the page that way; so any error becomes an error box on the page."""
+    try:
+        return _format(kind, source, options, md, **kwargs)
+    except Exception as error:  # noqa: BLE001 - see the docstring
+        import traceback
+
+        detail = "".join(traceback.format_exception(error)[-3:])
+        return _arrange("", error_html(f"the documentation tooling failed:\n{detail}"), "bottom")
+
+
 def fairyflow_fence(source: str, language: str, class_name: str, options: dict, md, **kwargs) -> str:
-    return _format("slide", source, options, md, **kwargs)
+    return _safe_format("slide", source, options, md, **kwargs)
 
 
 def fairyflow_shot_fence(source: str, language: str, class_name: str, options: dict, md, **kwargs) -> str:
-    return _format("shot", source, options, md, **kwargs)
+    return _safe_format("shot", source, options, md, **kwargs)

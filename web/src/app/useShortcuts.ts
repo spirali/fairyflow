@@ -130,52 +130,58 @@ function startRename(): void {
   else if (focusArea === "tree" && selection[0]) renameRegistry.element(selection[0]);
 }
 
+/** Handles a key pressed outside text fields, for the focused area. Returns whether it did.
+ * `docs/shortcuts.md` documents these keys; `shortcutsDoc.test.ts` checks that it lists every
+ * one, and nothing this does not handle. */
+export function handleShortcut(event: KeyboardEvent): boolean {
+  // While disconnected, shortcuts do nothing; the overlay explains why (FR-027).
+  if (useEditor.getState().connection !== "open") return false;
+  if (isTyping(event.target)) return false;
+  const control = event.ctrlKey || event.metaKey;
+  const key = event.key.toLowerCase();
+  const editor = useEditor.getState();
+  let handled = true;
+
+  if (control && key === "z") send({ type: event.shiftKey ? "redo" : "undo" });
+  else if (control && key === "n") addScene();
+  else if (control && event.shiftKey && key === "d") duplicateScene(editor.currentScene, true);
+  else if (control && key === "d") duplicateFocused();
+  else if (control && !event.altKey && reorderStep(event) && onElements()) {
+    send({ type: "reorder_selection", step: reorderStep(event) as ReorderStep });
+  } else if (
+    control &&
+    !event.altKey &&
+    (key === "c" || key === "x" || key === "v") &&
+    onElements() &&
+    !(key !== "v" && hasTextSelection())
+  ) {
+    if (key === "c") send({ type: "copy_selection" });
+    else if (key === "x") send({ type: "cut_selection" });
+    else send({ type: "paste" });
+  }
+  else if (event.altKey && key === "arrowup" && editor.focusArea === "scenes")
+    moveCurrentScene(-1);
+  else if (event.altKey && key === "arrowdown" && editor.focusArea === "scenes")
+    moveCurrentScene(1);
+  else if (control && key === "k") useEditor.setState({ paletteOpen: true });
+  else if (control && key === "g") useEditor.setState({ groupMenuOpen: true });
+  else if (control || event.altKey) handled = false;
+  else if (key in TOOL_KEYS && !event.shiftKey) editor.setTool(TOOL_KEYS[key]);
+  else if (key === "s" && editor.nodeEdit)
+    send({ type: "node_command", command: "toggle_smooth" });
+  else if (key === "enter" && enterKey()) handled = true;
+  else if (key === "escape" && escapeKey()) handled = true;
+  else if (key === "delete" || (key === "backspace" && editor.focusArea === "timeline")) deleteFocused();
+  else if (key === "f2") startRename();
+  else handled = timelineKey(event);
+  return handled;
+}
+
 /** One dispatcher for all shortcuts. Actions depend on the focused area. */
 export function useShortcuts(): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // While disconnected, shortcuts do nothing; the overlay explains why (FR-027).
-      if (useEditor.getState().connection !== "open") return;
-      if (isTyping(event.target)) return;
-      const control = event.ctrlKey || event.metaKey;
-      const key = event.key.toLowerCase();
-      const editor = useEditor.getState();
-      let handled = true;
-
-      if (control && key === "z") send({ type: event.shiftKey ? "redo" : "undo" });
-      else if (control && key === "n") addScene();
-      else if (control && event.shiftKey && key === "d") duplicateScene(editor.currentScene, true);
-      else if (control && key === "d") duplicateFocused();
-      else if (control && !event.altKey && reorderStep(event) && onElements()) {
-        send({ type: "reorder_selection", step: reorderStep(event) as ReorderStep });
-      } else if (
-        control &&
-        !event.altKey &&
-        (key === "c" || key === "x" || key === "v") &&
-        onElements() &&
-        !(key !== "v" && hasTextSelection())
-      ) {
-        if (key === "c") send({ type: "copy_selection" });
-        else if (key === "x") send({ type: "cut_selection" });
-        else send({ type: "paste" });
-      }
-      else if (event.altKey && key === "arrowup" && editor.focusArea === "scenes")
-        moveCurrentScene(-1);
-      else if (event.altKey && key === "arrowdown" && editor.focusArea === "scenes")
-        moveCurrentScene(1);
-      else if (control && key === "k") useEditor.setState({ paletteOpen: true });
-      else if (control && key === "g") useEditor.setState({ groupMenuOpen: true });
-      else if (control || event.altKey) handled = false;
-      else if (key in TOOL_KEYS && !event.shiftKey) editor.setTool(TOOL_KEYS[key]);
-      else if (key === "s" && editor.nodeEdit)
-        send({ type: "node_command", command: "toggle_smooth" });
-      else if (key === "enter" && enterKey()) handled = true;
-      else if (key === "escape" && escapeKey()) handled = true;
-      else if (key === "delete" || (key === "backspace" && editor.focusArea === "timeline")) deleteFocused();
-      else if (key === "f2") startRename();
-      else handled = timelineKey(event);
-
-      if (handled) event.preventDefault();
+      if (handleShortcut(event)) event.preventDefault();
     };
     // Capture phase, ahead of the list widgets' own key handling.
     window.addEventListener("keydown", onKeyDown, true);

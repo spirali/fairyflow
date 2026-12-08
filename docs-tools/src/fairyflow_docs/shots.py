@@ -14,6 +14,7 @@ from fairyflow_docs.options import ExampleOptions
 from fairyflow_docs.runner import ExampleFailure, Session
 
 CAPTURE_TIMEOUT = 120
+DENSITY = 2  # as in capture.mjs
 
 
 def _png_size(path: Path) -> tuple[int, int]:
@@ -36,7 +37,8 @@ def capture(jobs: list[tuple[Session, ExampleOptions, str]]) -> list[dict]:
             "url": session.url,
             "typed": options.typed,
             "crop": options.crop,
-            "out": str(folder / "shot.png"),
+            "steps": list(options.steps),
+            "folder": str(folder),
             "scale": options.width / 1920,
         })
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as spec_file:
@@ -62,6 +64,17 @@ def capture(jobs: list[tuple[Session, ExampleOptions, str]]) -> list[dict]:
     for (_, _, key), folder, outcome in zip(jobs, folders, outcomes, strict=True):
         if not outcome["ok"]:
             raise ExampleFailure("capture", outcome["error"])
-        width, height = _png_size(folder / "shot.png")
-        results.append({"key": key, "kind": "shot", "shot": "shot.png", "width": width, "height": height})
+        shots = []
+        for taken in outcome["shots"]:
+            # Taken at DENSITY device pixels per CSS pixel; shown at CSS size.
+            width, height = (round(n / DENSITY) for n in _png_size(folder / taken["file"]))
+            shots.append({
+                "file": taken["file"],
+                "caption": taken["caption"],
+                "marks": taken["marks"],
+                "width": width,
+                "height": height,
+            })
+        first = shots[0]
+        results.append({"key": key, "kind": "shot", "shots": shots, "width": first["width"], "height": first["height"]})
     return results

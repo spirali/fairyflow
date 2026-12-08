@@ -4,7 +4,7 @@ icon: lucide/layers
 
 # Groups, rows and columns
 
-**Reference:** [`Group()`](../reference/constructors.md#constructors-group), [`Row()`](../reference/constructors.md#constructors-row), [`Column()`](../reference/constructors.md#constructors-column)
+**Reference:** [`Group()`](../reference/constructors.md#fairyflow.Group), [`Row()`](../reference/constructors.md#fairyflow.Row), [`Column()`](../reference/constructors.md#fairyflow.Column)
 
 A group is the one container: it holds elements so they move, scale, rotate and fade together. A
 group can also lay its children out in a **row** or a **column**, have a fixed size and padding,
@@ -13,20 +13,38 @@ and place its content by alignment.
 ## Groups
 
 A group's box is the box around its children, and it can be read in expressions like any element.
+Grouping elements that already have places moves none of them, and ungrouping leaves the children
+where they are.
 
-```fairyflow
-a = Rect(x=300, y=360, w=240, h=240)
-b = Ellipse(x=600, y=360, w=240, h=240, fill="#d99a06")
-pair = Group(a, b, name="pair")
-pair.rotation = -10
-pair.scale = 1.2
-pair.opacity = 0.7
-```
+!!! console
 
-`Group(...)` takes elements and collections, and `sel.group()` groups the selection. Grouping
-elements that already have places moves none of them. `ungroup()` dissolves a group and leaves its
-children where they are. On the canvas, clicking a child selects the outermost group; pick a child
-in the element tree to reach it. For children that a Python function builds, see
+    ```fairyflow
+    a = Rect(x=300, y=360, w=240, h=240)
+    b = Ellipse(x=600, y=360, w=240, h=240, fill="#d99a06")
+    pair = Group(a, b, name="pair")
+    pair.rotation = -10
+    pair.scale = 1.2
+    pair.opacity = 0.7
+    ```
+
+    `Group(...)` takes elements and collections, `sel.group()` groups the selection, and
+    `ungroup()` dissolves a group.
+
+!!! editor
+
+    Select the elements and press **Group** in the toolbar, or choose it from the group menu
+    (Ctrl+G). On the canvas, clicking a child selects the outermost group; pick a child in the
+    element tree to reach it.
+
+    ```fairyflow-shot crop="auto" show_code="false"
+    a = Rect(x=300, y=360, w=240, h=240)
+    b = Ellipse(x=600, y=360, w=240, h=240, fill="#d99a06")
+    scene.elements.select()
+    --- gui
+    mark testid:layout-button-group 1 "Group the selection"
+    ```
+
+For children that a Python function builds, see
 [Programmable components](components.md).
 
 ## Rows and columns

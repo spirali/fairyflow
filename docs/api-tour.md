@@ -75,7 +75,7 @@ label.left = box.ref.right + 30
 box.move(200, -100)
 ```
 
-Reference: [`ref`](reference/element.md#element-ref), [Expression language](reference/expressions.md), [Expressions guide](guides/expressions.md).
+Reference: [`ref`](reference/element.md#fairyflow.Element.ref), [Expression language](reference/expressions.md), [Expressions guide](guides/expressions.md).
 
 ## Layout commands
 
@@ -91,8 +91,8 @@ boxes.distribute_v(gap=30)
 grid(Ellipse(w=120, h=120, fill="#1f9aab"), cols=8, rows=3, gap=60, at=(220, 200))
 ```
 
-Reference: [`align`](reference/collection.md#collection-align),
-[`distribute_h`](reference/collection.md#collection-distribute-h), [`grid`](reference/names.md#names-grid).
+Reference: [`align`](reference/collection.md#fairyflow.Collection.align),
+[`distribute_h`](reference/collection.md#fairyflow.Collection.distribute_h), [`grid`](reference/names.md#fairyflow.grid).
 
 ## Cues and lifetimes
 
@@ -103,8 +103,8 @@ reasons = [Text(f"{n}. {r}", size=52, x=200, y=300 + i * 100)
 scene.pick(*[r.id for r in reasons]).stagger_births(start=1, cues=True)
 ```
 
-Reference: [`cue`](reference/names.md#names-cue), [`born`](reference/element.md#element-born),
-[`stagger_births`](reference/collection.md#collection-stagger-births).
+Reference: [`cue`](reference/names.md#fairyflow.cue), [`born`](reference/element.md#fairyflow.Element.born),
+[`stagger_births`](reference/collection.md#fairyflow.Collection.stagger_births).
 
 ## Keyframes
 
@@ -116,7 +116,7 @@ ball.key(x=900, y=200, at=0.8, ease="ease-out")
 ball.key(x=1600, y=700, at=1.6, ease="ease-in")
 ```
 
-Reference: [`key`](reference/element.md#element-key), [Playhead](reference/playhead.md).
+Reference: [`key`](reference/element.md#fairyflow.Element.key), [Playhead](reference/playhead.md).
 
 ## Scenes
 

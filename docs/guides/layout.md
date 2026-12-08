@@ -8,26 +8,41 @@ One-shot commands that arrange elements once and write ordinary positions. To ch
 move things or run the command again. For layouts that keep themselves up to date, see
 [Groups, rows and columns](groups.md) and [Expressions](expressions.md).
 
-## Align
+## Align and distribute
 
-```fairyflow
-boxes = [Rect(x=200 + i * 420, y=200 + i * 90, w=300, h=160 + i * 40) for i in range(4)]
-scene.pick("rect1", "rect2", "rect3", "rect4").align("top")
-```
+Aligning lines elements up by `left`, `center` or `right` horizontally, or `top`, `middle` or
+`bottom` vertically. Distributing spaces them evenly between the outer two.
 
-`align(edge)` lines up a collection by `left`, `center` or `right` horizontally, or `top`,
-`middle` or `bottom` vertically. In the editor, select elements and run `sel.align("left")`.
+!!! console
 
-## Distribute
+    ```fairyflow
+    boxes = [Rect(x=200 + i * 420, y=200 + i * 90, w=300, h=160 + i * 40) for i in range(4)]
+    scene.pick("rect1", "rect2", "rect3", "rect4").align("top")
+    ```
 
-```fairyflow
-for x, w in ((200, 120), (380, 300), (900, 160), (1500, 220)):
-    Rect(x=x, y=420, w=w, h=200)
-scene.elements.distribute_h()
-```
+    ```fairyflow
+    for x, w in ((200, 120), (380, 300), (900, 160), (1500, 220)):
+        Rect(x=x, y=420, w=w, h=200)
+    scene.elements.distribute_h()
+    ```
 
-`distribute_h()` spaces elements evenly between the outer two, and `distribute_h(gap=40)` uses a
-fixed gap instead. `distribute_v()` does the same vertically.
+    `align(edge)` works on any collection, such as `sel.align("left")`. `distribute_h()` spaces
+    elements evenly, `distribute_h(gap=40)` uses a fixed gap instead, and `distribute_v()` does
+    the same vertically.
+
+!!! editor
+
+    Select two or more elements. The top of the Properties panel shows a strip with a button for
+    each edge to align to, and buttons to distribute horizontally and vertically.
+
+    ```fairyflow-shot crop="properties" show_code="false"
+    for i in range(4):
+        Rect(x=200 + i * 420, y=200 + i * 90, w=300, h=160 + i * 40)
+    scene.elements.select()
+    --- gui
+    mark button "align top" 1 "Align, here by the top edges"
+    mark button "distribute horizontally" 2 "Distribute"
+    ```
 
 ## Center on the slide
 
@@ -42,13 +57,20 @@ slide, use [`align_to()`](expressions.md): `title.align_to(x=0.75)`.
 
 ## Stretch across a row or column
 
-A child of a row or column can take the whole room across it. In the panel, choose **stretch**
-next to *across*; from the console set the size across to `"fill"`:
+A child of a row or column can take the whole room across it.
 
-```fairyflow
-row = Row(Rect(w=100, h=40), Rect(w=100, h=10), gap=10)
-row.children[1].h = "fill"
-```
+!!! console
+
+    Set the size across to `"fill"`:
+
+    ```fairyflow
+    row = Row(Rect(w=100, h=40), Rect(w=100, h=10), gap=10)
+    row.children[1].h = "fill"
+    ```
+
+!!! editor
+
+    Select the child, and in the Properties panel choose **stretch** next to *across*.
 
 In a row or column without a size across, a stretched child is as tall (or wide) as its tallest
 (widest) sibling that is not stretched too, so the run does not depend on itself. With a size
@@ -59,31 +81,46 @@ keeps the size the child has.
 
 ## Grids
 
-`grid()` copies a template into a grid:
+A grid either copies one element into rows and columns, or arranges existing elements, in reading
+order. Both write plain positions. A persistent grid box that re-lays itself is planned after the
+MVP.
 
-```fairyflow
-grid(Rect(w=200, h=200, corner_radius=20), cols=6, rows=3, gap=40, at=(160, 120))
-```
+!!! console
 
-`arrange_grid()` arranges existing elements into a grid, in reading order:
+    `grid()` copies a template into a grid:
 
-```fairyflow
-for i in range(7):
-    Ellipse(x=100 + i * 37, y=60 + (i % 3) * 300, w=180, h=180, fill="#1f9aab")
-scene.elements.arrange_grid(cols=4, gap=50, at=(300, 220))
-```
+    ```fairyflow
+    grid(Rect(w=200, h=200, corner_radius=20), cols=6, rows=3, gap=40, at=(160, 120))
+    ```
 
-`grid()` also arranges a collection in place: `grid(scene.pick("a", "b", "c", "d"), 2, 2, gap=(30, 20))`.
-Rows grow when there are more elements than cells, `cell=(w, h)` sets the cell size, `order="columns"`
-fills down the columns first, `by="id"` orders by ID instead of position, and `group=True` puts the
-result in a new group named `grid1`.
+    `arrange_grid()` arranges existing elements into a grid:
 
-Both write plain positions. A persistent grid box that re-lays itself is planned after the MVP.
+    ```fairyflow
+    for i in range(7):
+        Ellipse(x=100 + i * 37, y=60 + (i % 3) * 300, w=180, h=180, fill="#1f9aab")
+    scene.elements.arrange_grid(cols=4, gap=50, at=(300, 220))
+    ```
 
-In the editor, **Arrange in grid…** (in the multi-selection strip, the Ctrl+G menu or Commands)
-opens a popover with these fields. The canvas previews the result as you change them, and the ✛
-moves the grid's origin; nothing changes until Apply, which runs `grid(…)` as one undo step.
-With one element selected it makes copies.
+    `grid()` also arranges a collection in place: `grid(scene.pick("a", "b", "c", "d"), 2, 2, gap=(30, 20))`.
+    Rows grow when there are more elements than cells, `cell=(w, h)` sets the cell size, `order="columns"`
+    fills down the columns first, `by="id"` orders by ID instead of position, and `group=True` puts the
+    result in a new group named `grid1`.
+
+!!! editor
+
+    **Arrange in grid…** (in the multi-selection strip, the Ctrl+G menu or Commands) opens a
+    popover with these fields. The canvas previews the result as you change them, and the ✛ moves
+    the grid's origin; nothing changes until Apply, which runs `grid(…)` as one undo step. With one
+    element selected it makes copies.
+
+    ```fairyflow-shot crop="canvas" show_code="false"
+    for i in range(7):
+        Ellipse(x=100 + i * 37, y=60 + (i % 3) * 300, w=180, h=180, fill="#1f9aab")
+    scene.elements.select()
+    --- gui
+    click button "Arrange in grid…"
+    mark testid:grid-popover 1 "Columns, rows, gap; the canvas previews it"
+    ```
 
 ## Rows and columns on the canvas
 
@@ -131,7 +168,19 @@ a notice offers Undo.
 
 ## Stagger births
 
-**Stagger births…** (multi-selection strip, a row's or column's children list, or Commands) makes
-the selected elements appear one per segment. The canvas shows each element's birth segment as a
-badge before you apply. With too few segments, Apply stays off until **add cues if missing** is
-on. It runs `stagger_births(start=…, fade=0.3)`; `fade` adds a fade-in like `fade_in`.
+Staggering makes elements appear one per segment.
+
+!!! console
+
+    ```python
+    sel.stagger_births(cues=True)              # one per segment, adding cues if needed
+    bullets.children.stagger_births(start=2, fade=0.3)
+    ```
+
+    `fade` adds a fade-in like `fade_in`.
+
+!!! editor
+
+    **Stagger births…** (multi-selection strip, a row's or column's children list, or Commands)
+    opens a popover. The canvas shows each element's birth segment as a badge before you apply.
+    With too few segments, Apply stays off until **add cues if missing** is on.

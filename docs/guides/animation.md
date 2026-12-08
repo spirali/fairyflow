@@ -24,46 +24,75 @@ it splits that segment at the playhead.
 ## Lifetimes
 
 An element exists in a range of segments. Outside it, it is not drawn, and its row in the element
-tree is dimmed. In the editor, the lifetime of the selected element shows as a bar under the
-[segment strip](editor.md#the-segment-strip)'s thumbnails; drag its ends to change it.
+tree is dimmed.
 
-```fairyflow show="cues"
-Text("Always here", size=64, x=200, y=200)
-cue()
-cue()
-second = Text("From segment 2", size=64, color="#d99a06", x=200, y=400)
-second.born = 2
-brief = Text("Only in segment 2", size=64, color="#1f9aab", x=200, y=600)
-brief.born = 2
-brief.dies = 2
-```
+!!! console
 
-```python
-title.born = 2
-title.dies = "reveal"
-title.always()
-title.born_here(fade=0.3)            # or press B, or Shift+B for no fade
-sel.stagger_births(cues=True)        # one per segment
-```
+    ```fairyflow show="cues"
+    Text("Always here", size=64, x=200, y=200)
+    cue()
+    cue()
+    second = Text("From segment 2", size=64, color="#d99a06", x=200, y=400)
+    second.born = 2
+    brief = Text("Only in segment 2", size=64, color="#1f9aab", x=200, y=600)
+    brief.born = 2
+    brief.dies = 2
+    ```
+
+    ```python
+    title.born = 2
+    title.dies = "reveal"
+    title.always()
+    title.born_here(fade=0.3)            # born in the playhead's segment, fading in
+    sel.stagger_births(cues=True)        # one per segment
+    ```
+
+!!! editor
+
+    The lifetime of the selected element shows as a bar under the
+    [segment strip](editor.md#the-segment-strip)'s thumbnails; drag its ends to change it. Press
+    **B** to make the selection born in the playhead's segment with a fade, or Shift+B without.
+
+    ```fairyflow-shot crop="strip" show_code="false"
+    Text("Always here", size=64, x=200, y=200)
+    cue()
+    cue()
+    brief = Text("Only in segment 2", size=64, color="#1f9aab", x=200, y=600)
+    brief.born = 2
+    brief.dies = 2
+    brief.select()
+    --- gui
+    mark testid:strip-lifetime 1 "Drag an end to change the lifetime"
+    ```
 
 ## Keyframes
 
-Keyframes change a property within a segment. Times are in seconds from the segment's start:
+Keyframes change a property within a segment. Times are in seconds from the segment's start.
 
-```fairyflow animate
-box = Rect(x=200, y=420, w=240, h=240)
-cue()
-box.key(x=200, at=0)
-box.key(x=1400, at=1.5, ease="ease-in-out")
-box.key(rotation=0, fill="#6c5fd0", at=0)
-box.key(rotation=180, fill="#d99a06", at=1.5)
-```
+!!! console
 
-```python
-sel.key(opacity=0)                   # at the playhead
-print(box.keys("x"))                 # (segment, seconds, value, ease) for each key
-box.clear_key("x")
-```
+    ```fairyflow animate
+    box = Rect(x=200, y=420, w=240, h=240)
+    cue()
+    box.key(x=200, at=0)
+    box.key(x=1400, at=1.5, ease="ease-in-out")
+    box.key(rotation=0, fill="#6c5fd0", at=0)
+    box.key(rotation=180, fill="#d99a06", at=1.5)
+    ```
+
+    ```python
+    sel.key(opacity=0)                   # at the playhead
+    print(box.keys("x"))                 # (segment, seconds, value, ease) for each key
+    box.clear_key("x")
+    ```
+
+!!! editor
+
+    Turn on **Rec** in the timeline header, move the playhead, and change the property on the
+    canvas or in the Properties panel: the change becomes a keyframe (see
+    [Record mode](#record-mode)). Without Rec, click a property's label in the Properties panel
+    and choose **Add keyframe here**, or double-click its track in the timeline (see
+    [Editing keyframes in the timeline](#editing-keyframes-in-the-timeline)).
 
 Position (`x`, `y`), `scale`, `rotation`, `opacity`, the four `clip_*` sides, `fill`, `stroke_color`, `stroke_width`,
 `dash` and `dash_offset` can

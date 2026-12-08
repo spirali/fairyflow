@@ -4,7 +4,7 @@ icon: lucide/image
 
 # Images and drawings
 
-**Reference:** [`Image()`](../reference/constructors.md#constructors-image), [`Drawing()`](../reference/constructors.md#constructors-drawing)
+**Reference:** [`Image()`](../reference/constructors.md#fairyflow.Image), [`Drawing()`](../reference/constructors.md#fairyflow.Drawing)
 
 ## Images
 
@@ -39,16 +39,28 @@ keeps its last good version and the top bar's warning count says why.
 
 ## New drawings
 
-**New drawing** in the toolbar asks for a name and a size, then creates an empty
-`assets/<name>.kra`, places it in the middle of the slide and opens it in Krita. Paint, save, and the
-drawing updates on the slide, where it moves, appears and animates like any image. From the
-console:
+A new drawing is an empty `assets/<name>.kra`, placed in the middle of the slide and opened in
+Krita. Paint, save, and the drawing updates on the slide, where it moves, appears and animates like
+any image.
 
-```python
-bird = Drawing("bird")                    # 400×300, centered, opened in Krita
-cloud = Drawing("cloud", w=200, h=120, x=100, y=80, open=False)
-cloud.edit()                              # or double-click it, or "Open in Krita" in Properties
-```
+!!! console
+
+    ```python
+    bird = Drawing("bird")                    # 400×300, centered, opened in Krita
+    cloud = Drawing("cloud", w=200, h=120, x=100, y=80, open=False)
+    cloud.edit()                              # open it in Krita again
+    ```
+
+!!! editor
+
+    **New drawing** in the toolbar asks for a name and a size. To open a drawing in Krita again,
+    double-click it, or choose **Open in Krita** in the Properties panel.
+
+    ```fairyflow-shot crop="auto" show_code="false"
+    pass
+    --- gui
+    mark button "New drawing" 1 "New drawing"
+    ```
 
 The file has two pixels per slide unit, so it stays sharp. A taken file name gets a number
 (`bird2.kra`), and no file is ever overwritten. Clicks pass through the transparent parts of an

@@ -4,7 +4,7 @@ icon: lucide/type
 
 # Text and markup
 
-**Reference:** [`Text()`](../reference/constructors.md#constructors-text)
+**Reference:** [`Text()`](../reference/constructors.md#fairyflow.Text)
 
 A text element is written as markup: plain words, `<text>` spans that style a part of the text,
 and tags that mark parts you want to point at. The look of the whole text is set on the element:
@@ -88,12 +88,18 @@ or a raw string `r"\<"`.
 
 ## Editing
 
-Select a text and click its markup in the Properties panel's Text tab (or double-click the text on
-the canvas) to edit it. The canvas updates as
-you type, and Ctrl+T or Alt+T wraps the selected words in a tag. From the console, set `markup`:
+!!! console
 
-```python
-title.markup = "<text size='96'>A better title</text>"
-```
+    Set `markup`:
+
+    ```python
+    title.markup = "<text size='96'>A better title</text>"
+    ```
+
+!!! editor
+
+    Select a text and click its markup in the Properties panel's Text tab, or double-click the
+    text on the canvas. The canvas updates as you type, and Ctrl+T or Alt+T wraps the selected
+    words in a tag.
 
 For formulas, use a math element instead: see [Math](math.md).

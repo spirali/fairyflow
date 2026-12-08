@@ -10,11 +10,15 @@ project.add_scene("drawing").open()
 
 ## Draw in Krita
 
-Click **New drawing** in the toolbar, or type:
+!!! console
 
-```python
-bird = Drawing("bird")
-```
+    ```python
+    bird = Drawing("bird")
+    ```
+
+!!! editor
+
+    Click **New drawing** in the toolbar and name it `bird`.
 
 FairyFlow creates an empty `assets/bird.kra`, places it in the middle of the slide and opens it in
 Krita. Paint, press Ctrl+S in Krita, and the slide updates. Double-click the drawing later to edit

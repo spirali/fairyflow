@@ -4,7 +4,7 @@ icon: lucide/puzzle
 
 # Programmable components
 
-**Reference:** [`Component()`](../reference/constructors.md#constructors-component)
+**Reference:** [`Component()`](../reference/constructors.md#fairyflow.Component)
 
 A **component** is an element whose children a Python function builds from parameters and a box.
 Use one for something you would otherwise build by hand again and again: a stack of labelled
@@ -191,20 +191,24 @@ they are stored and says so in its report.
 
 ## Parameters over time
 
-Select a component and its panel opens on the **Parameters** tab: one row per parameter, in the
-order the generator declares them, with a list editor (one item per line) for lists. Edits are echoed as console commands.
-Clicking a parameter's name opens the same menu as a variable's: add or remove the key under the
-playhead, set or edit an expression, or unbind. The glyph before the name shows where the value
-comes from, as in the other tabs.
-
 A number, switch, text, color or point parameter can be keyed and bound like a variable, and so can
-the box:
+the box.
 
-```python
-s.params.gap.key(40, at=1)               # keyed: from its value now to 40 at one second
-s.params.gap = expr("slider.x / 10")    # bound: follows the slider
-s.w = expr("slide.w / 2")
-```
+!!! console
+
+    ```python
+    s.params.gap.key(40, at=1)               # keyed: from its value now to 40 at one second
+    s.params.gap = expr("slider.x / 10")    # bound: follows the slider
+    s.w = expr("slide.w / 2")
+    ```
+
+!!! editor
+
+    Select a component and its panel opens on the **Parameters** tab: one row per parameter, in
+    the order the generator declares them, with a list editor (one item per line) for lists. Edits
+    are echoed as console commands. Clicking a parameter's name opens the same menu as a
+    variable's: add or remove the key under the playhead, set or edit an expression, or unbind.
+    The glyph before the name shows where the value comes from, as in the other tabs.
 
 The generator then runs for each frame where its inputs differ (30 per second), and what it made
 is stored with the component: changing numbers blend between frames, and a change of structure

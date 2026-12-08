@@ -8,6 +8,7 @@ the real ones. Run `uv run python scripts/gen_stubs.py` after changing the API;
 """
 
 import ast
+import re
 import builtins
 import inspect
 from pathlib import Path
@@ -37,8 +38,9 @@ CLASSES = (
     api.Playhead, expr.Expr, expr.Definition, expr.Const, expr.Keys, expr.Bound,
     components.Range, components.GenContext, gradient.Gradient,
 )
-# Classes known by another name outside.
-RENAMED = {expr.ColorValue: "Color"}
+# Classes known by another name outside. `Node` is already the value for `Path()`, so a node of a
+# path is a `PathNode`.
+RENAMED = {expr.ColorValue: "Color", api.SceneRef: "Scene", api.NodeRef: "PathNode"}
 # Classes whose constructor project code calls.
 CONSTRUCTED = (api.Point, api.Node, api.Collection)
 OPERATORS = (
@@ -51,15 +53,41 @@ OPERATORS = (
 RETURNS = {"__len__": "int", "__bool__": "bool", "__float__": "float", "__int__": "int",
            "__contains__": "bool"}
 # What the classes that iterate give, and the types of the properties that declare none.
-ITEMS = {"Collection": "Element", "Segments": "Segment", "Scenes": "SceneRef", "NodeList": "NodeRef"}
+ITEMS = {"Collection": "Element", "Segments": "Segment", "Scenes": "Scene", "NodeList": "PathNode"}
+# By member name, or by `Class.member` where one name means different things.
+_PAIR = "tuple[float, float]"
 PROPERTY_TYPES = {
     **dict.fromkeys(("x", "y", "w", "h", "opacity", "rotation", "scale_x", "scale_y",
-                     "corner_radius", "stroke_width", "dash_offset"), "float"),
-    **dict.fromkeys(("id", "kind"), "str"),
-    **dict.fromkeys(("name", "stroke_color"), "str | None"),
+                     "corner_radius", "stroke_width", "dash_offset", "angle", "left", "right",
+                     "top", "bottom", "center_x", "center_y", "ascent", "baseline", "clip_left",
+                     "clip_top", "clip_right", "clip_bottom", "gap", "padding", "scale", "size",
+                     "x2", "y2", "duration", "time", "start_head_size", "end_head_size"), "float"),
+    **dict.fromkeys(("center", "top_left", "top_right", "bottom_left", "bottom_right",
+                     "left_center", "right_center", "top_center", "bottom_center", "start",
+                     "end"), "Point"),
+    **dict.fromkeys(("id", "kind", "markup", "source", "font", "language", "theme", "path",
+                     "line_cap", "color"), "str"),
+    **dict.fromkeys(("italic", "reserve", "rich", "stretch"), "bool"),
+    **dict.fromkeys(("name", "stroke_color", "direction"), "str | None"),
+    **dict.fromkeys(("born", "dies"), "int | None"),
+    **dict.fromkeys(("align", "origin"), _PAIR),
+    **dict.fromkeys(("pivot", "in_", "out"), f"{_PAIR} | None"),
+    **dict.fromkeys(("start_head", "end_head", "stroke"), "tuple[str, float] | None"),
+    # `"custom"` when the opacity or the clip is animated another way.
+    **dict.fromkeys(("fade_in", "fade_out"), "float | str | None"),
+    **dict.fromkeys(("wipe_in", "wipe_out"), "tuple[str, float] | str | None"),
     "fill": "str | Gradient | None",
-    "angle": "float",
-    "markup": "str",
+    "clip": "tuple[float, float, float, float]",
+    "dash": "list[float]",
+    "weight": "int",
+    "align_self": "tuple[float | None, float | None] | None",
+    "carry": "Expr | None",
+    **dict.fromkeys(("Style.start_head", "Style.end_head", "Style.color", "Style.font",
+                     "Style.theme", "Style.line_cap"), "str | None"),
+    **dict.fromkeys(("Style.size", "Style.start_head_size", "Style.end_head_size"), "float | None"),
+    "Style.dash": "list[float] | None",
+    "Style.italic": "bool | None",
+    "Style.weight": "int | None",
 }
 
 
@@ -146,10 +174,28 @@ def _parameters(signature: inspect.Signature, drop: int) -> str:
     return ", ".join(parts)
 
 
+SENTENCE_END = re.compile(r"[.:] (?=[A-Z`\"(])")
+
+
+def _summary_first(text: str) -> str:
+    """Gives a docstring a summary line, as PEP 257 asks: its first sentence on a line of its own,
+    then a blank line. Documentation tools (mkdocstrings) and editors show that line as the
+    summary, and the console's docstrings wrap their first sentence over several lines."""
+    first, sep, rest = text.partition("\n\n")
+    first = " ".join(first.split("\n"))
+    found = SENTENCE_END.search(first)
+    if found and first[found.start()] == ".":
+        summary, more = first[: found.start() + 1], first[found.end():]
+        first = summary + "\n\n" + more
+    return first + sep + rest
+
+
 def _body(doc: str | None, indent: str) -> str:
     if not doc:
         return " ...\n"
-    text = inspect.cleandoc(doc).replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    text = inspect.cleandoc(doc)
+    text = _summary_first(text)
+    text = text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
     if text.endswith('"'):
         text += " "
     inner = indent + "    "
@@ -171,11 +217,12 @@ def _function(name: str, fn, *, drop=0, returns=None, indent="", first=None, doc
     return f"{head}{indent}def {name}({parameters}){arrow}:{_body(doc, indent)}"
 
 
-def _property(name: str, value: property) -> str:
+def _property(owner: str, name: str, value: property) -> str:
     returns = None
     if value.fget is not None:
         returns = _annotation(inspect.signature(value.fget).return_annotation)
-    returns = returns or _annotation(PROPERTY_TYPES.get(name, "Any"))
+    declared = PROPERTY_TYPES.get(f"{owner}.{name}", PROPERTY_TYPES.get(name, "Any"))
+    returns = returns or _annotation(declared)
     doc = value.__doc__
     text = f"    @property\n    def {name}(self) -> {returns}:{_body(doc, '    ')}"
     if value.fset is not None:
@@ -211,7 +258,7 @@ def _class(cls, name: str) -> str:
             continue
         value = inspect.getattr_static(cls, member)
         if isinstance(value, property):
-            parts.append(_property(member, value))
+            parts.append(_property(name, member, value))
         elif isinstance(value, (staticmethod, classmethod)):
             kind = type(value).__name__
             parts.append(_function(member, value.__func__, drop=int(kind == "classmethod"),
@@ -244,15 +291,33 @@ def _decorator(name: str, fn) -> str:
     )
 
 
+# The console's names that are values, not functions, with their documentation.
+VARIABLES = {
+    "scene": ("Scene", "The current scene: the one the canvas shows."),
+    "sel": ("Collection", "The canvas selection, as a collection."),
+    "project": ("Project", "The open project."),
+    "slide": ("Slide", "The slide's own box, for expressions such as `title.center = slide.ref.center`."),
+    "playhead": ("Playhead", "Where the current scene is shown."),
+    "fill": ("Expr", (
+        "For `w` and `h`: the whole content box of the parent.\n\n"
+        "Use it as in `rect.w = fill` or `rect.w = fill - 40`; `rect.w = \"fill\"` works too."
+    )),
+    "pi": ("builtins.float", "π, for angles in radians."),
+    "tau": ("builtins.float", "2π, a full turn in radians."),
+}
+
+
+def _variable(name: str, annotation: str, doc: str) -> str:
+    """A module-level variable with its docstring on the next line, which documentation tools
+    and editors read as its documentation."""
+    return f'{name}: {annotation}\n"""{_summary_first(doc)}"""\n'
+
+
 def _console_names() -> dict[str, str]:
     """The declaration of each name the console binds."""
     found = {
-        "scene": "scene: SceneRef\n",
-        "sel": "sel: Collection\n",
-        "project": "project: Project\n",
-        "slide": "slide: Slide\n",
-        "playhead": "playhead: Playhead\n",
-        "fill": "fill: Expr\n",
+        name: _variable(name, annotation, doc)
+        for name, (annotation, doc) in VARIABLES.items()
     }
     factories = {
         "cue": (api._cue_function(None), None),
@@ -298,8 +363,9 @@ def _namespace_members(declared: set[str]) -> dict[str, str]:
             found[name] = _class(expr.ColorValue, name)
         elif name == "CycleError":
             found[name] = f"class CycleError(builtins.RuntimeError):{_body(value.__doc__, '')}"
-        elif name in ("pi", "tau"):
-            found[name] = f"{name}: builtins.float\n"
+        elif name in VARIABLES:
+            annotation, doc = VARIABLES[name]
+            found[name] = _variable(name, annotation, doc)
         elif name in ("Point", "GenContext"):
             continue
         elif isinstance(value, staticmethod):
@@ -313,7 +379,7 @@ def _namespace_members(declared: set[str]) -> dict[str, str]:
 
 def generate() -> str:
     """The stub's text. The same API gives the same bytes."""
-    classes = {cls.__name__: _class(cls, cls.__name__) for cls in CLASSES}
+    classes = {cls.__name__: _class(cls, RENAMED.get(cls, cls.__name__)) for cls in CLASSES}
     declared = _console_names()
     declared.update(_namespace_members(set(declared) | set(classes)))
     parts = [HEADER]

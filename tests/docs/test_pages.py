@@ -33,8 +33,27 @@ def test_location_names_page_line_and_index():
     assert found[1].location == "docs/guides/x.md:14: example 2"
 
 
-def test_generated_reference_is_skipped(tmp_path):
+def test_examples_are_found_in_subfolders(tmp_path):
     (tmp_path / "reference").mkdir()
     (tmp_path / "reference" / "a.md").write_text("```fairyflow\nRect()\n```\n")
     (tmp_path / "b.md").write_text("```fairyflow\nRect()\n```\n")
-    assert [e.page for e in find_examples(tmp_path)] == ["b.md"]
+    assert [e.page for e in find_examples(tmp_path)] == ["b.md", "reference/a.md"]
+
+
+def test_a_failing_formatter_shows_an_error_instead_of_plain_text(monkeypatch):
+    import markdown
+    from fairyflow_docs import fence
+
+    def broken(*args, **kwargs):
+        raise KeyError("shot")
+
+    monkeypatch.setattr(fence, "_format", broken)
+    md = markdown.Markdown(
+        extensions=["pymdownx.superfences"],
+        extension_configs={"pymdownx.superfences": {"custom_fences": [
+            {"name": "fairyflow", "class": "fairyflow", "format": fence.fairyflow_fence,
+             "validator": fence.fairyflow_validator},
+        ]}},
+    )
+    html = md.convert("```fairyflow\nRect()\n```\n")
+    assert "fairyflow-error" in html and "KeyError" in html

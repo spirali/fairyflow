@@ -163,6 +163,10 @@ jobs:
           uv sync --no-install-project
           uv pip install dist/*.whl
 
+      # Fails when a public name is on no reference page or something shown has no docstring.
+      - name: Check API reference
+        run: uv run --no-sync fairyflow-docs api
+
       - name: Build docs
         run: uv run --no-sync fairyflow-docs build
         env:

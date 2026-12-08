@@ -143,3 +143,64 @@ video::-webkit-media-controls-panel {
   background: var(--md-accent-fg-color--transparent);
   color: var(--md-accent-fg-color);
 }
+
+/* A GUI procedure pictured in several steps: the pictures side by side, each with its number. */
+.fairyflow-shots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1em;
+  margin: 0.5em 0;
+}
+
+.fairyflow-shots .fairyflow-shot {
+  margin: 0;
+  flex: 0 1 auto;
+}
+
+/* The two ways to do one thing (introduced in philosophy.md, "Two ways, one document"):
+   `!!! console` boxes hold commands, `!!! editor` boxes what to do with the mouse. Editor orange
+   is the color of the callouts drawn on editor screenshots. Icons: Lucide square-terminal and
+   mouse-pointer-click. */
+:root {
+  --fairyflow-console-color: #6c5fd0;
+  --fairyflow-editor-color: #e8862a;
+  --md-admonition-icon--console: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg>');
+  --md-admonition-icon--editor: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="black" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M14 4.1 12 6M5.1 8l-2.9-.8M6 12l-1.9 2M7.2 2.2 8 5.1M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/></svg>');
+}
+
+.md-typeset .admonition.console,
+.md-typeset details.console {
+  border-color: var(--fairyflow-console-color);
+  background-color: color-mix(in srgb, var(--fairyflow-console-color) 7%, transparent);
+}
+
+.md-typeset .admonition.editor,
+.md-typeset details.editor {
+  border-color: var(--fairyflow-editor-color);
+  background-color: color-mix(in srgb, var(--fairyflow-editor-color) 7%, transparent);
+}
+
+.md-typeset .console > .admonition-title,
+.md-typeset .console > summary {
+  background-color: color-mix(in srgb, var(--fairyflow-console-color) 14%, transparent);
+}
+
+.md-typeset .editor > .admonition-title,
+.md-typeset .editor > summary {
+  background-color: color-mix(in srgb, var(--fairyflow-editor-color) 14%, transparent);
+}
+
+.md-typeset .console > .admonition-title::before,
+.md-typeset .console > summary::before {
+  background-color: var(--fairyflow-console-color);
+  -webkit-mask-image: var(--md-admonition-icon--console);
+  mask-image: var(--md-admonition-icon--console);
+}
+
+.md-typeset .editor > .admonition-title::before,
+.md-typeset .editor > summary::before {
+  background-color: var(--fairyflow-editor-color);
+  -webkit-mask-image: var(--md-admonition-icon--editor);
+  mask-image: var(--md-admonition-icon--editor);
+}

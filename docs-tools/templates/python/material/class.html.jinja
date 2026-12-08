@@ -1,0 +1,6 @@
+{#- A class shown in several parts, each a `::: fairyflow.Element` with `show_root_heading: false`
+    and a `members:` list, shows its docstring only once: in the part with its heading. -#}
+{% extends "_base/class.html.jinja" %}
+{% block docstring scoped %}
+  {% if not root or config.show_root_heading %}{{ super() }}{% endif %}
+{% endblock docstring %}

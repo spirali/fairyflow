@@ -20,6 +20,5 @@ tests/e2e/node_modules
 
 # Documentation build output (generated, never committed)
 docs/assets/generated/
-docs/reference/
 site/
 .cache/

@@ -10,8 +10,9 @@ _F = TypeVar("_F", bound=Callable[..., Any])
 __version__: str
 
 class Point:
-    """A point `(x, y)` in slide pixels. It unpacks (`x, y = p`), equals a tuple of the same numbers,
-    and adds, subtracts and scales like a vector: `box.top_right + (8, -8)`, `2 * p`."""
+    """A point `(x, y)` in slide pixels.
+
+    It unpacks (`x, y = p`), equals a tuple of the same numbers, and adds, subtracts and scales like a vector: `box.top_right + (8, -8)`, `2 * p`."""
     def __init__(self, x, y) -> None: ...
     def __add__(self, other) -> Point: ...
     def __getitem__(self, index) -> Any: ...
@@ -41,18 +42,18 @@ class Element:
     def __delattr__(self, name: builtins.str): ...
     def __getattr__(self, name: builtins.str) -> Any: ...
     def add(self, element: Element, index=None) -> None:
-        """Adds `element` to this group, at the end or at position `index` from 0. In a row or
-        column it takes that slot; in a free group it keeps its place on the slide. A child of
-        this group stays where it is, or moves to `index` as `move_child()` does."""
+        """Adds `element` to this group, at the end or at position `index` from 0.
+
+        In a row or column it takes that slot; in a free group it keeps its place on the slide. A child of this group stays where it is, or moves to `index` as `move_child()` does."""
     def add_item(self, text=None) -> Element:
-        """Adds a child at the end like the last child: the same kind and style, with `text` as
-        the markup or source of a text or code child. It is born in the segment after the last
-        child's birth, adding a cue at the end of the scene if that segment does not exist yet.
-        In an empty group the child is a text in the default style. Selects and returns it."""
+        """Adds a child at the end like the last child: the same kind and style, with `text` as the markup or source of a text or code child.
+
+        It is born in the segment after the last child's birth, adding a cue at the end of the scene if that segment does not exist yet. In an empty group the child is a text in the default style. Selects and returns it."""
     @property
-    def align(self) -> Any:
-        """Where a group puts its content inside its box, as fractions `(fx, fy)`: 0 is the left or
-        top edge, 0.5 the center and 1 the right or bottom edge. Centered by default.
+    def align(self) -> builtins.tuple[builtins.float, builtins.float]:
+        """Where a group puts its content inside its box, as fractions `(fx, fy)`: 0 is the left or top edge, 0.5 the center and 1 the right or bottom edge.
+
+        Centered by default.
 
         Children without a position of their own are placed by it; in a row or column it places
         the children across the direction. Set a pair, one fraction for both axes, or `start`,
@@ -60,19 +61,17 @@ class Element:
     @align.setter
     def align(self, value: Any) -> None: ...
     @property
-    def align_self(self) -> Any:
-        """The element's own alignment in its parent, set by `align_to()` without a target, or
-        `None` when the parent's `align` places it. In a column it is `(fx, None)`, in a row
-        `(None, fy)`, and in a sized group `(fx, fy)`.
+    def align_self(self) -> builtins.tuple[builtins.float | None, builtins.float | None] | None:
+        """The element's own alignment in its parent, set by `align_to()` without a target, or `None` when the parent's `align` places it.
+
+        In a column it is `(fx, None)`, in a row `(None, fy)`, and in a sized group `(fx, fy)`.
 
         Set `None` to go back to the parent's alignment; set a pair to align as `align_to(x, y)`
         does. Only children of rows, columns and sized groups have one. Not animatable."""
     @align_self.setter
     def align_self(self, value: Any) -> None: ...
     def align_to(self, x=None, y=None, to=None) -> None:
-        """Aligns the element inside `to` (the slide by default, or any element, tag or line) by
-        fractions: `x=0` puts its left edge on the left edge, `x=0.5` centers it and `x=1` puts its
-        right edge on the right edge; `y` does the same from top to bottom.
+        """Aligns the element inside `to` (the slide by default, or any element, tag or line) by fractions: `x=0` puts its left edge on the left edge, `x=0.5` centers it and `x=1` puts its right edge on the right edge; `y` does the same from top to bottom.
 
         It places the element once. An axis left out stays where it is.
 
@@ -85,21 +84,24 @@ class Element:
     def always(self) -> None:
         """Makes the element exist for the whole scene again, clearing `born` and `dies`."""
     def arrow_to(self, tag) -> Element:
-        """Creates an arrow ending at the left of tag `tag` of this code or text element, starting 200
-        pixels to the left of the element and level with the tag, and selects it. The code editor's
-        Arrow to token button does the same."""
+        """Creates an arrow ending at the left of tag `tag` of this code or text element, starting 200 pixels to the left of the element and level with the tag, and selects it.
+
+        The code editor's Arrow to token button does the same."""
     @property
-    def ascent(self) -> Any:
+    def ascent(self) -> builtins.float:
         """The distance from the top of a formula down to its baseline, in slide pixels.
+
         `m.y = t.ref.tag("x").baseline - m.ref.ascent` puts it on a text's baseline."""
     @property
-    def baseline(self) -> Any:
-        """The y position of a formula's main baseline (its first line's) on the slide. Math
-        elements and tags have one; in an expression, use `el.ref.baseline`."""
+    def baseline(self) -> builtins.float:
+        """The y position of a formula's main baseline (its first line's) on the slide.
+
+        Math elements and tags have one; in an expression, use `el.ref.baseline`."""
     @property
-    def born(self) -> Any:
-        """The segment in which the element appears, as a number from 1, or `None` for the start of
-        the scene. Set a number or a cue name."""
+    def born(self) -> builtins.int | None:
+        """The segment in which the element appears, as a number from 1, or `None` for the start of the scene.
+
+        Set a number or a cue name."""
     @born.setter
     def born(self, value: Any) -> None: ...
     def born_here(self, fade=0.3, wipe=None) -> None:
@@ -109,27 +111,27 @@ class Element:
         With `wipe` (the forms `wipe_in` takes) it is also wiped in. The B key does the same in
         the editor, and Shift+B without the fade."""
     @property
-    def bottom(self) -> Any:
+    def bottom(self) -> builtins.float:
         """The bottom of the box on the slide, as a number."""
     @bottom.setter
     def bottom(self, value: Any) -> None: ...
     @property
-    def bottom_center(self) -> Any:
+    def bottom_center(self) -> Point:
         """The bottom center of the box on the slide, as a `Point`."""
     @bottom_center.setter
     def bottom_center(self, value: Any) -> None: ...
     @property
-    def bottom_left(self) -> Any:
+    def bottom_left(self) -> Point:
         """The bottom left of the box on the slide, as a `Point`."""
     @bottom_left.setter
     def bottom_left(self, value: Any) -> None: ...
     @property
-    def bottom_right(self) -> Any:
+    def bottom_right(self) -> Point:
         """The bottom right of the box on the slide, as a `Point`."""
     @bottom_right.setter
     def bottom_right(self, value: Any) -> None: ...
     @property
-    def center(self) -> Any:
+    def center(self) -> Point:
         """The center of the box on the slide, as a `Point`."""
     @center.setter
     def center(self, value: Any) -> None: ...
@@ -140,12 +142,12 @@ class Element:
         so it stays centered as its size changes: `el.pos = slide.ref.center` with the origin at
         the element's center."""
     @property
-    def center_x(self) -> Any:
+    def center_x(self) -> builtins.float:
         """The center x of the box on the slide, as a number."""
     @center_x.setter
     def center_x(self, value: Any) -> None: ...
     @property
-    def center_y(self) -> Any:
+    def center_y(self) -> builtins.float:
         """The center y of the box on the slide, as a number."""
     @center_y.setter
     def center_y(self, value: Any) -> None: ...
@@ -153,60 +155,68 @@ class Element:
     def children(self) -> Collection:
         """The elements inside a group, row or column, in order."""
     def clear_key(self, name: builtins.str, at=None, segment=None) -> None:
-        """Removes keyframes of one property: the one at `at` seconds in `segment`, or the whole track
-        when `at` is not given."""
+        """Removes keyframes of one property: the one at `at` seconds in `segment`, or the whole track when `at` is not given."""
     def clear_keys(self, *names, at=None, segment=None) -> None:
-        """Removes keyframes in one segment. Takes `names`, `at` and `segment` as `shift_keys()`
-        does; with none of them it removes every keyframe of the element in the playhead's segment."""
+        """Removes keyframes in one segment.
+
+        Takes `names`, `at` and `segment` as `shift_keys()` does; with none of them it removes every keyframe of the element in the playhead's segment."""
     @property
-    def clip(self) -> Any:
-        """How much of each side is cut away, as `(left, top, right, bottom)` fractions from 0 to 1
-        of the element's drawn area (stroke and arrow heads included; for a group, of its
-        children). A side at 0 is not cut. Set a 4-tuple, one number for all four sides, or `None`
-        for no clip. Animatable with `key()`, which also takes `clip=`; see `wipe_in` and `reveal`."""
+    def clip(self) -> builtins.tuple[builtins.float, builtins.float, builtins.float, builtins.float]:
+        """How much of each side is cut away, as `(left, top, right, bottom)` fractions from 0 to 1 of the element's drawn area (stroke and arrow heads included; for a group, of its children).
+
+        A side at 0 is not cut. Set a 4-tuple, one number for all four sides, or `None` for no clip. Animatable with `key()`, which also takes `clip=`; see `wipe_in` and `reveal`."""
     @clip.setter
     def clip(self, value: Any) -> None: ...
     @property
-    def clip_bottom(self) -> Any:
-        """How much of the bottom side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area. A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
+    def clip_bottom(self) -> builtins.float:
+        """How much of the bottom side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area.
+
+        A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
     @clip_bottom.setter
     def clip_bottom(self, value: Any) -> None: ...
     @property
-    def clip_left(self) -> Any:
-        """How much of the left side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area. A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
+    def clip_left(self) -> builtins.float:
+        """How much of the left side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area.
+
+        A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
     @clip_left.setter
     def clip_left(self, value: Any) -> None: ...
     @property
-    def clip_right(self) -> Any:
-        """How much of the right side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area. A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
+    def clip_right(self) -> builtins.float:
+        """How much of the right side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area.
+
+        A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
     @clip_right.setter
     def clip_right(self, value: Any) -> None: ...
     @property
-    def clip_top(self) -> Any:
-        """How much of the top side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area. A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
+    def clip_top(self) -> builtins.float:
+        """How much of the top side is cut away, as a fraction from 0 (none) to 1 (all) of the element's drawn area.
+
+        A side at 0 is not cut. Animatable with `key()`, and bindable with `expr()`. See `clip`."""
     @clip_top.setter
     def clip_top(self, value: Any) -> None: ...
     @property
     def closed(self) -> builtins.bool:
-        """Whether a path joins its last node to its first. Only a closed path is filled, and only an
-        open path draws its heads. A path with a fixed or attached end cannot be closed: set `end` to
-        `None` first."""
+        """Whether a path joins its last node to its first.
+
+        Only a closed path is filled, and only an open path draws its heads. A path with a fixed or attached end cannot be closed: set `end` to `None` first."""
     @closed.setter
     def closed(self, value: Any) -> None: ...
     @property
-    def color(self) -> Any:
-        """The color of a text, code or math element, as a CSS color such as `"red"` or `"#f5c542"`. Spans in a
-        text's markup override it, as colors set in a formula's source do. In code, highlighting colors
-        win: the color applies where the theme gives none, such as plain-text code."""
+    def color(self) -> builtins.str:
+        """The color of a text, code or math element, as a CSS color such as `"red"` or `"#f5c542"`.
+
+        Spans in a text's markup override it, as colors set in a formula's source do. In code, highlighting colors win: the color applies where the theme gives none, such as plain-text code."""
     @color.setter
     def color(self, value: Any) -> None: ...
     def copy(self) -> None:
-        """Puts the element on the editor clipboard, to `paste()` later, also in another scene. It
-        changes nothing in the document."""
+        """Puts the element on the editor clipboard, to `paste()` later, also in another scene.
+
+        It changes nothing in the document."""
     def copy_to(self, scene, parent=None, drawings='copy') -> Element:
-        """Copies the element into `scene`, for example `project.scenes["intro"]`, at the end of
-        `parent` (a group of that scene) or of its top level, and returns the copy. The clipboard is
-        not used. See `duplicate()` for `drawings`.
+        """Copies the element into `scene`, for example `project.scenes["intro"]`, at the end of `parent` (a group of that scene) or of its top level, and returns the copy.
+
+        The clipboard is not used. See `duplicate()` for `drawings`.
 
         The copy keeps its place on the slide and its name where the name is free. In another scene,
         expressions that read elements that were not copied keep the value they had, and keyframes in
@@ -219,16 +229,17 @@ class Element:
     def cut(self) -> None:
         """Puts the element on the editor clipboard and deletes it, as `delete()` does."""
     @property
-    def dash(self) -> Any:
-        """The outline's dash pattern: lengths of dashes and gaps in turn, in slide pixels, such as
-        `[12, 6]`. `[]` or `None` is solid, and an odd number of lengths repeats twice. `None` is
-        read when there is no stroke. Animatable with `key()`."""
+    def dash(self) -> builtins.list[builtins.float]:
+        """The outline's dash pattern: lengths of dashes and gaps in turn, in slide pixels, such as `[12, 6]`.
+
+        `[]` or `None` is solid, and an odd number of lengths repeats twice. `None` is read when there is no stroke. Animatable with `key()`."""
     @dash.setter
     def dash(self, value: Any) -> None: ...
     @property
     def dash_offset(self) -> builtins.float:
-        """How far along its dash pattern the outline starts, in slide pixels; changing it moves the
-        dashes. Animatable with `key()`, and takes an expression."""
+        """How far along its dash pattern the outline starts, in slide pixels; changing it moves the dashes.
+
+        Animatable with `key()`, and takes an expression."""
     @dash_offset.setter
     def dash_offset(self, value: Any) -> None: ...
     def definition(self, prop: builtins.str):
@@ -236,41 +247,43 @@ class Element:
     def delete(self) -> None:
         """Deletes the element, and its children if it is a group, row or column."""
     def delete_node(self, i) -> None:
-        """Removes node `i`, joining its neighbours. A path keeps at least 2 nodes. Removing an end
-        node makes its neighbour the new end, and an attached end stays attached."""
+        """Removes node `i`, joining its neighbours.
+
+        A path keeps at least 2 nodes. Removing an end node makes its neighbour the new end, and an attached end stays attached."""
     @property
     def descendants(self) -> Collection:
         """Every element inside a group, row or column, nested ones included, in painting order."""
     @property
-    def dies(self) -> Any:
-        """The last segment in which the element exists, as a number from 1, or `None` for the end of
-        the scene. Set a number or a cue name."""
+    def dies(self) -> builtins.int | None:
+        """The last segment in which the element exists, as a number from 1, or `None` for the end of the scene.
+
+        Set a number or a cue name."""
     @dies.setter
     def dies(self, value: Any) -> None: ...
     @property
-    def direction(self) -> Any:
-        """A group's direction: `row` (left to right), `column` (top to bottom) or `None` for a group
-        that places its children freely.
+    def direction(self) -> builtins.str | None:
+        """A group's direction: `row` (left to right), `column` (top to bottom) or `None` for a group that places its children freely.
 
         Turning it off leaves the children where they are; turning it on lays them out, removing
         their bindings, and is refused while a child has position keys."""
     @direction.setter
     def direction(self, value: Any) -> None: ...
     def duplicate(self, drawings='copy') -> Element:
-        """Copies the element, and everything inside it, right after itself in its parent, exactly
-        on top of it, and returns the copy. The copy is selected. Expressions that read elements outside the
-        copy are kept; expressions among the copied elements follow the copy. A name is not copied.
+        """Copies the element, and everything inside it, right after itself in its parent, exactly on top of it, and returns the copy.
+
+        The copy is selected. Expressions that read elements outside the copy are kept; expressions among the copied elements follow the copy. A name is not copied.
 
         For a drawing, `drawings` says what happens to its `.kra` file: `"copy"` gives the copy its
         own file in `assets/`, `"share"` makes both use the same file."""
     def ease_keys(self, ease, *names, at=None, segment=None) -> None:
-        """Sets how keyframes are approached: `linear`, `ease-in`, `ease-out`, `ease-in-out` or
-        `step`. Takes `names`, `at` and `segment` as `shift_keys()` does."""
+        """Sets how keyframes are approached: `linear`, `ease-in`, `ease-out`, `ease-in-out` or `step`. Takes `names`, `at` and `segment` as `shift_keys()` does."""
     def edit(self) -> None:
         """Opens this image's file in its program once the command has finished."""
     @property
-    def end(self) -> Any:
-        """An open path's end, as a point `(x, y)` on the slide. Lines, arrows and pen paths have one.
+    def end(self) -> Point:
+        """An open path's end, as a point `(x, y)` on the slide.
+
+        Lines, arrows and pen paths have one.
 
         Assign a point `(x, y)` to fix the end there; the path then stretches between its start and
         end, as arrows do. Assign `None` to unpin the end: the path keeps its current shape and
@@ -278,30 +291,29 @@ class Element:
     @end.setter
     def end(self, value: Any) -> None: ...
     @property
-    def end_head(self) -> Any:
-        """A path's head at its end, as `(style, size)`. `Arrow()` sets a `triangle`; lines and pen
-        paths have none until you set one."""
+    def end_head(self) -> builtins.tuple[builtins.str, builtins.float] | None:
+        """A path's head at its end, as `(style, size)`.
+
+        `Arrow()` sets a `triangle`; lines and pen paths have none until you set one."""
     @end_head.setter
     def end_head(self, value: Any) -> None: ...
     def expand(self) -> None:
-        """Makes the element fill its parent: `w` and `h` become `"fill"` and it is placed at
-        `(0, 0)` of its parent, the parent's top left corner (the slide's, at the top level),
-        wherever the parent is. For rectangles, ellipses, images and groups; other elements take
-        their size from their content. A child of a row or column cannot expand: its position comes
-        from the run; use stretch across instead."""
+        """Makes the element fill its parent: `w` and `h` become `"fill"` and it is placed at `(0, 0)` of its parent, the parent's top left corner (the slide's, at the top level), wherever the parent is. For rectangles, ellipses, images and groups; other elements take their size from their content. A child of a row or column cannot expand: its position comes from the run; use stretch across instead."""
     @property
-    def fade_in(self) -> Any:
-        """How long the element fades in when it is born, in seconds, or `None`. `"custom"` when
-        its opacity is animated another way at that point.
+    def fade_in(self) -> builtins.float | builtins.str | None:
+        """How long the element fades in when it is born, in seconds, or `None`.
+
+        `"custom"` when its opacity is animated another way at that point.
 
         Setting it writes ordinary opacity keys at the start of the segment it is born in (0, then
         its opacity at that time); `None` removes them. Other opacity keys are kept."""
     @fade_in.setter
     def fade_in(self, value: Any) -> None: ...
     @property
-    def fade_out(self) -> Any:
-        """How long the element fades out before it dies, in seconds, or `None`. `"custom"` when
-        its opacity is animated another way at that point.
+    def fade_out(self) -> builtins.float | builtins.str | None:
+        """How long the element fades out before it dies, in seconds, or `None`.
+
+        `"custom"` when its opacity is animated another way at that point.
 
         Setting it writes opacity keys that end at the end of the segment it dies in (the last one
         if it never dies): its opacity, then 0. The end is the segment's length without these keys,
@@ -310,24 +322,23 @@ class Element:
     def fade_out(self, value: Any) -> None: ...
     @property
     def fill(self) -> builtins.str | Gradient | None:
-        """The fill of a rectangle, ellipse or path: a CSS color such as `"red"` or `"#968ae0"`, or a
-        `gradient()`. `None` means no fill. Animatable with `key()`."""
+        """The fill of a rectangle, ellipse or path: a CSS color such as `"red"` or `"#968ae0"`, or a `gradient()`.
+
+        `None` means no fill. Animatable with `key()`."""
     @fill.setter
     def fill(self, value: Any) -> None: ...
     @property
-    def font(self) -> Any:
-        """The font family of a text or code element, such as `"DejaVu Sans"`, or a generic family
-        (`sans-serif`, `monospace`, …) that `[fonts]` can map to a font. Spans in a text's
-        markup override it."""
+    def font(self) -> builtins.str:
+        """The font family of a text or code element, such as `"DejaVu Sans"`, or a generic family (`sans-serif`, `monospace`, …) that `[fonts]` can map to a font.
+
+        Spans in a text's markup override it."""
     @font.setter
     def font(self, value: Any) -> None: ...
     @property
     def full_name(self) -> builtins.str:
-        """The element's name with its groups' names, from the top of the scene: `card.title`.
-        An element on the way with no name makes it `ids.rect3`, the element's ID. (`path` is an
-        image's file.)"""
+        """The element's name with its groups' names, from the top of the scene: `card.title`. An element on the way with no name makes it `ids.rect3`, the element's ID. (`path` is an image's file.)"""
     @property
-    def gap(self) -> Any:
+    def gap(self) -> builtins.float:
         """The space between the children of a row or column, in slide pixels."""
     @gap.setter
     def gap(self, value: Any) -> None: ...
@@ -336,34 +347,36 @@ class Element:
         """The name of the generator that builds this component's children."""
     @property
     def h(self) -> builtins.float:
-        """The height of the element's box in slide pixels. Rectangles, ellipses and images can be
-        resized by setting it, and a group given a fixed height (`None` sizes it to its content
-        again; animatable with `key()`). An image's `None` makes it automatic. Other kinds take their size from their content."""
+        """The height of the element's box in slide pixels.
+
+        Rectangles, ellipses and images can be resized by setting it, and a group given a fixed height (`None` sizes it to its content again; animatable with `key()`). An image's `None` makes it automatic. Other kinds take their size from their content."""
     @h.setter
     def h(self, value: Any) -> None: ...
     def hide(self, direction='right', duration=0.3, at=None, ease=None) -> None:
-        """Hides the element along `direction` over `duration` seconds from `at` seconds into the
-        playhead's segment: whole before `at`, hidden from `at + duration`. Takes the arguments
-        of `reveal()`."""
+        """Hides the element along `direction` over `duration` seconds from `at` seconds into the playhead's segment: whole before `at`, hidden from `at + duration`.
+
+        Takes the arguments of `reveal()`."""
     @property
     def id(self) -> builtins.str:
-        """The element's automatic ID, such as `rect3`. It never changes."""
+        """The element's automatic ID, such as `rect3`.
+
+        It never changes."""
     @property
     def index(self) -> builtins.int:
-        """The element's position among its siblings, from 0. Later elements paint on top, and in a
-        row or column it is the slot. Setting it moves the element, as `move_child()` does."""
+        """The element's position among its siblings, from 0.
+
+        Later elements paint on top, and in a row or column it is the slot. Setting it moves the element, as `move_child()` does."""
     @index.setter
     def index(self, value: Any) -> None: ...
     def inherit(self, *members: builtins.str) -> None:
-        """Clears properties set on the element, so it takes them from its style again:
-        `rect1.inherit("stroke_width")`, or `rect1.inherit()` for all of them. A keyed or bound
-        property is refused."""
+        """Clears properties set on the element, so it takes them from its style again: `rect1.inherit("stroke_width")`, or `rect1.inherit()` for all of them. A keyed or bound property is refused."""
     def insert_node(self, segment, t=0.5) -> None:
-        """Adds a node on segment `segment` (from 0) at `t` between its ends (0 to 1), keeping the
-        curve's shape, in the static shape and every keyframe."""
+        """Adds a node on segment `segment` (from 0) at `t` between its ends (0 to 1), keeping the curve's shape, in the static shape and every keyframe."""
     @property
-    def italic(self) -> Any:
-        """Whether a text or code element is italic, `True` or `False`. Spans in a text's markup override it."""
+    def italic(self) -> builtins.bool:
+        """Whether a text or code element is italic, `True` or `False`.
+
+        Spans in a text's markup override it."""
     @italic.setter
     def italic(self, value: Any) -> None: ...
     def key(self, *names, at=None, segment=None, ease=None, hold=False, **values) -> None:
@@ -384,38 +397,36 @@ class Element:
         """The keyframes of one property, as `(segment, seconds, value, ease)` tuples."""
     @property
     def kind(self) -> builtins.str:
-        """What the element is: `rect`, `ellipse`, `path`, `text`, `code`, `image` or `group`. Lines
-        and arrows are paths: a line has two nodes and no heads, an arrow has a head. A group with
-        a `direction` is a row or a column."""
+        """What the element is: `rect`, `ellipse`, `path`, `text`, `code`, `image` or `group`. Lines and arrows are paths: a line has two nodes and no heads, an arrow has a head. A group with a `direction` is a row or a column."""
     @property
-    def language(self) -> Any:
+    def language(self) -> builtins.str:
         """A code element's language for highlighting, such as `python` or `rust`, or `text` for none."""
     @language.setter
     def language(self, value: Any) -> None: ...
     @property
-    def left(self) -> Any:
+    def left(self) -> builtins.float:
         """The left of the box on the slide, as a number."""
     @left.setter
     def left(self, value: Any) -> None: ...
     @property
-    def left_center(self) -> Any:
+    def left_center(self) -> Point:
         """The left center of the box on the slide, as a `Point`."""
     @left_center.setter
     def left_center(self, value: Any) -> None: ...
     def line(self, number: builtins.int) -> Part:
         """One line of a code element, numbered from 1, for expressions and highlights."""
     @property
-    def line_cap(self) -> Any:
-        """How the ends of an open path and of every dash are drawn: `"flat"` (the default), `"round"`
-        or `"square"`. Not animatable."""
+    def line_cap(self) -> builtins.str:
+        """How the ends of an open path and of every dash are drawn: `"flat"` (the default), `"round"` or `"square"`. Not animatable."""
     @line_cap.setter
     def line_cap(self, value: Any) -> None: ...
     def lines(self, first: builtins.int, last: builtins.int) -> Part:
         """Lines `first` to `last` of a code element, numbered from 1 and inclusive."""
     @property
     def markup(self) -> builtins.str:
-        """A text element's markup: words, `<text color=… size=… font=… weight=… italic=…>` spans and
-        `«name:…»` tags. Write `\\<`, `\\«` and `\\»` for the characters themselves."""
+        """A text element's markup: words, `<text color=… size=… font=… weight=… italic=…>` spans and `«name:…»` tags.
+
+        Write `\\<`, `\\«` and `\\»` for the characters themselves."""
     @markup.setter
     def markup(self, value: Any) -> None: ...
     def move(self, dx, dy) -> None:
@@ -426,29 +437,29 @@ class Element:
         becomes `title.y + 80`. An expression with no such number is left as it is, and the element
         stays on that axis. A pinned path moves whole, except an end that an expression holds."""
     def move_child(self, element: Element, index: builtins.int) -> None:
-        """Moves a child of this group to position `index`, counted from 0, which changes its place
-        in a row or column and its painting order in any group."""
+        """Moves a child of this group to position `index`, counted from 0, which changes its place in a row or column and its painting order in any group."""
     @property
     def name(self) -> builtins.str | None:
-        """The element's own name, such as `title`, or `None`. A named element is also a global name
-        in the console. Set `None` to remove the name."""
+        """The element's own name, such as `title`, or `None`.
+
+        A named element is also a global name in the console. Set `None` to remove the name."""
     @name.setter
     def name(self, value: Any) -> None: ...
     @property
     def nodes(self) -> NodeList:
-        """A path's nodes, at the playhead, in slide pixels. Lines and arrows are paths. See
-        [Node](node.md)."""
+        """A path's nodes, at the playhead, in slide pixels.
+
+        Lines and arrows are paths. See [Node](node.md)."""
     @property
     def opacity(self) -> builtins.float:
-        """Opacity from 0 (invisible) to 1. Animatable with `key()`. An element that is merely
-        transparent still exists; see `born` and `dies` for when it exists at all."""
+        """Opacity from 0 (invisible) to 1.
+
+        Animatable with `key()`. An element that is merely transparent still exists; see `born` and `dies` for when it exists at all."""
     @opacity.setter
     def opacity(self, value: Any) -> None: ...
     @property
-    def origin(self) -> Any:
-        """The point of the element's box that `x`, `y` and `pos` place, as fractions `(fx, fy)`: `(0, 0)`
-        is the top left, `(0.5, 0.5)` the center and `(1, 1)` the bottom right. An open path may also
-        have `"start"`, its first node. Assign fractions or a name (`"center"`, `"top_right"`, …)."""
+    def origin(self) -> builtins.tuple[builtins.float, builtins.float]:
+        """The point of the element's box that `x`, `y` and `pos` place, as fractions `(fx, fy)`: `(0, 0)` is the top left, `(0.5, 0.5)` the center and `(1, 1)` the bottom right. An open path may also have `"start"`, its first node. Assign fractions or a name (`"center"`, `"top_right"`, …)."""
     @origin.setter
     def origin(self, value: Any) -> None: ...
     @property
@@ -457,29 +468,35 @@ class Element:
     @property
     def overrides(self) -> builtins.dict:
         """The appearance properties set on the element itself, such as `{"stroke_width": 6}`.
-        Everything else comes from its style. Read-only: set a member, or clear one with
-        `inherit()`."""
+
+        Everything else comes from its style. Read-only: set a member, or clear one with `inherit()`."""
     @property
-    def padding(self) -> Any:
-        """The space inside a group's edges, in slide pixels: its content and alignment stay
-        that far inside its box. Not animatable."""
+    def padding(self) -> builtins.float:
+        """The space inside a group's edges, in slide pixels: its content and alignment stay that far inside its box.
+
+        Not animatable."""
     @padding.setter
     def padding(self, value: Any) -> None: ...
     @property
     def params(self) -> Params:
-        """The parameters of a component. Read or assign them: `s.params.gap = 24`."""
+        """The parameters of a component.
+
+        Read or assign them: `s.params.gap = 24`."""
     @property
     def parent(self) -> Element | None:
         """The group, row or column that holds the element, or `None` at the top of the scene."""
     @property
-    def path(self) -> Any:
-        """An image's file, relative to the project folder or absolute. PNG, SVG and Krita files work."""
+    def path(self) -> builtins.str:
+        """An image's file, relative to the project folder or absolute.
+
+        PNG, SVG and Krita files work."""
     @path.setter
     def path(self, value: Any) -> None: ...
     @property
-    def pivot(self) -> Any:
-        """The point the element scales and turns about, as `(x, y)` on the slide, or `None` for
-        the center of its contents. Not animatable.
+    def pivot(self) -> builtins.tuple[builtins.float, builtins.float] | None:
+        """The point the element scales and turns about, as `(x, y)` on the slide, or `None` for the center of its contents.
+
+        Not animatable.
 
         Setting it moves the element's own position so that it stays where it is at the playhead.
         It needs a fixed, unanimated position. With animated scale or rotation the element holds
@@ -489,82 +506,85 @@ class Element:
     def place(self, x, y) -> None:
         """Fixes the element at `(x, y)` in slide pixels, replacing any binding."""
     def point(self, fx, fy) -> Point:
-        """The point at fractions of the box: `point(0, 0)` is the top left, `point(0.5, 0.5)` the
-        center and `point(1, 1)` the bottom right."""
+        """The point at fractions of the box: `point(0, 0)` is the top left, `point(0.5, 0.5)` the center and `point(1, 1)` the bottom right."""
     @property
     def ports(self) -> Ports:
         """The ports of a component: `s.ports.input` is a point on the slide, `.ref` an expression."""
     @property
     def pos(self) -> Point:
-        """The position of the element's origin as a `Point`. Assign a point or tuple to fix it
-        there, or an expression to bind both axes: `badge.pos = box.ref.top_right + (8, -8)`."""
+        """The position of the element's origin as a `Point`.
+
+        Assign a point or tuple to fix it there, or an expression to bind both axes: `badge.pos = box.ref.top_right + (8, -8)`."""
     @pos.setter
     def pos(self, value: Any) -> None: ...
     @property
     def ref(self) -> Expr:
-        """This element as a reference for building expressions: `label.y = title.ref.y + 50` binds
-        `label.y` to the expression `title.y + 50`. Read any member of the expression language
-        through it (`x`, `w`, `top_right`, `tag("k")`, `at(t)`, `edge_toward(p, 8)`, `vars.hours`, …)."""
+        """This element as a reference for building expressions: `label.y = title.ref.y + 50` binds `label.y` to the expression `title.y + 50`. Read any member of the expression language through it (`x`, `w`, `top_right`, `tag("k")`, `at(t)`, `edge_toward(p, 8)`, `vars.hours`, …)."""
     def regenerate(self, force: builtins.bool = False) -> None:
-        """Runs the generator again with the current code and stores what it makes, as one undo
-        step. With `force=True` it goes ahead even when that removes children that arrows or
-        expressions refer to."""
+        """Runs the generator again with the current code and stores what it makes, as one undo step.
+
+        With `force=True` it goes ahead even when that removes children that arrows or expressions refer to."""
     def remove(self, element: Element) -> None:
-        """Takes a child out of this group, row or column. It goes into the group's parent, just
-        after the group, and stays where it is on the slide with its current pixel size."""
+        """Takes a child out of this group, row or column.
+
+        It goes into the group's parent, just after the group, and stays where it is on the slide with its current pixel size."""
     @property
-    def reserve(self) -> Any:
-        """Whether a row or column keeps room for children outside their lifetime, so revealing them
-        one by one never shifts the others. True by default."""
+    def reserve(self) -> builtins.bool:
+        """Whether a row or column keeps room for children outside their lifetime, so revealing them one by one never shifts the others.
+
+        True by default."""
     @reserve.setter
     def reserve(self, value: Any) -> None: ...
     def reveal(self, direction='right', duration=0.3, at=None, ease=None) -> None:
-        """Reveals the element along `direction` over `duration` seconds from `at` seconds into the
-        playhead's segment (the playhead's time by default).
+        """Reveals the element along `direction` over `duration` seconds from `at` seconds into the playhead's segment (the playhead's time by default).
 
         It writes clip keys so the element is hidden before `at` and whole from `at + duration`.
         Other keys stay. `ease` defaults to the project's transition easing. See `wipe_in`
         for the directions."""
     @property
-    def rich(self) -> Any:
-        """Whether `<text …>` spans in a text's markup or a code element's source are read, `True` or
-        `False`. On by default for text and off for code. Off, a text is plain words (its `«name:…»`
-        tags still work); on, code shows spans such as `<text weight="800">main</text>` over its
-        highlighting, and every other `<` stays a character. Turning it on is refused while the
-        source has a span that is broken."""
+    def rich(self) -> builtins.bool:
+        """Whether `<text …>` spans in a text's markup or a code element's source are read, `True` or `False`.
+
+        On by default for text and off for code. Off, a text is plain words (its `«name:…»` tags still work); on, code shows spans such as `<text weight="800">main</text>` over its highlighting, and every other `<` stays a character. Turning it on is refused while the source has a span that is broken."""
     @rich.setter
     def rich(self, value: Any) -> None: ...
     @property
-    def right(self) -> Any:
+    def right(self) -> builtins.float:
         """The right of the box on the slide, as a number."""
     @right.setter
     def right(self, value: Any) -> None: ...
     @property
-    def right_center(self) -> Any:
+    def right_center(self) -> Point:
         """The right center of the box on the slide, as a `Point`."""
     @right_center.setter
     def right_center(self, value: Any) -> None: ...
     @property
     def rotation(self) -> builtins.float:
-        """Rotation in degrees, clockwise, around the element's center. Animatable with `key()`."""
+        """Rotation in degrees, clockwise, around the element's center.
+
+        Animatable with `key()`."""
     @rotation.setter
     def rotation(self, value: Any) -> None: ...
     @property
-    def scale(self) -> Any:
-        """Scale factor, 1 by default. Set a number, or `(sx, sy)` for different horizontal and vertical
-        scales. Animatable with `key()`."""
+    def scale(self) -> builtins.float:
+        """Scale factor, 1 by default.
+
+        Set a number, or `(sx, sy)` for different horizontal and vertical scales. Animatable with `key()`."""
     @scale.setter
     def scale(self, value: Any) -> None: ...
     @property
-    def scene(self) -> SceneRef:
+    def scene(self) -> Scene:
         """The scene the element belongs to."""
     def select(self) -> None:
         """Selects this element on the canvas when the command finishes."""
     def send_backward(self) -> None:
-        """Moves the element one place earlier among its siblings. At the start it does nothing."""
+        """Moves the element one place earlier among its siblings.
+
+        At the start it does nothing."""
     def send_forward(self) -> None:
-        """Moves the element one place later among its siblings, so it paints over the next one. In a
-        row or column it changes the slot. At the end it does nothing."""
+        """Moves the element one place later among its siblings, so it paints over the next one.
+
+        In a row or column it changes the slot. At the end it does nothing."""
     def send_to_back(self) -> None:
         """Makes the element the first child of its parent, so its siblings paint over it."""
     def send_to_front(self) -> None:
@@ -577,71 +597,76 @@ class Element:
         (the playhead's by default). Times land on whole frames, no keyframe goes below 0, and a
         keyframe landing on another of the same property replaces it."""
     @property
-    def size(self) -> Any:
-        """The font size of a text, code or math element in slide pixels. Spans in a text's markup override it. For a component: its box as `(w, h)`; assigning it regenerates the children."""
+    def size(self) -> builtins.float:
+        """The font size of a text, code or math element in slide pixels.
+
+        Spans in a text's markup override it. For a component: its box as `(w, h)`; assigning it regenerates the children."""
     @size.setter
     def size(self, value: Any) -> None: ...
     @property
-    def source(self) -> Any:
-        """A code element's source code, with `«name:…»` tags marking parts to point at. A math
-        element's formula in Typst math syntax, used as written; source that does not typeset is refused."""
+    def source(self) -> builtins.str:
+        """A code element's source code, with `«name:…»` tags marking parts to point at.
+
+        A math element's formula in Typst math syntax, used as written; source that does not typeset is refused."""
     @source.setter
     def source(self, value: Any) -> None: ...
     @property
     def stale(self) -> builtins.str | None:
-        """Why the editor marks this component stale: `"code changed"` when its generator's
-        current code makes other children than the stored ones, `"not pure"` when two runs with
-        the same inputs differed, `"failed"` when the generator failed; else `None`."""
+        """Why the editor marks this component stale: `"code changed"` when its generator's current code makes other children than the stored ones, `"not pure"` when two runs with the same inputs differed, `"failed"` when the generator failed; else `None`."""
     @property
-    def start(self) -> Any:
-        """An open path's start, as a point `(x, y)` on the slide. Lines, arrows and pen paths have one.
+    def start(self) -> Point:
+        """An open path's start, as a point `(x, y)` on the slide.
+
+        Lines, arrows and pen paths have one.
 
         Assign a point `(x, y)` to move the start there. On a path with an end, only the start
         moves and the body follows."""
     @start.setter
     def start(self, value: Any) -> None: ...
     @property
-    def start_head(self) -> Any:
-        """A path's head at its start, as `(style, size)`. Styles are `none`, `triangle`, `chevron`
-        and `dot`. Assign a style alone to keep the size, or `(style, size)`. Any path may have
-        heads; only open paths draw them, and they need a stroke."""
+    def start_head(self) -> builtins.tuple[builtins.str, builtins.float] | None:
+        """A path's head at its start, as `(style, size)`.
+
+        Styles are `none`, `triangle`, `chevron` and `dot`. Assign a style alone to keep the size, or `(style, size)`. Any path may have heads; only open paths draw them, and they need a stroke."""
     @start_head.setter
     def start_head(self, value: Any) -> None: ...
     @property
-    def stretch(self) -> Any:
-        """Whether an image fills its `w`×`h` box exactly, distorting it (`True`), or keeps its proportions and is drawn as large as fits, centered (`False`, the default). Only matters when both `w` and `h` are set."""
+    def stretch(self) -> builtins.bool:
+        """Whether an image fills its `w`×`h` box exactly, distorting it (`True`), or keeps its proportions and is drawn as large as fits, centered (`False`, the default).
+
+        Only matters when both `w` and `h` are set."""
     @stretch.setter
     def stretch(self, value: Any) -> None: ...
     def stretch_keys(self, factor, *names, about=None, at=None, segment=None) -> None:
-        """Scales keyframe times by `factor` about `about` seconds (the earliest chosen keyframe by
-        default), so `2` makes the animation take twice as long. Takes `names`, `at` and `segment`
-        as `shift_keys()` does. Refused if two keyframes of one property would fall on one frame."""
+        """Scales keyframe times by `factor` about `about` seconds (the earliest chosen keyframe by default), so `2` makes the animation take twice as long.
+
+        Takes `names`, `at` and `segment` as `shift_keys()` does. Refused if two keyframes of one property would fall on one frame."""
     @property
-    def stroke(self) -> Any:
-        """The outline as `(color, width)`, or `None` for no outline. Rectangles, ellipses and paths (lines and
-        arrows are paths); without one no heads are drawn.
-        The color and width animate separately as `stroke_color` and `stroke_width`. Its dashes and line ends
-        are `dash`, `dash_offset` and `line_cap`; replacing the color and width keeps them, and `None` removes
-        them with the stroke."""
+    def stroke(self) -> builtins.tuple[builtins.str, builtins.float] | None:
+        """The outline as `(color, width)`, or `None` for no outline.
+
+        Rectangles, ellipses and paths (lines and arrows are paths); without one no heads are drawn. The color and width animate separately as `stroke_color` and `stroke_width`. Its dashes and line ends are `dash`, `dash_offset` and `line_cap`; replacing the color and width keeps them, and `None` removes them with the stroke."""
     @stroke.setter
     def stroke(self, value: Any) -> None: ...
     @property
     def stroke_color(self) -> builtins.str | None:
-        """The outline's color, on its own: setting it leaves the width as it is, and gives an element
-        without an outline one. `None` is read when there is no outline. Animatable with `key()`."""
+        """The outline's color, on its own: setting it leaves the width as it is, and gives an element without an outline one.
+
+        `None` is read when there is no outline. Animatable with `key()`."""
     @stroke_color.setter
     def stroke_color(self, value: Any) -> None: ...
     @property
     def stroke_width(self) -> builtins.float:
-        """The outline's width in slide pixels, on its own: setting it leaves the color as it is, and 0
-        is no outline. `None` is read when there is no outline. Animatable with `key()`."""
+        """The outline's width in slide pixels, on its own: setting it leaves the color as it is, and 0 is no outline.
+
+        `None` is read when there is no outline. Animatable with `key()`."""
     @stroke_width.setter
     def stroke_width(self, value: Any) -> None: ...
     @property
     def style(self) -> builtins.str | None:
-        """The style the element takes its appearance from, such as `"connector"`, or `None` for
-        the built-in style of its kind. Set a style's name, or `None`; what is set on the element
-        itself stays."""
+        """The style the element takes its appearance from, such as `"connector"`, or `None` for the built-in style of its kind.
+
+        Set a style's name, or `None`; what is set on the element itself stays."""
     @style.setter
     def style(self, value: Any) -> None: ...
     def tag(self, name: builtins.str) -> Part:
@@ -649,55 +674,57 @@ class Element:
 
         Use it in expressions, such as `label.left = code1.ref.tag("ret").right + 10`."""
     @property
-    def theme(self) -> Any:
+    def theme(self) -> builtins.str:
         """A code element's highlighting theme, such as `base16-ocean.dark` or `InspiredGitHub`."""
     @theme.setter
     def theme(self, value: Any) -> None: ...
     @property
-    def top(self) -> Any:
+    def top(self) -> builtins.float:
         """The top of the box on the slide, as a number."""
     @top.setter
     def top(self, value: Any) -> None: ...
     @property
-    def top_center(self) -> Any:
+    def top_center(self) -> Point:
         """The top center of the box on the slide, as a `Point`."""
     @top_center.setter
     def top_center(self, value: Any) -> None: ...
     @property
-    def top_left(self) -> Any:
+    def top_left(self) -> Point:
         """The top left of the box on the slide, as a `Point`."""
     @top_left.setter
     def top_left(self, value: Any) -> None: ...
     @property
-    def top_right(self) -> Any:
+    def top_right(self) -> Point:
         """The top right of the box on the slide, as a `Point`."""
     @top_right.setter
     def top_right(self, value: Any) -> None: ...
     def unbind(self, prop: builtins.str) -> None:
         """Replaces the expression of a property by the value it gives now."""
     def ungroup(self) -> Collection:
-        """Dissolves a group, row or column, leaving its children in place with their current
-        positions and pixel sizes. Returns the children."""
+        """Dissolves a group, row or column, leaving its children in place with their current positions and pixel sizes.
+
+        Returns the children."""
     @property
     def vars(self) -> Vars:
         """This group's variables: `clock.vars.hours = 3`, keyed with `clock.vars.hours.key(6)`."""
     @property
     def w(self) -> builtins.float:
-        """The width of the element's box in slide pixels. Rectangles, ellipses and images can be
-        resized by setting it, and a group given a fixed width (`None` sizes it to its content
-        again). The size of all of these, and of components, is animatable with `key()`. An
-        image's `None` makes it automatic. Other kinds take their size from their content."""
+        """The width of the element's box in slide pixels.
+
+        Rectangles, ellipses and images can be resized by setting it, and a group given a fixed width (`None` sizes it to its content again). The size of all of these, and of components, is animatable with `key()`. An image's `None` makes it automatic. Other kinds take their size from their content."""
     @w.setter
     def w(self, value: Any) -> None: ...
     @property
-    def weight(self) -> Any:
-        """The font weight of a text or code element, from 1 to 1000: 400 is normal and 700 bold, and
-        `"normal"` and `"bold"` may be given by name. Spans in a text's markup override it."""
+    def weight(self) -> builtins.int:
+        """The font weight of a text or code element, from 1 to 1000: 400 is normal and 700 bold, and `"normal"` and `"bold"` may be given by name.
+
+        Spans in a text's markup override it."""
     @weight.setter
     def weight(self, value: Any) -> None: ...
     @property
-    def wipe_in(self) -> Any:
+    def wipe_in(self) -> builtins.tuple[builtins.str, builtins.float] | builtins.str | None:
         """How the element is wiped in when it is born, as `(direction, seconds)`, or `None`.
+
         `"custom"` when its clip is animated another way at that point.
 
         Directions are `"right"`, `"left"`, `"down"`, `"up"`, `"center-x"`, `"center-y"` and
@@ -708,8 +735,9 @@ class Element:
     @wipe_in.setter
     def wipe_in(self, value: Any) -> None: ...
     @property
-    def wipe_out(self) -> Any:
+    def wipe_out(self) -> builtins.tuple[builtins.str, builtins.float] | builtins.str | None:
         """How the element is wiped out before it dies, as `(direction, seconds)`, or `None`.
+
         `"custom"` when its clip is animated another way at that point.
 
         A wipe out to the right hides the element from its left edge. It writes clip keys that
@@ -720,23 +748,25 @@ class Element:
     def wipe_out(self, value: Any) -> None: ...
     @property
     def x(self) -> builtins.float:
-        """The element's x position in slide pixels. Setting it fixes the element in place, replacing
-        any binding, as `place()` does."""
+        """The element's x position in slide pixels.
+
+        Setting it fixes the element in place, replacing any binding, as `place()` does."""
     @x.setter
     def x(self, value: Any) -> None: ...
     @property
-    def x2(self) -> Any:
+    def x2(self) -> builtins.float:
         """An open path's end point x, in slide pixels: a shortcut for `end.x`."""
     @x2.setter
     def x2(self, value: Any) -> None: ...
     @property
     def y(self) -> builtins.float:
-        """The element's y position in slide pixels. Setting it fixes the element in place, replacing
-        any binding, as `place()` does."""
+        """The element's y position in slide pixels.
+
+        Setting it fixes the element in place, replacing any binding, as `place()` does."""
     @y.setter
     def y(self, value: Any) -> None: ...
     @property
-    def y2(self) -> Any:
+    def y2(self) -> builtins.float:
         """An open path's end point y, in slide pixels: a shortcut for `end.y`."""
     @y2.setter
     def y2(self, value: Any) -> None: ...
@@ -744,58 +774,59 @@ class Element:
 class Part:
     """A tag or some lines of a text or code element."""
     @property
-    def baseline(self) -> Any:
-        """The y position of the tag's baseline on the slide. Only tags have one."""
+    def baseline(self) -> builtins.float:
+        """The y position of the tag's baseline on the slide.
+
+        Only tags have one."""
     @property
-    def bottom(self) -> Any:
+    def bottom(self) -> builtins.float:
         """The bottom of the box on the slide, as a number."""
     @property
-    def bottom_center(self) -> Any:
+    def bottom_center(self) -> Point:
         """The bottom center of the box on the slide, as a `Point`."""
     @property
-    def bottom_left(self) -> Any:
+    def bottom_left(self) -> Point:
         """The bottom left of the box on the slide, as a `Point`."""
     @property
-    def bottom_right(self) -> Any:
+    def bottom_right(self) -> Point:
         """The bottom right of the box on the slide, as a `Point`."""
     @property
-    def center(self) -> Any:
+    def center(self) -> Point:
         """The center of the box on the slide, as a `Point`."""
     @property
-    def center_x(self) -> Any:
+    def center_x(self) -> builtins.float:
         """The center x of the box on the slide, as a number."""
     @property
-    def center_y(self) -> Any:
+    def center_y(self) -> builtins.float:
         """The center y of the box on the slide, as a number."""
     @property
     def h(self) -> builtins.float:
         """The height of the tag or lines."""
     @property
-    def left(self) -> Any:
+    def left(self) -> builtins.float:
         """The left of the box on the slide, as a number."""
     @property
-    def left_center(self) -> Any:
+    def left_center(self) -> Point:
         """The left center of the box on the slide, as a `Point`."""
     def point(self, fx, fy) -> Point:
-        """The point at fractions of the box: `point(0, 0)` is the top left, `point(0.5, 0.5)` the
-        center and `point(1, 1)` the bottom right."""
+        """The point at fractions of the box: `point(0, 0)` is the top left, `point(0.5, 0.5)` the center and `point(1, 1)` the bottom right."""
     @property
-    def right(self) -> Any:
+    def right(self) -> builtins.float:
         """The right of the box on the slide, as a number."""
     @property
-    def right_center(self) -> Any:
+    def right_center(self) -> Point:
         """The right center of the box on the slide, as a `Point`."""
     @property
-    def top(self) -> Any:
+    def top(self) -> builtins.float:
         """The top of the box on the slide, as a number."""
     @property
-    def top_center(self) -> Any:
+    def top_center(self) -> Point:
         """The top center of the box on the slide, as a `Point`."""
     @property
-    def top_left(self) -> Any:
+    def top_left(self) -> Point:
         """The top left of the box on the slide, as a `Point`."""
     @property
-    def top_right(self) -> Any:
+    def top_right(self) -> Point:
         """The top right of the box on the slide, as a `Point`."""
     @property
     def w(self) -> builtins.float:
@@ -821,30 +852,31 @@ class Collection:
     def __len__(self) -> builtins.int: ...
     def __setattr__(self, name: builtins.str, value) -> None: ...
     def align(self, edge: builtins.str) -> None:
-        """Lines the elements up by `edge`: `left`, `center` or `right` horizontally, or `top`,
-        `middle` or `bottom` vertically. Writes ordinary positions."""
+        """Lines the elements up by `edge`: `left`, `center` or `right` horizontally, or `top`, `middle` or `bottom` vertically. Writes ordinary positions."""
     def align_to(self, x=None, y=None, to=None) -> None:
-        """Aligns every element as `Element.align_to()` does, with the same arguments: inside `to`,
-        the slide or each element's sized group or row. An element that is `to` itself stays.
-        It is one undo step, and if one element cannot be aligned, nothing changes."""
+        """Aligns every element as `Element.align_to()` does, with the same arguments: inside `to`, the slide or each element's sized group or row.
+
+        An element that is `to` itself stays. It is one undo step, and if one element cannot be aligned, nothing changes."""
     def always(self) -> None:
         """Makes every element exist for the whole scene."""
     def arrange_grid(self, cols: builtins.int, gap=0, at=None) -> None:
-        """Arranges the elements in a grid of `cols` columns, in reading order, with `gap` pixels
-        between cells, starting at `at` (the current top left by default). Writes ordinary positions."""
+        """Arranges the elements in a grid of `cols` columns, in reading order, with `gap` pixels between cells, starting at `at` (the current top left by default).
+
+        Writes ordinary positions."""
     def born_here(self, fade=0.3, wipe=None) -> None:
-        """Makes every element appear in the playhead's segment, fading in over `fade` seconds
-        (`None` for no fade) and wiped in as `wipe` says (the forms of `Element.wipe_in`)."""
+        """Makes every element appear in the playhead's segment, fading in over `fade` seconds (`None` for no fade) and wiped in as `wipe` says (the forms of `Element.wipe_in`)."""
     def center_on_slide(self, keep=False) -> None:
         """Moves the elements together to the middle of the slide, keeping their arrangement.
 
         `keep=True` is not available yet."""
     def clear_key(self, name: builtins.str, at=None, segment=None) -> None:
-        """Removes keyframes of one property of every element. Takes the arguments of
-        `Element.clear_key()`."""
+        """Removes keyframes of one property of every element.
+
+        Takes the arguments of `Element.clear_key()`."""
     def clear_keys(self, *names, at=None, segment=None) -> None:
-        """Removes keyframes of every element. Takes the arguments of `Element.clear_keys()`;
-        elements without matching keyframes are skipped."""
+        """Removes keyframes of every element.
+
+        Takes the arguments of `Element.clear_keys()`; elements without matching keyframes are skipped."""
     def copy(self) -> None:
         """Puts the elements on the editor clipboard, as `Element.copy()` does."""
     def copy_to(self, scene, parent=None, drawings='copy') -> Collection:
@@ -854,73 +886,76 @@ class Collection:
     def delete(self) -> None:
         """Deletes every element."""
     def distribute_h(self, gap=None) -> None:
-        """Spaces the elements evenly from left to right, keeping the outer two in place, or with a
-        fixed `gap` in slide pixels."""
+        """Spaces the elements evenly from left to right, keeping the outer two in place, or with a fixed `gap` in slide pixels."""
     def distribute_v(self, gap=None) -> None:
-        """Spaces the elements evenly from top to bottom, keeping the outer two in place, or with a
-        fixed `gap` in slide pixels."""
+        """Spaces the elements evenly from top to bottom, keeping the outer two in place, or with a fixed `gap` in slide pixels."""
     def duplicate(self, drawings='copy') -> Collection:
-        """Copies every element right after itself, as `Element.duplicate()` does, and returns the
-        copies. Expressions among the elements follow their copies, and the copies are selected."""
+        """Copies every element right after itself, as `Element.duplicate()` does, and returns the copies.
+
+        Expressions among the elements follow their copies, and the copies are selected."""
     def ease_keys(self, ease, *names, at=None, segment=None) -> None:
-        """Sets the easing of keyframes of every element. Takes the arguments of
-        `Element.ease_keys()`; elements without matching keyframes are skipped."""
+        """Sets the easing of keyframes of every element.
+
+        Takes the arguments of `Element.ease_keys()`; elements without matching keyframes are skipped."""
     def expand(self) -> None:
         """Expands every element to fill its parent, as `Element.expand()` does."""
     def find(self, predicate) -> Collection:
-        """The elements for which `predicate(element)` is true, such as
-        `scene.find(lambda e: e.x > 960)`."""
+        """The elements for which `predicate(element)` is true, such as `scene.find(lambda e: e.x > 960)`."""
     def group(self, name=None) -> Element:
         """Puts the elements into a new group and returns it."""
     def hide(self, direction='right', duration=0.3, at=None, ease=None) -> None:
-        """Hides every element, as `Element.hide()` does, with the same arguments. It is one
-        undo step."""
+        """Hides every element, as `Element.hide()` does, with the same arguments.
+
+        It is one undo step."""
     def inherit(self, *members: builtins.str) -> None:
-        """Clears properties set on every element, so each takes them from its style again, as
-        `Element.inherit()` does."""
+        """Clears properties set on every element, so each takes them from its style again, as `Element.inherit()` does."""
     def key(self, *names, **options) -> None:
-        """Sets the same keyframes on every element. Takes the arguments of `Element.key()`, so
-        `sel.key("x", at=0.3)` keys each element's own x at 0.3 s."""
+        """Sets the same keyframes on every element.
+
+        Takes the arguments of `Element.key()`, so `sel.key("x", at=0.3)` keys each element's own x at 0.3 s."""
     def move(self, dx, dy) -> None:
-        """Moves every element by `dx`, `dy` slide pixels, as `Element.move()` does. An element
-        whose expression reads where another of them is follows it, so it moves once."""
+        """Moves every element by `dx`, `dy` slide pixels, as `Element.move()` does.
+
+        An element whose expression reads where another of them is follows it, so it moves once."""
     def reveal(self, direction='right', duration=0.3, at=None, ease=None) -> None:
-        """Reveals every element, as `Element.reveal()` does, with the same arguments. It is one
-        undo step."""
+        """Reveals every element, as `Element.reveal()` does, with the same arguments.
+
+        It is one undo step."""
     def select(self) -> None:
         """Selects these elements on the canvas when the command finishes."""
     def send_backward(self) -> None:
         """Moves each element one place earlier among its siblings."""
     def send_forward(self) -> None:
-        """Moves each element one place later among its siblings. Elements already last stay put
-        without blocking the others, and the elements keep their order."""
+        """Moves each element one place later among its siblings.
+
+        Elements already last stay put without blocking the others, and the elements keep their order."""
     def send_to_back(self) -> None:
         """Moves each element to the start of its parent, keeping their order."""
     def send_to_front(self) -> None:
         """Moves each element to the end of its parent, keeping their order."""
     def shift_keys(self, by, *names, at=None, segment=None) -> None:
-        """Moves keyframes of every element by `by` seconds. Takes the arguments of
-        `Element.shift_keys()`; elements without matching keyframes are skipped."""
+        """Moves keyframes of every element by `by` seconds.
+
+        Takes the arguments of `Element.shift_keys()`; elements without matching keyframes are skipped."""
     def stagger_births(self, start=None, order='top', cues=False, fade=None, wipe=None) -> None:
-        """Makes the elements appear one per segment, from `start` (a segment number or cue name,
-        the playhead's segment by default).
+        """Makes the elements appear one per segment, from `start` (a segment number or cue name, the playhead's segment by default).
 
         `order` is `top` (top to bottom, the default), `left` or `id`. If the scene has too few
         segments, pass `cues=True` to add them. With `fade` in seconds, each element also fades in
         when it appears, as `fade_in` writes it, and with `wipe` (the forms `wipe_in` takes) it is
         also wiped in."""
     def stretch_keys(self, factor, *names, about=None, at=None, segment=None) -> None:
-        """Scales keyframe times of every element. Takes the arguments of `Element.stretch_keys()`;
-        elements without matching keyframes are skipped."""
+        """Scales keyframe times of every element.
 
-class SceneRef:
+        Takes the arguments of `Element.stretch_keys()`; elements without matching keyframes are skipped."""
+
+class Scene:
     """A scene: `scene` is the current one, and `project.scenes` lists them all.
 
     The element constructors (`Rect`, `Text`, …) are also members, so `project.scenes["intro"].Rect()`
     creates an element in another scene."""
     def Arrow(self, start, end, start_head=None, end_head=None, head_size=None, stroke=None, stroke_width=None, curve=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
-        """Creates an arrow from `start` to `end`: a path with heads whose body stretches between its
-        two ends.
+        """Creates an arrow from `start` to `end`: a path with heads whose body stretches between its two ends.
 
         Each end is a point `(x, y)`. Heads are `none`, `triangle`, `chevron`
         or `dot`, `head_size` slide pixels long. `curve` bends the arrow to the left of its direction
@@ -929,42 +964,36 @@ class SceneRef:
         what is not given from its `style`, if one is named, and from the built-in `arrow` style,
         which has an end head."""
     def Code(self, source, language='text', x=None, y=None, theme=None, font=None, size=None, weight=None, italic=None, color=None, name=None, style=None) -> Element:
-        """Creates a highlighted code element at `(x, y)`, or placed by its parent when no position
-        is given.
+        """Creates a highlighted code element at `(x, y)`, or placed by its parent when no position is given.
 
         `language` picks the highlighting (`text` for none). `theme`, `font`, `size`, `weight`,
         `italic` and `color` are set on the element itself; what is not given comes from `style`,
         and without it from the built-in `code` style. Highlighting colors win over `color`, which
         shows where the theme gives none. Mark parts with `«name:…»` tags to point at them later."""
     def Col(self, *elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
-        """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no
-        `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same."""
+        """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same."""
     def Column(self, *elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
-        """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no
-        `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same."""
+        """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same."""
     def Component(self, generator, x=None, y=None, w=300, h=200, name=None, **params) -> Element:
-        """Places a programmable component: an element whose children the generator `generator`
-        (a function registered with `@ff.component`, or its name) builds from `params` and a
-        box `w` by `h` slide pixels. Parameters you leave out take their defaults.
+        """Places a programmable component: an element whose children the generator `generator` (a function registered with `@ff.component`, or its name) builds from `params` and a box `w` by `h` slide pixels.
+
+        Parameters you leave out take their defaults.
 
         The children are stored with the component, so it renders without Python. They change
         only when the parameters or the size do: `s.params.gap = 24`, `s.size = (400, 300)`."""
     def Drawing(self, name=None, w=400, h=300, x=None, y=None, open=True) -> Element:
-        """Creates an empty drawing named `name`, saved as assets/<name>.kra,
-        `w` by `h` slide units and centered unless `x` and `y` are given, and
-        opens it in Krita unless `open` is false."""
+        """Creates an empty drawing named `name`, saved as assets/<name>.kra, `w` by `h` slide units and centered unless `x` and `y` are given, and opens it in Krita unless `open` is false."""
     def Ellipse(self, x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
-        """Creates an ellipse in a box `w` by `h` slide pixels with top left `(x, y)`, or placed by
-        its parent when no position is given.
+        """Creates an ellipse in a box `w` by `h` slide pixels with top left `(x, y)`, or placed by its parent when no position is given.
 
         `fill` and `stroke` are CSS colors (`fill` may also be a `gradient()`) and `stroke_width`
         is in slide pixels. `dash`,
         `dash_offset` and `line_cap` set the outline's dashes and line ends, and `style` names a
         style, as on `Rect()`."""
     def Group(self, *elements, direction=None, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
-        """Puts elements (or collections) into a new group, which moves, scales and fades them
-        together. With `direction` (`row` or `column`) it lays them out; `Row()` and `Column()` say
-        that shorter.
+        """Puts elements (or collections) into a new group, which moves, scales and fades them together.
+
+        With `direction` (`row` or `column`) it lays them out; `Row()` and `Column()` say that shorter.
 
         `align` places the content inside the group, as fractions `(fx, fy)`, centered by default:
         children without a position of their own go there. `gap` is the space between the children
@@ -973,22 +1002,18 @@ class SceneRef:
         With no `(x, y)`, a group of new elements is placed by its parent (centered on the slide at
         the top level), while grouping elements that already have places moves none of them."""
     def Image(self, path, x=None, y=None, w=None, h=None, name=None) -> Element:
-        """Places an image file at `(x, y)`, or where its parent places it when no position is given:
-        PNG, SVG or Krita (`.kra`).
+        """Places an image file at `(x, y)`, or where its parent places it when no position is given: PNG, SVG or Krita (`.kra`).
 
         `path` is relative to the project folder or absolute. With neither `w` nor `h` the image keeps
         its own size. With one of them it keeps its aspect ratio. The image reloads when the file changes."""
     def Line(self, x=None, y=None, x2=200, y2=0, stroke=None, stroke_width=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
-        """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`: a path
-        with two corner nodes and no heads. Set `end_head` to turn it into an arrow. `dash`,
-        `dash_offset` and `line_cap` set its dashes and line ends, and `style` names a style, as on
-        `Rect()`; without it the built-in `line` style applies.
+        """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`: a path with two corner nodes and no heads.
+
+        Set `end_head` to turn it into an arrow. `dash`, `dash_offset` and `line_cap` set its dashes and line ends, and `style` names a style, as on `Rect()`; without it the built-in `line` style applies.
 
         With no `(x, y)`, the line runs from its own origin to `(x2, y2)` and is placed by its parent."""
     def Math(self, source, x=None, y=None, size=None, color=None, name=None, style=None) -> Element:
-        """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with
-        its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide
-        at the top level).
+        """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide at the top level).
 
         `source` is what goes between `$…$` in a Typst document; write its line break `\\` in a
         Python string. Source that does not typeset is refused. `size` and `color` are set on the
@@ -1004,9 +1029,9 @@ class SceneRef:
         `line_cap` set the outline's dashes and line ends, and `style` names a style, as on
         `Rect()`. Without it, an open path uses the built-in `line` style and a closed one `shape`."""
     def Rect(self, x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=None, corner_radius=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
-        """Creates a rectangle `w` by `h` slide pixels with its top left at `(x, y)`, or, with no
-        position, placed by its parent (centered on the slide at the top level). `w` and `h` may be
-        relative to the parent: `rel(0.5)`, or `"fill"` for all of it.
+        """Creates a rectangle `w` by `h` slide pixels with its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide at the top level).
+
+        `w` and `h` may be relative to the parent: `rel(0.5)`, or `"fill"` for all of it.
 
         `fill` and `stroke` are CSS colors or color constants (`fill` may also be a `gradient()`),
         `stroke_width` and `corner_radius` slide pixels. `dash` is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid),
@@ -1015,11 +1040,9 @@ class SceneRef:
         here are set on the element itself, and the rest follow its style. `name` gives the element
         a name."""
     def Row(self, *elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
-        """Lays elements out in a row, left to right: `Group(..., direction="row")`. With no
-        `(x, y)` it is centered in its parent, or on the slide."""
+        """Lays elements out in a row, left to right: `Group(..., direction="row")`. With no `(x, y)` it is centered in its parent, or on the slide."""
     def Text(self, markup, x=None, y=None, font=None, size=None, weight=None, italic=None, color=None, name=None, style=None) -> Element:
-        """Creates a text element from `markup` with its top left at `(x, y)`, or, with no position,
-        placed by its parent (centered on the slide at the top level).
+        """Creates a text element from `markup` with its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide at the top level).
 
         `font`, `size`, `weight`, `italic` and `color` set the look of the whole text on the element
         itself: `Text("Results", size=72, weight="bold")`. What is not given comes from `style`;
@@ -1027,40 +1050,39 @@ class SceneRef:
         `<text color='red' size='60' font='…' weight='bold' italic='true'>…</text>` spans, for a
         part of the text, and `«name:…»` tags. Break lines with newlines."""
     def __getitem__(self, path) -> Element:
-        """An element by its name or dotted path, such as `scene["card.title"]`. Each part is a
-        name, else an ID; `scene["ids.rect3"]` is the element with that ID anywhere in the scene."""
+        """An element by its name or dotted path, such as `scene["card.title"]`.
+
+        Each part is a name, else an ID; `scene["ids.rect3"]` is the element with that ID anywhere in the scene."""
     def add(self, element, index=None) -> None:
         """Moves `element` of this scene to the top level, at the end or at position `index` from 0.
-        It keeps its place on the slide and its current pixel size, as when it leaves a group with
-        `remove()`. An element already at the top level just moves to `index`."""
+
+        It keeps its place on the slide and its current pixel size, as when it leaves a group with `remove()`. An element already at the top level just moves to `index`."""
     @property
     def all_elements(self) -> Collection:
-        """Every element of the scene, including those inside groups, rows and columns, in painting
-        order."""
+        """Every element of the scene, including those inside groups, rows and columns, in painting order."""
     @property
     def background(self) -> builtins.str | None:
-        """The scene's own background color, such as `"#ffffffff"`, or `None` when it uses the
-        project's (`project.background`). Set a CSS color such as `"green"`, or `None` to go back to
-        the project's."""
+        """The scene's own background color, such as `"#ffffffff"`, or `None` when it uses the project's (`project.background`).
+
+        Set a CSS color such as `"green"`, or `None` to go back to the project's."""
     @background.setter
     def background(self, value: Any) -> None: ...
     def delete(self) -> None:
         """Deletes the scene."""
-    def duplicate(self, name=None, history=False) -> SceneRef:
-        """Copies the scene after itself, under `name` or a generated one. With `history=True` the copy
-        also gets this scene's console history. Returns the copy."""
+    def duplicate(self, name=None, history=False) -> Scene:
+        """Copies the scene after itself, under `name` or a generated one.
+
+        With `history=True` the copy also gets this scene's console history. Returns the copy."""
     @property
     def elements(self) -> Collection:
         """Every element at the top of the scene, in painting order."""
     def find(self, predicate, deep=False) -> Collection:
-        """The scene's elements for which `predicate(element)` is true, such as
-        `scene.find(lambda e: e.kind == "text")`.
+        """The scene's elements for which `predicate(element)` is true, such as `scene.find(lambda e: e.kind == "text")`.
 
         Only top-level elements are searched unless `deep=True`, which also searches inside groups,
         rows and columns."""
     def grid(self, source, cols, rows=1, gap=0, at=None, cell=None, order='rows', by='position', group=None) -> Collection:
-        """Arranges elements in a grid of `cols` columns and `rows` rows, with `gap` pixels between
-        cells (a number, or `(gx, gy)`), the first cell's top left at `at`.
+        """Arranges elements in a grid of `cols` columns and `rows` rows, with `gap` pixels between cells (a number, or `(gx, gy)`), the first cell's top left at `at`.
 
         With one element as `source`, it is copied into every cell (the template first; `at` is
         `(0, 0)` unless given). With a collection, its elements are arranged in place, in reading
@@ -1073,14 +1095,14 @@ class SceneRef:
     def id(self) -> builtins.str:
         """The scene's stable ID, which survives renaming."""
     def insert_time(self, seconds, at=None, segment=None) -> None:
-        """Inserts `seconds` of time at `at` seconds into `segment` (both default to the playhead):
-        every keyframe after that moment moves later, a motion passing through it pauses there, and
-        at the segment's end the segment simply gets longer, as the timeline's Wait button does."""
+        """Inserts `seconds` of time at `at` seconds into `segment` (both default to the playhead): every keyframe after that moment moves later, a motion passing through it pauses there, and at the segment's end the segment simply gets longer, as the timeline's Wait button does."""
     def move_to(self, index: builtins.int) -> None:
         """Moves the scene to position `index` in the scene list, counted from 0."""
     @property
     def name(self) -> builtins.str:
-        """The scene's name, which is also its file name in `scenes/`. Set it to rename the scene."""
+        """The scene's name, which is also its file name in `scenes/`.
+
+        Set it to rename the scene."""
     @name.setter
     def name(self, value: Any) -> None: ...
     def open(self) -> None:
@@ -1088,9 +1110,7 @@ class SceneRef:
     def pick(self, *names: builtins.str) -> Collection:
         """The elements with these IDs or names, as a collection: `scene.pick("title", "rect3")`."""
     def remove_time(self, seconds, at=None, segment=None) -> None:
-        """Removes up to `seconds` of time from `at` seconds into `segment` (both default to the
-        playhead), but not past the segment's end: keyframes inside are deleted and later ones move
-        earlier, as the timeline's Remove time button does."""
+        """Removes up to `seconds` of time from `at` seconds into `segment` (both default to the playhead), but not past the segment's end: keyframes inside are deleted and later ones move earlier, as the timeline's Remove time button does."""
     @property
     def segments(self) -> Segments:
         """The scene's segments, by number from 1 or by cue name."""
@@ -1098,61 +1118,60 @@ class SceneRef:
 class Scenes:
     """The project's scenes, by position or by name."""
     def __getitem__(self, key) -> Any: ...
-    def __iter__(self) -> Iterator[SceneRef]: ...
+    def __iter__(self) -> Iterator[Scene]: ...
     def __len__(self) -> builtins.int: ...
 
 class Slide:
     """The slide itself, usable as a reference."""
     @property
-    def bottom(self) -> Any:
+    def bottom(self) -> builtins.float:
         """The bottom of the box on the slide, as a number."""
     @property
-    def bottom_center(self) -> Any:
+    def bottom_center(self) -> Point:
         """The bottom center of the box on the slide, as a `Point`."""
     @property
-    def bottom_left(self) -> Any:
+    def bottom_left(self) -> Point:
         """The bottom left of the box on the slide, as a `Point`."""
     @property
-    def bottom_right(self) -> Any:
+    def bottom_right(self) -> Point:
         """The bottom right of the box on the slide, as a `Point`."""
     @property
-    def center(self) -> Any:
+    def center(self) -> Point:
         """The center of the box on the slide, as a `Point`."""
     @property
-    def center_x(self) -> Any:
+    def center_x(self) -> builtins.float:
         """The center x of the box on the slide, as a number."""
     @property
-    def center_y(self) -> Any:
+    def center_y(self) -> builtins.float:
         """The center y of the box on the slide, as a number."""
     @property
-    def left(self) -> Any:
+    def left(self) -> builtins.float:
         """The left of the box on the slide, as a number."""
     @property
-    def left_center(self) -> Any:
+    def left_center(self) -> Point:
         """The left center of the box on the slide, as a `Point`."""
     def point(self, fx, fy) -> Point:
-        """The point at fractions of the box: `point(0, 0)` is the top left, `point(0.5, 0.5)` the
-        center and `point(1, 1)` the bottom right."""
+        """The point at fractions of the box: `point(0, 0)` is the top left, `point(0.5, 0.5)` the center and `point(1, 1)` the bottom right."""
     @property
     def ref(self) -> Expr:
         """The slide as a reference for expressions, such as `slide.ref.w`."""
     @property
-    def right(self) -> Any:
+    def right(self) -> builtins.float:
         """The right of the box on the slide, as a number."""
     @property
-    def right_center(self) -> Any:
+    def right_center(self) -> Point:
         """The right center of the box on the slide, as a `Point`."""
     @property
-    def top(self) -> Any:
+    def top(self) -> builtins.float:
         """The top of the box on the slide, as a number."""
     @property
-    def top_center(self) -> Any:
+    def top_center(self) -> Point:
         """The top center of the box on the slide, as a `Point`."""
     @property
-    def top_left(self) -> Any:
+    def top_left(self) -> Point:
         """The top left of the box on the slide, as a `Point`."""
     @property
-    def top_right(self) -> Any:
+    def top_right(self) -> Point:
         """The top right of the box on the slide, as a `Point`."""
     @property
     def vars(self) -> Vars:
@@ -1160,49 +1179,53 @@ class Slide:
 
 class Project:
     """The open project, as `project`."""
-    def add_scene(self, name=None) -> SceneRef:
+    def add_scene(self, name=None) -> Scene:
         """Adds an empty scene after the current one, under `name` or a generated one, and returns it."""
     @property
     def background(self) -> builtins.str:
         """The default background color of every scene, such as `"#14151fff"`, kept in project.toml.
+
         Set a CSS color such as `"white"`. A scene can override it with `scene.background`."""
     @background.setter
     def background(self, value: Any) -> None: ...
     @property
     def constants(self) -> Constants:
-        """The project's `[constants]` from project.toml, read-only. A color constant reads as an
-        `ff.color(...)`, a point as `(x, y)` and a dash pattern as a list of lengths."""
+        """The project's `[constants]` from project.toml, read-only.
+
+        A color constant reads as an `ff.color(...)`, a point as `(x, y)` and a dash pattern as a list of lengths."""
     def edit(self) -> None:
-        """Opens project.toml in the editor's settings editor once the command has finished. Saved
-        changes apply at once and undo in one step; settings that are not valid are not saved."""
+        """Opens project.toml in the editor's settings editor once the command has finished.
+
+        Saved changes apply at once and undo in one step; settings that are not valid are not saved."""
     def edit_prologue(self) -> None:
-        """Opens prologue.py in the editor once the command has finished. Saving it there reloads
-        the project's code, as saving it anywhere does, once the project is trusted."""
+        """Opens prologue.py in the editor once the command has finished.
+
+        Saving it there reloads the project's code, as saving it anywhere does, once the project is trusted."""
     @property
     def editors(self) -> builtins.dict:
-        """The program for each file extension the project sets. Others use the defaults."""
+        """The program for each file extension the project sets.
+
+        Others use the defaults."""
     @editors.setter
     def editors(self, value: Any) -> None: ...
     @property
     def resolution(self) -> builtins.tuple[builtins.int, builtins.int]:
-        """The slide size in pixels, such as `(1920, 1080)`. Every scene shares it."""
+        """The slide size in pixels, such as `(1920, 1080)`.
+
+        Every scene shares it."""
     @property
     def scenes(self) -> Scenes:
         """The project's scenes, in order, by position or name."""
     def setup_code_editor(self) -> None:
-        """Writes `pyrightconfig.json` in the project, so that code editors that use Pyright (VS
-        Code, Neovim, Zed, Helix) find the `fairyflow` package and complete its names. Nothing else
-        is written, running it again changes nothing, and an existing file with other content is
-        left as it is."""
+        """Writes `pyrightconfig.json` in the project, so that code editors that use Pyright (VS Code, Neovim, Zed, Helix) find the `fairyflow` package and complete its names.
+
+        Nothing else is written, running it again changes nothing, and an existing file with other content is left as it is."""
     @property
     def styles(self) -> Styles:
         """The project's styles from project.toml, such as `project.styles.connector`."""
 
 class Styles:
-    """The project's styles from project.toml: `project.styles.connector` or
-    `project.styles["connector"]`. Iterating gives their names, built-in ones first. The built-in
-    styles `shape`, `line`, `arrow`, `text` and `code` give elements their look when they name no
-    other style."""
+    """The project's styles from project.toml: `project.styles.connector` or `project.styles["connector"]`. Iterating gives their names, built-in ones first. The built-in styles `shape`, `line`, `arrow`, `text` and `code` give elements their look when they name no other style."""
     def __contains__(self, name) -> builtins.bool: ...
     def __delattr__(self, name): ...
     def __delitem__(self, name): ...
@@ -1212,30 +1235,27 @@ class Styles:
     def __len__(self) -> builtins.int: ...
     def __setattr__(self, name, value): ...
     def from_element(self, element: Element, name: builtins.str) -> Style:
-        """Makes a style called `name` of what is set on `element`, based on the element's style,
-        and gives the element that style, so it looks the same: "New style from selection"."""
+        """Makes a style called `name` of what is set on `element`, based on the element's style, and gives the element that style, so it looks the same: "New style from selection"."""
     def new(self, name: builtins.str, base=None, **properties) -> Style:
-        """Adds a style called `name`, based on the style `base` if given, with the properties
-        given, such as `project.styles.new("connector", base="line", stroke_width=4)`."""
+        """Adds a style called `name`, based on the style `base` if given, with the properties given, such as `project.styles.new("connector", base="line", stroke_width=4)`."""
 
 class Style:
-    """A style, such as `project.styles.connector`: a named set of appearance properties that
-    elements share. A property reads as the value the style sets, or `None` when the style leaves
-    it to its `base` or the built-in style. Assign a value to set it, and `del` it to inherit it
-    again. Color properties take a color constant's name, and number and dash properties a number
-    or dash constant's name."""
+    """A style, such as `project.styles.connector`: a named set of appearance properties that elements share.
+
+    A property reads as the value the style sets, or `None` when the style leaves it to its `base` or the built-in style. Assign a value to set it, and `del` it to inherit it again. Color properties take a color constant's name, and number and dash properties a number or dash constant's name."""
     def __setattr__(self, name, value): ...
     @property
     def base(self) -> builtins.str | None:
-        """The style this one takes its unset properties from, or `None` for the built-in style of
-        each element's kind. Built-in styles have none."""
+        """The style this one takes its unset properties from, or `None` for the built-in style of each element's kind.
+
+        Built-in styles have none."""
     @base.setter
     def base(self, value: Any) -> None: ...
     @property
     def chain(self) -> builtins.list[builtins.str]:
         """This style, its base, its base's base and so on, nearest first."""
     @property
-    def color(self) -> Any:
+    def color(self) -> builtins.str | None:
         """The color of text and code."""
     @color.setter
     def color(self, value: Any) -> None: ...
@@ -1245,7 +1265,7 @@ class Style:
     @corner_radius.setter
     def corner_radius(self, value: Any) -> None: ...
     @property
-    def dash(self) -> Any:
+    def dash(self) -> builtins.list[builtins.float] | None:
         """The dash pattern, such as `[12, 6]`; `[]` is solid."""
     @dash.setter
     def dash(self, value: Any) -> None: ...
@@ -1255,16 +1275,16 @@ class Style:
     @dash_offset.setter
     def dash_offset(self, value: Any) -> None: ...
     def delete(self) -> None:
-        """Deletes the style. Nothing changes how it looks: elements that used it get its values
-        as their own, and styles based on it take them over. The same as
-        `del project.styles.name`."""
+        """Deletes the style.
+
+        Nothing changes how it looks: elements that used it get its values as their own, and styles based on it take them over. The same as `del project.styles.name`."""
     @property
-    def end_head(self) -> Any:
+    def end_head(self) -> builtins.str | None:
         """The head at an open path's end, such as `"triangle"`."""
     @end_head.setter
     def end_head(self, value: Any) -> None: ...
     @property
-    def end_head_size(self) -> Any:
+    def end_head_size(self) -> builtins.float | None:
         """The length of the head at the end."""
     @end_head_size.setter
     def end_head_size(self, value: Any) -> None: ...
@@ -1274,37 +1294,43 @@ class Style:
     @fill.setter
     def fill(self, value: Any) -> None: ...
     @property
-    def font(self) -> Any:
-        """The font family of text and code. Never read as a constant's name."""
+    def font(self) -> builtins.str | None:
+        """The font family of text and code.
+
+        Never read as a constant's name."""
     @font.setter
     def font(self, value: Any) -> None: ...
     @property
-    def italic(self) -> Any:
+    def italic(self) -> builtins.bool | None:
         """Whether text and code are italic."""
     @italic.setter
     def italic(self, value: Any) -> None: ...
     @property
-    def line_cap(self) -> Any:
+    def line_cap(self) -> builtins.str | None:
         """How line ends are drawn: `"flat"`, `"round"` or `"square"`."""
     @line_cap.setter
     def line_cap(self, value: Any) -> None: ...
     @property
     def name(self) -> builtins.str:
-        """The style's name. Change it with `rename()`."""
+        """The style's name.
+
+        Change it with `rename()`."""
     def rename(self, name: builtins.str) -> None:
-        """Renames the style. The elements that use it and the styles based on it follow."""
+        """Renames the style.
+
+        The elements that use it and the styles based on it follow."""
     @property
-    def size(self) -> Any:
+    def size(self) -> builtins.float | None:
         """The font size of text and code in slide pixels."""
     @size.setter
     def size(self, value: Any) -> None: ...
     @property
-    def start_head(self) -> Any:
+    def start_head(self) -> builtins.str | None:
         """The head at an open path's start, such as `"dot"`."""
     @start_head.setter
     def start_head(self, value: Any) -> None: ...
     @property
-    def start_head_size(self) -> Any:
+    def start_head_size(self) -> builtins.float | None:
         """The length of the head at the start."""
     @start_head_size.setter
     def start_head_size(self, value: Any) -> None: ...
@@ -1319,15 +1345,14 @@ class Style:
     @stroke_width.setter
     def stroke_width(self, value: Any) -> None: ...
     @property
-    def theme(self) -> Any:
+    def theme(self) -> builtins.str | None:
         """The highlighting theme of code."""
     @theme.setter
     def theme(self, value: Any) -> None: ...
     def update_from(self, element: Element) -> None:
-        """Moves what is set on `element`, which uses this style, into the style: "Update style
-        from selection". Every other element using the style follows."""
+        """Moves what is set on `element`, which uses this style, into the style: "Update style from selection". Every other element using the style follows."""
     @property
-    def weight(self) -> Any:
+    def weight(self) -> builtins.int | None:
         """The font weight of text and code, from 1 to 1000."""
     @weight.setter
     def weight(self, value: Any) -> None: ...
@@ -1342,8 +1367,7 @@ class Constants:
     def __setattr__(self, name, value): ...
 
 class Vars:
-    """The variables of a group or the slide: `clock.vars.hours = 3`, `list(clock.vars)`,
-    `"hours" in clock.vars`, `del clock.vars.hours`."""
+    """The variables of a group or the slide: `clock.vars.hours = 3`, `list(clock.vars)`, `"hours" in clock.vars`, `del clock.vars.hours`."""
     def __contains__(self, name) -> builtins.bool: ...
     def __delattr__(self, name): ...
     def __delitem__(self, name): ...
@@ -1355,7 +1379,9 @@ class Vars:
     def __setitem__(self, name, value): ...
 
 class Var:
-    """One variable of a group or the slide. It reads as its current value and has `key()`."""
+    """One variable of a group or the slide.
+
+    It reads as its current value and has `key()`."""
     def __add__(self, o): ...
     def __bool__(self) -> builtins.bool: ...
     def __float__(self) -> builtins.float: ...
@@ -1400,12 +1426,14 @@ class Params:
     def __len__(self) -> builtins.int: ...
     def __setattr__(self, name, value): ...
     def update(self, force=False, **values):
-        """Sets several parameters in one step. With `force=True` it goes ahead even when it
-        removes children that arrows or expressions refer to."""
+        """Sets several parameters in one step.
+
+        With `force=True` it goes ahead even when it removes children that arrows or expressions refer to."""
 
 class Param:
-    """One parameter of a component. It reads as its value at the playhead, and keys and binds
-    like a variable: `s.params.gap.key(40)`, `s.params.gap = expr("slider.x / 10")`."""
+    """One parameter of a component.
+
+    It reads as its value at the playhead, and keys and binds like a variable: `s.params.gap.key(40)`, `s.params.gap = expr("slider.x / 10")`."""
     def __add__(self, o): ...
     def __bool__(self) -> builtins.bool: ...
     def __float__(self) -> builtins.float: ...
@@ -1424,10 +1452,10 @@ class Param:
     def __sub__(self, o): ...
     def __truediv__(self, o): ...
     @property
-    def carry(self) -> Any:
+    def carry(self) -> Expr | None:
         """The expression that carries the parameter from an earlier segment's outputs, or None.
-        Where it has something to read it wins; elsewhere the parameter's own value and keys
-        stand: `q.params.theta.carry = expr("self.outputs.previous.theta")`."""
+
+        Where it has something to read it wins; elsewhere the parameter's own value and keys stand: `q.params.theta.carry = expr("self.outputs.previous.theta")`."""
     @carry.setter
     def carry(self, value: Any) -> None: ...
     @property
@@ -1439,6 +1467,7 @@ class Param:
         """Sets how the value approaches the key at `at` seconds into `segment`."""
     def key(self, value, at=None, segment=None, ease=None) -> None:
         """Keys the parameter at the playhead (or `at` seconds into `segment`), as variables key.
+
         The component is generated again over time when the command finishes."""
     def remove_key(self, at, segment=1) -> None:
         """Removes the key at `at` seconds into `segment` (from 1, or a cue name)."""
@@ -1447,8 +1476,7 @@ class Param:
         """The parameter's value at the playhead."""
 
 class Ports:
-    """The ports of a component, by name: `s.ports.input`, `s.ports["input"]`, `list(s.ports)`.
-    Each is a point on the slide that also has a `.ref` for expressions."""
+    """The ports of a component, by name: `s.ports.input`, `s.ports["input"]`, `list(s.ports)`. Each is a point on the slide that also has a `.ref` for expressions."""
     def __getattr__(self, name) -> Any: ...
     def __getitem__(self, name) -> Any: ...
     def __iter__(self) -> Iterator[Any]: ...
@@ -1456,8 +1484,7 @@ class Ports:
     def __setattr__(self, name, value): ...
 
 class Outputs:
-    """The values a component's generator reported, at the playhead: `s.outputs.theta`,
-    `list(s.outputs)`. They are read-only; the generator sets them."""
+    """The values a component's generator reported, at the playhead: `s.outputs.theta`, `list(s.outputs)`. They are read-only; the generator sets them."""
     def __getattr__(self, name) -> Any: ...
     def __getitem__(self, name) -> Any: ...
     def __iter__(self) -> Iterator[Any]: ...
@@ -1465,38 +1492,42 @@ class Outputs:
     def __setattr__(self, name, value): ...
 
 class PortPoint(Point):
-    """Where a port is on the slide. Use `.ref` for an expression that follows it."""
+    """Where a port is on the slide.
+
+    Use `.ref` for an expression that follows it."""
     @property
     def ref(self) -> Expr:
         """The port as a reference for expressions: `arrow.end = s.ports.output.ref`."""
 
 class NodeList:
     """The nodes of a path or arrow: `len(p.nodes)`, `p.nodes[1]`, `p.nodes[-1]`, and iteration."""
-    def __getitem__(self, index) -> NodeRef: ...
-    def __iter__(self) -> Iterator[NodeRef]: ...
+    def __getitem__(self, index) -> PathNode: ...
+    def __iter__(self) -> Iterator[PathNode]: ...
     def __len__(self) -> builtins.int: ...
 
-class NodeRef:
+class PathNode:
     """One node of a path or arrow, read and changed in slide pixels.
 
     `x` and `y` are its position on the slide. `in_` and `out` are its handles as `(dx, dy)`
     offsets in slide pixels, or `None`. Each change is one undo step, and with record mode on it
     keyframes the whole shape."""
     @property
-    def in_(self) -> Any:
+    def in_(self) -> builtins.tuple[builtins.float, builtins.float] | None:
         """The incoming handle as a `(dx, dy)` offset in slide pixels, or `None` for none."""
     @in_.setter
     def in_(self, value: Any) -> None: ...
     def move(self, dx, dy) -> None:
         """Moves the node and its handles by `dx`, `dy` slide pixels."""
     @property
-    def out(self) -> Any:
+    def out(self) -> builtins.tuple[builtins.float, builtins.float] | None:
         """The outgoing handle as a `(dx, dy)` offset in slide pixels, or `None` for none."""
     @out.setter
     def out(self, value: Any) -> None: ...
     @property
     def smooth(self) -> builtins.bool:
-        """Whether the node is smooth, keeping its handles in line. Setting `True` lines them up."""
+        """Whether the node is smooth, keeping its handles in line.
+
+        Setting `True` lines them up."""
     @smooth.setter
     def smooth(self, value: Any) -> None: ...
     @property
@@ -1511,8 +1542,9 @@ class NodeRef:
     def y(self, value: Any) -> None: ...
 
 class Segments:
-    """The segments of a scene. Index by number from 0 like a list, or by cue name:
-    `scene.segments["reveal"]`."""
+    """The segments of a scene.
+
+    Index by number from 0 like a list, or by cue name: `scene.segments["reveal"]`."""
     def __getitem__(self, key) -> Any: ...
     def __iter__(self) -> Iterator[Segment]: ...
     def __len__(self) -> builtins.int: ...
@@ -1521,14 +1553,18 @@ class Segment:
     """A span of the timeline between two cues, or between a cue and the scene's start or end."""
     @property
     def cue(self) -> builtins.str | None:
-        """The name of the cue that ends this segment, or `None`. Set it to name or rename the cue."""
+        """The name of the cue that ends this segment, or `None`.
+
+        Set it to name or rename the cue."""
     @cue.setter
     def cue(self, value: Any) -> None: ...
     def delete_cue(self) -> None:
         """Removes the cue that ends this segment, joining it with the next one."""
     @property
-    def duration(self) -> Any:
-        """How long the segment lasts, in seconds; 0 on a static segment. Set it to retime the segment: every keyframe in it, of every element, moves in proportion, so its animations get slower or faster and keep their shape. An empty segment just gets that length. Other segments keep their timing. To add a hold without slowing anything, use `scene.insert_time()` at the segment's end."""
+    def duration(self) -> builtins.float:
+        """How long the segment lasts, in seconds; 0 on a static segment.
+
+        Set it to retime the segment: every keyframe in it, of every element, moves in proportion, so its animations get slower or faster and keep their shape. An empty segment just gets that length. Other segments keep their timing. To add a hold without slowing anything, use `scene.insert_time()` at the segment's end."""
     @duration.setter
     def duration(self, value: Any) -> None: ...
     @property
@@ -1541,11 +1577,13 @@ class Playhead:
         """Moves the playhead to `segment` (a number from 1 or a cue name), `time` seconds in."""
     @property
     def segment(self) -> builtins.int:
-        """The playhead's segment, from 1. Setting it keeps the time."""
+        """The playhead's segment, from 1.
+
+        Setting it keeps the time."""
     @segment.setter
     def segment(self, value: Any) -> None: ...
     @property
-    def time(self) -> Any:
+    def time(self) -> builtins.float:
         """The playhead's time within its segment, in seconds."""
     @time.setter
     def time(self, value: Any) -> None: ...
@@ -1593,7 +1631,9 @@ class Keys(Definition):
     ...
 
 class Bound(Definition):
-    """A property bound to an expression. It equals an `Expr` with the same text."""
+    """A property bound to an expression.
+
+    It equals an `Expr` with the same text."""
     ...
 
 class Range:
@@ -1603,28 +1643,26 @@ class Range:
 class GenContext:
     """`c`, the first argument of a generator: the box, and where it hands over its output."""
     def add(self, element, at=None, center=None):
-        """Makes `element` part of the output, and returns it. `at=(x, y)` puts its top left
-        there, `center=(x, y)` its center, both in the component's box."""
+        """Makes `element` part of the output, and returns it.
+
+        `at=(x, y)` puts its top left there, `center=(x, y)` its center, both in the component's box."""
     @property
     def h(self) -> builtins.float:
         """The height of the component's box, which the generator fills."""
     def measure(self, text, style=None, **props):
-        """The `(w, h)` of `text` set with the project's fonts: `c.measure("Hello", size=40)`.
-        `style` names a style, and `size`, `font`, `weight` and `italic` are set as on a text."""
+        """The `(w, h)` of `text` set with the project's fonts: `c.measure("Hello", size=40)`. `style` names a style, and `size`, `font`, `weight` and `italic` are set as on a text."""
     def output(self, name, value):
-        """Reports a named value with the output: `c.output("theta", 90.0)`. A number, bool,
-        string or color, read back as `q.outputs.theta` and in expressions."""
+        """Reports a named value with the output: `c.output("theta", 90.0)`. A number, bool, string or color, read back as `q.outputs.theta` and in expressions."""
     def port(self, name, at=None, child=None, anchor='center'):
         """Declares a port: a named point of the component that arrows and expressions can use.
+
         Give `at=(x, y)` in the box, or a `child` added with `c.add()` and one of its anchors."""
     @property
     def w(self) -> builtins.float:
         """The width of the component's box, which the generator fills."""
 
 class Gradient:
-    """A linear gradient fill: `.stops` is a tuple of `(position, color)` from 0 to 1, and
-    `.angle` is in degrees (0 runs from bottom to top, angles turn clockwise, as in CSS). Make
-    one with `gradient()`."""
+    """A linear gradient fill: `.stops` is a tuple of `(position, color)` from 0 to 1, and `.angle` is in degrees (0 runs from bottom to top, angles turn clockwise, as in CSS). Make one with `gradient()`."""
     def __setattr__(self, name, value): ...
     @property
     def angle(self) -> builtins.float:
@@ -1639,8 +1677,7 @@ class Gradient:
         """The form scene files and keys write: `{"linear": {"angle": …, "stops": [[pos, color], …]}}`."""
 
 def Arrow(start, end, start_head=None, end_head=None, head_size=None, stroke=None, stroke_width=None, curve=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
-    """Creates an arrow from `start` to `end`: a path with heads whose body stretches between its
-    two ends.
+    """Creates an arrow from `start` to `end`: a path with heads whose body stretches between its two ends.
 
     Each end is a point `(x, y)`. Heads are `none`, `triangle`, `chevron`
     or `dot`, `head_size` slide pixels long. `curve` bends the arrow to the left of its direction
@@ -1650,8 +1687,7 @@ def Arrow(start, end, start_head=None, end_head=None, head_size=None, stroke=Non
     which has an end head."""
 
 def Code(source, language='text', x=None, y=None, theme=None, font=None, size=None, weight=None, italic=None, color=None, name=None, style=None) -> Element:
-    """Creates a highlighted code element at `(x, y)`, or placed by its parent when no position
-    is given.
+    """Creates a highlighted code element at `(x, y)`, or placed by its parent when no position is given.
 
     `language` picks the highlighting (`text` for none). `theme`, `font`, `size`, `weight`,
     `italic` and `color` are set on the element itself; what is not given comes from `style`,
@@ -1659,21 +1695,19 @@ def Code(source, language='text', x=None, y=None, theme=None, font=None, size=No
     shows where the theme gives none. Mark parts with `«name:…»` tags to point at them later."""
 
 def Col(*elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
-    """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no
-    `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same."""
+    """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same."""
 
 class Color(builtins.str):
     """A color made with `ff.color`, so a variable gets the color type (a plain string is text)."""
     ...
 
 def Column(*elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
-    """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no
-    `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same."""
+    """Lays elements out in a column, top to bottom: `Group(..., direction="column")`. With no `(x, y)` it is centered in its parent, or on the slide. `Col()` is the same."""
 
 def Component(generator, x=None, y=None, w=300, h=200, name=None, **params) -> Element:
-    """Places a programmable component: an element whose children the generator `generator`
-    (a function registered with `@ff.component`, or its name) builds from `params` and a
-    box `w` by `h` slide pixels. Parameters you leave out take their defaults.
+    """Places a programmable component: an element whose children the generator `generator` (a function registered with `@ff.component`, or its name) builds from `params` and a box `w` by `h` slide pixels.
+
+    Parameters you leave out take their defaults.
 
     The children are stored with the component, so it renders without Python. They change
     only when the parameters or the size do: `s.params.gap = 24`, `s.size = (400, 300)`."""
@@ -1682,13 +1716,10 @@ class CycleError(builtins.RuntimeError):
     """Reading a member of an element would make the bound property depend on itself."""
 
 def Drawing(name=None, w=400, h=300, x=None, y=None, open=True) -> Element:
-    """Creates an empty drawing named `name`, saved as assets/<name>.kra,
-    `w` by `h` slide units and centered unless `x` and `y` are given, and
-    opens it in Krita unless `open` is false."""
+    """Creates an empty drawing named `name`, saved as assets/<name>.kra, `w` by `h` slide units and centered unless `x` and `y` are given, and opens it in Krita unless `open` is false."""
 
 def Ellipse(x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
-    """Creates an ellipse in a box `w` by `h` slide pixels with top left `(x, y)`, or placed by
-    its parent when no position is given.
+    """Creates an ellipse in a box `w` by `h` slide pixels with top left `(x, y)`, or placed by its parent when no position is given.
 
     `fill` and `stroke` are CSS colors (`fill` may also be a `gradient()`) and `stroke_width`
     is in slide pixels. `dash`,
@@ -1699,9 +1730,9 @@ class ExportError(builtins.Exception):
     """Why an export wrote nothing: what is missing or which functions failed."""
 
 def Group(*elements, direction=None, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
-    """Puts elements (or collections) into a new group, which moves, scales and fades them
-    together. With `direction` (`row` or `column`) it lays them out; `Row()` and `Column()` say
-    that shorter.
+    """Puts elements (or collections) into a new group, which moves, scales and fades them together.
+
+    With `direction` (`row` or `column`) it lays them out; `Row()` and `Column()` say that shorter.
 
     `align` places the content inside the group, as fractions `(fx, fy)`, centered by default:
     children without a position of their own go there. `gap` is the space between the children
@@ -1711,24 +1742,20 @@ def Group(*elements, direction=None, align=None, gap=0, reserve=True, w=None, h=
     the top level), while grouping elements that already have places moves none of them."""
 
 def Image(path, x=None, y=None, w=None, h=None, name=None) -> Element:
-    """Places an image file at `(x, y)`, or where its parent places it when no position is given:
-    PNG, SVG or Krita (`.kra`).
+    """Places an image file at `(x, y)`, or where its parent places it when no position is given: PNG, SVG or Krita (`.kra`).
 
     `path` is relative to the project folder or absolute. With neither `w` nor `h` the image keeps
     its own size. With one of them it keeps its aspect ratio. The image reloads when the file changes."""
 
 def Line(x=None, y=None, x2=200, y2=0, stroke=None, stroke_width=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
-    """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`: a path
-    with two corner nodes and no heads. Set `end_head` to turn it into an arrow. `dash`,
-    `dash_offset` and `line_cap` set its dashes and line ends, and `style` names a style, as on
-    `Rect()`; without it the built-in `line` style applies.
+    """Creates a line from `(x, y)` to `(x2, y2)`, with a `stroke` color and `stroke_width`: a path with two corner nodes and no heads.
+
+    Set `end_head` to turn it into an arrow. `dash`, `dash_offset` and `line_cap` set its dashes and line ends, and `style` names a style, as on `Rect()`; without it the built-in `line` style applies.
 
     With no `(x, y)`, the line runs from its own origin to `(x2, y2)` and is placed by its parent."""
 
 def Math(source, x=None, y=None, size=None, color=None, name=None, style=None) -> Element:
-    """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with
-    its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide
-    at the top level).
+    """Creates a formula from `source`, Typst math syntax such as `"x = sqrt(b^2 - 4 a c)"`, with its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide at the top level).
 
     `source` is what goes between `$…$` in a Typst document; write its line break `\\` in a
     Python string. Source that does not typeset is refused. `size` and `color` are set on the
@@ -1746,9 +1773,9 @@ def Path(nodes, closed=False, x=None, y=None, fill=None, stroke=None, stroke_wid
     `Rect()`. Without it, an open path uses the built-in `line` style and a closed one `shape`."""
 
 def Rect(x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=None, corner_radius=None, name=None, dash=None, dash_offset=None, line_cap=None, style=None) -> Element:
-    """Creates a rectangle `w` by `h` slide pixels with its top left at `(x, y)`, or, with no
-    position, placed by its parent (centered on the slide at the top level). `w` and `h` may be
-    relative to the parent: `rel(0.5)`, or `"fill"` for all of it.
+    """Creates a rectangle `w` by `h` slide pixels with its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide at the top level).
+
+    `w` and `h` may be relative to the parent: `rel(0.5)`, or `"fill"` for all of it.
 
     `fill` and `stroke` are CSS colors or color constants (`fill` may also be a `gradient()`),
     `stroke_width` and `corner_radius` slide pixels. `dash` is a list of dash and gap lengths such as `[12, 6]` (`[]` for solid),
@@ -1758,12 +1785,10 @@ def Rect(x=None, y=None, w=200, h=100, fill=None, stroke=None, stroke_width=None
     a name."""
 
 def Row(*elements, align=None, gap=0, reserve=True, w=None, h=None, padding=0, x=None, y=None, name=None) -> Element:
-    """Lays elements out in a row, left to right: `Group(..., direction="row")`. With no
-    `(x, y)` it is centered in its parent, or on the slide."""
+    """Lays elements out in a row, left to right: `Group(..., direction="row")`. With no `(x, y)` it is centered in its parent, or on the slide."""
 
 def Text(markup, x=None, y=None, font=None, size=None, weight=None, italic=None, color=None, name=None, style=None) -> Element:
-    """Creates a text element from `markup` with its top left at `(x, y)`, or, with no position,
-    placed by its parent (centered on the slide at the top level).
+    """Creates a text element from `markup` with its top left at `(x, y)`, or, with no position, placed by its parent (centered on the slide at the top level).
 
     `font`, `size`, `weight`, `italic` and `color` set the look of the whole text on the element
     itself: `Text("Results", size=72, weight="bold")`. What is not given comes from `style`;
@@ -1782,9 +1807,9 @@ def acos(x):
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `acos(...)`."""
 
 def allow_break():
-    """Lets this command go ahead where regenerating a component removes children or ports
-    that arrows or expressions refer to; they then report the missing element. The editor
-    writes it before a command whose "would break references" dialog you accepted."""
+    """Lets this command go ahead where regenerating a component removes children or ports that arrows or expressions refer to; they then report the missing element.
+
+    The editor writes it before a command whose "would break references" dialog you accepted."""
 
 def asin(x):
     """The angle, in radians, whose sine is `x`.
@@ -1797,7 +1822,9 @@ def atan(x):
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `atan(...)`."""
 
 def atan2(y, x):
-    """The angle, in radians, of the point `(x, y)` seen from `(0, 0)`. Note the order: `y` first.
+    """The angle, in radians, of the point `(x, y)` seen from `(0, 0)`.
+
+    Note the order: `y` first.
 
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `atan2(...)`."""
 
@@ -1849,8 +1876,7 @@ def distance(a, b):
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `distance(...)`."""
 
 def export_package(path=None) -> builtins.str:
-    """Writes the whole project to a single package that the player plays on any computer,
-    and returns the path written.
+    """Writes the whole project to a single package that the player plays on any computer, and returns the path written.
 
     Without a `path` it writes `export/<project-folder>.ffpkg` in the project folder; a
     relative path is relative to the project folder, and `.ffpkg` is added when missing.
@@ -1881,9 +1907,14 @@ def export_pdf(path=None) -> builtins.str:
     ```"""
 
 def expr(text: builtins.str) -> Expr:
-    """An expression from text, such as `expr("title.y + 50")`. It is parsed when assigned."""
+    """An expression from text, such as `expr("title.y + 50")`.
+
+    It is parsed when assigned."""
 
 fill: Expr
+"""For `w` and `h`: the whole content box of the parent.
+
+Use it as in `rect.w = fill` or `rect.w = fill - 40`; `rect.w = "fill"` works too."""
 
 def floor(x):
     """`x` rounded down to a whole number.
@@ -1902,16 +1933,17 @@ def function(fn: _F) -> _F:
 def function(fn: None = None, *, name: builtins.str | None = None) -> Callable[[_F], _F]: ...
 
 def function_stats():
-    """`{name: {"calls": n, "hits": n}}` for each function, since it was registered. A hit
-    is a result taken from the cache without calling the function."""
+    """`{name: {"calls": n, "hits": n}}` for each function, since it was registered.
+
+    A hit is a result taken from the cache without calling the function."""
 
 def functions():
-    """`{name: origin}` of every registered function. The origin is `"prologue"` or
-    `"console"`."""
+    """`{name: origin}` of every registered function.
+
+    The origin is `"prologue"` or `"console"`."""
 
 def gradient(*stops, angle=0) -> Gradient:
-    """A linear gradient fill, for `fill=` of rectangles, ellipses and paths, their `fill`
-    member, `key(fill=…)` and a style's `fill`.
+    """A linear gradient fill, for `fill=` of rectangles, ellipses and paths, their `fill` member, `key(fill=…)` and a style's `fill`.
 
     Give the stops as colors, spread evenly from 0 to 1, or as `(position, color)` pairs with
     positions from 0 to 1 that never decrease; two stops at one position make a sharp edge.
@@ -1925,8 +1957,7 @@ def gradient(*stops, angle=0) -> Gradient:
     degrees. Reading a gradient fill gives one back, and it prints as the call that makes it."""
 
 def grid(source, cols, rows=1, gap=0, at=None, cell=None, order='rows', by='position', group=None) -> Collection:
-    """Arranges elements in a grid of `cols` columns and `rows` rows, with `gap` pixels between
-    cells (a number, or `(gx, gy)`), the first cell's top left at `at`.
+    """Arranges elements in a grid of `cols` columns and `rows` rows, with `gap` pixels between cells (a number, or `(gx, gy)`), the first cell's top left at `at`.
 
     With one element as `source`, it is copied into every cell (the template first; `at` is
     `(0, 0)` unless given). With a collection, its elements are arranged in place, in reading
@@ -1965,19 +1996,22 @@ def mix(a, b, t):
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `mix(...)`."""
 
 def normalize(p):
-    """The point `p` scaled to length 1, a direction. Fails for `(0, 0)`.
+    """The point `p` scaled to length 1, a direction.
+
+    Fails for `(0, 0)`.
 
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `normalize(...)`."""
 
 def paste(drawings='copy') -> Collection:
-    """Pastes the editor clipboard (from `copy()`, `cut()` or Ctrl+C) into the current scene
-    and returns the copies, which are selected. They go at the end of the selected group, or
-    after the last selected element, or at the end of the scene when nothing is selected, at the
-    same positions as the originals. See `Element.duplicate()` for `drawings`."""
+    """Pastes the editor clipboard (from `copy()`, `cut()` or Ctrl+C) into the current scene and returns the copies, which are selected.
+
+    They go at the end of the selected group, or after the last selected element, or at the end of the scene when nothing is selected, at the same positions as the originals. See `Element.duplicate()` for `drawings`."""
 
 pi: builtins.float
+"""π, for angles in radians."""
 
 playhead: Playhead
+"""Where the current scene is shown."""
 
 def polar(r, angle):
     """The point at distance `r` from `(0, 0)` in the direction `angle` (radians): add it to a center, `hub.center + polar(200, rad(30))`.
@@ -1990,6 +2024,7 @@ def pow(x, y):
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `pow(...)`."""
 
 project: Project
+"""The open project."""
 
 def rad(degrees):
     """An angle in degrees, in radians.
@@ -2026,9 +2061,11 @@ def round(x):
 
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `round(...)`."""
 
-scene: SceneRef
+scene: Scene
+"""The current scene: the one the canvas shows."""
 
 sel: Collection
+"""The canvas selection, as a collection."""
 
 def sin(a):
     """The sine of the angle `a`, in radians.
@@ -2036,16 +2073,19 @@ def sin(a):
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `sin(...)`."""
 
 slide: Slide
+"""The slide's own box, for expressions such as `title.center = slide.ref.center`."""
 
 def sqrt(x):
-    """The square root of `x`. Fails for a negative `x`, because the result is not a finite number.
+    """The square root of `x`.
+
+    Fails for a negative `x`, because the result is not a finite number.
 
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `sqrt(...)`."""
 
 def stale():
-    """The components of the open scene whose stored children differ from what their
-    generator's current code makes. The editor finds them when a scene is first opened in a
-    session; nothing changes until you update them."""
+    """The components of the open scene whose stored children differ from what their generator's current code makes.
+
+    The editor finds them when a scene is first opened in a session; nothing changes until you update them."""
 
 def str(value):
     """The value as text."""
@@ -2056,17 +2096,22 @@ def tan(a):
     Given plain numbers or points it gives the value now; given a reference such as `box.ref.x` it builds the expression `tan(...)`."""
 
 tau: builtins.float
+"""2π, a full turn in radians."""
 
 def undo() -> None:
     """Undoes the last change once this command has finished, as Ctrl+Z does."""
 
 def unregister_component(name):
-    """Removes a generator. Components made by it keep their children and are locked."""
+    """Removes a generator.
+
+    Components made by it keep their children and are locked."""
 
 def unregister_function(name):
-    """Removes a registered function. Bindings that call it show a "missing function"
-    problem and use their fallback values."""
+    """Removes a registered function.
+
+    Bindings that call it show a "missing function" problem and use their fallback values."""
 
 def update_stale():
-    """Generates every stale component of the open scene again with the current code, as one
-    undo step. Prints how many it updated."""
+    """Generates every stale component of the open scene again with the current code, as one undo step.
+
+    Prints how many it updated."""

@@ -72,3 +72,57 @@ def test_normalized_ignores_presentation_only_options():
     b = parse_options("slide", {"show": "cues"})
     assert a.normalized() == b.normalized()
     assert a.normalized() != parse_options("slide", {"show": "final"}).normalized()
+
+
+def test_gui_steps_follow_the_marker():
+    from fairyflow_docs.options import parse_example
+
+    code, options = parse_example("shot", 'Rect()\n--- gui\nclick tab "Style"\n# a comment\n\nmark testid:x 2 "Here"', {})
+    assert code == "Rect()"
+    assert [s["action"] for s in options.steps] == ["click", "mark"]
+    assert options.steps[0]["target"] == {"by": "role", "role": "tab", "name": "Style"}
+    assert options.steps[1]["target"] == {"by": "testid", "name": "x"}
+    assert (options.steps[1]["number"], options.steps[1]["label"]) == (2, "Here")
+
+
+def test_steps_change_the_cache_key_input():
+    from fairyflow_docs.options import parse_example
+
+    one = parse_example("shot", "Rect()\n--- gui\nclick tab \"Style\"", {})[1]
+    two = parse_example("shot", "Rect()\n--- gui\nclick tab \"Position\"", {})[1]
+    assert one.normalized() != two.normalized()
+
+
+@pytest.mark.parametrize(
+    ("step", "message"),
+    [
+        ("jump button \"x\"", "the action is one of"),
+        ("click button", "needs a quoted name"),
+        ("click #id", "an element is"),
+        ("click region:menu", "region is one of"),
+        ("select combobox \"fill mode\"", "one value"),
+        ("press", "one key"),
+        ("click button \"x\" extra", "unexpected"),
+        ("click button \"x", "No closing quotation"),
+    ],
+)
+def test_bad_steps(step, message):
+    from fairyflow_docs.options import parse_example
+
+    with pytest.raises(OptionError, match=message):
+        parse_example("shot", f"Rect()\n--- gui\n{step}", {})
+
+
+def test_steps_only_on_shots():
+    from fairyflow_docs.options import parse_example
+
+    with pytest.raises(OptionError, match="only work on fairyflow-shot"):
+        parse_example("slide", "Rect()\n--- gui\npress Enter", {})
+
+
+def test_auto_crop_needs_a_mark():
+    from fairyflow_docs.options import parse_example
+
+    with pytest.raises(OptionError, match="needs a mark"):
+        parse_example("shot", "Rect()", {"crop": "auto"})
+    assert parse_example("shot", "Rect()\n--- gui\nmark region:canvas", {"crop": "auto"})[1].crop == "auto"

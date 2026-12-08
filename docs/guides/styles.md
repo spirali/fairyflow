@@ -44,15 +44,28 @@ Rect(x=660, y=200, w=420, h=260, fill="#d94452")
 
 ## Making a style
 
-Set up one element the way you want it, then make a style of it. In the Properties panel, choose
-**New style from selection…** in the Style tab. From the console:
+Set up one element the way you want it, then make a style of it.
 
-```fairyflow
-first = Line(x=160, y=300, x2=900, y2=300, stroke="#2fa865", stroke_width=8)
-project.styles.from_element(first, "connector")
-Line(x=160, y=500, x2=900, y2=500, style="connector")
-Line(x=160, y=700, x2=900, y2=700, style="connector")
-```
+!!! console
+
+    ```fairyflow
+    first = Line(x=160, y=300, x2=900, y2=300, stroke="#2fa865", stroke_width=8)
+    project.styles.from_element(first, "connector")
+    Line(x=160, y=500, x2=900, y2=500, style="connector")
+    Line(x=160, y=700, x2=900, y2=700, style="connector")
+    ```
+
+!!! editor
+
+    Select the element, and on the Style tab choose **New style from selection…** and give the
+    style a name.
+
+    ```fairyflow-shot crop="properties" show_code="false"
+    Line(x=160, y=300, x2=900, y2=300, stroke="#2fa865", stroke_width=8).select()
+    --- gui
+    click tab "Style"
+    mark button "New style from selection…" 1 "Make a style of this element"
+    ```
 
 The new style holds what was set on the element, and the element now uses it and looks the same.
 Its `base` is the element's earlier style, if that was not the built-in one.

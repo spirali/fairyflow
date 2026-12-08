@@ -73,7 +73,7 @@ def examples_in_text(text: str, page: str) -> list[Example]:
 
 
 def find_examples(docs: Path, only: list[Path] | None = None) -> list[Example]:
-    """Every executable example under `docs`, skipping the generated reference."""
+    """Every executable example under `docs`."""
     pages = sorted(docs.rglob("*.md"))
     if only:
         wanted = {p.resolve() for p in only}
@@ -81,7 +81,5 @@ def find_examples(docs: Path, only: list[Path] | None = None) -> list[Example]:
     found = []
     for path in pages:
         relative = path.relative_to(docs).as_posix()
-        if relative.startswith("reference/"):
-            continue
         found.extend(examples_in_text(path.read_text(), relative))
     return found

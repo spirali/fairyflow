@@ -4,21 +4,30 @@ icon: lucide/shapes
 
 # Shapes
 
-**Reference:** [`Rect()`](../reference/constructors.md#constructors-rect), [`Ellipse()`](../reference/constructors.md#constructors-ellipse), [`Line()`](../reference/constructors.md#constructors-line)
+**Reference:** [`Rect()`](../reference/constructors.md#fairyflow.Rect), [`Ellipse()`](../reference/constructors.md#fairyflow.Ellipse), [`Line()`](../reference/constructors.md#fairyflow.Line)
 
 Rectangles, ellipses and lines. A line is a [path](paths-arrows.md) with two nodes. Colors are CSS colors (`"red"`, `"#6c5fd0"`, `"#d99a0680"` with
 alpha), and sizes are slide pixels on the 1920×1080 slide.
 
 ## Rectangles and ellipses
 
-```fairyflow
-Rect(x=160, y=200, w=420, h=260)
-Rect(x=660, y=200, w=420, h=260, fill="#d99a06", corner_radius=40)
-r = Rect(x=1160, y=200, w=420, h=260, stroke="#d99a06", stroke_width=8)
-r.fill = None
-Ellipse(x=160, y=600, w=420, h=260, fill="#d94452")
-Ellipse(x=660, y=600, w=260, h=260, fill="#1f9aab", stroke="#1f2330", stroke_width=6)
-```
+!!! console
+
+    ```fairyflow
+    Rect(x=160, y=200, w=420, h=260)
+    Rect(x=660, y=200, w=420, h=260, fill="#d99a06", corner_radius=40)
+    r = Rect(x=1160, y=200, w=420, h=260, stroke="#d99a06", stroke_width=8)
+    r.fill = None
+    Ellipse(x=160, y=600, w=420, h=260, fill="#d94452")
+    Ellipse(x=660, y=600, w=260, h=260, fill="#1f9aab", stroke="#1f2330", stroke_width=6)
+    ```
+
+!!! editor
+
+    Pick the **Rectangle** (R) or **Ellipse** (E) tool and drag a box on the canvas, or click for a
+    200×100 shape; Shift makes a square or a circle. Then change its position, size and look in the
+    Properties panel: **Position** for `x`, `y`, `w` and `h`, **Style** for the fill, outline and
+    corner radius.
 
 `x` and `y` are the top left corner. A rectangle or an ellipse with `fill = None` has no fill, only
 its outline. Fills, outlines and corner radii you do not give come from the shape's
@@ -29,25 +38,45 @@ Any color can also be a [color constant](project-files.md#constants) by name, su
 
 ## Gradients
 
-A fill can also be a linear gradient. `gradient()` takes colors spread evenly from one side to the
-other, or `(position, color)` pairs with positions from 0 to 1. Two stops at one position make a
-sharp edge:
+A fill can also be a linear gradient: colors at positions from 0 to 1 along a line, turned by an
+angle. Two stops at one position make a sharp edge.
 
-```fairyflow
-Rect(x=160, y=200, w=760, h=300, fill=gradient("tomato", "gold", angle=90))
-Rect(x=1000, y=200, w=760, h=300, fill=gradient((0, "black"), (0.3, "black"), (0.3, "#d99a06"), (1, "#d99a06"), angle=90))
-Ellipse(x=160, y=600, w=760, h=300, fill=gradient("navy", "teal", "#a8e6ef"))
-```
+!!! console
+
+    `gradient()` takes colors spread evenly from one side to the other, or `(position, color)`
+    pairs:
+
+    ```fairyflow
+    Rect(x=160, y=200, w=760, h=300, fill=gradient("tomato", "gold", angle=90))
+    Rect(x=1000, y=200, w=760, h=300, fill=gradient((0, "black"), (0.3, "black"), (0.3, "#d99a06"), (1, "#d99a06"), angle=90))
+    Ellipse(x=160, y=600, w=760, h=300, fill=gradient("navy", "teal", "#a8e6ef"))
+    ```
+
+    Reading a gradient fill gives a `Gradient`, which prints as the call that makes it; its
+    `.stops` are `(position, color)` pairs and its `.angle` the degrees.
+
+!!! editor
+
+    On the Style tab of the properties panel, the fill row's mode picker switches between none,
+    solid and gradient. A gradient shows a preview bar, its angle and its stops, which you can
+    change, add and remove; each change is one undo step.
+
+    ```fairyflow-shot crop="properties" show_code="false"
+    Rect(x=160, y=200, w=760, h=300, fill="tomato").select()
+    --- gui
+    click tab "Style"
+    select combobox "fill mode" gradient
+    mark tab "Style" 1 "Open the Style tab"
+    mark combobox "fill mode" 2 "Switch the fill to gradient"
+    mark testid:field-fill_angle 3 "Angle in degrees"
+    mark testid:gradient-stop-2 4 "A stop: its color and position"
+    mark button "Add stop" 5 "Add a stop"
+    ```
 
 `angle` is in degrees, as in CSS: `0` (the default) runs from bottom to top, and angles turn
 clockwise, so `90` runs from left to right and `180` from top to bottom. The gradient spans the
 shape's own box, or a path's curve, and turns with the shape when it is rotated. A stop may name a
 [color constant](project-files.md#constants) and then follows it.
-
-Reading a gradient fill gives a `Gradient`, which prints as the call that makes it; its `.stops`
-are `(position, color)` pairs and its `.angle` the degrees. In the properties panel, the fill row's
-mode picker switches between none, solid and gradient. The gradient shows a preview bar, its angle
-and its stops, which you can change, add and remove; each change is one undo step.
 
 Gradients are for fills only. Outlines, text, code and backgrounds refuse them with
 `expected a color, not a gradient`. [Expressions](expressions.md) give colors, so binding a fill to
@@ -79,14 +108,33 @@ Line(x=160, y=880, x2=1760, y2=880, stroke="#d94452", stroke_width=8, dash=[32, 
      line_cap="round")
 ```
 
-On an element that exists, set `dash`, `dash_offset` and `line_cap`:
+To dash an element that exists:
 
-```fairyflow
-box = Rect(x=560, y=300, w=800, h=480, fill="transparent", stroke="#1f2330", stroke_width=6)
-box.dash = [40, 20]
-box.dash_offset = 20          # start 20 pixels into the pattern
-box.line_cap = "round"        # round the ends of every dash
-```
+!!! console
+
+    Set `dash`, `dash_offset` and `line_cap`:
+
+    ```fairyflow
+    box = Rect(x=560, y=300, w=800, h=480, fill="transparent", stroke="#1f2330", stroke_width=6)
+    box.dash = [40, 20]
+    box.dash_offset = 20          # start 20 pixels into the pattern
+    box.line_cap = "round"        # round the ends of every dash
+    ```
+
+!!! editor
+
+    On the Style tab, the **dash** row has a preset menu (solid, dashed, dotted, dash-dot) next to
+    a field for the lengths, such as `12 6 2 6`. A preset's lengths follow the stroke width at the
+    time you choose it; dotted and dash-dot also set round ends.
+
+    ```fairyflow-shot crop="properties" show_code="false"
+    Rect(x=560, y=300, w=800, h=480, fill="transparent", stroke="#1f2330", stroke_width=6).select()
+    --- gui
+    click tab "Style"
+    select combobox "dash preset" dashed
+    mark combobox "dash preset" 1 "Pick a preset"
+    mark testid:field-dash 2 "or type the lengths"
+    ```
 
 - `[]` or `None` is solid. An odd number of lengths repeats twice, so `[10, 4, 2]` draws
   `10 4 2 10 4 2`. A pattern that repeats within less than 1 pixel is drawn solid; the numbers you
@@ -102,10 +150,6 @@ box.line_cap = "round"        # round the ends of every dash
 - Dashes belong to the outline. Setting `stroke` to another color or width keeps them;
   `stroke = None` removes the ones set on the element, and a new stroke takes the dashes of the
   element's [style](styles.md). Setting them needs a stroke.
-
-In the Properties panel, the **dash** row has a preset menu (solid, dashed, dotted, dash-dot) next
-to a field for the lengths, such as `12 6 2 6`. A preset's lengths follow the stroke width at the
-time you choose it; dotted and dash-dot also set round ends.
 
 ## Changing shapes
 

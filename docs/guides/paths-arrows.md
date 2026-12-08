@@ -4,7 +4,7 @@ icon: lucide/spline
 
 # Paths and arrows
 
-**Reference:** [`Path()`](../reference/constructors.md#constructors-path), [`Arrow()`](../reference/constructors.md#constructors-arrow)
+**Reference:** [`Path()`](../reference/constructors.md#fairyflow.Path), [`Arrow()`](../reference/constructors.md#fairyflow.Arrow)
 
 Arrows that point at things are one of the main reasons FairyFlow exists, together with code slides.
 An arrow's end can be attached to an element, a tag in text or code, or a code line, so it follows

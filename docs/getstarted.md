@@ -79,12 +79,38 @@ box.select()
 
 ## A first slide
 
-Pick the rectangle tool (R) and drag on the canvas, or type in the console and press Shift+Enter:
+Make a title and a rectangle. There are two ways, and both give the same slide:
 
-```fairyflow
-title = Text("My first slide", size=96, weight="bold", x=160, y=140)
-Rect(x=160, y=380, w=500, h=300, corner_radius=24)
-```
+!!! console
+
+    Type in the console and press Shift+Enter:
+
+    ```fairyflow
+    title = Text("My first slide", size=96, weight="bold", x=160, y=140)
+    Rect(x=160, y=380, w=500, h=300, corner_radius=24)
+    ```
+
+!!! editor
+
+    Pick the **Text** tool (T), click on the canvas and type the title. Then pick the
+    **Rectangle** tool (R) and drag a box on the canvas.
+
+    ```fairyflow-shot crop="auto" show_code="false"
+    Text("My first slide", size=96, weight="bold", x=160, y=140)
+    Rect(x=160, y=380, w=500, h=300, corner_radius=24)
+    --- gui
+    mark button "Text (T)" 1 "Text tool"
+    mark button "Rectangle (R)" 2 "Rectangle tool"
+    ```
+
+### Console and editor boxes
+
+These two boxes appear throughout this documentation, wherever something can be done both ways:
+a purple **Console** box gives the commands, and an orange **Editor** box says what to do with the
+mouse, with numbered callouts on the real editor. They change the same document, so pick
+whichever suits the moment and mix them freely. Every mouse edit is even echoed in the console as
+the command it stands for: drag the rectangle and the console shows something like
+`# rect1.move(42, -10)`. Where only one way exists, only one box appears, or none.
 
 Every element gets an automatic ID (`text1`, `rect1`), shown in the element tree. From the next
 command on, the console knows each element by its ID:

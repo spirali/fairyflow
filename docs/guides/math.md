@@ -4,7 +4,7 @@ icon: lucide/sigma
 
 # Math
 
-**Reference:** [`Math()`](../reference/constructors.md#constructors-math)
+**Reference:** [`Math()`](../reference/constructors.md#fairyflow.Math)
 
 A math element is one formula, written in [Typst's math syntax](https://typst.app/docs/reference/math/):
 what you would put between `$…$` in a Typst document. LaTeX syntax is not read.
@@ -21,23 +21,33 @@ the formula.
 
 ## Creating
 
-`Math(source, x=None, y=None, name=None, style=None)` creates one. Without a position its parent
-places it: centered on the slide, or in the run of a row or column.
+!!! console
 
-In the editor, choose the **Math** tool (key M), click on the canvas and type. The formula appears
-as you type and is kept when you leave the editor; leaving with nothing typed leaves nothing. The
-console shows the command that makes the same element.
+    `Math(source, x=None, y=None, name=None, style=None)` creates one. Without a position its
+    parent places it: centered on the slide, or in the run of a row or column.
+
+!!! editor
+
+    Choose the **Math** tool (key M), click on the canvas and type. The formula appears as you
+    type and is kept when you leave the editor; leaving with nothing typed leaves nothing. The
+    console shows the command that makes the same element.
 
 ## Editing
 
-Select a formula and type in its **Text** tab, or double-click it (or press Enter) to put the
-cursor there. Leaving the editor makes one undo step. From the console:
+!!! console
 
-```fairyflow
-formula = Math("e^(i pi) + 1 = 0", x=560, y=420)
-formula.size = 96
-formula.source = "e^(i pi) = -1"
-```
+    Set `source`:
+
+    ```fairyflow
+    formula = Math("e^(i pi) + 1 = 0", x=560, y=420)
+    formula.size = 96
+    formula.source = "e^(i pi) = -1"
+    ```
+
+!!! editor
+
+    Select a formula and type in its **Text** tab, or double-click it (or press Enter) to put the
+    cursor there. Leaving the editor makes one undo step.
 
 The source is used as written: the `{name}` substitutions of text do not apply, because braces are
 part of Typst math. In a Python string, write Typst's line break `\` as `\\`, or use a raw string

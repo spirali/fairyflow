@@ -38,6 +38,10 @@ FairyFlow borrows one idea from each of these tools:
 Unlike a slide library, the code is optional and the talk is never a program: what code makes is
 stored in the document, and an exported talk plays without any Python. See [Philosophy](philosophy.md).
 
+Throughout these pages, a purple **Console** box shows how to do something with commands and an
+orange **Editor** box shows the same with the mouse; see
+[Console and editor boxes](getstarted.md#console-and-editor-boxes).
+
 ## Key features
 
 - **Direct manipulation:** draw, select and drag on the canvas, with linear undo.

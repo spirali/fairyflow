@@ -50,11 +50,33 @@ def player_html(result: dict) -> str:
     )
 
 
+def _shot_alt(caption: str, marks: list) -> str:
+    """Says what the callouts on an editor screenshot point at, for readers who cannot see it."""
+    parts = [caption or "Editor screenshot"]
+    for mark in marks:
+        if mark["label"]:
+            parts.append(f"{mark['number']}: {mark['label']}" if mark["number"] is not None else mark["label"])
+    return ". ".join(parts)
+
+
 def shot_html(result: dict) -> str:
-    return (
-        f'<figure class="fairyflow-shot"><img src="{_url(result["key"], result["shot"])}" '
-        f'width="{result["width"]}" height="{result["height"]}" alt="The editor" loading="lazy"></figure>'
-    )
+    """One editor screenshot, or a numbered row of them when the GUI steps took several."""
+    shots = result["shots"]
+    figures = []
+    for number, shot in enumerate(shots, 1):
+        caption = shot["caption"]
+        if len(shots) > 1:
+            caption = f"{number}. {caption}" if caption else f"{number}."
+        figures.append(
+            f'<figure class="fairyflow-shot"><img src="{_url(result["key"], shot["file"])}" '
+            f'width="{shot["width"]}" height="{shot["height"]}" '
+            f'alt="{html.escape(_shot_alt(caption, shot.get("marks", [])))}" loading="lazy">'
+            + (f"<figcaption>{html.escape(caption)}</figcaption>" if caption else "")
+            + "</figure>"
+        )
+    if len(figures) == 1:
+        return figures[0]
+    return f'<div class="fairyflow-shots">{"".join(figures)}</div>'
 
 
 def video_html(result: dict) -> str:

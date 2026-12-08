@@ -33,7 +33,7 @@ fn a_page_draws_styled_elements_as_the_editor_does() {
     assert_eq!((page.width(), page.height()), (960, 540));
     // Everything is white on a dark slide. A pixel that is clearly ink in one output and clearly
     // background in the other is an outline, head or glyph drawn differently.
-    let red = |data: &[u8]| -> Vec<u8> { data.chunks_exact(4).map(|p| p[0]).collect() };
+    let red = |data: &[u8]| -> Vec<u8> { data.as_chunks::<4>().0.iter().map(|p| p[0]).collect() };
     let (ours, theirs) = (red(editor.data()), red(page.data_as_u8_slice()));
     let ink = ours.iter().filter(|v| **v > 200).count();
     let misplaced = ours

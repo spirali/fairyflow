@@ -21,7 +21,6 @@ fn press(session: &mut fairyflow_server::session::Session, at: (f64, f64), tool:
         extend: false,
         snap,
         alt: false,
-        image: None,
         tool_session: 0,
     });
 }

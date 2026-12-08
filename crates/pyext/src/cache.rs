@@ -249,7 +249,7 @@ mod tests {
                 EvalValue::Number(0.0),
             );
         }
-        assert_eq!(cache.len("f"), CAPACITY + 100 - 0);
+        assert_eq!(cache.len("f"), CAPACITY + 100);
         cache.set_unbounded(false);
         assert_eq!(cache.len("f"), CAPACITY);
         // The most recent survive the trim.

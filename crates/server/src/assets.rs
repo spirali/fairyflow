@@ -277,6 +277,65 @@ impl Session {
         std::mem::take(&mut self.background)
     }
 
+    /// Places the image chosen in the image dialog at once, at its own size: into the selected
+    /// row or column (after a selected child of one), or else centered on the slide. It becomes
+    /// the selection.
+    pub(crate) fn place_image(&mut self, path: &str) {
+        self.commit_editor();
+        let (w, h) = match self.context.image_size(path) {
+            Ok(size) => size,
+            Err(error) => return self.refuse("place_image", format!("{path}: {error}")),
+        };
+        let scene = self
+            .document
+            .scene(&self.current_scene)
+            .expect("the current scene exists");
+        let (slide_w, slide_h) = self.document.settings().resolution;
+        let centered = |slide: u32, side: f64| ((f64::from(slide) - side) / 2.0).round();
+        let (Ok(x), Ok(y)) = (
+            fairyflow_core::Coord::from_f64(centered(slide_w, w)),
+            fairyflow_core::Coord::from_f64(centered(slide_h, h)),
+        ) else {
+            return;
+        };
+        let (element, call) = fairyflow_core::edit::new_image(
+            |prefix| self.peek_element_id(prefix),
+            path,
+            (x, y),
+            (None, None),
+        );
+        let id = *element.id();
+        let (parent, index, element, text) = match self.creation_slot() {
+            Some((group, index)) => (
+                Some(group),
+                index,
+                element.with_placement(fairyflow_core::Placement::Auto { align: None }),
+                crate::echo::added_in(&group, index, call),
+            ),
+            None => (
+                None,
+                scene.elements().len(),
+                element,
+                crate::echo::render(&call),
+            ),
+        };
+        let ops = vec![fairyflow_core::Op::InsertElement {
+            scene: self.current_scene.clone(),
+            parent,
+            index,
+            element,
+        }];
+        match self.commit(ops) {
+            Ok(()) => {
+                self.echo(text);
+                self.remember_element_id(&id);
+                self.selection = vec![id];
+                self.publish_state();
+            }
+            Err(error) => self.refuse("place_image", error),
+        }
+    }
+
     /// Places images side by side from a point, at the top level, as one undo step with one
     /// `Image(…)` echo line each (research R-07).
     pub(crate) fn place_images(&mut self, paths: &[String], x: f64, y: f64) {

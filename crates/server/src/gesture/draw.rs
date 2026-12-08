@@ -108,32 +108,6 @@ impl Session {
                 let (from, by) = ((c(start.0)?, c(start.1)?), (c(dx)?, c(dy)?));
                 fairyflow_core::edit::new_line(settings, style, id_for, from, by)
             }
-            DrawShape::Image { path, size } => {
-                let (left, top, w, h) = match end {
-                    None => (start.0, start.1, None, None),
-                    Some(end) => {
-                        // Fits the box keeping the aspect ratio: only the limiting side is set.
-                        let (left, top, bw, bh) = drag_box(end);
-                        if bw / size.0.max(0.01) <= bh / size.1.max(0.01) {
-                            (left, top, Some(bw), None)
-                        } else {
-                            (left, top, None, Some(bh))
-                        }
-                    }
-                };
-                let length = |v: Option<f64>| -> Option<Option<Coord>> {
-                    match v {
-                        Some(v) => c(v).map(Some),
-                        None => Some(None),
-                    }
-                };
-                fairyflow_core::edit::new_image(
-                    id_for,
-                    path,
-                    (c(left)?, c(top)?),
-                    (length(w)?, length(h)?),
-                )
-            }
         };
         // Inside the selected row or column the run places it; a line keeps its own place.
         let target = if matches!(shape, DrawShape::Line) {

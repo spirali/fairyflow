@@ -214,7 +214,7 @@ fn the_preview_shows_baked_values() {
         .unwrap();
     // The group is at y = 500, and the baked wave at phase 6.283 times 3 is below zero.
     let y = dot.transform.apply_bounds(dot.local_bounds).y - 500.0;
-    let wanted = support::fixtures::wave(6.283, 3.0);
+    let wanted = support::fixtures::wave(support::fixtures::PHASE_END, 3.0);
     assert!((y - wanted).abs() < 0.01, "{y} against {wanted}");
 
     // The preview painted for the window is that still.
@@ -256,7 +256,7 @@ fn the_quit_hint_is_for_the_presenter_only() {
         Item::Text { text, color, .. } if *text == hint && *color == WARNING
     )));
     assert!(texts(&items(Role::Projector, &player)).is_empty());
-    assert_eq!(texts(&items(Role::Single, &player)), [hint.clone()]);
+    assert_eq!(texts(&items(Role::Single, &player)), std::slice::from_ref(&hint));
     player.tick(2001.0);
     assert!(!texts(&items(Role::Presenter, &player)).contains(&hint));
 }

@@ -29,14 +29,13 @@ fn animated() -> (tempfile::TempDir, Session) {
     let mut session = session_at(dir.path());
     draw(&mut session, 100.0, 100.0);
     let scene = session.current_scene().clone();
-    let first = session.document().scene(&scene).unwrap().segments()[0]
-        .id()
-        .clone();
+    let first = *session.document().scene(&scene).unwrap().segments()[0]
+        .id();
     session
         .commit_for_tests(vec![
             Op::RenameCue {
                 scene: scene.clone(),
-                id: first.clone(),
+                id: first,
                 name: None,
             },
             Op::InsertSegment {
@@ -53,19 +52,19 @@ fn animated() -> (tempfile::TempDir, Session) {
         property,
         track: vec![
             Key {
-                seg: first.clone(),
+                seg: first,
                 ..key(0, 0, values[0])
             },
             Key {
-                seg: first.clone(),
+                seg: first,
                 ..key(0, 800, values[1])
             },
             Key {
-                seg: second.clone(),
+                seg: second,
                 ..key(0, 0, values[2])
             },
             Key {
-                seg: second.clone(),
+                seg: second,
                 ..key(0, 600, values[3])
             },
         ],

@@ -474,11 +474,10 @@ impl Session {
                 extend,
                 snap,
                 alt,
-                image,
                 tool_session,
             } => {
                 self.tool_session = tool_session;
-                self.pointer_down(x, y, tool, extend, snap, alt, image)
+                self.pointer_down(x, y, tool, extend, snap, alt)
             }
             ClientMessage::PointerMove {
                 x,
@@ -675,6 +674,7 @@ impl Session {
             ClientMessage::ListAssets => self.list_assets(),
             ClientMessage::AssetPreview { path } => self.asset_preview(path),
             ClientMessage::CheckImage { path } => self.check_image(path),
+            ClientMessage::PlaceImage { path } => self.place_image(&path),
             ClientMessage::PlaceImages { paths, x, y } => self.place_images(&paths, x, y),
             ClientMessage::FrameAck { seq } => {
                 if self.in_flight == Some(seq) {
@@ -929,6 +929,7 @@ fn editing_request(message: &ClientMessage) -> Option<&'static str> {
         ClientMessage::DuplicateSelection => "duplicate_selection",
         ClientMessage::ReorderSelection { .. } => "reorder_selection",
         ClientMessage::MoveElements { .. } => "move_elements",
+        ClientMessage::PlaceImage { .. } => "place_image",
         ClientMessage::PlaceImages { .. } => "place_images",
         ClientMessage::RenameElement { .. } => "rename_element",
         ClientMessage::AddScene => "add_scene",

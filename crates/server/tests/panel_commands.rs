@@ -520,11 +520,10 @@ fn a_key_under_the_playhead_is_removed_by_its_moment() {
     use fairyflow_core::{Ease, ElementId, Ratio};
     let (_dir, mut s) = setup();
     let scene = s.current_scene().clone();
-    let segment = s.document().scene(&scene).unwrap().segments()[0]
-        .id()
-        .clone();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0]
+        .id();
     let key = |at: u32, v: f64| Key {
-        seg: segment.clone(),
+        seg: segment,
         at,
         v: Value::Number(Ratio::from_f64(v).unwrap()),
         ease: Ease::Linear,

@@ -103,7 +103,7 @@ fn svg_text_reports_its_faces() {
     )
     .unwrap();
     let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/fonts");
-    let context = RenderContext::new(&[fonts.to_path_buf()], false);
+    let context = RenderContext::new(std::slice::from_ref(&fonts), false);
     context.set_project_root(dir.path().to_path_buf());
     context.record_fonts(true);
     image_cache::load_image_checked(&context, "words.svg").unwrap();

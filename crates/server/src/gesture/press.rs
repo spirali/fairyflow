@@ -3,7 +3,6 @@
 use super::*;
 
 impl Session {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn pointer_down(
         &mut self,
         x: f64,
@@ -12,7 +11,6 @@ impl Session {
         extend: bool,
         snap: bool,
         alt: bool,
-        image: Option<String>,
     ) {
         self.cancel_gesture();
         self.commit_editor();
@@ -92,16 +90,8 @@ impl Session {
                     None => self.gesture = Some(Gesture::new(Kind::Place { tool }, (x, y), false)),
                 }
             }
-            Tool::Image => {
-                use fairyflow_core::eval::Measurer;
-                let Some(path) = image else {
-                    return self.refuse("pointer_down", "Choose an image first.");
-                };
-                match self.context.image_size(&path) {
-                    Ok(size) => self.start_draw(DrawShape::Image { path, size }, x, y),
-                    Err(error) => self.refuse("pointer_down", format!("{path}: {error}")),
-                }
-            }
+            // The image tool places at once from its dialog (`place_image`): a press does nothing.
+            Tool::Image => {}
             Tool::Select => {
                 if !extend && let Some(drag) = self.press_resize_handle(x, y) {
                     self.gesture = Some(Gesture::new(Kind::Resize(Box::new(drag)), (x, y), false));

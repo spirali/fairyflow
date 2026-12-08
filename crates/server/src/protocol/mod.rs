@@ -70,9 +70,6 @@ pub enum ClientMessage {
         /// Alt is held: with the select tool, drag the selection from anywhere on the slide.
         #[serde(default)]
         alt: bool,
-        /// The image to place, with the image tool.
-        #[serde(default)]
-        image: Option<String>,
         /// Counts the times a tool was chosen in the window; sent back with `tool_finished`.
         #[serde(default)]
         tool_session: u32,
@@ -446,6 +443,11 @@ pub enum ClientMessage {
         path: String,
     },
     CheckImage {
+        path: String,
+    },
+    /// Places the image chosen in the image dialog at its own size, into the selected row or
+    /// column or centered on the slide.
+    PlaceImage {
         path: String,
     },
     /// Places uploaded images side by side from a point, at the top level.

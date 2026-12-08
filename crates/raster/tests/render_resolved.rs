@@ -740,7 +740,7 @@ fn fraction(value: f64) -> fairyflow_core::Ratio {
 
 fn card(children: Vec<Element>, align: (f64, f64)) -> Element {
     let group = fairyflow_core::Group::default()
-        .with_size(Some(px(800).into()), Some(px(440).into()))
+        .with_size(Some(px(800)), Some(px(440)))
         .with_padding(px(40))
         .with_align((fraction(align.0), fraction(align.1)));
     let background = Element::new(
@@ -806,7 +806,7 @@ fn sized_column_aligned_to_the_top() {
         true,
     )
     .with_align((fraction(0.5), fraction(0.0)))
-    .with_size(Some(px(600).into()), Some(px(900).into()))
+    .with_size(Some(px(600)), Some(px(900)))
     .with_padding(px(30));
     let frame = Element::new(
         ElementId::new("rect", 9),
@@ -846,7 +846,7 @@ fn a_group_halfway_through_growing_and_realigning() {
         ]
     };
     let group =
-        fairyflow_core::Group::default().with_size(Some(px(300).into()), Some(px(200).into()));
+        fairyflow_core::Group::default().with_size(Some(px(300)), Some(px(200)));
     let element = Element::new(
         ElementId::new("group", 1),
         at(100, 400),

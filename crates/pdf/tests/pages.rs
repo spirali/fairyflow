@@ -2,7 +2,6 @@
 //! that look as the editor's frames (feature 014, US4; FR-029, FR-030, FR-034, FR-036, SC-006).
 
 #[path = "../../export/tests/support/mod.rs"]
-#[allow(dead_code)]
 mod support;
 
 use fairyflow_core::{Calls, NoCalls, evaluate_with, stops};

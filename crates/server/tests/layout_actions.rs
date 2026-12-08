@@ -451,7 +451,7 @@ fn states_for(session: &mut Session, selection: &[&str]) -> Vec<LayoutActionStat
             ServerMessage::Properties { view } => Some(*view),
             _ => None,
         })
-        .last()
+        .next_back()
         .expect("a properties message after selecting");
     view.layout_actions
 }
@@ -471,12 +471,12 @@ fn layout_actions_are_enabled_exactly_when_the_core_would_accept_the_edit() {
     );
     // Two top-level rectangles: every action works.
     let top = enabled_for(&mut s, &["rect1", "rect2"]);
-    assert_eq!(top["group"], true);
-    assert_eq!(top["expand"], true);
+    assert!(top["group"]);
+    assert!(top["expand"]);
     // Children of a column cannot be grouped, but can be wrapped in their slot.
     let children = enabled_for(&mut s, &["code11", "code12"]);
-    assert_eq!(children["group"], false);
-    assert_eq!(children["wrap_column"], true);
+    assert!(!children["group"]);
+    assert!(children["wrap_column"]);
     // The column sets its children's positions, so they cannot expand (feature 025).
     let expand = states_for(&mut s, &["code11"])
         .into_iter()
@@ -489,10 +489,10 @@ fn layout_actions_are_enabled_exactly_when_the_core_would_accept_the_edit() {
     );
     // A mixed selection (different parents) cannot be grouped either.
     let mixed = enabled_for(&mut s, &["rect1", "code11"]);
-    assert_eq!(mixed["group"], false);
+    assert!(!mixed["group"]);
     // Nothing selected: nothing to group, wrap or expand.
     let none = enabled_for(&mut s, &[]);
-    assert_eq!(none["group"], false);
-    assert_eq!(none["expand"], false);
-    assert_eq!(none["wrap_row"], false);
+    assert!(!none["group"]);
+    assert!(!none["expand"]);
+    assert!(!none["wrap_row"]);
 }

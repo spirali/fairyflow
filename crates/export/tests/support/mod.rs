@@ -94,6 +94,13 @@ impl Project {
     }
 }
 
+/// The phase the extras fixture keys at `PHASE_END_MS` (`scenes/waves.json`), from 0 at 0 ms.
+/// It is the fixture's number, close to τ but not τ, so the lint about τ does not apply.
+#[allow(clippy::approx_constant)]
+pub const PHASE_END: f64 = 6.283;
+/// When the extras fixture's phase reaches `PHASE_END`.
+pub const PHASE_END_MS: f64 = 3000.0;
+
 /// `wave(phase, n)` is `sin(phase * n) * 100`, as the fixture's prologue defines it.
 pub fn wave(phase: f64, n: f64) -> f64 {
     (phase * n).sin() * 100.0

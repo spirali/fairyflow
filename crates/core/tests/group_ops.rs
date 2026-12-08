@@ -149,7 +149,7 @@ fn a_scaled_or_animated_group_cannot_be_ungrouped() {
         )
         .with_children(vec![rect(1, 0)]),
     ]);
-    let segment = animated.scenes()[0].segments()[0].id().clone();
+    let segment = *animated.scenes()[0].segments()[0].id();
     let scene_id = animated.scenes()[0].id().clone();
     apply(
         &mut animated,

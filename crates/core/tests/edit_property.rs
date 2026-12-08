@@ -497,7 +497,7 @@ fn path_fill_keeps_heads() {
     );
     let id = ElementId::new("path", 1);
     let element = Element::new(
-        id.clone(),
+        id,
         Placement::at(px(10), px(20)),
         ElementKind::Path(arrow.clone()),
     );

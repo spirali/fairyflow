@@ -42,7 +42,7 @@ fn a_page_is_clipped_where_the_editor_clips() {
         // Brightness of a pixel against the dark slide. One that is clearly ink in one output
         // and clearly background in the other is an edge more than about half a pixel out.
         let light = |data: &[u8]| -> Vec<u8> {
-            data.chunks_exact(4)
+            data.as_chunks::<4>().0.iter()
                 .map(|p| ((u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) / 3) as u8)
                 .collect()
         };

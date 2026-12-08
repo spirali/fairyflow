@@ -238,9 +238,8 @@ fn stagger_births_come_back_as_badges() {
         "scene.pick(\"rect1\", \"rect2\").stagger_births(start=1, order=\"top\", fade=0.3, cues=True)"
     );
     let scene = s.current_scene().clone();
-    let first = s.document().scene(&scene).unwrap().segments()[0]
-        .id()
-        .clone();
+    let first = *s.document().scene(&scene).unwrap().segments()[0]
+        .id();
     let ops = vec![fairyflow_core::Op::SetLifetime {
         scene,
         id: fairyflow_core::ElementId::parse("rect2").unwrap(),

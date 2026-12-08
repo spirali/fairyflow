@@ -75,7 +75,7 @@ exact choices of segments, are in the **Lifetime** tab of the Properties panel.
 | Arrow, path | A, P | Draw arrows and Bézier paths. Lines, arrows and pen paths are all paths; see [Paths and arrows](paths-arrows.md). |
 | Text, code | T, C | Click (or drag a box) and type: the element appears as you type and is kept when you leave the editor. Leaving with nothing typed leaves nothing. Clicking a text with the text tool edits it. |
 | Math | M | Click and type Typst math: the formula appears as you type and is kept when you leave the editor. Leaving with nothing typed leaves nothing. Clicking a formula with the math tool edits it. See [Math](math.md). |
-| Image | I | Opens the image dialog: pick a file from `assets/`, or type a path to a file elsewhere (linked, not copied). Then click to place it at its own size, or drag a box to fit it. |
+| Image | I | Opens the image dialog: pick a file from `assets/`, or type a path to a file elsewhere (linked, not copied). **Place** puts it in the scene at once, at its own size: centered on the slide, or into the selected row or column. |
 
 After one element the tool goes back to select. Press its key twice, or Shift-click its button, to
 keep it: a dot on the button shows it is locked, and Escape or V releases it. Every element a tool

@@ -539,10 +539,10 @@ fn any_group() -> impl Strategy<Value = ElementKind> {
                 ))
                 .with_size(w, h)
                 .with_padding(Coord::from_hundredths(padding));
-            if direction.is_some() {
+            if let Some(direction) = direction {
                 let cross = group.cross_align();
                 group = Group::run(
-                    direction.unwrap(),
+                    direction,
                     cross,
                     Coord::from_hundredths(gap),
                     reserve,
@@ -730,7 +730,7 @@ fn any_set_expression(
             };
             expr.prop_map(move |expr| Op::SetExpression {
                 scene: scene.clone(),
-                element: element.clone(),
+                element,
                 key,
                 expr,
             })
@@ -1154,7 +1154,7 @@ proptest! {
                 let (id, property) = &tracks[*track];
                 let keys = scene.element(id)?.track(*property)?;
                 let key = keys.get(index % keys.len())?;
-                Some(KeyPick { element: id.clone(), property: *property, variable: None, segment: key.seg.clone(), at: key.at })
+                Some(KeyPick { element: *id, property: *property, variable: None, segment: key.seg, at: key.at })
             })
             .collect();
         let Ok(result) = fairyflow_core::key_edit::apply(&scene, &[], &picks, &edit) else {

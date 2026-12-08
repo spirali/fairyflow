@@ -140,7 +140,7 @@ fn running(session: &mut Session) -> Option<Option<String>> {
             }
             _ => None,
         })
-        .last()
+        .next_back()
 }
 
 fn id(text: &str) -> ElementId {

@@ -86,7 +86,7 @@ fn file_rows(session: &mut Session) -> Option<Vec<FileStatusRow>> {
             ServerMessage::FileStatus { files } => Some(files),
             _ => None,
         })
-        .last()
+        .next_back()
 }
 
 fn problems(session: &mut Session) -> Option<Vec<String>> {
@@ -97,7 +97,7 @@ fn problems(session: &mut Session) -> Option<Vec<String>> {
             ServerMessage::Problems { items } => Some(items.into_iter().map(|p| p.text).collect()),
             _ => None,
         })
-        .last()
+        .next_back()
 }
 
 #[test]

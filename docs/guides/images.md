@@ -25,8 +25,8 @@ bands. To fill the box exactly, distorting the image, set `stretch`:
 A size that is not stored is *automatic*: it follows the other size and the image's proportions.
 Make one automatic with `photo.w = None`, or with **Make automatic** in the row menu of `w` or `h`
 (also offered as a link under a plain size when the other size is bound to an expression). Undo
-puts the number back. A rectangle or an ellipse always has both sizes. Dragging out an image with
-the Image tool sets both sizes.
+puts the number back. A rectangle or an ellipse always has both sizes. The Image tool places an
+image at its own size, with neither.
 SVG files are drawn as a flat picture, and a Krita file shows its merged image.
 
 An image used in several scenes is loaded once.

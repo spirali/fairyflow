@@ -1,9 +1,9 @@
-//! The image tool places the chosen file by click or drag (FR-005, research R-05).
+//! The image tool places the chosen file at once, at its own size (FR-005).
 
 mod support;
 
-use fairyflow_core::ElementKind;
-use fairyflow_server::protocol::{ClientMessage, ServerMessage, Tool};
+use fairyflow_core::{Coord, Direction, Element, ElementKind, Group, Op, Placement, Ratio};
+use fairyflow_server::protocol::{ClientMessage, ServerMessage};
 use fairyflow_server::session::Session;
 use std::fs;
 use std::path::PathBuf;
@@ -20,26 +20,9 @@ fn project() -> (tempfile::TempDir, Session) {
     (dir, session)
 }
 
-fn press_image(s: &mut Session, x: f64, y: f64) {
-    s.handle(ClientMessage::PointerDown {
-        x,
-        y,
-        tool: Tool::Image,
-        extend: false,
-        snap: false,
-        alt: false,
-        image: Some("assets/g.png".into()),
-        tool_session: 0,
-    });
-}
-
-fn release(s: &mut Session, x: f64, y: f64) {
-    s.handle(ClientMessage::PointerUp {
-        x,
-        y,
-        snap: false,
-        constrain: false,
-        alt: false,
+fn place(s: &mut Session) {
+    s.handle(ClientMessage::PlaceImage {
+        path: "assets/g.png".into(),
     });
 }
 
@@ -59,77 +42,67 @@ fn last_echo(out: &[ServerMessage]) -> String {
 }
 
 #[test]
-fn a_click_places_the_image_at_its_own_size() {
+fn choosing_an_image_places_it_centered_at_its_own_size() {
     let (_dir, mut s) = project();
+    let (w, h) = image_size(&s);
     s.take_outbound();
-    press_image(&mut s, 300.0, 200.0);
-    release(&mut s, 300.0, 200.0);
+    place(&mut s);
     let out = s.take_outbound();
     assert_eq!(element_ids(&s), ["img1"]);
-    assert_eq!(rect_position(&s, "img1"), (300.0, 200.0));
+    let (x, y) = (((1920.0 - w) / 2.0).round(), ((1080.0 - h) / 2.0).round());
+    assert_eq!(rect_position(&s, "img1"), (x, y));
     let scene = s.document().scene(s.current_scene()).unwrap();
     let ElementKind::Image(image) = scene.elements()[0].kind() else {
         panic!("an image");
     };
     assert_eq!((image.w(), image.h()), (None, None));
-    assert_eq!(last_echo(&out), "Image(\"assets/g.png\", x=300, y=200)");
-    assert!(out.iter().any(|m| matches!(
-        m,
-        ServerMessage::ToolFinished {
-            tool: Tool::Image,
-            ..
-        }
-    )));
+    assert_eq!(
+        last_echo(&out),
+        format!("Image(\"assets/g.png\", x={x}, y={y})")
+    );
+    assert_eq!(s.selection(), [eid("img1")]);
 }
 
 #[test]
-fn a_drag_fits_the_box_keeping_the_aspect_ratio() {
+fn an_image_goes_into_the_selected_column() {
     let (_dir, mut s) = project();
-    let (w, h) = image_size(&s);
-    // A box much wider than the image is tall: the height limits it.
-    press_image(&mut s, 100.0, 100.0);
-    for (x, y) in [(600.0, 120.0), (1100.0, 150.0)] {
-        s.handle(ClientMessage::PointerMove {
-            x,
-            y,
-            snap: false,
-            constrain: false,
-            alt: false,
-        });
-    }
+    let scene = s.current_scene().clone();
+    s.commit_for_tests(vec![Op::InsertElement {
+        scene,
+        parent: None,
+        index: 0,
+        element: Element::new(
+            eid("column1"),
+            Placement::at(Coord::from_pixels(100), Coord::from_pixels(100)),
+            ElementKind::Group(Group::run(
+                Direction::Column,
+                Ratio::ZERO,
+                Coord::ZERO,
+                true,
+            )),
+        ),
+    }])
+    .unwrap();
+    s.handle(ClientMessage::Select {
+        ids: vec![eid("column1")],
+    });
     s.take_outbound();
-    release(&mut s, 1100.0, 150.0);
-    let echo = last_echo(&s.take_outbound());
+    place(&mut s);
+    let out = s.take_outbound();
     let scene = s.document().scene(s.current_scene()).unwrap();
-    let ElementKind::Image(image) = scene.elements()[0].kind() else {
-        panic!("an image");
-    };
-    let limited_by_height = 1000.0 / w > 50.0 / h;
-    if limited_by_height {
-        assert!(image.w().is_none());
-        assert_eq!(image.h().unwrap().to_f64(), 50.0);
-        assert_eq!(echo, "Image(\"assets/g.png\", x=100, y=100, h=50)");
-    } else {
-        assert!(image.h().is_none());
-        assert_eq!(image.w().unwrap().to_f64(), 1000.0);
-    }
+    let column = scene.element(&eid("column1")).unwrap();
+    assert_eq!(column.children().len(), 1);
+    assert_eq!(column.children()[0].id(), &eid("img1"));
+    assert_eq!(last_echo(&out), "column1.add(Image(\"assets/g.png\"), 0)");
 }
 
 #[test]
-fn a_locked_image_tool_places_again_on_each_click() {
-    let (_dir, mut s) = project();
-    for x in [100.0, 400.0, 700.0] {
-        press_image(&mut s, x, 100.0);
-        release(&mut s, x, 100.0);
-    }
-    assert_eq!(element_ids(&s), ["img1", "img2", "img3"]);
-}
-
-#[test]
-fn without_a_chosen_image_nothing_happens() {
+fn an_unreadable_image_is_refused() {
     let (_dir, mut s) = project();
     s.take_outbound();
-    down(&mut s, 100.0, 100.0, Tool::Image, false);
+    s.handle(ClientMessage::PlaceImage {
+        path: "assets/missing.png".into(),
+    });
     assert!(!refusals(&mut s).is_empty());
     assert!(element_ids(&s).is_empty());
 }

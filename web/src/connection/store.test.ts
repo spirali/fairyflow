@@ -16,7 +16,7 @@ function finished(tool: string, session = useEditor.getState().toolSession) {
 describe("tool locking (FR-003a, R-02)", () => {
   beforeEach(() => {
     sent.length = 0;
-    useEditor.setState({ tool: "select", toolLocked: false, chosenImage: null });
+    useEditor.setState({ tool: "select", toolLocked: false });
   });
 
   it("locks when the active tool's key is pressed again", () => {
@@ -71,15 +71,11 @@ describe("tool locking (FR-003a, R-02)", () => {
     expect(useEditor.getState().toolLocked).toBe(false);
   });
 
-  it("asks for a file when the image tool is chosen, and keeps it while locked", () => {
+  it("asks for a file each time the image tool is chosen, and never locks it", () => {
     useEditor.getState().setTool("image");
     expect(useEditor.getState().imageDialogOpen).toBe(true);
-    useEditor.setState({ chosenImage: "assets/a.png", imageDialogOpen: false });
+    useEditor.setState({ imageDialogOpen: false });
     useEditor.getState().setTool("image");
-    expect(useEditor.getState()).toMatchObject({
-      toolLocked: true,
-      chosenImage: "assets/a.png",
-      imageDialogOpen: false,
-    });
+    expect(useEditor.getState()).toMatchObject({ toolLocked: false, imageDialogOpen: true });
   });
 });

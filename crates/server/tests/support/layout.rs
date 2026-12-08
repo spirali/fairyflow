@@ -40,7 +40,7 @@ pub fn run(
         parent: None,
         index: scene.elements().len(),
         element: Element::new(
-            run_id.clone(),
+            run_id,
             Placement::at(Coord::from_pixels(100), Coord::from_pixels(100)),
             ElementKind::Group(group),
         ),
@@ -56,10 +56,10 @@ pub fn run(
         );
         ops.push(Op::InsertElement {
             scene: scene_id.clone(),
-            parent: Some(run_id.clone()),
+            parent: Some(run_id),
             index: i,
             element: Element::new(
-                child.clone(),
+                child,
                 Placement::Auto { align: None },
                 ElementKind::Rect(rect),
             ),
@@ -69,7 +69,7 @@ pub fn run(
                 scene: scene_id.clone(),
                 id: child,
                 lifetime: Lifetime {
-                    from: Some(scene.segments()[*index].id().clone()),
+                    from: Some(*scene.segments()[*index].id()),
                     to: None,
                 },
             });

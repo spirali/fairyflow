@@ -39,7 +39,7 @@ fn groups_show_as_rows_or_groups() {
             ServerMessage::State { tree, .. } => Some(tree),
             _ => None,
         })
-        .last()
+        .next_back()
         .expect("a state was sent");
     let mut found = Vec::new();
     kinds(&tree, &mut found);

@@ -50,7 +50,6 @@ export function usePointerGestures() {
       extend: event.shiftKey || event.ctrlKey || event.metaKey,
       snap: event.ctrlKey,
       alt: event.altKey,
-      image: useEditor.getState().chosenImage,
       tool_session: useEditor.getState().toolSession,
     });
   }, []);

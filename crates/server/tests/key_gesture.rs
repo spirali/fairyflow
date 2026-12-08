@@ -9,7 +9,7 @@ use support::{draw, eid, session_at};
 
 fn key(segment: &SegmentId, at: u32, value: f64) -> Key {
     Key {
-        seg: segment.clone(),
+        seg: *segment,
         at,
         v: Value::Number(Ratio::from_f64(value).unwrap()),
         ease: Ease::Linear,
@@ -22,9 +22,8 @@ fn keyed() -> (tempfile::TempDir, Session, SegmentId) {
     let mut session = session_at(dir.path());
     draw(&mut session, 100.0, 100.0);
     let scene = session.current_scene().clone();
-    let segment = session.document().scene(&scene).unwrap().segments()[0]
-        .id()
-        .clone();
+    let segment = *session.document().scene(&scene).unwrap().segments()[0]
+        .id();
     session
         .commit_for_tests(vec![Op::SetTrack {
             scene,

@@ -434,7 +434,7 @@ fn a_second_segment_is_baked_on_its_own_grid() {
         Segment::new(SegmentId::new(1), Some("a".into())),
         Segment::new(SegmentId::new(2), None),
     ]);
-    let host = Host::of_time(|t| EvalValue::Number(t));
+    let host = Host::of_time(EvalValue::Number);
     let (baked, _) = bake(&scene, &host);
     let second = &baked.sites[&site()].segments[1];
     assert_eq!(num(second.value_at(250.0)), 250.0);

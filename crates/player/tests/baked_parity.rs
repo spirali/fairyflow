@@ -7,7 +7,8 @@ use fairyflow_core::timeline::FRAMES_PER_SECOND;
 use fairyflow_core::{ElementId, ResolvedKind, ResolvedScene, evaluate_with};
 use fairyflow_player::LoadedTalk;
 use fairyflow_raster::RenderContext;
-use support::{Wave, extras_package, fixtures::wave};
+use support::fixtures::{PHASE_END, PHASE_END_MS, wave};
+use support::{Wave, extras_package};
 
 fn top(resolved: &ResolvedScene, id: ElementId) -> f64 {
     let element = resolved.get(&id).unwrap();
@@ -69,7 +70,7 @@ fn every_frame_of_the_grid_is_the_editors_live_frame() {
 fn between_grid_frames_a_baked_value_is_within_one_frames_change() {
     let (_project, bytes) = extras_package();
     let talk = LoadedTalk::from_bytes(&bytes).unwrap();
-    let phase = |t: f64| 6.283 * t / 3000.0;
+    let phase = |t: f64| PHASE_END * t / PHASE_END_MS;
     for frame in 0..90 {
         let at = |k: f64| k * 1000.0 / FRAMES_PER_SECOND;
         let (from, to) = (at(f64::from(frame)), at(f64::from(frame) + 1.0));

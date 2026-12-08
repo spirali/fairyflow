@@ -42,7 +42,7 @@ fn view_of(session: &mut Session, id: &str) -> PanelView {
             ServerMessage::Properties { view } => Some(*view),
             _ => None,
         })
-        .last()
+        .next_back()
         .expect("a properties message")
 }
 
@@ -185,7 +185,7 @@ fn multi_view(session: &mut Session, ids: &[&str]) -> fairyflow_server::protocol
             ServerMessage::Properties { view } => Some(*view),
             _ => None,
         })
-        .last()
+        .next_back()
         .expect("a properties message");
     view.multi
         .unwrap()

@@ -29,7 +29,6 @@ pub fn down(session: &mut Session, x: f64, y: f64, tool: Tool, extend: bool) {
         extend,
         snap: false,
         alt: false,
-        image: None,
         tool_session: 0,
     });
 }

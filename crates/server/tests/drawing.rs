@@ -191,7 +191,7 @@ fn a_new_drawing_is_alive_in_every_segment_and_selected() {
         &fairyflow_core::Lifetime::default(),
         "FR-014a"
     );
-    assert_eq!(session.selection(), [element.id().clone()]);
+    assert_eq!(session.selection(), [*element.id()]);
 }
 
 #[test]

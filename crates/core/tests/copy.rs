@@ -229,7 +229,7 @@ fn segments_map_by_index_into_a_shorter_scene() {
     assert_eq!(late.lifetime().to, None);
     let keys = late.track(Property::Opacity).unwrap();
     assert_eq!(keys.len(), 1);
-    assert_eq!((keys[0].seg.clone(), keys[0].at), (SegmentId::new(1), 100));
+    assert_eq!((keys[0].seg, keys[0].at), (SegmentId::new(1), 100));
     let span = &made.roots[1];
     assert_eq!(span.lifetime().from, Some(SegmentId::new(1)));
     assert_eq!(span.lifetime().to, Some(SegmentId::new(1)));
@@ -444,8 +444,8 @@ proptest! {
         let original = document.clone();
 
         let mut all: Vec<ElementId> = Vec::new();
-        source.walk(&mut |e| all.push(e.id().clone()));
-        let roots: Vec<ElementId> = picked.iter().map(|p| all[p.index(all.len())].clone()).collect();
+        source.walk(&mut |e| all.push(*e.id()));
+        let roots: Vec<ElementId> = picked.iter().map(|p| all[p.index(all.len())]).collect();
         let clip = snapshot(&source, &roots, &Stub::default()).unwrap();
 
         let target = if other_scene { &other } else { &source };
@@ -459,10 +459,10 @@ proptest! {
                 _ => false,
             };
             if wanted && parent.is_none() {
-                parent = Some(e.id().clone());
+                parent = Some(*e.id());
             }
         });
-        opts.parent = parent.clone();
+        opts.parent = parent;
 
         let made = copy_into(&clip, target, &opts).unwrap();
         let siblings = match &parent {
@@ -474,7 +474,7 @@ proptest! {
         for (offset, element) in made.roots.iter().enumerate() {
             let inverse = document.apply(Op::InsertElement {
                 scene: target.id().clone(),
-                parent: parent.clone(),
+                parent,
                 index: start + offset,
                 element: element.clone(),
             });
@@ -486,7 +486,7 @@ proptest! {
         prop_assert!(updated.validate().is_ok());
         // Copies share no ID with their sources.
         let mut ids = std::collections::HashSet::new();
-        updated.walk(&mut |e| assert!(ids.insert(e.id().clone()), "{} twice", e.id()));
+        updated.walk(&mut |e| assert!(ids.insert(*e.id()), "{} twice", e.id()));
 
         for inverse in inverses.into_iter().rev() {
             document.apply(inverse).unwrap();

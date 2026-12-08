@@ -49,7 +49,6 @@ fn click(s: &mut Session, tool: Tool, x: f64, y: f64) {
         extend: false,
         snap: false,
         alt: false,
-        image: None,
         tool_session: 1,
     });
     s.handle(ClientMessage::PointerUp {
@@ -74,9 +73,9 @@ fn place_of(s: &Session, id: &str) -> (Option<String>, usize) {
             .unwrap()
             .children()
             .iter()
-            .map(|c| c.id().clone())
+            .map(|c| *c.id())
             .collect(),
-        None => scene.elements().iter().map(|c| c.id().clone()).collect(),
+        None => scene.elements().iter().map(|c| *c.id()).collect(),
     };
     (parent, siblings.iter().position(|c| *c == id).unwrap())
 }

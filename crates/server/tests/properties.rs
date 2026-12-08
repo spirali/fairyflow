@@ -35,7 +35,7 @@ fn latest_view(session: &mut Session) -> Option<PanelView> {
             ServerMessage::Properties { view } => Some(*view),
             _ => None,
         })
-        .last()
+        .next_back()
 }
 
 fn members(view: &PanelView) -> Vec<String> {
@@ -126,11 +126,10 @@ fn keyframe_states_follow_the_playhead() {
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     let scene = s.current_scene().clone();
-    let segment = s.document().scene(&scene).unwrap().segments()[0]
-        .id()
-        .clone();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0]
+        .id();
     let key = |at: u32, v: i32| Key {
-        seg: segment.clone(),
+        seg: segment,
         at,
         v: Value::Number(Ratio::from_f64(f64::from(v)).unwrap()),
         ease: Ease::Linear,
@@ -288,13 +287,12 @@ fn a_span_font_is_not_a_problem_of_the_field() {
 
 fn keyed(s: &mut Session, id: &str, property: Property, keys: &[(u32, f64)]) {
     let scene = s.current_scene().clone();
-    let segment = s.document().scene(&scene).unwrap().segments()[0]
-        .id()
-        .clone();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0]
+        .id();
     let track = keys
         .iter()
         .map(|(at, v)| Key {
-            seg: segment.clone(),
+            seg: segment,
             at: *at,
             v: Value::Number(Ratio::from_f64(*v).unwrap()),
             ease: Ease::Linear,
@@ -601,7 +599,6 @@ fn a_child_whose_size_across_is_fill_shows_as_stretched() {
             .as_ref()
             .unwrap()
             .cross_axis
-            .clone()
     };
     use fairyflow_server::protocol::CrossAxis;
     assert_eq!(cross(&select(&mut s, &["rect2"])), Some(CrossAxis::Stretch));
@@ -777,11 +774,10 @@ fn the_clip_row_shows_each_side_and_which_ones_are_keyed() {
     );
 
     let scene = s.current_scene().clone();
-    let segment = s.document().scene(&scene).unwrap().segments()[0]
-        .id()
-        .clone();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0]
+        .id();
     let key = |at: u32, v: f64| Key {
-        seg: segment.clone(),
+        seg: segment,
         at,
         v: Value::Number(Ratio::from_f64(v).unwrap()),
         ease: Ease::Linear,

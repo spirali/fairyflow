@@ -642,7 +642,7 @@ fn stretched(element: Element) -> Element {
         panic!("not an image");
     };
     Element::new(
-        element.id().clone(),
+        *element.id(),
         element.placement().clone(),
         ElementKind::Image(img.with_stretch(true)),
     )

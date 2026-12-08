@@ -208,7 +208,6 @@ fn pointer_down(x: f64, y: f64) -> ClientMessage {
         extend: false,
         snap: false,
         alt: false,
-        image: None,
         tool_session: 0,
     }
 }

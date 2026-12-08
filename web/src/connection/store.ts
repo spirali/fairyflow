@@ -219,8 +219,7 @@ export interface EditorState {
   toolLocked: boolean;
   /** Counts tool choices; a `tool_finished` from an earlier choice is ignored. */
   toolSession: number;
-  /** The image the image tool places, chosen in the dialog. */
-  chosenImage: string | null;
+  /** The image tool's dialog is open; choosing a file there places it at once. */
   imageDialogOpen: boolean;
   /** A text or code tool click was sent and its editor has not opened yet. */
   markupOpening: boolean;
@@ -336,25 +335,19 @@ function chooseTool(
     const [only] = state.selection;
     const isPath = state.selection.length === 1 && findKind(state.tree, only) === "path";
     send({ type: "node_edit", id: isPath ? only : null });
-    return { tool, toolLocked: false, chosenImage: null, imageDialogOpen: false };
+    return { tool, toolLocked: false, imageDialogOpen: false };
   }
   if (state.tool === "node" && tool !== "node" && state.nodeEdit) send({ type: "node_edit", id: null });
   if (tool === "select") {
-    return { tool, toolLocked: false, chosenImage: null, imageDialogOpen: false };
+    return { tool, toolLocked: false, imageDialogOpen: false };
   }
   const again = tool === state.tool;
   const locked = Boolean(options?.lock) || again;
   if (tool === "image") {
-    // The image tool asks for a file first, unless one is chosen and the tool is kept.
-    const keep = again && state.chosenImage !== null;
-    return {
-      tool,
-      toolLocked: locked,
-      imageDialogOpen: !keep,
-      chosenImage: keep ? state.chosenImage : null,
-    };
+    // The image tool asks for a file, which it places at once; it is never kept.
+    return { tool, toolLocked: false, imageDialogOpen: true };
   }
-  return { tool, toolLocked: locked, chosenImage: null, imageDialogOpen: false };
+  return { tool, toolLocked: locked, imageDialogOpen: false };
 }
 
 export const useEditor = create<EditorState>((set, get) => ({
@@ -375,7 +368,6 @@ export const useEditor = create<EditorState>((set, get) => ({
   tool: "select",
   toolLocked: false,
   toolSession: 0,
-  chosenImage: null,
   imageDialogOpen: false,
   markupOpening: false,
   assets: null,

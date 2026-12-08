@@ -46,11 +46,6 @@ pub(crate) enum DrawShape {
     Rect,
     Ellipse,
     Line,
-    /// An image at `path`, whose own size is `size`.
-    Image {
-        path: String,
-        size: (f64, f64),
-    },
 }
 
 impl DrawShape {
@@ -59,7 +54,6 @@ impl DrawShape {
             DrawShape::Rect => Tool::Rect,
             DrawShape::Ellipse => Tool::Ellipse,
             DrawShape::Line => Tool::Line,
-            DrawShape::Image { .. } => Tool::Image,
         }
     }
 }

@@ -322,11 +322,10 @@ fn a_keyed_group_width_is_edited_as_a_key() {
     .with_children(vec![rect_at(1, 0, 0, 100, 50)]);
     insert(&mut s, group);
     let scene = s.current_scene().clone();
-    let seg = s.document().scene(&scene).unwrap().segments()[0]
-        .id()
-        .clone();
+    let seg = *s.document().scene(&scene).unwrap().segments()[0]
+        .id();
     let key = |at, v: f64| Key {
-        seg: seg.clone(),
+        seg,
         at,
         v: Value::Number(Ratio::from_f64(v).unwrap()),
         ease: Ease::Linear,

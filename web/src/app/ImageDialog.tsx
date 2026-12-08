@@ -69,7 +69,10 @@ export function ImageDialog() {
   }, [check, checking]);
 
   const choose = (chosen: string) => {
-    useEditor.setState({ chosenImage: chosen, imageDialogOpen: false });
+    // Placed at once, at its own size, into the selected row or column or centered.
+    send({ type: "place_image", path: chosen });
+    useEditor.setState({ imageDialogOpen: false });
+    useEditor.getState().setTool("select");
   };
   const cancel = () => {
     useEditor.setState({ imageDialogOpen: false });

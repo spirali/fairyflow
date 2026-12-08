@@ -64,8 +64,11 @@ fn lay_out(context: &RenderContext) -> LaidOutText {
     layout_text(context, &lines(), None, TextAlign::Left)
 }
 
+/// A glyph's number and place, in bits so layouts compare exactly.
+type Glyph = (u16, u32, u32);
+
 /// What a layout looks like: sizes and each glyph's number and place.
-fn shape(laid_out: &LaidOutText) -> Vec<(u32, u32, Vec<(u16, u32, u32)>)> {
+fn shape(laid_out: &LaidOutText) -> Vec<(u32, u32, Vec<Glyph>)> {
     laid_out
         .lines
         .iter()

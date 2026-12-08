@@ -92,7 +92,6 @@ fn down(x: f64, y: f64, tool: Tool) -> ClientMessage {
         extend: false,
         snap: false,
         alt: false,
-        image: None,
         tool_session: 0,
     }
 }

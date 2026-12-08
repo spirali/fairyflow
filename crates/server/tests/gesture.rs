@@ -510,7 +510,6 @@ fn alt_drag(session: &mut fairyflow_server::session::Session, from: (f64, f64), 
         extend: false,
         snap: false,
         alt: true,
-        image: None,
         tool_session: 0,
     });
     session.handle(ClientMessage::PointerMove {

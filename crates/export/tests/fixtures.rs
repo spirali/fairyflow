@@ -168,6 +168,9 @@ fn talk_scenes() -> Vec<Scene> {
 }
 
 fn extras_scenes() -> Vec<Scene> {
+    // The tests read these keys as `PHASE_END` and `PHASE_END_MS` (tests/support/mod.rs).
+    // 6.283 is the fixture's number, close to τ but not τ.
+    #[allow(clippy::approx_constant)]
     let phase = Variable {
         ty: VarType::Number,
         value: VarValue::Keys(vec![key(1, 0, 0.0), key(1, 3000, 6.283)]),

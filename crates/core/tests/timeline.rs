@@ -113,7 +113,7 @@ fn a_transition_crossing_the_split_keeps_moving() {
 fn at_a_segments_end_a_cue_adds_an_empty_segment_and_moves_there() {
     let mut doc = one_segment(vec![rect(1)]);
     let edit = add_cue(scene(&doc), &[], 0, 0.0, Some("a".to_string())).unwrap();
-    let new = edit.moved_to.clone().expect("the playhead moves");
+    let new = edit.moved_to.expect("the playhead moves");
     apply(&mut doc, edit.ops);
     assert_eq!(scene(&doc).segments()[1].id(), &new);
     assert_eq!(scene(&doc).segments()[0].cue(), Some("a"));
@@ -200,7 +200,7 @@ fn deleting_a_cue_remaps_lifetimes() {
     let kept = SegmentId::new(1);
     assert_eq!(
         scene(&doc).elements()[0].lifetime().from,
-        Some(kept.clone())
+        Some(kept)
     );
     assert_eq!(scene(&doc).elements()[1].lifetime().to, Some(kept));
 }

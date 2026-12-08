@@ -20,10 +20,6 @@ snap: boolean,
  */
 alt: boolean, 
 /**
- * The image to place, with the image tool.
- */
-image: string | null, 
-/**
  * Counts the times a tool was chosen in the window; sent back with `tool_finished`.
  */
 tool_session: number, } | { "type": "pointer_move", x: number, y: number, snap: boolean, 
@@ -43,4 +39,4 @@ others: Array<string>, } | { "type": "panel_edit", request: number, targets: Arr
 /**
  * `false` goes to the previous key (feature 019).
  */
-forward: boolean, } | { "type": "layout_action", request: number, action: LayoutAction, } | { "type": "dry_run", seq: number, action: LayoutAction, } | { "type": "dry_run_clear" } | { "type": "list_assets" } | { "type": "asset_preview", path: string, } | { "type": "check_image", path: string, } | { "type": "place_images", paths: Array<string>, x: number, y: number, };
+forward: boolean, } | { "type": "layout_action", request: number, action: LayoutAction, } | { "type": "dry_run", seq: number, action: LayoutAction, } | { "type": "dry_run_clear" } | { "type": "list_assets" } | { "type": "asset_preview", path: string, } | { "type": "check_image", path: string, } | { "type": "place_image", path: string, } | { "type": "place_images", paths: Array<string>, x: number, y: number, };

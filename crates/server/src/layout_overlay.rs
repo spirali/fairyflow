@@ -322,9 +322,9 @@ mod tests {
     #[test]
     fn other_clicks_follow_the_usual_rules() {
         let (a, b) = (id("rect", 1), id("group", 2));
-        assert_eq!(target(std::slice::from_ref(&a), a.clone()), None);
-        assert_eq!(target(&[a.clone(), b.clone()], b.clone()), None);
-        assert_eq!(target(&[a.clone(), b.clone()], id("rect", 2)), None);
+        assert_eq!(target(std::slice::from_ref(&a), a), None);
+        assert_eq!(target(&[a, b], b), None);
+        assert_eq!(target(&[a, b], id("rect", 2)), None);
         assert_eq!(target(std::slice::from_ref(&a), id("group", 1)), None);
         assert_eq!(target(&[a], id("rect", 3)), None);
         assert_eq!(target(&[id("rect", 3)], b), None);

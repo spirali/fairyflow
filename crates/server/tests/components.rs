@@ -682,7 +682,7 @@ fn last_panel(s: &mut Session) -> Option<fairyflow_server::protocol::PanelView> 
             fairyflow_server::protocol::ServerMessage::Properties { view } => Some(*view),
             _ => None,
         })
-        .last()
+        .next_back()
 }
 
 #[test]

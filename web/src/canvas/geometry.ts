@@ -57,3 +57,53 @@ export function resizeCursor(handles: readonly (readonly [number, number])[], in
   const cursors = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"];
   return cursors[Math.round(angle / 45) % 4];
 }
+
+/** The camera frame the server sends for the flat view (feature 036). */
+export interface CameraFrameShape {
+  corners: readonly (readonly [number, number])[];
+  handle: readonly [number, number];
+  label: string;
+}
+
+/** The label chip's width in CSS pixels: what the overlay draws, and the server hit-tests. */
+export const CAMERA_LABEL_CHAR = 7;
+export const CAMERA_LABEL_HEIGHT = 18;
+
+/**
+ * What of the camera frame a point is on, with the server's reach: the handle (8 px), then the
+ * border (6 px) or the label chip above the top left corner. `perPixel` is slide units per
+ * screen pixel.
+ */
+export function cameraFrameHit(
+  frame: CameraFrameShape,
+  point: { x: number; y: number },
+  perPixel: number,
+): "handle" | "border" | "label" | null {
+  if (Math.hypot(frame.handle[0] - point.x, frame.handle[1] - point.y) <= 8 * perPixel) {
+    return "handle";
+  }
+  const { corners } = frame;
+  for (let i = 0; i < corners.length; i++) {
+    const [ax, ay] = corners[i];
+    const [bx, by] = corners[(i + 1) % corners.length];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSquared = dx * dx + dy * dy;
+    const t =
+      lengthSquared === 0
+        ? 0
+        : Math.min(1, Math.max(0, ((point.x - ax) * dx + (point.y - ay) * dy) / lengthSquared));
+    if (Math.hypot(point.x - ax - t * dx, point.y - ay - t * dy) <= 6 * perPixel) return "border";
+  }
+  const [tx, ty] = corners[0];
+  const width = (CAMERA_LABEL_CHAR * [...frame.label].length + 10) * perPixel;
+  if (
+    point.x >= tx &&
+    point.x <= tx + width &&
+    point.y <= ty &&
+    point.y >= ty - CAMERA_LABEL_HEIGHT * perPixel
+  ) {
+    return "label";
+  }
+  return null;
+}

@@ -40,6 +40,7 @@ Points add and subtract, and multiply or divide by a number.
 | `fill stroke_color` | The fill color and the outline's color. |
 | `stroke_width dash_offset` | The outline's width, and how far along its dash pattern it starts. |
 | `clip_left clip_top clip_right clip_bottom` | How much of each side is cut away, from 0 to 1. |
+| `zoom focus` | Of a group: how much its children are magnified, and the point of its content drawn at the centre of its box. Of the slide (`scene.zoom`, `scene.focus`): its camera. |
 | `content` | Of a group or the slide: its content box, inside the padding, with the members of a box. |
 | `tag("name")`, `line(n)`, `lines(first, last)` | The box of a tag, of line `n`, or of lines `first` to `last`, of a text or code element. |
 | `baseline ascent` | Of a math element: the y position of its baseline, and the distance from its top down to it. |

@@ -33,6 +33,15 @@ impl Bounds {
         }
     }
 
+    /// The overlap of two boxes, or `None` when they do not overlap.
+    pub fn intersect(self, other: Bounds) -> Option<Bounds> {
+        let left = self.x.max(other.x);
+        let top = self.y.max(other.y);
+        let right = (self.x + self.w).min(other.x + other.w);
+        let bottom = (self.y + self.h).min(other.y + other.h);
+        (right >= left && bottom >= top).then(|| Bounds::new(left, top, right - left, bottom - top))
+    }
+
     pub(super) fn expanded(self, margin: f64) -> Bounds {
         Bounds {
             x: self.x - margin,
@@ -78,6 +87,12 @@ pub struct Affine {
     pub d: f64,
     pub e: f64,
     pub f: f64,
+}
+
+impl Default for Affine {
+    fn default() -> Affine {
+        Affine::IDENTITY
+    }
 }
 
 impl From<Affine> for kurbo::Affine {

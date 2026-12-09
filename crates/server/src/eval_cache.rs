@@ -19,6 +19,8 @@ pub(crate) enum Slot {
     Displayed,
     /// The current scene of the document, ignoring previews.
     Document,
+    /// The scene as shown, evaluated flat for the editor's flat view (feature 036).
+    Flat,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +48,7 @@ pub(crate) struct EvalCache {
     preview_revision: Cell<u64>,
     displayed: RefCell<Option<(Key, Arc<ResolvedScene>)>>,
     document: RefCell<Option<(Key, Arc<ResolvedScene>)>>,
+    flat: RefCell<Option<(Key, Arc<ResolvedScene>)>>,
 }
 
 impl EvalCache {
@@ -83,9 +86,10 @@ impl EvalCache {
         let cell = match slot {
             Slot::Displayed => &self.displayed,
             Slot::Document => &self.document,
+            Slot::Flat => &self.flat,
         };
         let preview = match slot {
-            Slot::Displayed => self.preview_revision.get(),
+            Slot::Displayed | Slot::Flat => self.preview_revision.get(),
             Slot::Document => 0,
         };
         let key = Key {

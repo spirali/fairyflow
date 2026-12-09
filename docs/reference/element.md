@@ -186,6 +186,21 @@ The children of groups, rows and columns, and the element's place among its sibl
         - send_to_back
         - send_to_front
 
+## Zoom
+
+A group, row or column magnifying its children inside its box. See [Zoom](../guides/zoom.md).
+
+::: fairyflow.Element
+    options:
+      show_root_heading: false
+      heading_level: 3
+      members:
+        - zoom
+        - focus
+        - zoom_clip
+        - zoom_to
+        - zoom_out
+
 ## Components
 
 Members of a placed component. See [Programmable components](../guides/components.md).

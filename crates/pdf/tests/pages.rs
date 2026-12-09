@@ -142,6 +142,7 @@ fn editor_frames(project: &Project, calls: &dyn Calls) -> Vec<Pixmap> {
                 &context,
                 calls,
                 &document.place_for(scene),
+                false,
             );
             fairyflow_raster::render(&context, &resolved, document.settings(), 1920, None)
         })

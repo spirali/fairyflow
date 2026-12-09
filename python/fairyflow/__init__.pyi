@@ -328,6 +328,13 @@ class Element:
     @fill.setter
     def fill(self, value: Any) -> None: ...
     @property
+    def focus(self) -> Point:
+        """The point of a group's content drawn at the centre of its box, as `(x, y)` in the group's own coordinates (where its children are placed).
+
+        Assign `None` to go back to the centre of the box. Animatable with `key()`; keyed together with `zoom`, a zoom heads straight for the focus. Bindable with an expression, which may read the group's children: `zoom1.focus = code1.ref.tag("ret").center`."""
+    @focus.setter
+    def focus(self, value: Any) -> None: ...
+    @property
     def font(self) -> builtins.str:
         """The font family of a text or code element, such as `"DejaVu Sans"`, or a generic family (`sans-serif`, `monospace`, …) that `[fonts]` can map to a font.
 
@@ -391,7 +398,7 @@ class Element:
         `fill` (a color or a `gradient()`; gradients with the same number of stops blend stop by
         stop, and a color blends into a gradient), `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
         blend length by length; others hold until the later keyframe), `dash_offset`, a path's or
-        arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
+        arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h`, `align` (or `align_x` and `align_y`), `zoom` and `focus`. A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
         list of points or Nodes on the slide, with as many nodes as the element has."""
     def keys(self, name: builtins.str) -> builtins.list:
         """The keyframes of one property, as `(segment, seconds, value, ease)` tuples."""
@@ -770,6 +777,30 @@ class Element:
         """An open path's end point y, in slide pixels: a shortcut for `end.y`."""
     @y2.setter
     def y2(self, value: Any) -> None: ...
+    @property
+    def zoom(self) -> builtins.float:
+        """How much a group, row or column magnifies its children inside its box: 1 shows them as they are, 2 twice as large about `focus`.
+
+        The box itself and the layout around it never change. Animatable with `key()` (it changes geometrically, so 1→4 is 2 halfway), and bindable with an expression. A group with a zoom other than 1 is a zoom group: it cuts its children at its box unless `zoom_clip` is False."""
+    @zoom.setter
+    def zoom(self, value: Any) -> None: ...
+    @property
+    def zoom_clip(self) -> builtins.bool:
+        """Whether a zoom group cuts its children at its box: True by default. Groups that are not zoomed never cut their children. Not animatable."""
+    @zoom_clip.setter
+    def zoom_clip(self, value: Any) -> None: ...
+    def zoom_out(self, duration=0.6, at=None, ease=None) -> None:
+        """Zooms the group back to 1× and its focus to the centre of its box, with the timing of `zoom_to()`.
+
+        One undo step."""
+    def zoom_to(self, target, pad=40, fit='contain', duration=0.6, at=None, ease=None) -> None:
+        """Zooms the group onto `target` (an element inside it, a tag or lines of one, or a reference such as `code1.ref.tag("ret")`) so it fills the box, `pad` slide pixels in from the edges at the final zoom.
+
+        `fit` is `"contain"` (all of it shows), `"width"` or `"height"`. It writes `zoom` and
+        `focus` keys at `at` (seconds into the playhead's segment, the playhead's time by default)
+        and `at + duration`, which move together so the target heads straight for the centre.
+        Keys elsewhere stay; a duration of 0 writes one key. `ease` defaults to the project's
+        transition easing. One undo step."""
 
 class Part:
     """A tag or some lines of a text or code element."""
@@ -1067,12 +1098,18 @@ class Scene:
         Set a CSS color such as `"green"`, or `None` to go back to the project's."""
     @background.setter
     def background(self, value: Any) -> None: ...
+    def bind(self, name: builtins.str, expr) -> None:
+        """Binds the slide camera's `zoom` or `focus` to an expression in slide coordinates, such as `scene.bind("focus", title.ref.center)`; `None` unbinds it, keeping its value."""
+    def clear_keys(self, *names, at=None, segment=None) -> None:
+        """Removes the slide camera's keyframes in one segment."""
     def delete(self) -> None:
         """Deletes the scene."""
     def duplicate(self, name=None, history=False) -> Scene:
         """Copies the scene after itself, under `name` or a generated one.
 
         With `history=True` the copy also gets this scene's console history. Returns the copy."""
+    def ease_keys(self, ease, *names, at=None, segment=None) -> None:
+        """Sets how the slide camera's keyframes are approached."""
     @property
     def elements(self) -> Collection:
         """Every element at the top of the scene, in painting order."""
@@ -1081,6 +1118,13 @@ class Scene:
 
         Only top-level elements are searched unless `deep=True`, which also searches inside groups,
         rows and columns."""
+    @property
+    def focus(self) -> Any:
+        """The point of the slide drawn at its centre by the slide camera, as `(x, y)` in slide coordinates.
+
+        Assign `None` to go back to the centre of the slide. Animatable with `scene.key(focus=…)` and bindable with `scene.bind()`."""
+    @focus.setter
+    def focus(self, value: Any) -> None: ...
     def grid(self, source, cols, rows=1, gap=0, at=None, cell=None, order='rows', by='position', group=None) -> Collection:
         """Arranges elements in a grid of `cols` columns and `rows` rows, with `gap` pixels between cells (a number, or `(gx, gy)`), the first cell's top left at `at`.
 
@@ -1096,6 +1140,12 @@ class Scene:
         """The scene's stable ID, which survives renaming."""
     def insert_time(self, seconds, at=None, segment=None) -> None:
         """Inserts `seconds` of time at `at` seconds into `segment` (both default to the playhead): every keyframe after that moment moves later, a motion passing through it pauses there, and at the segment's end the segment simply gets longer, as the timeline's Wait button does."""
+    def key(self, zoom=None, focus=None, at=None, segment=None, ease=None) -> None:
+        """Keys the slide camera's `zoom` and `focus` at `at` seconds into `segment` (the playhead's moment by default).
+
+        Only the camera can be keyed on the scene."""
+    def keys(self, name: builtins.str) -> builtins.list:
+        """The slide camera's keyframes of `zoom` or `focus`, as `(segment, seconds, value, ease)` tuples."""
     def move_to(self, index: builtins.int) -> None:
         """Moves the scene to position `index` in the scene list, counted from 0."""
     @property
@@ -1114,6 +1164,25 @@ class Scene:
     @property
     def segments(self) -> Segments:
         """The scene's segments, by number from 1 or by cue name."""
+    def shift_keys(self, by, *names, at=None, segment=None) -> None:
+        """Moves the slide camera's keyframes by `by` seconds, as a group's `shift_keys()` does."""
+    def stretch_keys(self, factor, *names, about=None, at=None, segment=None) -> None:
+        """Scales the slide camera's keyframe times by `factor` about `about` seconds."""
+    @property
+    def zoom(self) -> builtins.float:
+        """How much the slide camera magnifies the whole slide: 1 shows it as it is, 2 twice as large about `focus`.
+
+        The background stays; elements keep their positions in slide coordinates. Animatable with `scene.key(zoom=…)` and bindable with `scene.bind()`."""
+    @zoom.setter
+    def zoom(self, value: Any) -> None: ...
+    def zoom_out(self, duration=0.6, at=None, ease=None) -> None:
+        """Zooms the slide camera back to 1× and the slide centre, with the timing of `zoom_to()`.
+
+        One undo step."""
+    def zoom_to(self, target, pad=40, fit='contain', duration=0.6, at=None, ease=None) -> None:
+        """Zooms the slide camera onto `target` (an element, a tag or lines of one, or a reference to one) so it fills the slide, `pad` pixels in from the edges at the final zoom.
+
+        Takes the arguments of a group's `zoom_to()`. One undo step."""
 
 class Scenes:
     """The project's scenes, by position or by name."""

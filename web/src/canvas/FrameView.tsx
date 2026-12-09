@@ -3,7 +3,7 @@ import { importFile, onFrame, send } from "../connection/client";
 import { useEditor } from "../connection/store";
 import { keepShared } from "../connection/mergeState";
 import { drawFramePart } from "./frameDecoder";
-import { fitSlide, handleAt, resizeCursor, toSlide } from "./geometry";
+import { cameraFrameHit, fitSlide, handleAt, resizeCursor, toSlide } from "./geometry";
 import { SelectionOverlay } from "./SelectionOverlay";
 import { usePointerGestures } from "./usePointerGestures";
 
@@ -48,6 +48,42 @@ function CanvasHint() {
   );
 }
 
+/** "As played / Flat 1×": the slide magnified by its cameras, or unzoomed with them drawn as frames. */
+function ViewModeToggle() {
+  const viewMode = useEditor((s) => s.viewMode);
+  const options = [
+    { mode: "as_played", label: "As played" },
+    { mode: "flat", label: "Flat 1×" },
+  ] as const;
+  return (
+    <div
+      role="group"
+      aria-label="View"
+      data-testid="view-mode-toggle"
+      data-mode={viewMode}
+      className="absolute left-3 top-2 z-10 flex overflow-hidden rounded-[5px] border border-divider bg-surface text-[11px]"
+    >
+      {options.map(({ mode, label }) => (
+        <button
+          key={mode}
+          type="button"
+          data-view-mode={mode}
+          aria-pressed={viewMode === mode}
+          title="Z toggles the view"
+          onClick={() => send({ type: "set_view_mode", mode })}
+          className={`cursor-pointer border-0 px-2 py-[2px] ${
+            viewMode === mode
+              ? "bg-accent-900 text-accent-100"
+              : "bg-transparent text-neutral-400 hover:text-neutral-200"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Shows frames rendered by the server. Holds no scene data of its own. */
 export function FrameView() {
   const areaRef = useRef<HTMLDivElement>(null);
@@ -64,14 +100,28 @@ export function FrameView() {
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     gestures.onPointerMove(event);
     const { tool, resolution } = useEditor.getState();
-    const handles = useEditor.getState().geometry?.overlay?.resize?.handles;
+    const geometry = useEditor.getState().geometry;
+    const handles = geometry?.overlay?.resize?.handles;
+    const cameraFrame = geometry?.cameraFrame ?? null;
     // With Alt, a press moves the selection even on a handle.
-    if (tool !== "select" || !handles || event.buttons !== 0 || event.altKey) {
+    if (tool !== "select" || (!handles && !cameraFrame) || event.buttons !== 0 || event.altKey) {
       setResizing(undefined);
       return;
     }
     const box = event.currentTarget.getBoundingClientRect();
     const point = toSlide(event.clientX - box.left, event.clientY - box.top, box.width, resolution);
+    // The camera frame's parts come first, as they do when the server takes a press (feature 036).
+    if (cameraFrame) {
+      const part = cameraFrameHit(cameraFrame, point, resolution[0] / box.width);
+      if (part) {
+        setResizing(part === "handle" ? "nwse-resize" : "move");
+        return;
+      }
+    }
+    if (!handles) {
+      setResizing(undefined);
+      return;
+    }
     // The server's reach, 7 screen pixels, in slide units.
     const found = handleAt(handles, point, (7 * resolution[0]) / box.width);
     setResizing(found === null ? undefined : resizeCursor(handles, found));
@@ -176,6 +226,7 @@ export function FrameView() {
       onDrop={onDrop}
     >
       <CanvasHint />
+      <ViewModeToggle />
       {dropping && (
         // Drop feedback (design addendum "Drops on the canvas").
         <div

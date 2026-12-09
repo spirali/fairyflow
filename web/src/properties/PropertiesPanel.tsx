@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import type { PanelTab } from "../connection/generated/PanelTab";
 import type { PropertyRow } from "../connection/generated/PropertyRow";
 import { useEditor } from "../connection/store";
+import { FoldSection } from "./FoldSection";
 import { GroupSection } from "./GroupSection";
 import { VariablesSection } from "./VariablesSection";
 import { ImageProperties, useSelectedImage } from "./ImageProperties";
@@ -31,6 +32,12 @@ function useOpenTab(tabs: readonly PanelTab[]): PanelTab | null {
     if (chosen !== null && chosen !== open) useEditor.setState({ panelTab: chosen });
   }, [chosen]);
   return chosen;
+}
+
+/** The selected slide's open tab: Variables until the user picks another (feature 036). */
+function useSlideTab(tabs: readonly PanelTab[]): PanelTab | null {
+  const open = useEditor((s) => s.slidePanelTab);
+  return pickTab(open ?? "variables", tabs);
 }
 
 const rowsIn = (rows: PropertyRow[], tab: PanelTab) => rows.filter((row) => row.tab === tab);
@@ -80,13 +87,15 @@ export function PropertiesPanel() {
   const lockedBy = panel?.locked_by ?? null;
   const tabs = single?.tabs ?? multi?.tabs ?? [];
   const tab = useOpenTab(pending ? [] : tabs);
+  const slide = panel?.slide ?? null;
+  const slideTab = useSlideTab(slide?.tabs ?? []);
   const style = panel?.style ?? null;
   return (
     <section
       data-testid="properties-panel"
       data-docs-region="properties"
       data-busy={panel?.busy || undefined}
-      data-tab={tab ?? undefined}
+      data-tab={tab ?? (slide ? slideTab : null) ?? undefined}
       className={`flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto bg-surface p-3 ${
         // The inputs of a generated element are grayed out, so it is clear they are read-only.
         lockedBy && !pending
@@ -155,6 +164,21 @@ export function PropertiesPanel() {
           {tab === "layout" && single.group && (
             <GroupSection id={single.id} view={single.group} readOnly={readOnly} />
           )}
+          {tab === "layout" && single.zoom_summary && (
+            <FoldSection
+              id={single.id}
+              section="zoom"
+              summary={single.zoom_summary.text}
+              openByDefault={single.zoom_summary.open_by_default}
+            >
+              <PropertyGrid
+                key={`${single.id}-zoom`}
+                targets={[single.id]}
+                rows={rowsIn(single.rows, "layout").filter((row) => row.section === "zoom")}
+                readOnly={readOnly}
+              />
+            </FoldSection>
+          )}
           {tab === "variables" && (
             <VariablesSection id={single.id} variables={single.variables} readOnly={readOnly} />
           )}
@@ -177,17 +201,30 @@ export function PropertiesPanel() {
         <MarkupEditor embedded />
       ) : (
         <>
-          <p data-testid="panel-hint" className="m-0 text-[12px] text-neutral-500">
-            Select an element to see its properties.
-          </p>
-          <div data-testid="slide-variables" className="border-t border-divider pt-3">
-            <VariablesSection
-              id="slide"
-              title="Slide variables"
-              variables={panel?.slide_variables ?? []}
-              readOnly={readOnly}
-            />
-          </div>
+          {slide ? (
+            <>
+              <header data-testid="panel-header" className="text-[12px] text-neutral-200">
+                Slide · <span className="text-neutral-500">{slide.name}</span>
+              </header>
+              <PanelTabs tabs={slide.tabs} open={slideTab} slide />
+              {slideTab === "camera" && (
+                <PropertyGrid
+                  key="slide-camera"
+                  targets={["scene"]}
+                  rows={slide.rows}
+                  readOnly={readOnly}
+                />
+              )}
+              {slideTab === "variables" && (
+                <div data-testid="slide-variables">
+                  <VariablesSection id="slide" variables={slide.variables} readOnly={readOnly} />
+                </div>
+              )}
+            </>
+          ) : (
+            // Nothing selected: the slide row in the element tree selects the slide.
+            null
+          )}
         </>
       )}
     </section>

@@ -135,6 +135,6 @@ test("every tool is available and the Properties panel is active", async ({ page
   await expect(page.locator('button[title="Not available yet"]')).toHaveCount(0);
   await expect(page.getByTestId("present-button")).toBeVisible();
   // Feature 009: the panel replaced the inactive placeholder.
-  await expect(page.getByTestId("panel-hint")).toBeVisible();
+  await expect(page.getByTestId("panel-header")).toHaveCount(0);
   await editor.stop();
 });

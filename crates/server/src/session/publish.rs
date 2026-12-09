@@ -5,6 +5,9 @@ use crate::sent::changed;
 
 impl Session {
     pub(crate) fn publish_state(&mut self) {
+        if !self.selection.is_empty() {
+            self.slide_selected = false;
+        }
         let scene = self
             .document
             .scene(&self.current_scene)
@@ -48,6 +51,8 @@ impl Session {
             current_scene: self.current_scene.to_string(),
             tree,
             selection: self.selection.iter().map(ToString::to_string).collect(),
+            slide_selected: self.slide_selected,
+            view_mode: self.view_mode,
             resolution: [width, height],
             can_undo: self.history.can_undo(),
             can_redo: self.history.can_redo(),
@@ -210,6 +215,9 @@ impl Session {
     }
 
     pub(super) fn publish_properties_with(&mut self, resolved: &ResolvedScene) {
+        if !self.selection.is_empty() {
+            self.slide_selected = false;
+        }
         let (width, height) = self.document.settings().resolution;
         let scene = self
             .document
@@ -256,6 +264,7 @@ impl Session {
             generators: &*self.generators,
             stale: self.stale_marks(),
             component_inputs: inputs.as_ref(),
+            slide_selected: self.slide_selected,
         });
         if changed(&mut self.sent.properties, &view) {
             self.send(ServerMessage::Properties {

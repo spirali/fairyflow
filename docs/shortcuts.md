@@ -34,9 +34,10 @@ icon: lucide/keyboard
 | Drag a row in the element tree | Reorder it: between rows, onto a group, or out of a group |
 | F2 | Rename the selected scene or element |
 | Alt+Up, Alt+Down | Move the scene |
-| Esc | Cancel a drag, or go back to the select tool. With the pen, finish the path open. In the node tool, go back to the select tool. While picking an element on the canvas, stop picking. In a new text or code element, keep what was typed |
+| Esc | Cancel a drag, or go back to the select tool. With the pen, finish the path open. In the node tool, go back to the select tool. While picking an element on the canvas, stop picking. In a new text or code element, keep what was typed. With the slide selected, select nothing |
 | Enter | With the pen, finish the path open. With a path selected, switch to the node tool; with a text, code or math element selected, edit it in the Text tab |
 | Double-click | On a path, switch to the node tool; on a text, code or math element, edit it in the Text tab |
+| Z | Switch the canvas between the slide as played and the flat view, which draws zoom groups and the slide camera unzoomed with their camera as a frame |
 | S | In the node tool, switch the selected nodes between smooth and corner |
 | Ctrl+S | Save, in the project settings or prologue editor |
 | Ctrl+T or Alt+T | Wrap the selected words in a tag, in the text editor |

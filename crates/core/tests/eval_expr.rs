@@ -1141,6 +1141,7 @@ fn with_calls(scene: &Scene, calls: &dyn Calls) -> ResolvedScene {
         &NullMeasurer,
         calls,
         &Place::alone(scene),
+        false,
     )
 }
 
@@ -1336,6 +1337,7 @@ fn a_function_that_reads_bottom_only_late_is_clean_early_and_a_cycle_later() {
         &NullMeasurer,
         &host,
         &place,
+        false,
     );
     assert!(cycles(&early).is_empty());
     let late = evaluate_with(
@@ -1346,6 +1348,7 @@ fn a_function_that_reads_bottom_only_late_is_clean_early_and_a_cycle_later() {
         &NullMeasurer,
         &host,
         &place,
+        false,
     );
     assert_eq!(cycles(&late), vec!["rect1.y".to_string()]);
 }

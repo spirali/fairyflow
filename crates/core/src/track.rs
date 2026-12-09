@@ -42,6 +42,10 @@ pub enum Property {
     ClipTop,
     ClipRight,
     ClipBottom,
+    /// A zoom group's or the slide camera's zoom factor (feature 036).
+    Zoom,
+    /// The content point a zoom group or the slide camera shows at its box centre.
+    Focus,
 }
 
 impl Property {
@@ -50,7 +54,7 @@ impl Property {
         Property::ALL.into_iter().find(|p| p.name() == name)
     }
 
-    pub const ALL: [Property; 22] = [
+    pub const ALL: [Property; 24] = [
         Property::X,
         Property::Y,
         Property::ScaleX,
@@ -73,6 +77,8 @@ impl Property {
         Property::ClipTop,
         Property::ClipRight,
         Property::ClipBottom,
+        Property::Zoom,
+        Property::Focus,
     ];
 
     pub fn is_color(self) -> bool {
@@ -94,6 +100,9 @@ impl Property {
 
     fn accepts(self, value: &Value) -> bool {
         match (self, value) {
+            (Property::Zoom, Value::Number(n)) => *n > Ratio::ZERO,
+            (Property::Focus, Value::Point(..)) => true,
+            (Property::Focus, _) => false,
             (Property::Shape, Value::Shape(_)) => true,
             (Property::Shape, _) | (_, Value::Shape(_)) => false,
             (Property::Dash, Value::Dash(lengths)) => lengths.iter().all(|c| *c >= Coord::ZERO),
@@ -160,6 +169,8 @@ pub enum PropKey {
     ClipTop,
     ClipRight,
     ClipBottom,
+    Zoom,
+    Focus,
 }
 
 impl PropKey {
@@ -168,7 +179,7 @@ impl PropKey {
         PropKey::ALL.into_iter().find(|p| p.name() == name)
     }
 
-    pub const ALL: [PropKey; 25] = [
+    pub const ALL: [PropKey; 27] = [
         PropKey::X,
         PropKey::Y,
         PropKey::ScaleX,
@@ -194,6 +205,8 @@ impl PropKey {
         PropKey::ClipTop,
         PropKey::ClipRight,
         PropKey::ClipBottom,
+        PropKey::Zoom,
+        PropKey::Focus,
     ];
 
     pub fn name(self) -> &'static str {
@@ -203,7 +216,7 @@ impl PropKey {
     pub fn value_type(self) -> ValueType {
         match self {
             PropKey::Fill | PropKey::StrokeColor => ValueType::Color,
-            PropKey::Pos | PropKey::End | PropKey::Pivot => ValueType::Point,
+            PropKey::Pos | PropKey::End | PropKey::Pivot | PropKey::Focus => ValueType::Point,
             _ => ValueType::Number,
         }
     }
@@ -236,6 +249,8 @@ impl PropKey {
             PropKey::ClipTop => Property::ClipTop,
             PropKey::ClipRight => Property::ClipRight,
             PropKey::ClipBottom => Property::ClipBottom,
+            PropKey::Zoom => Property::Zoom,
+            PropKey::Focus => Property::Focus,
             PropKey::Gap | PropKey::Padding | PropKey::Pos | PropKey::End | PropKey::Pivot => {
                 return None;
             }
@@ -269,6 +284,8 @@ impl Property {
             Property::ClipTop => PropKey::ClipTop,
             Property::ClipRight => PropKey::ClipRight,
             Property::ClipBottom => PropKey::ClipBottom,
+            Property::Zoom => PropKey::Zoom,
+            Property::Focus => PropKey::Focus,
         })
     }
 }
@@ -529,17 +546,28 @@ fn blend(a: &Value, b: &Value, u: f64, colors: &[(String, ConstValue)]) -> Value
     }
 }
 
-/// The value of a track at a moment, or `None` if it has no keys.
+/// Where a moment falls in a track: on a held value, or between two keys of its own segment.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Span<'t> {
+    Hold(&'t Value),
+    /// `u` is the progress from `earlier` to `later`, already eased with `later.ease`.
+    Between {
+        earlier: &'t Key,
+        later: &'t Key,
+        u: f64,
+    },
+}
+
+/// Where a moment falls in a track, or `None` if it has no keys.
 ///
 /// Values change only between keys in the moment's own segment. Anywhere else
 /// the latest earlier key holds, or the first key if none is earlier.
-pub(crate) fn sample(
-    track: &[Key],
+pub(crate) fn sample_span<'t>(
+    track: &'t [Key],
     order: &SegmentOrder<'_>,
     segment: usize,
     t: f64,
-    colors: &[(String, ConstValue)],
-) -> Option<Value> {
+) -> Option<Span<'t>> {
     let index_of = |key: &Key| order.get(&key.seg).copied().unwrap_or(0);
     let before = |key: &Key| {
         let at = index_of(key);
@@ -547,21 +575,34 @@ pub(crate) fn sample(
     };
     let next = track.partition_point(before);
     let Some(earlier) = next.checked_sub(1).map(|i| &track[i]) else {
-        return track.first().map(|k| k.v.clone());
+        return track.first().map(|k| Span::Hold(&k.v));
     };
     match track.get(next) {
         Some(later) if index_of(earlier) == segment && index_of(later) == segment => {
             let span = f64::from(later.at) - f64::from(earlier.at);
             let u = (t - f64::from(earlier.at)) / span;
-            Some(blend(
-                &earlier.v,
-                &later.v,
-                later.ease.apply(u.clamp(0.0, 1.0)),
-                colors,
-            ))
+            Some(Span::Between {
+                earlier,
+                later,
+                u: later.ease.apply(u.clamp(0.0, 1.0)),
+            })
         }
-        _ => Some(earlier.v.clone()),
+        _ => Some(Span::Hold(&earlier.v)),
     }
+}
+
+/// The value of a track at a moment, or `None` if it has no keys.
+pub(crate) fn sample(
+    track: &[Key],
+    order: &SegmentOrder<'_>,
+    segment: usize,
+    t: f64,
+    colors: &[(String, ConstValue)],
+) -> Option<Value> {
+    Some(match sample_span(track, order, segment, t)? {
+        Span::Hold(value) => value.clone(),
+        Span::Between { earlier, later, u } => blend(&earlier.v, &later.v, u, colors),
+    })
 }
 
 #[cfg(test)]

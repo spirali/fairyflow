@@ -104,9 +104,9 @@ test("renaming from the header follows the naming rules", async ({ page }) => {
   await editor.stop();
 });
 
-test("no selection shows a hint", async ({ page }) => {
+test("no selection shows an empty panel", async ({ page }) => {
   const editor = await start(page);
-  await expect(page.getByTestId("panel-hint")).toHaveText("Select an element to see its properties.");
+  await expect(page.getByTestId("panel-header")).toHaveCount(0);
   await editor.stop();
 });
 
@@ -120,6 +120,6 @@ test("a deleted element clears the panel", async ({ page }) => {
   await page.getByTestId("panel-header").click();
   await expectEcho(page, "rect1.w = 250");
   await run(page, "rect1.delete()");
-  await expect(page.getByTestId("panel-hint")).toBeVisible();
+  await expect(page.getByTestId("panel-header")).toHaveCount(0);
   await editor.stop();
 });

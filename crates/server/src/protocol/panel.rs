@@ -15,12 +15,23 @@ pub struct PanelView {
     pub locked_by: Option<String>,
     /// A console command is running, so changes are refused.
     pub busy: bool,
-    /// The slide's own variables (feature 017), shown when nothing is selected.
-    pub slide_variables: Vec<VariableView>,
+    /// The selected slide: its camera and its own variables (features 017 and 036).
+    pub slide: Option<SlideView>,
     /// Whether each layout action would be accepted for the selection (feature 024, FR-012).
     pub layout_actions: Vec<LayoutActionState>,
     /// The style of the selected elements, when every one of them has one (feature 028).
     pub style: Option<SelectionStyle>,
+}
+
+/// The slide as the panel shows it when it is selected (feature 036).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct SlideView {
+    pub name: String,
+    pub tabs: Vec<PanelTab>,
+    /// The camera's `zoom` and `focus` rows, which edit the target `scene`.
+    pub rows: Vec<PropertyRow>,
+    pub variables: Vec<VariableView>,
 }
 
 /// What the style actions need to know about the selection.
@@ -111,6 +122,17 @@ pub struct SingleView {
     pub variables: Vec<VariableView>,
     /// For a programmable component: its generator and whether it can change (feature 023).
     pub component: Option<ComponentView>,
+    /// For a group, row or column: the header line of its folded Zoom section (feature 036).
+    pub zoom_summary: Option<ZoomSummary>,
+}
+
+/// The one-line header of a group's Zoom section, such as `Zoom · 2.8× (keyed)`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct ZoomSummary {
+    pub text: String,
+    /// The section starts open: the group zooms, or does not clip.
+    pub open_by_default: bool,
 }
 
 /// What the panel shows of a programmable component.
@@ -638,6 +660,8 @@ pub enum PanelTab {
     Variables,
     Image,
     Lifetime,
+    /// The slide's zoom and focus (feature 036).
+    Camera,
 }
 
 /// Why each group of strip buttons is disabled, or `None` when enabled.

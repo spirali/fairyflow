@@ -54,6 +54,7 @@ fn every_frame_of_the_grid_is_the_editors_live_frame() {
                     &editor,
                     &host,
                     &place,
+                    false,
                 );
                 assert_eq!(
                     ours.elements, theirs.elements,
@@ -178,6 +179,7 @@ fn an_animated_component_plays_the_editors_frames_without_python() {
             &editor,
             &fairyflow_core::NoCalls,
             &place,
+            false,
         );
         assert_eq!(ours.elements, theirs.elements, "{t} ms");
         counts.insert(ours.elements.len());

@@ -96,6 +96,7 @@ pub fn materialize_scene(scene: &Scene, segment: usize, t: f64) -> std::borrow::
         segments: scene.segments.clone(),
         background: scene.background.clone(),
         vars: scene.vars.clone(),
+        camera: scene.camera.clone(),
     })
 }
 

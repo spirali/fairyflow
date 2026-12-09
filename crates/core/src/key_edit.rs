@@ -147,6 +147,29 @@ pub(crate) fn track_op(
             };
             param_op(scene, &id, &name, value).expect("the track was read from the parameter")
         }
+        None if id == ElementId::slide_owner() => {
+            // The slide camera's zoom or focus (feature 036): without keys it holds the value of
+            // its first key.
+            let mut camera = scene.camera().clone();
+            if track.is_empty() {
+                camera.tracks.remove(&property);
+                match (property, old.first().map(|k| &k.v)) {
+                    (Property::Zoom, Some(crate::track::Value::Number(zoom))) => {
+                        camera.zoom = *zoom;
+                    }
+                    (Property::Focus, Some(crate::track::Value::Point(x, y))) => {
+                        camera.focus = Some((*x, *y));
+                    }
+                    _ => {}
+                }
+            } else {
+                camera.tracks.insert(property, track);
+            }
+            Op::SetSceneCamera {
+                scene: scene.id().clone(),
+                camera,
+            }
+        }
         None => Op::SetTrack {
             scene: scene.id().clone(),
             id,
@@ -251,6 +274,7 @@ fn variable_of<'a>(
 /// The keys of a track: a property's, or a keyed variable's.
 fn keys_of(scene: &Scene, (id, property, variable): &TrackId) -> Option<Track> {
     match variable {
+        None if *id == ElementId::slide_owner() => scene.camera().tracks.get(property).cloned(),
         None => scene
             .element(id)
             .and_then(|e| e.track(*property))
@@ -312,7 +336,7 @@ pub fn apply(
 
     // Every pick must name a key that exists.
     for pick in picks {
-        if pick.variable.is_none() {
+        if pick.variable.is_none() && pick.element != ElementId::slide_owner() {
             scene
                 .element(&pick.element)
                 .ok_or_else(|| OpError::UnknownElement(pick.element.to_string()))?;

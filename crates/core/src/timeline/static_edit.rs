@@ -8,9 +8,25 @@ pub(super) fn number(value: f64) -> Value {
     Value::Number(Ratio::from_f64(value).unwrap_or(Ratio::ZERO))
 }
 
+pub(super) fn point(x: f64, y: f64) -> Value {
+    let coord = |v: f64| Coord::from_f64(v).unwrap_or(Coord::ZERO);
+    Value::Point(coord(x), coord(y))
+}
+
 /// A property's value when it has no keys. For a position, the numbers the
-/// placement stores: `x` and `y`.
+/// placement stores: `x` and `y`. An unset focus has no stored value: it reads as the origin
+/// here, and callers that know the current view use `static_value_with`.
 pub fn static_value(element: &Element, property: Property) -> Value {
+    static_value_with(element, property, None)
+}
+
+/// `static_value`, where an unset focus is `current_focus`: the focus the group or slide shows
+/// now (its box centre), from the resolved scene's `played_camera`.
+pub fn static_value_with(
+    element: &Element,
+    property: Property,
+    current_focus: Option<(f64, f64)>,
+) -> Value {
     let transform = element.transform();
     let placement = match element.placement() {
         Placement::Absolute { x, y } => (*x, *y),
@@ -18,6 +34,21 @@ pub fn static_value(element: &Element, property: Property) -> Value {
     };
     let transparent = Value::Color(Color::from_rgba8(0, 0, 0, 0).into());
     match property {
+        Property::Zoom => match element.kind() {
+            ElementKind::Group(group) => Value::Number(group.zoom()),
+            _ => Value::Number(Ratio::ONE),
+        },
+        Property::Focus => {
+            let stored = match element.kind() {
+                ElementKind::Group(group) => group.focus(),
+                _ => None,
+            };
+            match (stored, current_focus) {
+                (Some((x, y)), _) => Value::Point(x, y),
+                (None, Some((x, y))) => point(x, y),
+                (None, None) => Value::Point(Coord::ZERO, Coord::ZERO),
+            }
+        }
         Property::X => number(placement.0.to_f64()),
         Property::Y => number(placement.1.to_f64()),
         Property::ScaleX => Value::Number(transform.scale_x()),
@@ -95,10 +126,37 @@ pub fn value_at(
     at: (usize, f64),
     colors: &[(String, ConstValue)],
 ) -> Value {
+    value_at_with(scene, element, property, at, colors, None)
+}
+
+/// `value_at`, where an unset, unkeyed focus is `current_focus` (see `static_value_with`).
+/// A keyed zoom and focus are read as playback shows them (research R-04, R-05).
+pub fn value_at_with(
+    scene: &Scene,
+    element: &Element,
+    property: Property,
+    at: (usize, f64),
+    colors: &[(String, ConstValue)],
+    current_focus: Option<(f64, f64)>,
+) -> Value {
+    if matches!(property, Property::Zoom | Property::Focus) && element.track(property).is_some() {
+        let (zoom, focus) = crate::eval::camera_values(
+            element.track(Property::Zoom),
+            element.track(Property::Focus),
+            scene,
+            at,
+            colors,
+        );
+        match (property, zoom, focus) {
+            (Property::Zoom, Some(z), _) => return number(z),
+            (Property::Focus, _, Some((x, y))) => return point(x, y),
+            _ => {}
+        }
+    }
     element
         .track(property)
         .and_then(|track| sample(track, &scene.segment_order(), at.0, at.1, colors))
-        .unwrap_or_else(|| static_value(element, property))
+        .unwrap_or_else(|| static_value_with(element, property, current_focus))
 }
 
 pub(super) fn coord_of(value: &Value) -> Result<Coord, OpError> {
@@ -161,6 +219,31 @@ pub fn static_op_with(
         ))
     };
     match property {
+        Property::Zoom | Property::Focus => {
+            let ElementKind::Group(group) = element.kind() else {
+                return not_on_kind(element.kind());
+            };
+            let group = crate::model::Group::clone(group);
+            let group = if property == Property::Zoom {
+                let zoom = ratio()?;
+                if zoom <= Ratio::ZERO {
+                    return Err(OpError::InvalidValue {
+                        member: "zoom",
+                        reason: "must be greater than 0".into(),
+                    });
+                }
+                group.with_zoom(zoom)
+            } else {
+                let Value::Point(x, y) = value else {
+                    return Err(OpError::InvalidValue {
+                        member: "focus",
+                        reason: "expected a point".into(),
+                    });
+                };
+                group.with_focus(Some((x, y)))
+            };
+            set_kind(ElementKind::Group(group))
+        }
         Property::W | Property::H => {
             let Some((w, h)) = element.kind().size() else {
                 return not_on_kind(element.kind());

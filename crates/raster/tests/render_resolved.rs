@@ -845,8 +845,7 @@ fn a_group_halfway_through_growing_and_realigning() {
             },
         ]
     };
-    let group =
-        fairyflow_core::Group::default().with_size(Some(px(300)), Some(px(200)));
+    let group = fairyflow_core::Group::default().with_size(Some(px(300)), Some(px(200)));
     let element = Element::new(
         ElementId::new("group", 1),
         at(100, 400),

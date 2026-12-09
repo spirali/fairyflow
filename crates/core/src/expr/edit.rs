@@ -301,6 +301,7 @@ pub fn refresh_fallbacks<M: crate::eval::Measurer>(
         measurer,
         &NoCalls,
         &after.place_for(new),
+        false,
     );
     let mut ops = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -337,6 +338,7 @@ pub fn refresh_fallbacks<M: crate::eval::Measurer>(
             measurer,
             &NoCalls,
             &before.place_for(old),
+            false,
         )
         .diagnostics
             .iter()

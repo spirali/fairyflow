@@ -89,9 +89,25 @@ note.left = code.ref.tag("ret").right + 260
 note.born = 2
 ```
 
-!!! todo "Highlight properties and zoom"
-    Dimming and emphasizing lines and tokens as keyframable properties, and `zoom_to()` a line or
-    token, are planned. Scrolling through long code is out of scope.
+## Zooming to a line
+
+Put the code in a group with a fixed size, and `zoom_to()` brings a line or a tag up close (see
+[Zoom](zoom.md)):
+
+```fairyflow animate
+code = Code("""total = 0
+for x in range(10):
+    total += x
+print(total)""", language="python", x=40, y=40, size=48)
+view = Group(code, w=1200, h=500)
+view.place(360, 290)
+cue()
+view.zoom_to(code.line(3), at=0.2)
+```
+
+!!! todo "Highlight properties"
+    Dimming and emphasizing lines and tokens as keyframable properties are planned. Scrolling
+    through long code is out of scope.
 
 !!! todo "Tag syntax"
     The `«name:…»` tag syntax shared by text and code is not final.

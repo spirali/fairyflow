@@ -1,0 +1,76 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 9,
+  "id": "abc",
+  "elements": [
+    {
+      "id": "group1",
+      "kind": "group",
+      "x": 480,
+      "y": 270,
+      "w": 960,
+      "h": 540,
+      "zoom": 2.5,
+      "focus": [
+        300,
+        120
+      ],
+      "zoom_clip": false,
+      "scale_x": 1,
+      "scale_y": 1,
+      "rotation": 0,
+      "opacity": 1,
+      "tracks": {
+        "zoom": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": 1,
+            "ease": "ease_in_out"
+          },
+          {
+            "seg": "s1",
+            "at": 1000,
+            "v": 3,
+            "ease": "ease_in_out"
+          }
+        ],
+        "focus": [
+          {
+            "seg": "s1",
+            "at": 0,
+            "v": [
+              480,
+              270
+            ],
+            "ease": "ease_in_out"
+          },
+          {
+            "seg": "s1",
+            "at": 1000,
+            "v": [
+              300,
+              120
+            ],
+            "ease": "ease_in_out"
+          }
+        ]
+      }
+    },
+    {
+      "id": "group2",
+      "kind": "group",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 100,
+      "scale_x": 1,
+      "scale_y": 1,
+      "rotation": 0,
+      "opacity": 1
+    }
+  ]
+}

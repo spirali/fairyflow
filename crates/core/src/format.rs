@@ -2,7 +2,7 @@
 
 use crate::color::ColorRef;
 use crate::ids::SceneId;
-use crate::model::{Element, Scene, Segment, Variable, default_segments};
+use crate::model::{Element, Scene, SceneCamera, Segment, Variable, default_segments};
 use crate::op::OpError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -28,6 +28,8 @@ struct SceneFileOut<'a> {
     background: Option<&'a ColorRef>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     vars: &'a BTreeMap<String, Variable>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera: Option<&'a SceneCamera>,
     elements: &'a [Element],
 }
 
@@ -40,6 +42,8 @@ struct SceneFileIn {
     background: Option<ColorRef>,
     #[serde(default)]
     vars: BTreeMap<String, Variable>,
+    #[serde(default)]
+    camera: SceneCamera,
     elements: Vec<Element>,
 }
 
@@ -51,6 +55,7 @@ pub fn write_scene(scene: &Scene) -> String {
         segments: (scene.segments() != default_segments()).then_some(scene.segments()),
         background: scene.background(),
         vars: scene.vars(),
+        camera: (!scene.camera().is_default()).then_some(scene.camera()),
         elements: scene.elements(),
     };
     let mut text = serde_json::to_string_pretty(&file).expect("scenes always serialize");
@@ -63,7 +68,8 @@ pub fn scene_from_value(name: &str, value: serde_json::Value) -> Result<Scene, F
     let file: SceneFileIn = serde_json::from_value(value)?;
     let mut scene = Scene::new(file.id, name.to_string(), file.elements)
         .with_background(file.background)
-        .with_vars(file.vars);
+        .with_vars(file.vars)
+        .with_camera(file.camera);
     if let Some(segments) = file.segments {
         scene = scene.with_segments(segments);
     }

@@ -162,6 +162,7 @@ impl LoadedTalk {
             &self.context,
             &*calls,
             &self.places[scene],
+            false,
         )
     }
 

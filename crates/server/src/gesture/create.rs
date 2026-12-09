@@ -5,7 +5,10 @@ use super::*;
 impl Session {
     /// Opens a pending editor for a new text, code or math element at a point (research R-04).
     pub(super) fn start_new_text(&mut self, tool: Tool, left: f64, top: f64) {
-        let (Ok(x), Ok(y)) = (Coord::from_f64(left), Coord::from_f64(top)) else {
+        // Placed in slide content coordinates, under the click on a zoomed slide (feature 036);
+        // the caret stays where it is drawn.
+        let (content_x, content_y) = self.resolved().to_content(left, top);
+        let (Ok(x), Ok(y)) = (Coord::from_f64(content_x), Coord::from_f64(content_y)) else {
             return;
         };
         // The pending element shows the look the created element will get from its style.
@@ -48,7 +51,7 @@ impl Session {
             parent: target.map(|t| t.group),
             index,
             commit: crate::editor::PendingCommit::Ops { tool },
-            caret: [x.to_f64(), y.to_f64(), height],
+            caret: [left, top, height],
         };
         self.open_pending_editor(kind, pending);
     }

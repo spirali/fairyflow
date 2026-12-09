@@ -3,7 +3,7 @@ import type { LayoutActionState } from "./LayoutActionState";
 import type { MultiView } from "./MultiView";
 import type { SelectionStyle } from "./SelectionStyle";
 import type { SingleView } from "./SingleView";
-import type { VariableView } from "./VariableView";
+import type { SlideView } from "./SlideView";
 
 /**
  * What the properties panel shows: one element, several, or nothing.
@@ -23,9 +23,9 @@ locked_by: string | null,
  */
 busy: boolean, 
 /**
- * The slide's own variables (feature 017), shown when nothing is selected.
+ * The selected slide: its camera and its own variables (features 017 and 036).
  */
-slide_variables: Array<VariableView>, 
+slide: SlideView | null, 
 /**
  * Whether each layout action would be accepted for the selection (feature 024, FR-012).
  */

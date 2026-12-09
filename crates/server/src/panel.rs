@@ -524,8 +524,11 @@ fn set_command(
                 number(segment)
             }
         },
-        "origin" | "pivot" | "align" | "align_self" => match value {
-            EditValue::Null(_) if member == "pivot" => "None".to_string(),
+        "origin" | "pivot" | "align" | "align_self" | "focus" => match value {
+            EditValue::Null(_) if matches!(member, "pivot" | "focus") => "None".to_string(),
+            EditValue::Text(text) if member == "focus" && text.trim().is_empty() => {
+                "None".to_string()
+            }
             _ => {
                 let (a, b) = value_pair(member, value)?;
                 pair(a, b)
@@ -535,7 +538,7 @@ fn set_command(
             EditValue::Text(text) if !text.trim().is_empty() => literal(text.trim()),
             _ => return Err(wrong(m, "a name")),
         },
-        "closed" | "reserve" | "italic" | "stretch" | "rich" => match value {
+        "closed" | "reserve" | "italic" | "stretch" | "rich" | "zoom_clip" => match value {
             EditValue::Bool(true) => "True".to_string(),
             EditValue::Bool(false) => "False".to_string(),
             _ => return Err(wrong(member, "on or off")),
@@ -845,6 +848,69 @@ fn remove_key_command(
         ))
     } else {
         Ok(call(member))
+    }
+}
+
+/// The console command for a change to the slide camera's `zoom` or `focus` (feature 036): the
+/// panel's Camera tab, whose target is `scene`.
+pub fn slide_command(context: &CommandContext<'_>, change: &Change) -> Result<String, String> {
+    let camera_member = |member: &str| -> Result<(), String> {
+        match member {
+            "zoom" | "focus" => Ok(()),
+            _ => Err(format!("scene has no member \"{member}\"")),
+        }
+    };
+    let (w, h) = context.resolved.slide_size;
+    let (zoom, focus) = context
+        .resolved
+        .played_slide_camera
+        .map_or((1.0, (w / 2.0, h / 2.0)), |c| (c.zoom, c.focus));
+    match change {
+        Change::Set { member, value } => {
+            camera_member(member)?;
+            if member == "zoom" {
+                let zoom = value_number(member, value)?;
+                if zoom <= 0.0 {
+                    return Err("zoom must be greater than 0".to_string());
+                }
+                return Ok(format!("scene.zoom = {}", number(zoom)));
+            }
+            if matches!(value, EditValue::Null(_))
+                || matches!(value, EditValue::Text(text) if text.trim().is_empty())
+            {
+                return Ok("scene.focus = None".to_string());
+            }
+            let (x, y) = value_pair(member, value)?;
+            Ok(format!("scene.focus = {}", pair(x, y)))
+        }
+        Change::Switch { member, on } => {
+            camera_member(member)?;
+            match (member.as_str(), on) {
+                ("focus", false) => Ok("scene.focus = None".to_string()),
+                ("focus", true) => Ok(format!("scene.focus = {}", pair(focus.0, focus.1))),
+                _ => Err(format!("{member} cannot be switched off")),
+            }
+        }
+        Change::AddKey { member } => {
+            camera_member(member)?;
+            Ok(if member == "zoom" {
+                format!("scene.key(zoom={})", number(zoom))
+            } else {
+                format!("scene.key(focus={})", pair(focus.0, focus.1))
+            })
+        }
+        Change::Expression { own, text } => {
+            camera_member(own)?;
+            let text = text.trim();
+            if text.is_empty() || text.contains('\n') {
+                return Err("type one expression, such as 1 + scene.progress".to_string());
+            }
+            Ok(format!("scene.bind({}, {})", literal(own), literal(text)))
+        }
+        Change::RemoveKey { .. } | Change::ClearTrack { .. } | Change::Unbind { .. } => {
+            Err("remove camera keys in the timeline".to_string())
+        }
+        _ => Err("that change does not apply to the slide camera".to_string()),
     }
 }
 

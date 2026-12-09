@@ -335,6 +335,7 @@ pub(crate) fn evaluate_scene(
                 context,
                 calls,
                 &place,
+                false,
             );
             for diagnostic in &resolved.diagnostics {
                 match diagnostic {

@@ -15,7 +15,7 @@ pub(super) fn clamp(key: PropKey, value: EvalValue) -> (EvalValue, bool) {
         | PropKey::ClipTop
         | PropKey::ClipRight
         | PropKey::ClipBottom => n.clamp(0.0, 1.0),
-        PropKey::ScaleX | PropKey::ScaleY => n.max(0.0001),
+        PropKey::ScaleX | PropKey::ScaleY | PropKey::Zoom => n.max(0.0001),
         PropKey::StrokeWidth | PropKey::Gap | PropKey::Padding => n.max(0.0),
         _ => n,
     };

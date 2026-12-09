@@ -76,12 +76,11 @@ fn member_type(base: Ty, member: &str, args: &[Ty]) -> Option<Ty> {
     Some(match member {
         "x" | "y" | "w" | "h" | "left" | "right" | "top" | "bottom" | "center_x" | "center_y"
         | "rotation" | "scale_x" | "scale_y" | "opacity" | "stroke_width" | "dash_offset"
-        | "clip_left" | "clip_top" | "clip_right" | "clip_bottom" | "baseline" | "ascent" => {
-            Ty::Number
-        }
+        | "clip_left" | "clip_top" | "clip_right" | "clip_bottom" | "baseline" | "ascent"
+        | "zoom" => Ty::Number,
         "pos" | "start" | "end" | "at" | "tangent" | "edge_toward" | "point" | "top_left"
         | "top_center" | "top_right" | "left_center" | "center" | "right_center"
-        | "bottom_left" | "bottom_center" | "bottom_right" => Ty::Point,
+        | "bottom_left" | "bottom_center" | "bottom_right" | "focus" => Ty::Point,
         "fill" | "stroke_color" => Ty::Color,
         "tag" | "line" | "lines" => Ty::Part,
         "content" => Ty::Element,

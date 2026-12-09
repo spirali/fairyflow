@@ -441,6 +441,30 @@ fn tracked(
             ],
             _ => return Ok(None),
         },
+        // `focus = None` goes back to the box centre: a plain field (`changed_kind`).
+        "focus" if *value == MemberValue::Null => return Ok(None),
+        "focus" => match value {
+            MemberValue::Pair(x, y) => {
+                let coord = |v: f64| Coord::from_f64(v).map_err(OpError::from);
+                vec![(Property::Focus, Value::Point(coord(*x)?, coord(*y)?))]
+            }
+            _ => {
+                return Err(OpError::InvalidValue {
+                    member: "focus",
+                    reason: "expected a point".to_string(),
+                });
+            }
+        },
+        "zoom" => {
+            let zoom = value.number("zoom")?;
+            if zoom <= 0.0 {
+                return Err(OpError::InvalidValue {
+                    member: "zoom",
+                    reason: "must be greater than 0".to_string(),
+                });
+            }
+            vec![(Property::Zoom, ratio(zoom)?)]
+        }
         _ => {
             let Some(spec) = spec else {
                 return Ok(None);
@@ -515,6 +539,22 @@ fn changed_kind(
             ElementKind::Group(g) => {
                 let padding = coord(value.number(member)?)?.max(Coord::ZERO);
                 Some(ElementKind::Group(Group::clone(g).with_padding(padding)))
+            }
+            _ => None,
+        },
+        "focus" => match kind {
+            ElementKind::Group(g) => Some(ElementKind::Group(Group::clone(g).with_focus(None))),
+            _ => None,
+        },
+        "zoom_clip" => match (kind, value) {
+            (ElementKind::Group(g), MemberValue::Bool(on)) => {
+                Some(ElementKind::Group(Group::clone(g).with_zoom_clip(*on)))
+            }
+            (ElementKind::Group(_), _) => {
+                return Err(OpError::InvalidValue {
+                    member,
+                    reason: "expected True or False".to_string(),
+                });
             }
             _ => None,
         },
@@ -701,7 +741,12 @@ pub fn set_member(
         MemberValue::Text(text) => CallValue::Text(text.clone()),
         MemberValue::Bool(on) => CallValue::Bool(*on),
         MemberValue::Gradient(gradient) => CallValue::Call(Box::new(gradient_call(gradient))),
-        MemberValue::Null | MemberValue::Pair(..) => CallValue::None,
+        MemberValue::Pair(a, b) => CallValue::Tuple(
+            [a, b]
+                .map(|v| CallValue::Number(Coord::from_f64(*v).unwrap_or(Coord::ZERO)))
+                .into(),
+        ),
+        MemberValue::Null => CallValue::None,
     };
     Ok(SetOutcome {
         edit: Edit {

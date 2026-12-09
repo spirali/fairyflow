@@ -3,6 +3,55 @@
 use super::*;
 use crate::model::{ParamValue, VarValue};
 
+/// The op that gives the slide camera's tracks what `change` makes of each, if any changes; an
+/// emptied track is dropped (feature 036).
+pub(super) fn camera_tracks_op(
+    scene: &Scene,
+    mut change: impl FnMut(Property, &Track) -> Track,
+) -> Option<Op> {
+    let camera = scene.camera();
+    let mut new = camera.clone();
+    for (property, track) in &camera.tracks {
+        let changed = change(*property, track);
+        if changed.is_empty() {
+            new.tracks.remove(property);
+        } else {
+            new.tracks.insert(*property, changed);
+        }
+    }
+    (new != *camera).then(|| Op::SetSceneCamera {
+        scene: scene.id().clone(),
+        camera: new,
+    })
+}
+
+/// The slide camera's value of `property` at a moment, for a key that holds it.
+fn camera_value(
+    scene: &Scene,
+    property: Property,
+    at: (usize, f64),
+    colors: &[(String, ConstValue)],
+) -> Value {
+    let camera = scene.camera();
+    let (zoom, focus) = crate::eval::camera_values(
+        camera.tracks.get(&Property::Zoom).map(Vec::as_slice),
+        camera.tracks.get(&Property::Focus).map(Vec::as_slice),
+        scene,
+        at,
+        colors,
+    );
+    match property {
+        Property::Focus => {
+            let (x, y) = focus.unwrap_or_default();
+            Value::Point(
+                Coord::from_f64(x).unwrap_or(Coord::ZERO),
+                Coord::from_f64(y).unwrap_or(Coord::ZERO),
+            )
+        }
+        _ => Value::Number(Ratio::from_f64(zoom.unwrap_or(1.0)).unwrap_or(Ratio::ONE)),
+    }
+}
+
 /// Inserts `amount_ms` of time at `at_ms` in segment `index`: every key after that moment,
 /// on every element, moves later; a property moving through it gets a key there holding its
 /// value, so the motion pauses; at the segment's end the segment simply grows (research R-27).
@@ -29,28 +78,52 @@ pub fn insert_time(
     let old_length = scene.durations()[index];
     let mut ops = Vec::new();
     let mut latest = 0u32;
+    let insert = |track: &Track, hold: &dyn Fn() -> Value| -> Track {
+        let here: Vec<&Key> = track.iter().filter(|k| k.seg == segment.id).collect();
+        let later = here.iter().find(|k| k.at > at);
+        let mut new: Track = track.clone();
+        if let Some(later) = later {
+            let earlier = here.iter().any(|k| k.at < at);
+            let on = here.iter().any(|k| k.at == at);
+            if earlier && !on {
+                // The motion through `at` stops there, holding its value.
+                let hold = Key {
+                    seg: segment.id,
+                    at,
+                    v: hold(),
+                    ease: later.ease,
+                };
+                put_key(scene, &mut new, hold, false);
+            }
+            for key in new.iter_mut().filter(|k| k.seg == segment.id && k.at > at) {
+                key.at += amount;
+            }
+        }
+        new
+    };
+    if let Some(op) = camera_tracks_op(scene, |property, track| {
+        insert(track, &|| {
+            camera_value(scene, property, (index, f64::from(at)), colors)
+        })
+    }) {
+        if let Op::SetSceneCamera { camera, .. } = &op {
+            for keys in camera.tracks.values() {
+                latest = latest.max(
+                    keys.iter()
+                        .filter(|k| k.seg == segment.id)
+                        .map(|k| k.at)
+                        .max()
+                        .unwrap_or(0),
+                );
+            }
+        }
+        ops.push(op);
+    }
     scene.walk(&mut |element| {
         for (property, track) in element.tracks() {
-            let here: Vec<&Key> = track.iter().filter(|k| k.seg == segment.id).collect();
-            let later = here.iter().find(|k| k.at > at);
-            let mut new: Track = track.clone();
-            if let Some(later) = later {
-                let earlier = here.iter().any(|k| k.at < at);
-                let on = here.iter().any(|k| k.at == at);
-                if earlier && !on {
-                    // The motion through `at` stops there, holding its value.
-                    let hold = Key {
-                        seg: segment.id,
-                        at,
-                        v: value_at(scene, element, *property, (index, f64::from(at)), colors),
-                        ease: later.ease,
-                    };
-                    put_key(scene, &mut new, hold, false);
-                }
-                for key in new.iter_mut().filter(|k| k.seg == segment.id && k.at > at) {
-                    key.at += amount;
-                }
-            }
+            let new = insert(track, &|| {
+                value_at(scene, element, *property, (index, f64::from(at)), colors)
+            });
             latest = latest.max(
                 new.iter()
                     .filter(|k| k.seg == segment.id)
@@ -176,6 +249,30 @@ pub fn set_duration(scene: &Scene, index: usize, ms: f64) -> Result<Vec<Op>, OpE
             }
         }
     }
+    let camera_keys_here = scene
+        .camera()
+        .tracks
+        .values()
+        .any(|keys| keys.iter().any(|k| k.seg == segment.id));
+    if camera_keys_here {
+        if wanted == 0 {
+            return Err(OpError::DurationTooShort);
+        }
+        let scale = f64::from(wanted) / f64::from(old_length);
+        ops.extend(camera_tracks_op(scene, |_, old| {
+            let mut new: Track = Vec::with_capacity(old.len());
+            for key in old {
+                if key.seg == segment.id {
+                    let at = round_to_frame(f64::from(key.at) * scale);
+                    latest = latest.max(at);
+                    put_key(scene, &mut new, Key { at, ..key.clone() }, false);
+                } else {
+                    put_key(scene, &mut new, key.clone(), false);
+                }
+            }
+            new
+        }));
+    }
     let min_ms = (wanted > latest).then_some(wanted);
     if min_ms != segment.min_ms() {
         ops.push(Op::SetSegmentLength {
@@ -207,23 +304,28 @@ pub fn remove_time(
     }
     let width = end - at;
     let mut ops = Vec::new();
+    let remove = |track: &Track| -> Track {
+        let mut kept: Track = Vec::new();
+        let mut moved: Vec<Key> = Vec::new();
+        for key in track {
+            if key.seg != segment.id || key.at <= at {
+                kept.push(key.clone());
+            } else if key.at >= end {
+                moved.push(Key {
+                    at: key.at - width,
+                    ..key.clone()
+                });
+            }
+        }
+        for key in moved {
+            put_key(scene, &mut kept, key, false);
+        }
+        kept
+    };
+    ops.extend(camera_tracks_op(scene, |_, track| remove(track)));
     scene.walk(&mut |element| {
         for (property, track) in element.tracks() {
-            let mut kept: Track = Vec::new();
-            let mut moved: Vec<Key> = Vec::new();
-            for key in track {
-                if key.seg != segment.id || key.at <= at {
-                    kept.push(key.clone());
-                } else if key.at >= end {
-                    moved.push(Key {
-                        at: key.at - width,
-                        ..key.clone()
-                    });
-                }
-            }
-            for key in moved {
-                put_key(scene, &mut kept, key, false);
-            }
+            let kept = remove(track);
             if &kept != track {
                 ops.push(Op::SetTrack {
                     scene: scene.id().clone(),

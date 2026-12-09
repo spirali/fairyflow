@@ -53,6 +53,11 @@ impl Session {
     ) -> Option<fairyflow_core::edit::Edit> {
         let settings = self.document.settings();
         let style = self.tool_style(shape.tool());
+        // The pointer is on the drawn slide; a new top-level element is placed in slide content
+        // coordinates, which a zoomed slide camera magnifies (feature 036).
+        let resolved = self.resolved();
+        let start = resolved.to_content(start.0, start.1);
+        let end = end.map(|(x, y)| resolved.to_content(x, y));
         let positive = |value: f64| value.max(0.01);
         // The box of a drag, with Shift a square toward the drag (side = the longer one).
         let drag_box = |(ex, ey): (f64, f64)| {

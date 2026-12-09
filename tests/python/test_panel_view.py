@@ -22,7 +22,7 @@ ROWS = {
         "style", "x", "y", "fill", "stroke", "dash", "dash_offset", "line_cap", "closed", "start_head",
         "end_head", "end", "scale", "rotation", "opacity", "clip", "origin", "pivot",
     ],
-    "group": ["x", "y", "scale", "rotation", "opacity", "clip", "origin", "pivot"],
+    "group": ["x", "y", "scale", "rotation", "opacity", "clip", "origin", "pivot", "zoom", "focus", "zoom_clip"],
 }
 
 MAKE = {

@@ -54,14 +54,35 @@ impl ConsoleDocument {
         {
             return serde_json::to_string(&bound).map_err(value_error);
         }
-        let value = value_at(
+        // An unset focus is the box centre (feature 036).
+        let current_focus = if wanted == Property::Focus {
+            Some(self.camera_of(scene, id)?.1)
+        } else {
+            None
+        };
+        let value = fairyflow_core::timeline::value_at_with(
             target,
             self.find(scene, id)?,
-            property(name)?,
+            wanted,
             (index, ms),
             &self.working.document().settings().constants,
+            current_focus,
         );
         console_json(&value)
+    }
+
+    /// A group's zoom and focus at the playhead as `(zoom, (x, y))`, as playback shows them
+    /// (feature 036): keyed, bound or stored, with the focus in the group's content frame and
+    /// the box centre when unset.
+    pub(super) fn camera_of(&self, scene: &str, id: &str) -> PyResult<(f64, (f64, f64))> {
+        let resolved = self.resolved(&scene_id(scene)?)?;
+        let element = resolved
+            .get(&element_id(id)?)
+            .ok_or_else(|| PyLookupError::new_err(format!("no element with ID {id}")))?;
+        Ok(match element.played_camera {
+            Some(camera) => (camera.zoom, camera.focus),
+            None => (1.0, element.local_bounds.center()),
+        })
     }
 
     /// Keys one property at a moment with the value of the last key before it, so it stays
@@ -140,7 +161,14 @@ impl ConsoleDocument {
         let scene_value = scene_id(scene)?;
         let id_value = element_id(id)?;
         let target = self.scene(&scene_value)?;
-        let element = self.find(scene, id)?;
+        // The slide camera's keys, named by the slide owner (feature 036).
+        let slide_tracks;
+        let tracks = if id_value == fairyflow_core::ElementId::slide_owner() {
+            slide_tracks = target.camera().tracks.clone();
+            &slide_tracks
+        } else {
+            self.find(scene, id)?.tracks()
+        };
         let (playhead_index, _) = self.at_for(&scene_value);
         let position = index.unwrap_or(playhead_index);
         let segment = *target
@@ -152,7 +180,7 @@ impl ConsoleDocument {
         let properties: Vec<Property> = if named {
             names.iter().map(|n| property(n)).collect::<PyResult<_>>()?
         } else {
-            element.tracks().keys().copied().collect()
+            tracks.keys().copied().collect()
         };
         let wanted: Option<Vec<u32>> = times.map(|list| {
             list.into_iter()
@@ -168,9 +196,9 @@ impl ConsoleDocument {
         let seconds = |ms: u32| fairyflow_core::number::seconds(f64::from(ms));
         let mut picks = Vec::new();
         for &property in &properties {
-            let keys: Vec<u32> = element
-                .track(property)
-                .unwrap_or(&[])
+            let keys: Vec<u32> = tracks
+                .get(&property)
+                .map_or(&[][..], Vec::as_slice)
                 .iter()
                 .filter(|k| k.seg == segment)
                 .map(|k| k.at)
@@ -595,6 +623,73 @@ impl ConsoleDocument {
         self.apply_all(ops)
     }
 
+    /// Keys a group's zoom and focus so `target` (an element, or one of its tags or lines) fills
+    /// the box less `pad` pixels a side, from `at_ms` for `ms` (feature 036).
+    #[pyo3(signature = (scene, id, target, tag=None, lines=None, pad=40.0, fit="contain", ms=600, at_ms=None, ease=None))]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn zoom_to(
+        &mut self,
+        scene: &str,
+        id: Option<&str>,
+        target: &str,
+        tag: Option<String>,
+        lines: Option<(u32, u32)>,
+        pad: f64,
+        fit: &str,
+        ms: u32,
+        at_ms: Option<f64>,
+        ease: Option<&str>,
+    ) -> PyResult<()> {
+        use fairyflow_core::timeline::{Fit, ZoomTarget, zoom_to_keys};
+        let scene_value = scene_id(scene)?;
+        let owner = self.camera_owner(scene, id)?;
+        self.find(scene, target)?;
+        let fit = Fit::parse(fit).ok_or_else(|| {
+            PyValueError::new_err("zoom_to: fit must be \"contain\", \"width\" or \"height\"")
+        })?;
+        let part = match (tag, lines) {
+            (Some(name), _) => Some(fairyflow_core::Part::Tag(name)),
+            (None, Some((first, last))) => Some(fairyflow_core::Part::Lines(first, last)),
+            (None, None) => None,
+        };
+        let step = self.zoom_move(&scene_value, ms, at_ms, ease)?;
+        let resolved = self.resolved_at(&scene_value, step.segment_index, f64::from(step.at_ms))?;
+        let ops = zoom_to_keys(
+            self.scene(&scene_value)?,
+            &resolved,
+            &owner,
+            &ZoomTarget {
+                id: element_id(target)?,
+                part,
+            },
+            pad,
+            fit,
+            step,
+        )
+        .map_err(py_error)?;
+        self.apply_all(ops)
+    }
+
+    /// Keys a group's zoom back to 1 and its focus to the centre of its box.
+    #[pyo3(signature = (scene, id, ms=600, at_ms=None, ease=None))]
+    pub(super) fn zoom_out(
+        &mut self,
+        scene: &str,
+        id: Option<&str>,
+        ms: u32,
+        at_ms: Option<f64>,
+        ease: Option<&str>,
+    ) -> PyResult<()> {
+        use fairyflow_core::timeline::zoom_out_keys;
+        let scene_value = scene_id(scene)?;
+        let owner = self.camera_owner(scene, id)?;
+        let step = self.zoom_move(&scene_value, ms, at_ms, ease)?;
+        let resolved = self.resolved_at(&scene_value, step.segment_index, f64::from(step.at_ms))?;
+        let ops =
+            zoom_out_keys(self.scene(&scene_value)?, &resolved, &owner, step).map_err(py_error)?;
+        self.apply_all(ops)
+    }
+
     /// The pivot on the slide: the fractions of the element's box.
     pub(super) fn pivot_on_slide(&self, scene: &str, id: &str) -> PyResult<Option<(f64, f64)>> {
         let scene_value = scene_id(scene)?;
@@ -715,5 +810,72 @@ impl ConsoleDocument {
             return Ok(());
         }
         self.edit_values(&scene_value, moved.keys)
+    }
+}
+
+impl ConsoleDocument {
+    /// The scene as drawn at a moment of a segment: the cached evaluation at the playhead, or a
+    /// new one elsewhere.
+    fn resolved_at(
+        &self,
+        scene: &SceneId,
+        segment: usize,
+        ms: f64,
+    ) -> PyResult<Arc<ResolvedScene>> {
+        if self.at_for(scene) == (segment, ms) {
+            return self.resolved(scene);
+        }
+        let target = self.scene(scene)?;
+        Ok(Arc::new(fairyflow_core::evaluate_with(
+            target,
+            self.working.document().settings(),
+            segment,
+            ms,
+            &*self.context,
+            &*self.calls,
+            &self.working.document().place_for(target),
+            false,
+        )))
+    }
+
+    /// Whose camera a zoom helper moves: a group by ID, or the slide.
+    fn camera_owner(
+        &self,
+        scene: &str,
+        id: Option<&str>,
+    ) -> PyResult<fairyflow_core::timeline::CameraOwner> {
+        use fairyflow_core::timeline::CameraOwner;
+        match id {
+            Some(id) => {
+                self.find(scene, id)?;
+                Ok(CameraOwner::Group(element_id(id)?))
+            }
+            None => Ok(CameraOwner::Slide),
+        }
+    }
+
+    /// The moment a zoom helper moves from, and its easing.
+    fn zoom_move(
+        &self,
+        scene: &SceneId,
+        ms: u32,
+        at_ms: Option<f64>,
+        ease: Option<&str>,
+    ) -> PyResult<fairyflow_core::timeline::ZoomMove> {
+        let (index, playhead_ms) = self.at_for(scene);
+        let at = at_ms.unwrap_or(playhead_ms);
+        if !at.is_finite() || at < 0.0 || at > f64::from(u32::MAX) {
+            return Err(PyValueError::new_err("that time is out of range"));
+        }
+        let ease = match ease {
+            Some(text) => easing(text)?,
+            None => self.working.document().settings().transition_ease,
+        };
+        Ok(fairyflow_core::timeline::ZoomMove {
+            segment_index: index,
+            at_ms: at.round() as u32,
+            ms,
+            ease,
+        })
     }
 }

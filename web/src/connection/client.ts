@@ -184,6 +184,9 @@ function handleMessage(message: ServerMessage): void {
       if (editor.selection.join() !== message.selection.join()) {
         useEditor.setState({ selection: message.selection });
       }
+      if (editor.slideSelected !== message.slide_selected) {
+        useEditor.setState({ slideSelected: message.slide_selected });
+      }
       break;
     case "state":
       if (message.current_scene !== editor.currentScene) {
@@ -210,6 +213,8 @@ function handleMessage(message: ServerMessage): void {
           currentScene: message.current_scene,
           tree: message.tree,
           selection: message.selection,
+          slideSelected: message.slide_selected,
+          viewMode: message.view_mode,
           resolution: message.resolution,
           canUndo: message.can_undo,
           canRedo: message.can_redo,
@@ -235,6 +240,7 @@ function handleMessage(message: ServerMessage): void {
         playing: message.playing,
         preparing: message.preparing,
         overlay: message.overlay,
+        cameraFrame: message.camera_frame,
       });
       break;
     case "project_file": {

@@ -7,7 +7,9 @@ mod fill;
 mod lifetime;
 mod sources;
 mod style_view;
+mod zoom;
 use fill::{fill_row, gradient_row};
+use zoom::{slide_view, zoom_rows, zoom_summary};
 
 pub use lifetime::{fades, wipes};
 pub use style_view::{style_summaries, style_view};
@@ -17,7 +19,7 @@ use crate::protocol::{
     ChildPlacement, ChildRow, CrossAxis, GroupDirection, GroupView, KindCount, LifetimeMixed,
     LifetimeView, MultiView, PanelTab, PanelView, PlacementMode, PositionMode, PositionView,
     PropertyRow, RowOffer, RowPart, RowSource, RowState, RowValue, SingleView, SizeModeView,
-    StripState,
+    StripState, ZoomSummary,
 };
 use fairyflow_core::eval::{Diagnostic, ResolvedKind};
 use fairyflow_core::model::{ElementKind, Placement};
@@ -49,6 +51,8 @@ pub struct PanelInput<'a> {
     pub stale: &'a crate::stale::StaleMarks,
     /// The selected component's inputs at the playhead, for its parameter rows.
     pub component_inputs: Option<&'a fairyflow_core::component::Inputs>,
+    /// The slide is selected: the panel shows its camera and variables (feature 036).
+    pub slide_selected: bool,
 }
 
 /// `value` to `places` decimals, never `-0`. Files store two.
@@ -746,6 +750,9 @@ fn element_rows(ctx: &PanelInput<'_>, element: &Element) -> (Vec<PropertyRow>, P
     );
     rows.push(origin_row);
     rows.push(pivot_row);
+    if let ElementKind::Group(group) = element.kind() {
+        rows.extend(zoom_rows(ctx, element, group));
+    }
 
     if ctx.playing {
         for row in &mut rows {
@@ -771,6 +778,7 @@ fn tab_of(member: &str, kind: &ElementKind) -> PanelTab {
         ("size", ElementKind::Text(_) | ElementKind::Code(_) | ElementKind::Math(_)) => {
             PanelTab::Style
         }
+        ("zoom" | "focus" | "zoom_clip", ElementKind::Group(_)) => PanelTab::Layout,
         _ => PanelTab::Position,
     }
 }
@@ -1081,6 +1089,7 @@ fn single_view(ctx: &PanelInput<'_>, element: &Element) -> SingleView {
         child: child_placement(scene, element),
         variables: variable_views(ctx, Some(element.id()), element.vars()),
         component: component::component_view(ctx, element),
+        zoom_summary: zoom_summary(ctx, element),
     }
 }
 
@@ -1356,7 +1365,7 @@ pub fn panel_view(input: &PanelInput<'_>) -> PanelView {
         read_only: input.playing || locked_by.is_some(),
         locked_by,
         busy: input.busy,
-        slide_variables: variable_views(input, None, input.scene.vars()),
+        slide: input.slide_selected.then(|| slide_view(input)),
         layout_actions: crate::layout_actions::states(input.scene, input.selection),
         style: sources::selection_style(&elements),
     }

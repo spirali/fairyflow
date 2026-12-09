@@ -514,6 +514,7 @@ impl Session {
             &*self.context,
             &self.calls_for(&self.current_scene),
             &self.document.place_for(&preview),
+            self.view_mode == crate::protocol::ViewMode::Flat,
         );
         let part = fairyflow_core::Part::Tag(tag.to_string());
         let (Some(element_box), Some(tag_box)) = (

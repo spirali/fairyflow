@@ -306,6 +306,7 @@ impl PresentSession {
             &**context,
             &calls_for(id),
             &document.place_for(scene),
+            false,
         ));
         self.needs_frame = false;
         self.next_seq = self.next_seq.wrapping_add(1);

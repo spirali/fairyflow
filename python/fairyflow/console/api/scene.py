@@ -37,6 +37,20 @@ def _text_looks(member: str, **values) -> dict:
     }
 
 
+def _camera_timing(member: str, duration, at, ease) -> tuple[int, float | None]:
+    """A zoom helper's duration in milliseconds and start, checked."""
+    from .members import _EASINGS
+
+    checks.number(member, "duration", duration)
+    if duration < 0:
+        raise ValueError("zoom_to: duration must be 0 or more")
+    if at is not None:
+        checks.non_negative(member, "at", at)
+    if ease is not None:
+        checks.choice(member, "ease", ease, _EASINGS)
+    return round(duration * 1000), None if at is None else at * 1000
+
+
 class SceneRef:
     """A scene: `scene` is the current one, and `project.scenes` lists them all.
 
@@ -82,6 +96,165 @@ class SceneRef:
         self._ctx.doc.set_scene_background(self._id, value)
         if self._ctx.doc.scene_background(self._id) != before:
             self._ctx.counts["changed scene"] += 1
+
+    # ---- the slide camera (feature 036) ----------------------------------
+
+    @property
+    def zoom(self) -> float:
+        """How much the slide camera magnifies the whole slide: 1 shows it as it is, 2 twice as
+        large about `focus`. The background stays; elements keep their positions in slide
+        coordinates. Animatable with `scene.key(zoom=…)` and bindable with `scene.bind()`.
+        """
+        return float(self._ctx.doc.scene_camera(self._id)[0])
+
+    @zoom.setter
+    @_labelled("scene.zoom")
+    def zoom(self, value) -> None:
+        if isinstance(value, Expr):
+            self.bind("zoom", value)
+            return
+        checks.positive("scene.zoom", None, value)
+        self._ctx.doc.set_scene_camera(self._id, zoom=float(value))
+        self._ctx.counts["changed scene"] += 1
+
+    @property
+    def focus(self):
+        """The point of the slide drawn at its centre by the slide camera, as `(x, y)` in slide
+        coordinates. Assign `None` to go back to the centre of the slide. Animatable with
+        `scene.key(focus=…)` and bindable with `scene.bind()`.
+        """
+        from .geometry import Point
+
+        x, y = self._ctx.doc.scene_camera(self._id)[1]
+        return Point(float(x), float(y))
+
+    @focus.setter
+    @_labelled("scene.focus")
+    def focus(self, value) -> None:
+        if isinstance(value, Expr):
+            self.bind("focus", value)
+            return
+        if value is None:
+            self._ctx.doc.set_scene_camera(self._id, clear_focus=True)
+        else:
+            x, y = checks.point("scene.focus", None, value)
+            self._ctx.doc.set_scene_camera(self._id, focus=(float(x), float(y)))
+        self._ctx.counts["changed scene"] += 1
+
+    @_labelled("scene.key")
+    def key(self, zoom=None, focus=None, at=None, segment=None, ease=None) -> None:
+        """Keys the slide camera's `zoom` and `focus` at `at` seconds into `segment` (the
+        playhead's moment by default). Only the camera can be keyed on the scene."""
+        member = "scene.key()"
+        if zoom is None and focus is None:
+            raise checks.wrong_value(member, None, "zoom or focus", None)
+        if zoom is not None:
+            checks.positive(member, "zoom", zoom)
+        if focus is not None:
+            focus = tuple(float(v) for v in checks.point(member, "focus", focus))
+        if at is not None:
+            checks.non_negative(member, "at", at)
+        index = None if segment is None else _segment_position(self._ctx, self._id, segment)
+        self._ctx.doc.key_scene_camera(
+            self._id,
+            zoom=None if zoom is None else float(zoom),
+            focus=focus,
+            at_ms=None if at is None else at * 1000,
+            segment=index,
+            ease=ease,
+        )
+        self._ctx.counts["changed scene"] += 1
+
+    @_labelled("scene.bind")
+    def bind(self, name: str, expr) -> None:
+        """Binds the slide camera's `zoom` or `focus` to an expression in slide coordinates, such
+        as `scene.bind("focus", title.ref.center)`; `None` unbinds it, keeping its value."""
+        if name not in ("zoom", "focus"):
+            raise AttributeError(f'scene.bind(): scene has no member "{name}"')
+        text = None if expr is None else str(expr)
+        self._ctx.doc.bind_scene_camera(self._id, name, text)
+        self._ctx.counts["changed scene"] += 1
+
+    def keys(self, name: str) -> list:
+        """The slide camera's keyframes of `zoom` or `focus`, as `(segment, seconds, value, ease)`
+        tuples."""
+        if name not in ("zoom", "focus"):
+            raise AttributeError(f'scene.keys(): scene has no member "{name}"')
+        found = []
+        for index, ms, value, ease in self._ctx.doc.scene_camera_keys(self._id, name):
+            parsed = json.loads(value)
+            shown = float(parsed) if isinstance(parsed, (int, float)) else tuple(parsed)
+            found.append((index + 1, ms / 1000, shown, ease.replace("_", "-")))
+        return found
+
+    def _edit_camera_keys(self, member, kind, names, at, segment, amount=None, about=None, ease=None):
+        """Runs one edit of the slide camera's keys, as a group's key-editing members do."""
+        for name in names:
+            if name not in ("zoom", "focus"):
+                raise AttributeError(f'scene has no member "{name}"')
+        times = None if at is None else [t * 1000 for t in checks.times(member, "at", at)]
+        index = None if segment is None else _segment_position(self._ctx, self._id, segment)
+        count = self._ctx.doc.edit_keys(
+            self._id, "slide0", list(names), times, index, kind, amount,
+            None if about is None else about * 1000, ease, True,
+        )
+        if not count:
+            raise LookupError(f"{member}: the slide camera has no matching keyframes in that segment")
+        self._ctx.counts["changed scene"] += 1
+
+    @_labelled("scene.shift_keys")
+    def shift_keys(self, by, *names, at=None, segment=None) -> None:
+        """Moves the slide camera's keyframes by `by` seconds, as a group's `shift_keys()` does."""
+        member = "scene.shift_keys()"
+        by = checks.number(member, "by", by)
+        self._edit_camera_keys(member, "shift", names, at, segment, amount=by * 1000)
+
+    @_labelled("scene.stretch_keys")
+    def stretch_keys(self, factor, *names, about=None, at=None, segment=None) -> None:
+        """Scales the slide camera's keyframe times by `factor` about `about` seconds."""
+        member = "scene.stretch_keys()"
+        factor = checks.positive(member, "factor", factor)
+        if about is not None:
+            about = checks.non_negative(member, "about", about)
+        self._edit_camera_keys(member, "stretch", names, at, segment, amount=factor, about=about)
+
+    @_labelled("scene.ease_keys")
+    def ease_keys(self, ease, *names, at=None, segment=None) -> None:
+        """Sets how the slide camera's keyframes are approached."""
+        from .timeline import _EASES
+
+        member = "scene.ease_keys()"
+        checks.choice(member, "ease", ease, _EASES)
+        self._edit_camera_keys(member, "ease", names, at, segment, ease=ease)
+
+    @_labelled("scene.clear_keys")
+    def clear_keys(self, *names, at=None, segment=None) -> None:
+        """Removes the slide camera's keyframes in one segment."""
+        self._edit_camera_keys("scene.clear_keys()", "delete", names, at, segment)
+
+    @_labelled("scene.zoom_to")
+    def zoom_to(self, target, pad=40, fit="contain", duration=0.6, at=None, ease=None) -> None:
+        """Zooms the slide camera onto `target` (an element, a tag or lines of one, or a
+        reference to one) so it fills the slide, `pad` pixels in from the edges at the final
+        zoom. Takes the arguments of a group's `zoom_to()`. One undo step."""
+        from .members import _zoom_target
+
+        member = "scene.zoom_to()"
+        target_id, tag, lines = _zoom_target(member, self._ctx, self._id, target)
+        checks.non_negative(member, "pad", pad)
+        if fit not in ("contain", "width", "height"):
+            raise ValueError('zoom_to: fit must be "contain", "width" or "height"')
+        ms, at_ms = _camera_timing(member, duration, at, ease)
+        self._ctx.doc.zoom_to(self._id, None, target_id, tag, lines, float(pad), fit, ms, at_ms, ease)
+        self._ctx.counts["changed scene"] += 1
+
+    @_labelled("scene.zoom_out")
+    def zoom_out(self, duration=0.6, at=None, ease=None) -> None:
+        """Zooms the slide camera back to 1× and the slide centre, with the timing of
+        `zoom_to()`. One undo step."""
+        ms, at_ms = _camera_timing("scene.zoom_out()", duration, at, ease)
+        self._ctx.doc.zoom_out(self._id, None, ms, at_ms, ease)
+        self._ctx.counts["changed scene"] += 1
 
     @property
     def segments(self) -> Segments:

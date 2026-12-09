@@ -29,10 +29,29 @@ impl<M: Measurer> Resolver<'_, M> {
                     let mapped = into_own.apply_bounds(reference);
                     union = Some(union.map_or(mapped, |u| u.union(mapped)));
                 }
-                union.unwrap_or(own)
+                let union = union.unwrap_or(own);
+                // A clipped zoom group shows its children only inside its box (research R-08).
+                if self.zoom_clips(node) {
+                    union
+                        .intersect(own)
+                        .unwrap_or(Bounds::new(own.x, own.y, 0.0, 0.0))
+                } else {
+                    union
+                }
             }
             _ => own,
         }
+    }
+
+    /// Whether `node` is a zoom group that cuts its children at its box (feature 036): never in
+    /// a flat evaluation.
+    fn zoom_clips(&mut self, node: usize) -> bool {
+        let element = self.nodes[node].element;
+        !self.flat
+            && matches!(
+                element.kind(),
+                ElementKind::Group(group) if group.zoom_clip() && group.is_zoom_group(element)
+            )
     }
 
     /// The clip window and visible box of `node`, given its animated fractions.
@@ -41,17 +60,32 @@ impl<M: Measurer> Resolver<'_, M> {
         node: usize,
         fractions: [f64; 4],
     ) -> (Option<ClipWindow>, Option<Bounds>) {
-        if fractions.iter().all(|f| *f == 0.0) {
+        let boxed = self.zoom_clips(node);
+        if fractions.iter().all(|f| *f == 0.0) && !boxed {
             return (None, None);
         }
         let reference = self.clip_reference(node);
         let [left, top, right, bottom] = fractions.map(|f| f.clamp(0.0, 1.0));
         let side = |fraction: f64, at: f64| (fraction != 0.0).then_some(at);
-        let window = ClipWindow {
+        let mut window = ClipWindow {
             left: side(left, reference.x + left * reference.w),
             top: side(top, reference.y + top * reference.h),
             right: side(right, reference.x + (1.0 - right) * reference.w),
             bottom: side(bottom, reference.y + (1.0 - bottom) * reference.h),
+        };
+        let reference = if boxed {
+            // The trims window intersected with the box: one rectangle in the group's own frame.
+            let own = self.size(node);
+            let tighter = |side: Option<f64>, edge: f64, keep: fn(f64, f64) -> f64| {
+                Some(side.map_or(edge, |at| keep(at, edge)))
+            };
+            window.left = tighter(window.left, own.x, f64::max);
+            window.top = tighter(window.top, own.y, f64::max);
+            window.right = tighter(window.right, own.x + own.w, f64::min);
+            window.bottom = tighter(window.bottom, own.y + own.h, f64::min);
+            own
+        } else {
+            reference
         };
         let visible = if window.is_empty() {
             Bounds::default()

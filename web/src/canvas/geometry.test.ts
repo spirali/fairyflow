@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseFrame } from "../connection/client";
-import { fitSlide, handleAt, resizeCursor, toSlide } from "./geometry";
+import { cameraFrameHit, fitSlide, handleAt, resizeCursor, toSlide } from "./geometry";
 
 describe("fitSlide", () => {
   it("is limited by width in a tall area", () => {
@@ -60,5 +60,31 @@ describe("resize handles", () => {
       "nesw-resize",
       "ew-resize",
     ]);
+  });
+});
+
+describe("cameraFrameHit", () => {
+  const frame = {
+    corners: [
+      [200, 150],
+      [400, 150],
+      [400, 250],
+      [200, 250],
+    ] as const,
+    handle: [376, 226] as const,
+    label: "2×",
+  };
+  it("finds the handle first, then the border and the label chip", () => {
+    expect(cameraFrameHit(frame, { x: 378, y: 228 }, 1)).toBe("handle");
+    expect(cameraFrameHit(frame, { x: 300, y: 152 }, 1)).toBe("border");
+    expect(cameraFrameHit(frame, { x: 210, y: 140 }, 1)).toBe("label");
+  });
+  it("finds nothing inside the frame or far from it", () => {
+    expect(cameraFrameHit(frame, { x: 300, y: 200 }, 1)).toBeNull();
+    expect(cameraFrameHit(frame, { x: 900, y: 900 }, 1)).toBeNull();
+  });
+  it("reaches as far in slide units as the screen pixels say", () => {
+    expect(cameraFrameHit(frame, { x: 300, y: 160 }, 1)).toBeNull();
+    expect(cameraFrameHit(frame, { x: 300, y: 160 }, 2)).toBe("border");
   });
 });

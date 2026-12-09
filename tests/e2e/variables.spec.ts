@@ -68,9 +68,10 @@ test("variables can be renamed in the panel, and the slide has its own", async (
   await expect(page.getByTestId("variable-hrs")).toBeVisible();
   await expect(await value(page, "clock.children[0].definition('x')")).toHaveText("clock.vars.hrs * 10");
 
-  // Nothing selected: the slide's variables.
+  // The selected slide's Variables tab.
   await run(page, "slide.vars.title = 'Intro'");
   await click(page, 1800, 1000);
+  await page.getByTestId("slide-button").click();
   await expect(page.getByTestId("slide-variables")).toBeVisible();
   await page.getByTestId("slide-variables").getByTestId("add-variable").click();
   await page.getByTestId("slide-variables").getByTestId("variable-name").fill("count");

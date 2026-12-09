@@ -294,9 +294,12 @@ impl Session {
         };
         let scene = self.current();
         let segment = *scene.segments()[self.timeline.index()].id();
-        let picks: Vec<KeyPick> = scene
-            .element(&id)
-            .and_then(|e| e.track(property))
+        let keys = if id == ElementId::slide_owner() {
+            scene.camera().tracks.get(&property).map(Vec::as_slice)
+        } else {
+            scene.element(&id).and_then(|e| e.track(property))
+        };
+        let picks: Vec<KeyPick> = keys
             .unwrap_or_default()
             .iter()
             .filter(|k| k.seg == segment)

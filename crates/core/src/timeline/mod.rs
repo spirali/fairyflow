@@ -10,6 +10,8 @@ mod nodes;
 pub use nodes::*;
 mod time;
 pub use time::*;
+mod zoom;
+pub use zoom::*;
 
 use crate::color::Color;
 use crate::coord::{Coord, Ratio};
@@ -195,35 +197,39 @@ pub fn delete_cue(scene: &Scene, index: usize) -> Result<Vec<Op>, OpError> {
     let offset = scene.durations()[index];
     let id = scene.id().clone();
     let mut ops = Vec::new();
+    let merge = |track: &[Key]| -> Track {
+        let mut merged: Track = Vec::with_capacity(track.len());
+        for key in track {
+            let moved = key.seg == gone;
+            let at = if moved { key.at + offset } else { key.at };
+            let seg = if moved { kept } else { key.seg };
+            // A key landing on the moment of an earlier one replaces it.
+            if merged
+                .last()
+                .is_some_and(|k: &Key| k.seg == seg && k.at == at)
+            {
+                merged.pop();
+            }
+            merged.push(Key {
+                seg,
+                at,
+                v: key.v.clone(),
+                ease: key.ease,
+            });
+        }
+        merged
+    };
+    ops.extend(camera_tracks_op(scene, |_, track| merge(track)));
     scene.walk(&mut |e| {
         for (property, track) in e.tracks() {
             if !track.iter().any(|k| k.seg == gone) {
                 continue;
             }
-            let mut merged: Track = Vec::with_capacity(track.len());
-            for key in track {
-                let moved = key.seg == gone;
-                let at = if moved { key.at + offset } else { key.at };
-                let seg = if moved { kept } else { key.seg };
-                // A key landing on the moment of an earlier one replaces it.
-                if merged
-                    .last()
-                    .is_some_and(|k: &Key| k.seg == seg && k.at == at)
-                {
-                    merged.pop();
-                }
-                merged.push(Key {
-                    seg,
-                    at,
-                    v: key.v.clone(),
-                    ease: key.ease,
-                });
-            }
             ops.push(Op::SetTrack {
                 scene: id.clone(),
                 id: *e.id(),
                 property: *property,
-                track: merged,
+                track: merge(track),
             });
         }
         let lifetime = e.lifetime();
@@ -479,21 +485,29 @@ pub fn edit_properties(
             .element(id)
             .ok_or_else(|| OpError::UnknownElement(id.to_string()))?
             .clone();
-        let old = value_at(
+        // An unset focus has no stored value: a first key starts from the view shown now.
+        let current_focus = context
+            .resolved
+            .and_then(|r| r.get(id))
+            .and_then(|e| e.played_camera)
+            .map(|camera| camera.focus);
+        let old = value_at_with(
             scene,
             &element,
             property,
             (index, ms),
             &context.settings.constants,
+            current_focus,
         );
         let existing = element.track(property).map(<[Key]>::to_vec);
         let start = || {
-            let start_value = value_at(
+            let start_value = value_at_with(
                 scene,
                 &element,
                 property,
                 (index, 0.0),
                 &context.settings.constants,
+                current_focus,
             );
             // An element without a stroke has width 0, which no key can hold: its stroke
             // appears at once, with the new width.

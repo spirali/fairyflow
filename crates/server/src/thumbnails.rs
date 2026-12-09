@@ -100,6 +100,7 @@ impl ThumbnailWorker {
                 &*job.context,
                 &*job.calls,
                 &job.place,
+                false,
             ));
             let key = (scene.id().clone(), *segment.id());
             if self.shown.get(&key) == Some(&resolved) {

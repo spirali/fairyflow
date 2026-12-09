@@ -553,7 +553,25 @@ impl Session {
         let style = self
             .tool_style(crate::protocol::Tool::Pen)
             .map(str::to_string);
-        let Some(element) = pen_element(settings, style.as_deref(), id, &pen.nodes, close) else {
+        // The pen draws on the drawn slide; the path is stored in slide content coordinates,
+        // which a zoomed slide camera magnifies (feature 036).
+        let resolved = self.resolved();
+        let zoom = resolved.played_slide_camera.map_or(1.0, |c| {
+            if resolved.slide_camera.is_some() {
+                c.zoom
+            } else {
+                1.0
+            }
+        });
+        let nodes: Vec<PenNode> = pen
+            .nodes
+            .iter()
+            .map(|n| PenNode {
+                point: resolved.to_content(n.point.0, n.point.1),
+                handle: n.handle.map(|(dx, dy)| (dx / zoom, dy / zoom)),
+            })
+            .collect();
+        let Some(element) = pen_element(settings, style.as_deref(), id, &nodes, close) else {
             return;
         };
         let scene = self
@@ -568,7 +586,7 @@ impl Session {
         };
         match self.commit(vec![op]) {
             Ok(()) => {
-                self.echo(pen_echo(&pen.nodes, close, style.as_deref()));
+                self.echo(pen_echo(&nodes, close, style.as_deref()));
                 self.remember_element_id(&id);
                 self.tool_finished(&id, crate::protocol::Tool::Pen);
                 self.selection = vec![id];

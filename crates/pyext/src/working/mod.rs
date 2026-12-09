@@ -164,6 +164,27 @@ fn track_value(property: Property, value: &Value) -> PyResult<TrackValue> {
             .map_err(|_| PyValueError::new_err("dash needs a list of numbers"))?;
         return Ok(TrackValue::Dash(lengths.into()));
     }
+    // A focus is a point (feature 036); a zoom is a number above 0.
+    if property == Property::Focus {
+        let pair = value
+            .as_array()
+            .filter(|pair| pair.len() == 2)
+            .and_then(|pair| Some((pair[0].as_f64()?, pair[1].as_f64()?)))
+            .ok_or_else(|| {
+                py_error(fairyflow_core::OpError::InvalidValue {
+                    member: "focus",
+                    reason: "expected a point".to_string(),
+                })
+            })?;
+        let coord = |v: f64| fairyflow_core::Coord::from_f64(v).map_err(value_error);
+        return Ok(TrackValue::Point(coord(pair.0)?, coord(pair.1)?));
+    }
+    if property == Property::Zoom && value.as_f64().is_some_and(|z| z <= 0.0) {
+        return Err(py_error(fairyflow_core::OpError::InvalidValue {
+            member: "zoom",
+            reason: "must be greater than 0".to_string(),
+        }));
+    }
     // A fill may be a gradient (feature 033); other colors refuse one.
     if value.is_object() && property.is_color() {
         if property != Property::Fill {
@@ -542,6 +563,7 @@ impl ConsoleDocument {
             &*self.context,
             &*self.calls,
             &self.working.document().place_for(target),
+            false,
         ));
         self.evaluated
             .lock()

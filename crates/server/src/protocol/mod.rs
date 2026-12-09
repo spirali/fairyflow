@@ -98,10 +98,16 @@ pub enum ClientMessage {
         alt: bool,
     },
     CancelGesture,
+    /// Shows the slide as played, or flat: zoom groups and the slide camera unzoomed (feature 036).
+    SetViewMode {
+        mode: ViewMode,
+    },
     Select {
         #[ts(as = "Vec<String>")]
         ids: Vec<ElementId>,
     },
+    /// Selects the slide itself, which shows its camera and variables (feature 036).
+    SelectSlide,
     DeleteSelection,
     RenameElement {
         #[ts(as = "String")]
@@ -548,6 +554,18 @@ pub struct GradientEdit {
     pub stops: Vec<(f64, String)>,
 }
 
+/// How the canvas draws zoom groups and the slide camera (feature 036).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub enum ViewMode {
+    /// As played: magnified.
+    #[default]
+    AsPlayed,
+    /// Unzoomed, with the camera drawn as a frame.
+    Flat,
+}
+
 /// What a panel edit changes. The server turns it into a console command.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -915,6 +933,8 @@ pub enum ServerMessage {
     /// the track rows and the panel.
     Selection {
         selection: Vec<String>,
+        /// The slide itself is selected (feature 036).
+        slide_selected: bool,
     },
     /// A project file's text, to open in the editor (feature 012, research R-14).
     ProjectFile {
@@ -944,6 +964,10 @@ pub enum ServerMessage {
         current_scene: String,
         tree: Vec<TreeRow>,
         selection: Vec<String>,
+        /// The slide itself is selected (feature 036).
+        slide_selected: bool,
+        /// How the canvas shows zoom groups and the slide camera (feature 036).
+        view_mode: ViewMode,
         resolution: [u32; 2],
         can_undo: bool,
         can_redo: bool,
@@ -998,6 +1022,8 @@ pub enum ServerMessage {
         /// Play or Present is waiting for the functions its bindings call to be baked.
         preparing: bool,
         overlay: Option<Box<Overlay>>,
+        /// The camera of the selected zoom group or slide, in the flat view (feature 036).
+        camera_frame: Option<CameraFrameView>,
     },
     Notice {
         level: NoticeLevel,

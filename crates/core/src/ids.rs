@@ -247,6 +247,11 @@ const PYTHON_KEYWORDS: &[&str] = &[
 pub const RESERVED: &[&str] = &[
     // The language: keywords, special names, constants and functions.
     "self",
+    "zoom",
+    "focus",
+    "zoom_clip",
+    "zoom_to",
+    "zoom_out",
     "parent",
     "slide",
     "ids",

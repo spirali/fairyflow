@@ -340,6 +340,8 @@ impl Session {
     /// `Image(…)` echo line each (research R-07).
     pub(crate) fn place_images(&mut self, paths: &[String], x: f64, y: f64) {
         self.commit_editor();
+        // Dropped on the drawn slide; placed in slide content coordinates (feature 036).
+        let (x, y) = self.resolved().to_content(x, y);
         let scene = self
             .document
             .scene(&self.current_scene)

@@ -71,6 +71,20 @@ describe("buildRows", () => {
   });
 });
 
+describe("slide camera rows", () => {
+  it("lists the camera's tracks first under Slide, before its variables", () => {
+    const rows = buildRows(
+      [track("slide0", "zoom", [0, 1000], 0), track("slide0", "focus", [0], 0), track("slide0", "vars.progress", [0, 1000], 0)],
+      tree,
+      new Set(),
+      new Set(),
+    );
+    expect(rows[0]).toMatchObject({ kind: "header", element: "slide0", label: "slide" });
+    const names = rows.filter((r) => r.kind === "track").map((r) => (r as { row: { property: string } }).row.property);
+    expect(names.slice(0, 3)).toEqual(["zoom", "focus", "vars.progress"]);
+  });
+});
+
 describe("variable rows", () => {
   it("lists a group's keyed variable under the group and the slide's first", () => {
     const rows = buildRows(

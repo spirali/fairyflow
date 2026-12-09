@@ -5,6 +5,7 @@ import {
   BoundingBoxIcon,
   CircleIcon,
   CodeIcon,
+  PresentationIcon,
   ColumnsIcon,
   type Icon,
   ImageIcon,
@@ -209,6 +210,8 @@ function blockListKeys(event: KeyboardEvent) {
 export function ElementTree() {
   const tree = useEditor((s) => s.tree);
   const selection = useEditor((s) => s.selection);
+  const slideSelected = useEditor((s) => s.slideSelected);
+  const sceneName = useEditor((s) => s.scenes.find((x) => x.id === s.currentScene)?.name ?? "Slide");
   const setFocusArea = useEditor((s) => s.setFocusArea);
   const container = useRef<HTMLDivElement>(null);
   const api = useRef<TreeApi<TreeRow> | null>(null);
@@ -260,6 +263,20 @@ export function ElementTree() {
       >
         Elements
       </div>
+      <button
+        type="button"
+        data-testid="slide-button"
+        aria-pressed={slideSelected}
+        onClick={() => send({ type: "select_slide" })}
+        className={`flex h-[24px] shrink-0 cursor-pointer items-center gap-[6px] rounded border-0 px-[6px] text-left text-[12px] ${
+          slideSelected
+            ? "bg-accent-500/20 text-neutral-100"
+            : "bg-transparent text-neutral-300 hover:bg-neutral-800"
+        }`}
+      >
+        <PresentationIcon size={14} />
+        <span className="truncate">{sceneName}</span>
+      </button>
       <div
         ref={container}
         className="min-h-0 flex-1"

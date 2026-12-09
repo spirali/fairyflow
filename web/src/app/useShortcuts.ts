@@ -85,6 +85,11 @@ function escapeKey(): boolean {
     setTool("select");
     return true;
   }
+  // The selected slide is deselected (feature 036).
+  if (useEditor.getState().slideSelected) {
+    send({ type: "select", ids: [] });
+    return true;
+  }
   return false;
 }
 
@@ -167,6 +172,8 @@ export function handleShortcut(event: KeyboardEvent): boolean {
   else if (control && key === "g") useEditor.setState({ groupMenuOpen: true });
   else if (control || event.altKey) handled = false;
   else if (key in TOOL_KEYS && !event.shiftKey) editor.setTool(TOOL_KEYS[key]);
+  else if (key === "z" && !event.shiftKey)
+    send({ type: "set_view_mode", mode: editor.viewMode === "flat" ? "as_played" : "flat" });
   else if (key === "s" && editor.nodeEdit)
     send({ type: "node_command", command: "toggle_smooth" });
   else if (key === "enter" && enterKey()) handled = true;

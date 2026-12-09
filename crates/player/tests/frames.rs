@@ -39,6 +39,7 @@ fn every_stop_in_a_full_hd_window_is_the_editors_frame() {
             &editor,
             &fairyflow_core::NoCalls,
             &document.place_for(scene),
+            false,
         );
         let wanted = fairyflow_raster::render(&editor, &resolved, document.settings(), 1920, None);
         let actual = shown(&mut player, &mut painter, at, (1920, 1080));

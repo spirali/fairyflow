@@ -118,6 +118,11 @@ A group's `w`, `h` and `align` can be animated with `key()`, for example to grow
 its content to one side, as can the size of rectangles, ellipses, images and components. `padding`
 cannot. Keying an automatic size first fixes it where it is shown, in the same undo step.
 
+## Zooming
+
+A group with a fixed size can magnify its children inside its box with `zoom` and `focus`, and
+cut them at its edges. See [Zoom](zoom.md).
+
 ## Relative sizes
 
 Rectangles, ellipses, images and groups can be sized relative to the usable area of their parent,

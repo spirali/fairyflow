@@ -31,6 +31,7 @@ EXPECTED = [
     "guides/expressions.md",
     "guides/variables.md",
     "guides/animation.md",
+    "guides/zoom.md",
     "guides/present.md",
     "guides/export.md",
     "guides/project-files.md",

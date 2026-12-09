@@ -65,6 +65,7 @@ fn a_component_matches_its_golden_image_without_any_generator() {
         &context,
         &NoCalls,
         &Place::alone(&scene),
+        false,
     );
     let pixmap = render(&context, &resolved, &settings, 960, None);
     assert_golden("component_stack", &pixmap);
@@ -138,6 +139,7 @@ fn an_animated_component_mid_blend_matches_its_golden_image() {
         &context,
         &NoCalls,
         &Place::alone(&scene),
+        false,
     );
     let pixmap = render(&context, &resolved, &settings, 960, None);
     assert_golden("component_bars_mid_blend", &pixmap);
@@ -242,6 +244,7 @@ fn a_gate_chain_matches_its_golden_images_at_every_cue() {
             &context,
             &NoCalls,
             &Place::alone(&scene),
+            false,
         );
         let pixmap = render(&context, &resolved, &settings, 960, None);
         assert_golden(&format!("component_chain_cue{}", segment + 1), &pixmap);

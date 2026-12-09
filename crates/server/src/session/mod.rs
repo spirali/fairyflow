@@ -68,6 +68,10 @@ pub struct Session {
     pub(crate) current_scene: SceneId,
     current_index: usize,
     pub(crate) selection: Vec<ElementId>,
+    /// The slide itself is selected (feature 036): view state, never saved.
+    pub(crate) slide_selected: bool,
+    /// Whether the canvas shows zoom groups and the slide camera as played or unzoomed.
+    pub(crate) view_mode: crate::protocol::ViewMode,
     pub(crate) gesture: Option<Gesture>,
     /// Node editing and the pen's path in progress.
     pub(crate) shape_editing: crate::node_edit::ShapeEditing,
@@ -337,6 +341,8 @@ impl Session {
             selected_style: None,
             style_rename: None,
             pick_mode: false,
+            slide_selected: false,
+            view_mode: Default::default(),
             panel_gesture: None,
             live: std::cell::RefCell::default(),
             key_gesture: None,
@@ -499,6 +505,8 @@ impl Session {
             } => self.pointer_up(x, y, snap, constrain, alt),
             ClientMessage::CancelGesture => self.cancel_gesture(),
             ClientMessage::Select { ids } => self.select(&ids),
+            ClientMessage::SelectSlide => self.select_slide(),
+            ClientMessage::SetViewMode { mode } => self.set_view_mode(mode),
             ClientMessage::CopySelection => self.copy_selection(),
             ClientMessage::CutSelection => self.cut_selection(),
             ClientMessage::Paste => self.paste(),
@@ -1117,6 +1125,26 @@ impl Session {
         let mut rows = Vec::new();
         // The slide's own keyed variables, shown when nothing is selected.
         if self.selection.is_empty() {
+            // The slide camera's keys come first (feature 036).
+            for (property, track) in &scene.camera().tracks {
+                rows.push(TrackRow {
+                    element: fairyflow_core::key_edit::SLIDE_OWNER.to_string(),
+                    label: "slide".to_string(),
+                    property: property.name().to_string(),
+                    parent: None,
+                    depth: 0,
+                    alive: true,
+                    keys: track
+                        .iter()
+                        .filter(|k| k.seg == segment)
+                        .map(|k| KeyInfo {
+                            at: k.at,
+                            ease: crate::echo::ease_label(k.ease).to_string(),
+                            value: key_value_label(&k.v),
+                        })
+                        .collect(),
+                });
+            }
             for (name, var) in scene.vars() {
                 let fairyflow_core::VarValue::Keys(track) = &var.value else {
                     continue;

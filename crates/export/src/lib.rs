@@ -547,6 +547,7 @@ pub fn export_pdf(request: &Request<'_>) -> Result<ExportReport, ExportError> {
             &prepared.context,
             &*calls,
             &document.place_for(scene),
+            false,
         );
         pages.push(display_scene(&prepared.context, &resolved, settings));
     }

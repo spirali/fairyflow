@@ -12,6 +12,19 @@ pub struct ElementBounds {
     pub h: f64,
 }
 
+/// The camera frame of the flat view (feature 036): where a zoom group's box, or the slide,
+/// looks onto the content.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export, export_to = "../../../web/src/connection/generated/")]
+pub struct CameraFrameView {
+    /// Clockwise from the top left, in slide pixels.
+    pub corners: [[f64; 2]; 4],
+    /// The zoom handle, just inside the bottom right corner.
+    pub handle: [f64; 2],
+    /// `2.8×`, or `◆ f 24 · 2.8×` when the camera has a key at the playhead.
+    pub label: String,
+}
+
 /// Which end of an arrow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]

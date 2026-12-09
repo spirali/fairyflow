@@ -360,6 +360,21 @@ impl Session {
                     }
                 }
             }
+            Kind::Camera(drag) => {
+                if !changed {
+                    return;
+                }
+                let delta = (x - gesture.start.0, y - gesture.start.1);
+                // The final ops: a transition is made now, where the preview showed it in place.
+                let Some((ops, edit, keyed)) = self.camera_ops(&drag, delta, false) else {
+                    return;
+                };
+                if ops.is_empty() {
+                    return;
+                }
+                let text = camera_echo(&drag, edit, keyed);
+                self.commit_release(ops, text);
+            }
             Kind::Resize(drag) => {
                 self.send(ServerMessage::EditHint { text: None });
                 if !changed {

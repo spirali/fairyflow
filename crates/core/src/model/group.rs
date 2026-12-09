@@ -27,6 +27,14 @@ pub(super) fn yes() -> bool {
     true
 }
 
+fn one_ratio() -> Ratio {
+    Ratio::ONE
+}
+
+fn is_one_ratio(value: &Ratio) -> bool {
+    *value == Ratio::ONE
+}
+
 /// A group: the one container kind. Without a direction it places its children freely; with one
 /// it lays them out in a row or a column. Its transform is on the element, as for every kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +56,15 @@ pub struct Group {
     pub(crate) h: Option<Coord>,
     #[serde(default, skip_serializing_if = "is_zero_coord")]
     pub(crate) padding: Coord,
+    /// How much the children are magnified inside the box (feature 036).
+    #[serde(default = "one_ratio", skip_serializing_if = "is_one_ratio")]
+    pub(crate) zoom: Ratio,
+    /// The content point drawn at the box centre; `None` is the box centre itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) focus: Option<(Coord, Coord)>,
+    /// Whether a zoom group cuts its children at its box.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub(crate) zoom_clip: bool,
 }
 
 impl Default for Group {
@@ -60,6 +77,9 @@ impl Default for Group {
             w: None,
             h: None,
             padding: Coord::ZERO,
+            zoom: Ratio::ONE,
+            focus: None,
+            zoom_clip: true,
         }
     }
 }
@@ -71,7 +91,10 @@ getters!(Group {
     reserve: bool,
     w: Option<Coord>,
     h: Option<Coord>,
-    padding: Coord
+    padding: Coord,
+    zoom: Ratio,
+    focus: Option<(Coord, Coord)>,
+    zoom_clip: bool
 });
 
 impl Group {
@@ -111,6 +134,32 @@ impl Group {
         self
     }
 
+    pub fn with_zoom(mut self, zoom: Ratio) -> Group {
+        self.zoom = zoom;
+        self
+    }
+
+    pub fn with_focus(mut self, focus: Option<(Coord, Coord)>) -> Group {
+        self.focus = focus;
+        self
+    }
+
+    pub fn with_zoom_clip(mut self, zoom_clip: bool) -> Group {
+        self.zoom_clip = zoom_clip;
+        self
+    }
+
+    /// Whether `element`, which holds this group, zooms its children: its zoom is not 1, its
+    /// focus is set, or either is keyed or bound (research R-08).
+    pub fn is_zoom_group(&self, element: &Element) -> bool {
+        self.zoom != Ratio::ONE
+            || self.focus.is_some()
+            || element.track(Property::Zoom).is_some()
+            || element.track(Property::Focus).is_some()
+            || element.expr(PropKey::Zoom).is_some()
+            || element.expr(PropKey::Focus).is_some()
+    }
+
     /// The fraction across the run's axis, for a row or a column.
     pub fn cross_align(&self) -> Ratio {
         match self.direction {
@@ -120,6 +169,12 @@ impl Group {
     }
 
     pub(super) fn validate(&self) -> Result<(), OpError> {
+        if self.zoom <= Ratio::ZERO {
+            return Err(OpError::InvalidValue {
+                member: "zoom",
+                reason: "must be greater than 0".into(),
+            });
+        }
         check(
             self.gap >= Coord::ZERO
                 && self.padding >= Coord::ZERO

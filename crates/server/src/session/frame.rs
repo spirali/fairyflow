@@ -57,13 +57,14 @@ impl Session {
     /// The scene as shown, evaluated at the playhead. Shared until something it reads changes.
     pub(crate) fn resolved(&self) -> Arc<ResolvedScene> {
         let (source, scene) = self.displayed();
-        if source == 0 {
+        let flat = self.view_mode == crate::protocol::ViewMode::Flat;
+        if source == 0 && !flat {
             // No preview: the scene shown is the document's, shared with `resolved_document`.
             return self.resolved_document();
         }
         let at = (self.timeline.index(), self.timeline.ms());
         self.eval_cache.get(
-            Slot::Displayed,
+            if flat { Slot::Flat } else { Slot::Displayed },
             source,
             scene.id(),
             at,
@@ -77,6 +78,7 @@ impl Session {
                     &*self.context,
                     &self.calls_for(scene.id()),
                     &self.document.place_for(scene),
+                    flat,
                 )
             },
         )
@@ -115,6 +117,7 @@ impl Session {
                     &*self.context,
                     &self.calls_for(scene.id()),
                     &self.document.place_for(scene),
+                    false,
                 )
             },
         )
@@ -260,6 +263,7 @@ impl Session {
             playing: self.timeline.is_playing(),
             preparing: self.preparing(),
             overlay,
+            camera_frame: self.camera_frame(&resolved),
         });
         self.last_frame = Some(LastFrame {
             scene: self.current_scene.clone(),
@@ -274,6 +278,64 @@ impl Session {
             target_width,
             regions,
         })
+    }
+
+    /// Switches the canvas between the slide as played and the flat view (feature 036). View
+    /// state: no console command and no undo step.
+    pub(crate) fn set_view_mode(&mut self, mode: crate::protocol::ViewMode) {
+        if self.view_mode == mode {
+            return;
+        }
+        self.commit_editor();
+        self.view_mode = mode;
+        self.publish_state();
+        self.publish_properties();
+        self.force_full_frame();
+    }
+
+    /// A distance in CSS pixels on the canvas, in slide pixels.
+    pub(crate) fn css_to_slide(&self, css: f64) -> f64 {
+        let width = f64::from(self.document.settings().resolution.0);
+        let css_width = self.viewport.as_ref().map_or(width, |v| v.css_width);
+        css * width / css_width
+    }
+
+    /// The camera frame of the selected zoom group or slide, in the flat view only.
+    pub(super) fn camera_frame(
+        &self,
+        resolved: &ResolvedScene,
+    ) -> Option<crate::protocol::CameraFrameView> {
+        if self.view_mode != crate::protocol::ViewMode::Flat {
+            return None;
+        }
+        let owner = self.camera_owner()?;
+        let scene = self.displayed_scene();
+        let (index, ms) = (self.timeline.index(), self.timeline.ms());
+        let keyed = fairyflow_core::timeline::camera_keyed_at(scene, owner.as_ref(), (index, ms));
+        let frame = resolved.camera_frame(owner.as_ref(), keyed, self.css_to_slide(12.0))?;
+        Some(crate::protocol::CameraFrameView {
+            corners: frame.corners.map(|(x, y)| [x, y]),
+            handle: [frame.handle.0, frame.handle.1],
+            label: frame.label,
+        })
+    }
+
+    /// What the camera frame belongs to: the one selected group (`Some`) or, with the slide
+    /// selected, the slide (`None` inside `Some`). Nothing else has a frame.
+    pub(crate) fn camera_owner(&self) -> Option<Option<ElementId>> {
+        if self.slide_selected {
+            return Some(None);
+        }
+        let [id] = self.selection.as_slice() else {
+            return None;
+        };
+        let element = self.displayed_scene().element(id)?;
+        match element.kind() {
+            fairyflow_core::ElementKind::Group(group) if group.is_zoom_group(element) => {
+                Some(Some(*id))
+            }
+            _ => None,
+        }
     }
 
     /// Forgets the last frame after a change that can alter every pixel.

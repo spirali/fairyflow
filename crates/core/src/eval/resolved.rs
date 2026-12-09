@@ -126,6 +126,14 @@ impl ClipWindow {
     }
 }
 
+/// A zoom group's or the slide's camera: the content point drawn at the box centre, and how
+/// much the content is magnified (feature 036).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroupCamera {
+    pub zoom: f64,
+    pub focus: (f64, f64),
+}
+
 /// How an element sits inside its parent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LocalPlacement {
@@ -165,6 +173,36 @@ pub struct ResolvedElement {
     /// False outside the element's lifetime. It is still placed, but not drawn.
     pub alive: bool,
     pub kind: ResolvedKind,
+    /// For a zoom group, maps its content frame (where its children are placed) into its own
+    /// box frame; `None` for everything else and in a flat evaluation (feature 036).
+    pub content: Option<Affine>,
+    /// The camera the renderer applies to a zoom group's children: `Some` exactly when
+    /// `content` is.
+    pub camera: Option<GroupCamera>,
+    /// A zoom group's camera as played, also in a flat evaluation: only for the camera frame.
+    pub played_camera: Option<GroupCamera>,
+}
+
+/// The camera frame of the editor's flat view (feature 036): the part of the content a zoom
+/// group's box, or the slide, shows, drawn on the unzoomed content.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CameraFrame {
+    /// Clockwise from the top left, on the slide.
+    pub corners: [(f64, f64); 4],
+    /// The zoom handle, just inside the bottom right corner.
+    pub handle: (f64, f64),
+    /// `2.8×`, or `◆ f 24 · 2.8×` when the camera has a key at the playhead.
+    pub label: String,
+}
+
+/// A zoom as the frame's label shows it: one decimal, without a trailing `.0`.
+fn zoom_label(zoom: f64) -> String {
+    let rounded = (zoom * 10.0).round() / 10.0;
+    if rounded.fract() == 0.0 {
+        format!("{rounded:.0}×")
+    } else {
+        format!("{rounded:.1}×")
+    }
 }
 
 /// A scene with everything resolved, in painting order (later on top).
@@ -184,6 +222,15 @@ pub struct ResolvedScene {
     pub(super) index: HashMap<ElementId, usize>,
     /// How many elements there were when `index` was built.
     pub(super) indexed: usize,
+    /// The slide camera: maps slide content coordinates to drawn ones. Identity at rest and in
+    /// a flat evaluation (feature 036).
+    pub camera: Affine,
+    /// The slide camera the renderer applies; `None` at rest and in a flat evaluation.
+    pub slide_camera: Option<GroupCamera>,
+    /// The slide camera as played, also in a flat evaluation: only for the camera frame.
+    pub played_slide_camera: Option<GroupCamera>,
+    /// The slide's width and height in pixels.
+    pub slide_size: (f64, f64),
 }
 
 pub(super) fn point_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -356,11 +403,91 @@ impl ResolvedScene {
         self.get(id).map(|e| e.bounds)
     }
 
-    /// The transform from an element's parent to the slide.
+    /// The transform from the frame an element is placed in (its parent's content, or the
+    /// slide's content for a top-level element) to the drawn slide.
     pub fn parent_transform(&self, element: &ResolvedElement) -> Affine {
-        element
-            .parent
-            .map_or(Affine::IDENTITY, |p| self.elements[p].transform)
+        element.parent.map_or(self.camera, |p| {
+            let parent = &self.elements[p];
+            parent
+                .transform
+                .then_inner(parent.content.unwrap_or(Affine::IDENTITY))
+        })
+    }
+
+    /// The frame of a zoom group's camera (`Some(id)`) or of the slide camera (`None`), for the
+    /// flat view: the box seen through the camera, mapped back onto the unzoomed content. It
+    /// reads the camera as played, since `camera` is `None` in a flat evaluation. `keyed` says
+    /// the camera has a key at the playhead, and `handle_inset` is the distance of the handle
+    /// from the corner, in slide pixels.
+    pub fn camera_frame(
+        &self,
+        owner: Option<&ElementId>,
+        keyed: bool,
+        handle_inset: f64,
+    ) -> Option<CameraFrame> {
+        let (camera, box_, world) = match owner {
+            Some(id) => {
+                let element = self.get(id)?;
+                (
+                    element.played_camera?,
+                    element.local_bounds,
+                    element.transform,
+                )
+            }
+            None => (
+                self.played_slide_camera?,
+                Bounds::new(0.0, 0.0, self.slide_size.0, self.slide_size.1),
+                Affine::IDENTITY,
+            ),
+        };
+        let (cx, cy) = box_.center();
+        let corner = |x: f64, y: f64| {
+            let content = (
+                camera.focus.0 + (x - cx) / camera.zoom,
+                camera.focus.1 + (y - cy) / camera.zoom,
+            );
+            world.apply(content.0, content.1)
+        };
+        let corners = [
+            corner(box_.x, box_.y),
+            corner(box_.x + box_.w, box_.y),
+            corner(box_.x + box_.w, box_.y + box_.h),
+            corner(box_.x, box_.y + box_.h),
+        ];
+        // Inside the bottom right corner, along the frame's own edges.
+        let unit = |from: (f64, f64), to: (f64, f64)| {
+            let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+            let length = dx.hypot(dy);
+            if length == 0.0 {
+                (0.0, 0.0)
+            } else {
+                (dx / length, dy / length)
+            }
+        };
+        let along_bottom = unit(corners[2], corners[3]);
+        let along_right = unit(corners[2], corners[1]);
+        let handle = (
+            corners[2].0 + handle_inset * (along_bottom.0 + along_right.0),
+            corners[2].1 + handle_inset * (along_bottom.1 + along_right.1),
+        );
+        let label = if keyed {
+            let frame = (self.at.1 * crate::timeline::FRAMES_PER_SECOND / 1000.0).round() as i64;
+            format!("◆ f {frame} · {}", zoom_label(camera.zoom))
+        } else {
+            zoom_label(camera.zoom)
+        };
+        Some(CameraFrame {
+            corners,
+            handle,
+            label,
+        })
+    }
+
+    /// A drawn slide point in slide content coordinates: the inverse of the slide camera.
+    pub fn to_content(&self, x: f64, y: f64) -> (f64, f64) {
+        self.camera
+            .inverse()
+            .map_or((x, y), |inverse| inverse.apply(x, y))
     }
 
     /// Converts a distance on the slide to the coordinates of `id`'s parent.

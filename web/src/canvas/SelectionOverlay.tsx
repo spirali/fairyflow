@@ -3,6 +3,7 @@ import type { Overlay } from "../connection/generated/Overlay";
 import { useEditor } from "../connection/store";
 import { GroupMenu } from "../app/GroupMenu";
 import { BindingShapes } from "./BindingOverlay";
+import { CameraFrameLabel, CameraFrameShapes } from "./CameraFrameOverlay";
 import { LayoutLabels, LayoutShapes } from "./LayoutOverlay";
 import { RESIZE_HANDLES } from "./geometry";
 import { PlaceholderOverlay } from "./PlaceholderOverlay";
@@ -369,6 +370,9 @@ export function SelectionOverlay() {
         )}
         {overlay && overlay.relations.length > 0 && <BindingShapes overlay={overlay} px={scale} />}
         {overlay && <ArrowOverlay overlay={overlay} px={scale} />}
+        {geometry?.cameraFrame && (
+          <CameraFrameShapes frame={geometry.cameraFrame} width={width} height={height} px={scale} />
+        )}
         {overlay && tool === "select" && <ResizeHandles overlay={overlay} px={scale} />}
         {overlay && (overlay.nodes.length > 0 || overlay.marquee) && (
           <NodeOverlay overlay={overlay} px={scale} />
@@ -402,6 +406,9 @@ export function SelectionOverlay() {
           />
         ))}
       </svg>
+      {geometry?.cameraFrame && (
+        <CameraFrameLabel frame={geometry.cameraFrame} width={width} height={height} />
+      )}
       {overlay?.layout && <LayoutLabels layout={overlay.layout} width={width} height={height} />}
       {overlay && overlay.placeholders.length > 0 && (
         <PlaceholderOverlay overlay={overlay} width={width} height={height} />

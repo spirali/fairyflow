@@ -13,6 +13,88 @@ pub struct Scene {
     pub(crate) background: Option<ColorRef>,
     /// Slide variables: the outermost scope for names.
     pub(crate) vars: BTreeMap<String, Variable>,
+    pub(crate) camera: SceneCamera,
+}
+
+/// The slide camera (feature 036): the whole slide magnified by `zoom` about `focus`, a point in
+/// slide content coordinates drawn at the slide's centre. Both may be keyed or bound.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SceneCamera {
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub zoom: Ratio,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<(Coord, Coord)>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tracks: BTreeMap<Property, Track>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub exprs: BTreeMap<PropKey, Expr>,
+}
+
+fn one() -> Ratio {
+    Ratio::ONE
+}
+
+fn is_one(ratio: &Ratio) -> bool {
+    *ratio == Ratio::ONE
+}
+
+impl Default for SceneCamera {
+    fn default() -> SceneCamera {
+        SceneCamera {
+            zoom: Ratio::ONE,
+            focus: None,
+            tracks: BTreeMap::new(),
+            exprs: BTreeMap::new(),
+        }
+    }
+}
+
+impl SceneCamera {
+    /// At rest: 1×, the slide centre, nothing keyed or bound. Not written to the file.
+    pub fn is_default(&self) -> bool {
+        *self == SceneCamera::default()
+    }
+
+    pub(crate) fn validate(&self, order: &track::SegmentOrder<'_>) -> Result<(), OpError> {
+        if self.zoom.to_f64() <= 0.0 {
+            return Err(OpError::InvalidValue {
+                member: "zoom",
+                reason: "must be greater than 0".to_string(),
+            });
+        }
+        let camera = |name: &str| OpError::InvalidValue {
+            member: "camera",
+            reason: format!("the slide camera has no {name}"),
+        };
+        for (property, keys) in &self.tracks {
+            if !matches!(property, Property::Zoom | Property::Focus) {
+                return Err(camera(property.name()));
+            }
+            track::validate_track(*property, keys, order)?;
+        }
+        for (key, expr) in &self.exprs {
+            if !matches!(key, PropKey::Zoom | PropKey::Focus) {
+                return Err(camera(key.name()));
+            }
+            let typed = match key.value_type() {
+                ValueType::Point => matches!(expr.fallback(), Value::Point(..)),
+                _ => matches!(expr.fallback(), Value::Number(_)),
+            };
+            if !typed {
+                return Err(OpError::InvalidKey(key.name().to_string()));
+            }
+            if key
+                .as_property()
+                .is_some_and(|p| self.tracks.contains_key(&p))
+            {
+                return Err(OpError::InvalidBinding(format!(
+                    "`{}` has both keys and an expression",
+                    key.name()
+                )));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Counts clones so tests can check that hot paths don't copy whole scenes (feature 024).
@@ -27,6 +109,7 @@ impl Clone for Scene {
             segments: self.segments.clone(),
             background: self.background.clone(),
             vars: self.vars.clone(),
+            camera: self.camera.clone(),
         }
     }
 }
@@ -86,7 +169,17 @@ impl Scene {
             segments: default_segments(),
             background: None,
             vars: BTreeMap::new(),
+            camera: SceneCamera::default(),
         }
+    }
+
+    pub fn camera(&self) -> &SceneCamera {
+        &self.camera
+    }
+
+    pub fn with_camera(mut self, camera: SceneCamera) -> Scene {
+        self.camera = camera;
+        self
     }
 
     pub fn with_vars(mut self, vars: BTreeMap<String, Variable>) -> Scene {
@@ -170,6 +263,9 @@ impl Scene {
             if let VarValue::Keys(keys) = &var.value {
                 stretch(keys);
             }
+        }
+        for keys in self.camera.tracks.values() {
+            stretch(keys);
         }
         self.walk(&mut |e| {
             for keys in e.tracks.values() {
@@ -485,6 +581,7 @@ impl Scene {
         for variable in self.vars.values() {
             variable.validate(&order)?;
         }
+        self.camera.validate(&order)?;
         let mut problem = Ok(());
         self.walk(&mut |e| {
             for variable in e.vars.values() {

@@ -34,7 +34,7 @@ fn a_constant_component_round_trips_byte_for_byte_and_needs_no_generator() {
         .to_settings(package.manifest.resolution);
     let place = document.place_for(original);
     let resolve =
-        |scene, settings| evaluate_with(scene, settings, 0, 0.0, &context, &NoCalls, &place);
+        |scene, settings| evaluate_with(scene, settings, 0, 0.0, &context, &NoCalls, &place, false);
     let ours = resolve(packed, &settings);
     let theirs = resolve(original, document.settings());
     let inside = |r: &fairyflow_core::ResolvedScene| {

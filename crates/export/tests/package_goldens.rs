@@ -60,6 +60,7 @@ fn frame(
         context,
         &fairyflow_core::NoCalls,
         &document.place_for(scene),
+        false,
     );
     fairyflow_raster::render(context, &resolved, settings, settings.resolution.0, None)
 }

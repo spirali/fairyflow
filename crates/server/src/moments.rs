@@ -76,6 +76,7 @@ pub fn render_moments(
             &context,
             &fairyflow_core::NoCalls,
             &document.place_for(found),
+            false,
         );
         let pixmap = render(&context, &resolved, settings, width, None);
         let png = pixmap

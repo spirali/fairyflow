@@ -178,10 +178,15 @@ impl Checker<'_> {
                 .map_or_else(|| fail(span, Problem::Unresolved(name.to_string())), Ok),
             Ty::Progress
                 if args.is_empty()
-                    && matches!(name, "step" | "steps" | "progress" | "scene" | "scenes") =>
+                    && matches!(
+                        name,
+                        "step" | "steps" | "progress" | "scene" | "scenes" | "zoom"
+                    ) =>
             {
                 Ok(Ty::Number)
             }
+            // The slide camera's focus (feature 036).
+            Ty::Progress if args.is_empty() && name == "focus" => Ok(Ty::Point),
             Ty::Progress => mismatch(span, format!("a progress has no member `{name}`")),
             other => mismatch(span, format!("a {} has no `{name}`", other.name())),
         }

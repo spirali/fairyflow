@@ -356,6 +356,7 @@ impl Session {
             &*self.context,
             &self.calls_for(&self.current_scene),
             &self.document.place_for(scene),
+            self.view_mode == crate::protocol::ViewMode::Flat,
         )
     }
 }

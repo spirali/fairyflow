@@ -26,6 +26,19 @@ describe("pickTab", () => {
     expect(pickTab("lifetime", image)).toBe("lifetime");
   });
 
+  it("opens a slide on Variables until another tab was picked", () => {
+    const slide = ["camera", "variables"] as const;
+    expect(pickTab("variables", slide)).toBe("variables");
+    expect(pickTab("camera", slide)).toBe("camera");
+  });
+
+  it("remembers the slide's tab apart from an element's", async () => {
+    const { useEditor } = await import("../connection/store");
+    useEditor.setState({ panelTab: "style", slidePanelTab: "camera" });
+    expect(useEditor.getState().panelTab).toBe("style");
+    expect(useEditor.getState().slidePanelTab).toBe("camera");
+  });
+
   it("falls back to the first tab", () => {
     expect(pickTab("text", rect)).toBe("position");
     expect(pickTab(null, rect)).toBe("position");

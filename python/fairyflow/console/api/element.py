@@ -11,7 +11,7 @@ from ..expr import Bound, Const, Expr, Keys, fill
 from ._common import _element_label, _labelled, _number
 from ._fields import CONTAINERS, GROUPS, RUNS, _BINDABLE, _HALF, _SHAPES, _align_value, _dash_field, _dash_offset_field, _field, _font_name, _line_cap_field, _paint_field, _shown_kind, _stroke_field, _stroke_part, _style_field, _with_component_box
 from .geometry import Part, _BOX_EDGES, _Boxed
-from .members import _ComponentMembers, _KeyMembers, _LifetimeMembers, _PathMembers, _TransformMembers
+from .members import _ComponentMembers, _KeyMembers, _LifetimeMembers, _PathMembers, _TransformMembers, _ZoomMembers
 
 if typing.TYPE_CHECKING:  # what `_LATE` hands over at run time, and names only annotations use
     from ._common import Context
@@ -41,7 +41,7 @@ def _shown_value(value):
     return [_number(v) for v in value] if isinstance(value, list) else value
 
 
-class Element(_PathMembers, _ComponentMembers, _TransformMembers, _LifetimeMembers, _KeyMembers, _Boxed):
+class Element(_PathMembers, _ComponentMembers, _TransformMembers, _ZoomMembers, _LifetimeMembers, _KeyMembers, _Boxed):
     """An element of a scene: a shape, text, code, image or group (row, column or free group).
 
     Constructors return one, and every element ID (`rect3`) and name (`title`) of the current
@@ -874,7 +874,7 @@ for _name, _keys in (
     ("end", ()), ("x", ()), ("y", ()), ("w", ()), ("h", ()), ("rotation", ()), ("opacity", ()),
     ("clip_left", ()), ("clip_top", ()), ("clip_right", ()), ("clip_bottom", ()),
     ("fill", ()), ("gap", ()), ("padding", ()), ("scale", ("scale_x", "scale_y")),
-    ("pivot", ()), ("dash_offset", ()),
+    ("pivot", ()), ("dash_offset", ()), ("zoom", ()), ("focus", ()),
 ):
     _bindable(_name, *_keys)
 

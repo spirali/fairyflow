@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import typing
 
 from .. import checks, components
@@ -849,6 +850,144 @@ for _part in _CLIP_PARTS:
     setattr(_TransformMembers, _part, _clip_member(_part))
 
 
+class _ZoomMembers:
+    """A group's, row's or column's zoom (feature 036): its children magnified inside its box."""
+
+    __slots__ = ()
+
+    def _camera(self):
+        self._data_of(_GROUP_KINDS, "zoom")
+        return self._ctx.doc.camera_of(self._scene, self._id)
+
+    @property
+    def zoom(self) -> float:
+        """How much a group, row or column magnifies its children inside its box: 1 shows them as
+        they are, 2 twice as large about `focus`. The box itself and the layout around it never
+        change. Animatable with `key()` (it changes geometrically, so 1→4 is 2 halfway), and
+        bindable with an expression. A group with a zoom other than 1 is a zoom group: it cuts its
+        children at its box unless `zoom_clip` is False.
+        """
+        return _number(self._camera()[0])
+
+    @zoom.setter
+    @_labelled(_element_label("zoom", False))
+    def zoom(self, value):
+        self._data_of(_GROUP_KINDS, "zoom")
+        checks.positive(f"{self._id}.zoom", None, value)
+        if self._ctx.doc.is_animated(self._scene, self._id, ["zoom"]):
+            self._edit(zoom=value)
+        else:
+            self._write(zoom=value)
+
+    @property
+    def focus(self) -> Point:
+        """The point of a group's content drawn at the centre of its box, as `(x, y)` in the
+        group's own coordinates (where its children are placed). Assign `None` to go back to the
+        centre of the box. Animatable with `key()`; keyed together with `zoom`, a zoom heads
+        straight for the focus. Bindable with an expression, which may read the group's children:
+        `zoom1.focus = code1.ref.tag("ret").center`.
+        """
+        x, y = self._camera()[1]
+        return Point(_number(x), _number(y))
+
+    @focus.setter
+    @_labelled(_element_label("focus", False))
+    def focus(self, value):
+        self._data_of(_GROUP_KINDS, "focus")
+        if value is None:
+            self._write(focus=None)
+            return
+        x, y = checks.point(f"{self._id}.focus", None, value)
+        if self._ctx.doc.is_animated(self._scene, self._id, ["focus"]):
+            self._edit(focus=[x, y])
+        else:
+            self._write(focus=[x, y])
+
+    @property
+    def zoom_clip(self) -> bool:
+        """Whether a zoom group cuts its children at its box: True by default. Groups that are not
+        zoomed never cut their children. Not animatable.
+        """
+        return self._data_of(_GROUP_KINDS, "zoom_clip").get("zoom_clip", True)
+
+    @zoom_clip.setter
+    @_labelled(_element_label("zoom_clip", False))
+    def zoom_clip(self, value):
+        self._data_of(_GROUP_KINDS, "zoom_clip")
+        checks.boolean(f"{self._id}.zoom_clip", None, value)
+        self._write(zoom_clip=value)
+
+    def _zoom_timing(self, member: str, duration, at, ease) -> tuple[int, float | None]:
+        checks.number(member, "duration", duration)
+        if duration < 0:
+            raise ValueError("zoom_to: duration must be 0 or more")
+        if at is not None:
+            checks.non_negative(member, "at", at)
+        if ease is not None:
+            checks.choice(member, "ease", ease, _EASINGS)
+        return round(duration * 1000), None if at is None else at * 1000
+
+    @_labelled(_element_label("zoom_to", True))
+    def zoom_to(self, target, pad=40, fit="contain", duration=0.6, at=None, ease=None) -> None:
+        """Zooms the group onto `target` (an element inside it, a tag or lines of one, or a
+        reference such as `code1.ref.tag("ret")`) so it fills the box, `pad` slide pixels in from
+        the edges at the final zoom.
+
+        `fit` is `"contain"` (all of it shows), `"width"` or `"height"`. It writes `zoom` and
+        `focus` keys at `at` (seconds into the playhead's segment, the playhead's time by default)
+        and `at + duration`, which move together so the target heads straight for the centre.
+        Keys elsewhere stay; a duration of 0 writes one key. `ease` defaults to the project's
+        transition easing. One undo step.
+        """
+        member = f"{self._id}.zoom_to()"
+        self._data_of(_GROUP_KINDS, "zoom_to")
+        target_id, tag, lines = _zoom_target(member, self._ctx, self._scene, target)
+        checks.non_negative(member, "pad", pad)
+        if fit not in ("contain", "width", "height"):
+            raise ValueError('zoom_to: fit must be "contain", "width" or "height"')
+        ms, at_ms = self._zoom_timing(member, duration, at, ease)
+        self._ctx.doc.zoom_to(self._scene, self._id, target_id, tag, lines, float(pad), fit, ms, at_ms, ease)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+    @_labelled(_element_label("zoom_out", True))
+    def zoom_out(self, duration=0.6, at=None, ease=None) -> None:
+        """Zooms the group back to 1× and its focus to the centre of its box, with the timing of
+        `zoom_to()`. One undo step."""
+        member = f"{self._id}.zoom_out()"
+        self._data_of(_GROUP_KINDS, "zoom_out")
+        ms, at_ms = self._zoom_timing(member, duration, at, ease)
+        self._ctx.doc.zoom_out(self._scene, self._id, ms, at_ms, ease)
+        self._ctx.touch(self._scene, self._id, "changed")
+
+
+_GROUP_KINDS = ("group", "row", "column")
+
+_REFERENCE = re.compile(
+    r'^⟨([a-z]+[0-9]+)⟩(?:\.tag\("([^"]*)"\)|\.line\((\d+)\)|\.lines\((\d+), (\d+)\))?$'
+)
+
+
+def _zoom_target(member: str, ctx, scene: str, target):
+    """The element ID, tag and lines a zoom helper's target names."""
+    from .element import Element
+    from .geometry import Part
+
+    if isinstance(target, Element):
+        return target._id, None, None
+    if isinstance(target, Part):
+        return target._element._id, target._tag, target._lines
+    if isinstance(target, Expr):
+        found = _REFERENCE.match(target._text)
+        if found:
+            element, tag, line, first, last = found.groups()
+            if line is not None:
+                return element, None, (int(line), int(line))
+            if first is not None:
+                return element, None, (int(first), int(last))
+            return element, tag, None
+    raise checks.wrong_type(member, "target", "an element, tag or lines, or a reference to one", target)
+
+
 class _KeyMembers:
     __slots__ = ()
 
@@ -865,7 +1004,7 @@ class _KeyMembers:
         `fill` (a color or a `gradient()`; gradients with the same number of stops blend stop by
         stop, and a color blends into a gradient), `stroke_color`, `stroke_width`, `dash` (patterns with the same number of lengths
         blend length by length; others hold until the later keyframe), `dash_offset`, a path's or
-        arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h` and `align` (or `align_x` and `align_y`). A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
+        arrow's `shape`, an arrow's `end_x` and `end_y`, and a group's `w`, `h`, `align` (or `align_x` and `align_y`), `zoom` and `focus`. A name given alone, such as `p.key("shape")`, keys the value the property has at that moment, so `box.key("x", at=0.3)` holds where `box` is at 0.3 s. A `shape` is a
         list of points or Nodes on the slide, with as many nodes as the element has.
         """
         member = f"{self._id}.key()"
@@ -919,8 +1058,10 @@ class _KeyMembers:
             elif name == "shape":
                 if not isinstance(value, (list, tuple)):
                     raise checks.wrong_type(member, name, "a list of points or Nodes", value)
-            elif name in ("w", "h"):
+            elif name in ("w", "h", "zoom"):
                 checks.positive(member, name, value)
+            elif name == "focus":
+                values[name] = list(checks.point(member, name, value))
             elif name == "align":
                 _align_value(member, name, value)
             elif name in _KEYABLE:

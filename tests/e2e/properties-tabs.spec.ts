@@ -83,7 +83,7 @@ test("the chosen tab comes back after nothing was selected", async ({ page }) =>
   await selectInTree(page, "rect1");
   await showTab(page, "style");
   await clickSlide(page, 1700, 200);
-  await expect(page.getByTestId("panel-hint")).toBeVisible();
+  await expect(page.getByTestId("panel-header")).toHaveCount(0);
   await selectInTree(page, "rect2");
   await expect(panel(page)).toHaveAttribute("data-tab", "style");
   await editor.stop();
@@ -95,12 +95,12 @@ test("a text selected after nothing keeps the tab chosen on a text", async ({ pa
   await selectInTree(page, "text1");
   await showTab(page, "style");
   await clickSlide(page, 1700, 200);
-  await expect(page.getByTestId("panel-hint")).toBeVisible();
+  await expect(page.getByTestId("panel-header")).toHaveCount(0);
   await selectInTree(page, "text2");
   await expect(panel(page)).toHaveAttribute("data-tab", "style");
   // The same element again, too.
   await clickSlide(page, 1700, 200);
-  await expect(page.getByTestId("panel-hint")).toBeVisible();
+  await expect(page.getByTestId("panel-header")).toHaveCount(0);
   await selectInTree(page, "text2");
   await expect(panel(page)).toHaveAttribute("data-tab", "style");
   await editor.stop();

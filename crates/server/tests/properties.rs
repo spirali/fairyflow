@@ -126,8 +126,7 @@ fn keyframe_states_follow_the_playhead() {
     let (_dir, mut s) = setup();
     draw(&mut s, 100.0, 100.0);
     let scene = s.current_scene().clone();
-    let segment = *s.document().scene(&scene).unwrap().segments()[0]
-        .id();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0].id();
     let key = |at: u32, v: i32| Key {
         seg: segment,
         at,
@@ -287,8 +286,7 @@ fn a_span_font_is_not_a_problem_of_the_field() {
 
 fn keyed(s: &mut Session, id: &str, property: Property, keys: &[(u32, f64)]) {
     let scene = s.current_scene().clone();
-    let segment = *s.document().scene(&scene).unwrap().segments()[0]
-        .id();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0].id();
     let track = keys
         .iter()
         .map(|(at, v)| Key {
@@ -774,8 +772,7 @@ fn the_clip_row_shows_each_side_and_which_ones_are_keyed() {
     );
 
     let scene = s.current_scene().clone();
-    let segment = *s.document().scene(&scene).unwrap().segments()[0]
-        .id();
+    let segment = *s.document().scene(&scene).unwrap().segments()[0].id();
     let key = |at: u32, v: f64| Key {
         seg: segment,
         at,

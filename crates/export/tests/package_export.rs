@@ -316,7 +316,9 @@ fn a_styled_element_is_exported_with_its_look_and_without_its_style() {
     let place = document.place_for(original);
     for segment in [1, 2] {
         let resolve = |scene, settings| {
-            evaluate_with(scene, settings, segment, 0.0, &context, &NoCalls, &place)
+            evaluate_with(
+                scene, settings, segment, 0.0, &context, &NoCalls, &place, false,
+            )
         };
         let ours = resolve(&package.scenes[0], &settings);
         let theirs = resolve(original, document.settings());

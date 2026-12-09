@@ -6,7 +6,7 @@ use crate::{
     RasterRenderer, Region, RenderContext, Scene, Size, Style, TextAlign,
 };
 use fairyflow_core::eval::ResolvedStroke as Stroke;
-use fairyflow_core::eval::{Bounds, ResolvedElement};
+use fairyflow_core::eval::{Bounds, GroupCamera, ResolvedElement};
 use fairyflow_core::path_end::HeadShape;
 use fairyflow_core::{ResolvedFill, ResolvedKind, ResolvedScene, Settings};
 use std::sync::Arc;
@@ -220,7 +220,30 @@ fn clip_rect(window: fairyflow_core::eval::ClipWindow) -> ClipRect {
     }
 }
 
-/// A group of `children`, drawn in the box's own coordinates.
+/// The renderer's camera for a box whose centre is `box_center` and whose content is zoomed by
+/// `camera` about `content_center` (feature 036, research R-01). The renderer maps the camera
+/// point to the box centre; the core maps the focus to the content centre, so the camera point
+/// is shifted by the difference, scaled back by the zoom.
+fn camera_for(
+    camera: Option<GroupCamera>,
+    box_center: (f64, f64),
+    content_center: (f64, f64),
+) -> Camera {
+    match camera {
+        None => Camera {
+            camera_zoom: 1.0,
+            camera_x: box_center.0,
+            camera_y: box_center.1,
+        },
+        Some(GroupCamera { zoom, focus }) => Camera {
+            camera_zoom: zoom,
+            camera_x: focus.0 + (box_center.0 - content_center.0) / zoom,
+            camera_y: focus.1 + (box_center.1 - content_center.1) / zoom,
+        },
+    }
+}
+
+/// A group of `children`, drawn in the box's own coordinates; `camera` zooms them.
 fn group_node(
     id: u64,
     node_box: NodeBox,
@@ -228,11 +251,25 @@ fn group_node(
     clip: Option<ClipRect>,
     children: Vec<Node>,
 ) -> Node {
-    let camera = Camera {
-        camera_zoom: 1.0,
-        camera_x: node_box.size.width * 0.5,
-        camera_y: node_box.size.height * 0.5,
-    };
+    let box_center = (node_box.size.width * 0.5, node_box.size.height * 0.5);
+    zoomed_group_node(
+        id,
+        node_box,
+        alpha,
+        clip,
+        children,
+        camera_for(None, box_center, box_center),
+    )
+}
+
+fn zoomed_group_node(
+    id: u64,
+    node_box: NodeBox,
+    alpha: f64,
+    clip: Option<ClipRect>,
+    children: Vec<Node>,
+    camera: Camera,
+) -> Node {
     Node {
         id,
         kind: NodeKind::Group {
@@ -552,7 +589,16 @@ impl Builder<'_> {
                     pivot_y: local.pivot_y,
                 };
                 let clip = element.clip.map(clip_rect);
-                Some(group_node(id, node_box, local.opacity, clip, nested(self)))
+                let box_center = (node_box.size.width * 0.5, node_box.size.height * 0.5);
+                let camera = camera_for(element.camera, box_center, size.center());
+                Some(zoomed_group_node(
+                    id,
+                    node_box,
+                    local.opacity,
+                    clip,
+                    nested(self),
+                    camera,
+                ))
             }
         }
     }
@@ -580,7 +626,7 @@ pub fn display_scene(
     };
     let nodes: Vec<Node> = roots.iter().filter_map(|r| builder.node(*r)).collect();
     let (width, height) = settings.resolution;
-    build::scene(
+    let mut scene = build::scene(
         f64::from(width),
         f64::from(height),
         color(
@@ -589,7 +635,13 @@ pub fn display_scene(
                 .unwrap_or_else(|| settings.resolve(&settings.background)),
         ),
         nodes,
-    )
+    );
+    // The slide camera (feature 036): the slide is both the box and the content box.
+    if resolved.slide_camera.is_some() {
+        let center = (scene.width * 0.5, scene.height * 0.5);
+        scene.camera = camera_for(resolved.slide_camera, center, center);
+    }
+    scene
 }
 
 /// The size in device pixels of a slide rendered `target_width` wide.

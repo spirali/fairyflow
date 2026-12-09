@@ -24,8 +24,10 @@ use fairyflow_core::{
 const CLICK_THRESHOLD: f64 = 4.0;
 const CLICK_RECT: (Coord, Coord) = (Coord::from_pixels(200), Coord::from_pixels(100));
 
+mod camera;
 mod resize;
 
+use camera::{CameraDrag, camera_echo};
 use resize::{ResizeDrag, resize_echo};
 
 /// One element being dragged, as it was when the gesture began.
@@ -93,6 +95,8 @@ enum Kind {
     },
     /// Dragging a resize handle of the selected element (feature 022).
     Resize(Box<ResizeDrag>),
+    /// Dragging the camera frame of the flat view (feature 036).
+    Camera(Box<CameraDrag>),
     /// Dragging one end of a selected arrow.
     DragEnd {
         id: ElementId,

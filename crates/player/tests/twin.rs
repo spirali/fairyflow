@@ -256,7 +256,10 @@ fn the_quit_hint_is_for_the_presenter_only() {
         Item::Text { text, color, .. } if *text == hint && *color == WARNING
     )));
     assert!(texts(&items(Role::Projector, &player)).is_empty());
-    assert_eq!(texts(&items(Role::Single, &player)), std::slice::from_ref(&hint));
+    assert_eq!(
+        texts(&items(Role::Single, &player)),
+        std::slice::from_ref(&hint)
+    );
     player.tick(2001.0);
     assert!(!texts(&items(Role::Presenter, &player)).contains(&hint));
 }

@@ -529,30 +529,42 @@ fn any_group() -> impl Strategy<Value = ElementKind> {
         -100i32..5000,
         -1i32..3000,
         any::<bool>(),
+        // Zoom (feature 036): sometimes 0 or less, which is refused.
+        prop_oneof![Just(10_000i32), -1i32..40_000],
+        prop_oneof![
+            Just(None),
+            (-5000i32..5000, -5000i32..5000).prop_map(|(x, y)| Some((
+                Coord::from_hundredths(x * 10),
+                Coord::from_hundredths(y * 10)
+            ))),
+        ],
+        any::<bool>(),
     )
-        .prop_map(|(direction, align, w, h, padding, gap, reserve)| {
-            let mut group = Group::default()
-                .with_direction(direction)
-                .with_align((
-                    Ratio::from_ten_thousandths(align),
-                    Ratio::from_ten_thousandths(5000),
-                ))
-                .with_size(w, h)
-                .with_padding(Coord::from_hundredths(padding));
-            if let Some(direction) = direction {
-                let cross = group.cross_align();
-                group = Group::run(
-                    direction,
-                    cross,
-                    Coord::from_hundredths(gap),
-                    reserve,
+        .prop_map(
+            |(direction, align, w, h, padding, gap, reserve, zoom, focus, zoom_clip)| {
+                let mut group = Group::default()
+                    .with_direction(direction)
+                    .with_align((
+                        Ratio::from_ten_thousandths(align),
+                        Ratio::from_ten_thousandths(5000),
+                    ))
+                    .with_size(w, h)
+                    .with_padding(Coord::from_hundredths(padding));
+                if let Some(direction) = direction {
+                    let cross = group.cross_align();
+                    group = Group::run(direction, cross, Coord::from_hundredths(gap), reserve)
+                        .with_align(group.align())
+                        .with_size(w, h)
+                        .with_padding(Coord::from_hundredths(padding));
+                }
+                ElementKind::Group(
+                    group
+                        .with_zoom(Ratio::from_ten_thousandths(zoom))
+                        .with_focus(focus)
+                        .with_zoom_clip(zoom_clip),
                 )
-                .with_align(group.align())
-                .with_size(w, h)
-                .with_padding(Coord::from_hundredths(padding));
-            }
-            ElementKind::Group(group)
-        })
+            },
+        )
 }
 
 fn any_transform() -> impl Strategy<Value = Transform> {
@@ -611,6 +623,11 @@ fn any_track() -> impl Strategy<Value = Vec<Key>> {
         Just(Value::Shape(Arc::new(
             straight_body().subdivide(0, 0.5).unwrap()
         ))),
+        // A focus point (feature 036).
+        (-5000i32..5000, -5000i32..5000).prop_map(|(x, y)| Value::Point(
+            Coord::from_hundredths(x * 10),
+            Coord::from_hundredths(y * 10)
+        )),
     ];
     prop::collection::vec((1u64..4, 0u32..2000, value), 0..4).prop_map(|keys| {
         keys.into_iter()
@@ -920,6 +937,26 @@ fn any_op() -> impl Strategy<Value = Op> {
             scene,
             id: SegmentId::new(n),
         }),
+        // The slide camera (feature 036): any zoom, focus and tracks, valid or not.
+        (
+            scene.clone(),
+            -100i32..40000,
+            proptest::option::of((0i32..2000, 0i32..2000)),
+            any_track(),
+            any_track()
+        )
+            .prop_map(|(scene, zoom, focus, zooms, focuses)| Op::SetSceneCamera {
+                scene,
+                camera: fairyflow_core::SceneCamera {
+                    zoom: Ratio::from_ten_thousandths(zoom),
+                    focus: focus.map(|(x, y)| (Coord::from_pixels(x), Coord::from_pixels(y))),
+                    tracks: [(Property::Zoom, zooms), (Property::Focus, focuses)]
+                        .into_iter()
+                        .filter(|(_, keys)| !keys.is_empty())
+                        .collect(),
+                    exprs: Default::default(),
+                },
+            }),
         (scene.clone(), 1u64..5, proptest::option::of(0u32..5000)).prop_map(
             |(scene, n, min_ms)| {
                 Op::SetSegmentLength {

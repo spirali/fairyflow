@@ -243,6 +243,9 @@ fn kind(value: &mut ElementKind, f: &mut Visit<'_>) {
             w,
             h,
             padding,
+            zoom,
+            focus,
+            zoom_clip: _,
         }) => {
             ratios(align, f);
             coord(gap, f);
@@ -253,6 +256,10 @@ fn kind(value: &mut ElementKind, f: &mut Visit<'_>) {
                 coord(h, f);
             }
             coord(padding, f);
+            ratio(zoom, f);
+            if let Some(focus) = focus {
+                pair(focus, f);
+            }
         }
         ElementKind::Path(Path {
             shape,

@@ -140,6 +140,10 @@ impl Session {
                     None => return,
                 }
             }
+            Kind::Camera(drag) => match self.camera_ops(drag, (dx, dy), true) {
+                Some((ops, _, _)) => ops,
+                None => return,
+            },
             Kind::Move { items, .. } => {
                 let dragged: Vec<ElementId> = items.iter().map(|i| i.id).collect();
                 let target = if gesture.constrain {

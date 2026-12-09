@@ -11,7 +11,9 @@ import type { FileStatusRow } from "./generated/FileStatusRow";
 import type { Problem } from "./generated/Problem";
 import type { ElementBounds } from "./generated/ElementBounds";
 import type { FileChange } from "./generated/FileChange";
+import type { CameraFrameView } from "./generated/CameraFrameView";
 import type { Overlay } from "./generated/Overlay";
+import type { ViewMode } from "./generated/ViewMode";
 import type { PanelView } from "./generated/PanelView";
 import type { PaletteEntry } from "./generated/PaletteEntry";
 import type { NoticeAction } from "./generated/NoticeAction";
@@ -81,6 +83,8 @@ export interface FrameGeometry {
   /** Play is waiting for the functions its bindings call to be baked (feature 021). */
   preparing: boolean;
   overlay: Overlay | null;
+  /** The camera of the selected zoom group or slide, in the flat view (feature 036). */
+  cameraFrame: CameraFrameView | null;
 }
 
 export interface ProjectFileState {
@@ -200,6 +204,10 @@ export interface EditorState {
   currentScene: string;
   tree: TreeRow[];
   selection: string[];
+  /** The slide itself is selected (feature 036). */
+  slideSelected: boolean;
+  /** How the canvas shows zoom groups and the slide camera (feature 036). */
+  viewMode: ViewMode;
   resolution: [number, number];
   canUndo: boolean;
   canRedo: boolean;
@@ -279,6 +287,10 @@ export interface EditorState {
   panel: PanelView | null;
   /** The Properties panel's open tab (feature 012); kept across selections when it applies. */
   panelTab: PanelTab | null;
+  /** The open tab of the selected slide, kept apart from `panelTab` (feature 036). */
+  slidePanelTab: PanelTab | null;
+  /** Fold sections the user opened or closed, by `<element id>:<section>` (feature 036). */
+  folds: Record<string, boolean>;
   /** The Styles window is open. */
   stylesOpen: boolean;
   /** The project's styles, built-in ones first, and the one the Styles window shows (feature 028). */
@@ -356,6 +368,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   currentScene: "",
   tree: [],
   selection: [],
+  slideSelected: false,
+  viewMode: "as_played",
   resolution: [1920, 1080],
   canUndo: false,
   canRedo: false,
@@ -411,6 +425,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   newDrawing: null,
   panel: null,
   panelTab: null,
+  slidePanelTab: null,
+  folds: {},
   stylesOpen: false,
   styles: [],
   styleView: null,

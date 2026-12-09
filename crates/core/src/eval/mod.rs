@@ -4,6 +4,10 @@
 //! bounds), its `local` position in the parent, and its `world` transform. A value
 //! requested while it is being computed is a real cycle.
 
+mod animated;
+mod camera;
+use animated::Animated;
+pub use camera::camera_values;
 mod clip;
 mod fill;
 mod geometry;
@@ -114,118 +118,6 @@ struct Node<'a> {
     children: Vec<usize>,
 }
 
-/// An element's values at one moment.
-#[derive(Clone, Copy)]
-struct Animated {
-    /// Replaces the placement's two numbers: `x`, `y` or the relation's offset.
-    x: Option<f64>,
-    y: Option<f64>,
-    scale_x: f64,
-    scale_y: f64,
-    rotation: f64,
-    opacity: f64,
-    /// Left, top, right and bottom clip fractions.
-    clip: [f64; 4],
-    /// The pivot as fractions of the box, or a point in the element's own coordinates when an
-    /// expression binds it.
-    pivot_fraction: (f64, f64),
-    pivot: Option<(f64, f64)>,
-    needs_size: bool,
-    end_x: Option<f64>,
-    end_y: Option<f64>,
-    fill: Option<Color>,
-    stroke_color: Option<Color>,
-    stroke_width: Option<f64>,
-    dash_offset: Option<f64>,
-    /// A group's animated size and alignment.
-    w: Option<f64>,
-    h: Option<f64>,
-    align_x: Option<f64>,
-    align_y: Option<f64>,
-}
-
-impl Animated {
-    fn at(
-        element: &Element,
-        order: &SegmentOrder<'_>,
-        moment: Moment,
-        settings: &Settings,
-    ) -> Animated {
-        let value = |property: Property| {
-            element.track(property).and_then(|track| {
-                sample(track, order, moment.segment, moment.t, &settings.constants)
-            })
-        };
-        let number = |property, fallback: f64| {
-            value(property)
-                .and_then(|v| v.as_number())
-                .unwrap_or(fallback)
-        };
-        let color =
-            |property| value(property).and_then(|v| v.as_color().map(|c| settings.resolve(c)));
-        let transform = element.transform();
-        let (pivot_x, pivot_y) = transform.pivot();
-        let pivot_fraction = (pivot_x.to_f64(), pivot_y.to_f64());
-        let bound_pivot = element.expr(PropKey::Pivot).is_some();
-        let turns = !transform.is_unscaled_and_unrotated()
-            || [Property::ScaleX, Property::ScaleY, Property::Rotation]
-                .iter()
-                .any(|p| element.tracks().contains_key(p))
-            || [PropKey::ScaleX, PropKey::ScaleY, PropKey::Rotation]
-                .iter()
-                .any(|k| element.exprs().contains_key(k));
-        Animated {
-            x: value(Property::X).and_then(|v| v.as_number()),
-            y: value(Property::Y).and_then(|v| v.as_number()),
-            scale_x: number(Property::ScaleX, transform.scale_x().to_f64()),
-            scale_y: number(Property::ScaleY, transform.scale_y().to_f64()),
-            rotation: number(Property::Rotation, transform.rotation().to_f64()),
-            opacity: number(Property::Opacity, transform.opacity().to_f64()),
-            clip: [
-                number(Property::ClipLeft, transform.clip_left().to_f64()),
-                number(Property::ClipTop, transform.clip_top().to_f64()),
-                number(Property::ClipRight, transform.clip_right().to_f64()),
-                number(Property::ClipBottom, transform.clip_bottom().to_f64()),
-            ],
-            pivot_fraction,
-            pivot: None,
-            // A pinned path turns about its start, so it never needs its size here.
-            needs_size: turns && !bound_pivot && !element.kind().is_pinned_path(),
-            end_x: value(Property::EndX).and_then(|v| v.as_number()),
-            end_y: value(Property::EndY).and_then(|v| v.as_number()),
-            fill: color(Property::Fill),
-            stroke_color: color(Property::StrokeColor),
-            stroke_width: value(Property::StrokeWidth).and_then(|v| v.as_number()),
-            dash_offset: value(Property::DashOffset).and_then(|v| v.as_number()),
-            w: value(Property::W).and_then(|v| v.as_number()),
-            h: value(Property::H).and_then(|v| v.as_number()),
-            align_x: value(Property::AlignX).and_then(|v| v.as_number()),
-            align_y: value(Property::AlignY).and_then(|v| v.as_number()),
-        }
-    }
-
-    fn pivot_for(&self, size: Bounds) -> (f64, f64) {
-        self.pivot.unwrap_or((
-            size.x + self.pivot_fraction.0 * size.w,
-            size.y + self.pivot_fraction.1 * size.h,
-        ))
-    }
-
-    /// The transform of an element about its pivot, placed at `(x, y)`.
-    fn placed(&self, x: f64, y: f64, size: Bounds) -> Affine {
-        let translate = Affine::translate(x, y);
-        if self.scale_x == 1.0 && self.scale_y == 1.0 && self.rotation == 0.0 {
-            return translate;
-        }
-        let (cx, cy) = self.pivot_for(size);
-        translate
-            .then_inner(Affine::translate(cx, cy))
-            .then_inner(Affine::rotate_degrees(self.rotation))
-            .then_inner(Affine::scale(self.scale_x, self.scale_y))
-            .then_inner(Affine::translate(-cx, -cy))
-    }
-}
-
 struct Resolver<'a, M: Measurer> {
     scene: &'a Scene,
     nodes: Vec<Node<'a>>,
@@ -237,6 +129,11 @@ struct Resolver<'a, M: Measurer> {
     moment: Moment,
     /// Where the scene is in the presentation (feature 022).
     place: Place,
+    /// Draw zoom groups and the slide camera unzoomed (feature 036, the editor's flat view).
+    flat: bool,
+    /// The slide camera's zoom and focus once worked out, and whether it is being worked out.
+    slide_camera: Option<GroupCamera>,
+    slide_camera_busy: bool,
     order: SegmentOrder<'a>,
     animated: Vec<Animated>,
     /// A fill's keyed gradient at this moment, per node (feature 033); a keyed color is in
@@ -376,6 +273,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             calls,
             moment,
             place,
+            flat: false,
+            slide_camera: None,
+            slide_camera_busy: false,
             order,
             animated,
             gradients,
@@ -1014,11 +914,19 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         )
     }
 
+    /// The transform from the frame `node` is placed in to the slide's content: its parent's
+    /// content frame, which a zoom group's camera sits in front of (research R-06).
     fn parent_world(&mut self, node: usize) -> Affine {
         match self.nodes[node].parent {
             None => Affine::IDENTITY,
-            Some(parent) => self.world(parent),
+            Some(parent) => self.inner(parent),
         }
+    }
+
+    /// The transform from a group's content frame to the slide's content.
+    pub(super) fn inner(&mut self, node: usize) -> Affine {
+        let world = self.world(node);
+        world.then_inner(self.content_transform(node))
     }
 
     /// The transform from an element's own coordinates to the slide.
@@ -1189,6 +1097,11 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let margin = self.painted_margin(node);
         let kind = self.resolve_kind(node);
         let (clip, visible) = self.clip_of(node, animated.clip);
+        let played_camera = self.group_camera(node);
+        let (content, camera) = match played_camera {
+            Some(camera) if !self.flat => (Some(self.content_transform(node)), Some(camera)),
+            _ => (None, None),
+        };
         if let Some(metrics) = self.metrics[node].clone() {
             out.text_metrics.insert(*element.id(), metrics);
         }
@@ -1216,6 +1129,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             visible,
             alive: self.alive[node],
             kind,
+            content,
+            camera,
+            played_camera,
         });
         for child in self.nodes[node].children.clone() {
             self.emit(child, Some(index), outermost, opacity, out);
@@ -1265,11 +1181,14 @@ pub fn evaluate<M: Measurer>(
         measurer,
         &NoCalls,
         &Place::alone(scene),
+        false,
     )
 }
 
 /// `evaluate` with the functions expressions may call. Without `calls` (`evaluate`), every
-/// external call is a missing function.
+/// external call is a missing function. With `flat`, zoom groups and the slide camera draw
+/// their content unzoomed and unclipped: only the editor's flat view asks for that (feature 036).
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate_with<M: Measurer>(
     scene: &Scene,
     settings: &Settings,
@@ -1278,6 +1197,7 @@ pub fn evaluate_with<M: Measurer>(
     measurer: &M,
     calls: &dyn Calls,
     place: &Place,
+    flat: bool,
 ) -> ResolvedScene {
     #[cfg(feature = "test-counters")]
     crate::counters::count_evaluation();
@@ -1288,6 +1208,7 @@ pub fn evaluate_with<M: Measurer>(
     let materialized = crate::component::materialize_scene(scene, moment.segment, moment.t);
     let scene: &crate::model::Scene = &materialized;
     let mut resolver = Resolver::new(scene, settings, measurer, calls, moment, *place);
+    resolver.flat = flat;
     let mut out = ResolvedScene {
         at: (moment.segment, moment.t),
         background: scene.background().map(|c| settings.resolve(c)),
@@ -1299,6 +1220,20 @@ pub fn evaluate_with<M: Measurer>(
     for root in roots {
         let outermost = *resolver.nodes[root].element.id();
         resolver.emit(root, None, &outermost, 1.0, &mut out);
+    }
+    // The slide camera draws everything magnified; positions inside stay camera-free (R-07).
+    let (camera, slide_camera, played) = resolver.slide_camera_affine();
+    out.camera = camera;
+    out.slide_camera = slide_camera;
+    out.played_slide_camera = Some(played);
+    out.slide_size = resolver.slide_size();
+    if camera != Affine::IDENTITY {
+        for element in &mut out.elements {
+            element.transform = camera.then_inner(element.transform);
+            element.bounds = camera.apply_bounds(element.bounds);
+            element.painted = camera.apply_bounds(element.painted);
+            element.visible = element.visible.map(|v| camera.apply_bounds(v));
+        }
     }
     for node in &resolver.nodes {
         if let Some(name) = node.element.style()

@@ -128,6 +128,23 @@ impl Session {
                 Err(text) => self.property_error(request, text),
             };
         }
+        // The slide camera: the target is `scene`.
+        if let [target] = targets
+            && target == "scene"
+        {
+            let scene = self.current().clone();
+            let resolved = self.resolved_document();
+            return match panel::slide_command(&self.panel_context(&scene, &resolved), change) {
+                Ok(command) => {
+                    let busy = self.console_stuck();
+                    self.console_run_panel(command, request);
+                    if !busy {
+                        self.publish_console_state_for_panel();
+                    }
+                }
+                Err(text) => self.property_error(request, text),
+            };
+        }
         let targets = match ids(targets) {
             Ok(targets) => targets,
             Err(text) => return self.property_error(request, text),

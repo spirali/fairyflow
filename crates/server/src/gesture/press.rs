@@ -93,6 +93,11 @@ impl Session {
             // The image tool places at once from its dialog (`place_image`): a press does nothing.
             Tool::Image => {}
             Tool::Select => {
+                // The camera frame's handle, border and label come first (feature 036).
+                if !extend && let Some(drag) = self.press_camera_frame(x, y) {
+                    self.start_camera_drag(drag, x, y);
+                    return;
+                }
                 if !extend && let Some(drag) = self.press_resize_handle(x, y) {
                     self.gesture = Some(Gesture::new(Kind::Resize(Box::new(drag)), (x, y), false));
                     return;
@@ -315,6 +320,10 @@ impl Session {
         match hit {
             None => {
                 let before = self.selection.clone();
+                if !extend && self.slide_selected {
+                    self.slide_selected = false;
+                    self.publish_state();
+                }
                 if !extend && !self.selection.is_empty() {
                     self.selection.clear();
                     self.publish_state();

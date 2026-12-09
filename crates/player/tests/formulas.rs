@@ -41,6 +41,7 @@ fn a_packaged_formula_is_the_editors_with_nothing_typeset() {
         &editor,
         &fairyflow_core::NoCalls,
         &document.place_for(scene),
+        false,
     );
     assert_eq!(ours.elements, theirs.elements);
     let width = settings.resolution.0;

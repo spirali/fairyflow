@@ -84,6 +84,8 @@ pub enum MemberType {
     Dash,
     /// One of a fixed set of names.
     Choice,
+    /// On or off.
+    Bool,
 }
 
 /// One editable member.
@@ -130,8 +132,8 @@ const fn member(
 use KindSet as K;
 use MemberType as T;
 
-/// Every member that has an expression key or a keyable property, plus `line_cap`, which has
-/// neither but belongs with the other stroke members.
+/// Every member that has an expression key or a keyable property, plus `line_cap` and
+/// `zoom_clip`, which have neither but belong with the other stroke and zoom members.
 pub const MEMBERS: &[MemberSpec] = &[
     member(
         "x",
@@ -378,6 +380,26 @@ pub const MEMBERS: &[MemberSpec] = &[
         K::NONE,
         1.0,
     ),
+    // Free groups, rows and columns share the group kind (feature 036).
+    member(
+        "zoom",
+        Some(PropKey::Zoom),
+        Some(Property::Zoom),
+        T::Number,
+        K::GROUP,
+        K::NONE,
+        0.1,
+    ),
+    member(
+        "focus",
+        Some(PropKey::Focus),
+        Some(Property::Focus),
+        T::Point,
+        K::GROUP,
+        K::NONE,
+        1.0,
+    ),
+    member("zoom_clip", None, None, T::Bool, K::GROUP, K::NONE, 1.0),
 ];
 
 /// The member with this name.

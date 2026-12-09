@@ -1,0 +1,53 @@
+---
+source: crates/core/tests/format_snapshots.rs
+expression: text
+---
+{
+  "schema_version": 9,
+  "id": "abc",
+  "camera": {
+    "zoom": 2,
+    "focus": [
+      700,
+      400
+    ],
+    "tracks": {
+      "zoom": [
+        {
+          "seg": "s1",
+          "at": 0,
+          "v": 1,
+          "ease": "ease_in_out"
+        },
+        {
+          "seg": "s1",
+          "at": 800,
+          "v": 2,
+          "ease": "ease_in_out"
+        }
+      ]
+    },
+    "exprs": {
+      "focus": {
+        "=": "rect1.center",
+        "fallback": [
+          960,
+          540
+        ]
+      }
+    }
+  },
+  "elements": [
+    {
+      "id": "rect1",
+      "kind": "rect",
+      "x": 100,
+      "y": 100,
+      "w": 50,
+      "h": 50,
+      "fill": "#010203ff",
+      "stroke_width": 0,
+      "corner_radius": 0
+    }
+  ]
+}

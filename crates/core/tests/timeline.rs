@@ -198,10 +198,7 @@ fn deleting_a_cue_remaps_lifetimes() {
     let ops = delete_cue(scene(&doc), 0).unwrap();
     apply(&mut doc, ops);
     let kept = SegmentId::new(1);
-    assert_eq!(
-        scene(&doc).elements()[0].lifetime().from,
-        Some(kept)
-    );
+    assert_eq!(scene(&doc).elements()[0].lifetime().from, Some(kept));
     assert_eq!(scene(&doc).elements()[1].lifetime().to, Some(kept));
 }
 
@@ -626,4 +623,83 @@ fn retiming_undoes_in_one_step() {
         .unwrap();
     doc.apply_transaction(inverse).unwrap();
     assert_eq!(doc, before);
+}
+
+/// A scene whose slide camera zooms from 1 to 3 over the first second of `segment` (feature 036).
+fn camera_moving_in(segment: u64) -> Document {
+    let camera = fairyflow_core::SceneCamera {
+        tracks: [(
+            Property::Zoom,
+            vec![key(segment, 0, 1.0), key(segment, 1000, 3.0)],
+        )]
+        .into_iter()
+        .collect(),
+        ..Default::default()
+    };
+    let scene = Scene::new(id(), "a".to_string(), vec![rect(1)])
+        .with_segments(vec![
+            Segment::new(SegmentId::new(1), Some("first".to_string())),
+            Segment::new(SegmentId::new(2), None),
+        ])
+        .with_camera(camera);
+    Document::new(Settings::default(), vec![scene]).unwrap()
+}
+
+fn camera_moving() -> Document {
+    camera_moving_in(1)
+}
+
+fn camera_keys(doc: &Document) -> Vec<(u64, u32, f64)> {
+    doc.scene(&id())
+        .unwrap()
+        .camera()
+        .tracks
+        .get(&Property::Zoom)
+        .map(|keys| {
+            keys.iter()
+                .map(|k| {
+                    let seg = doc.scene(&id()).unwrap().segment_index(&k.seg).unwrap() as u64 + 1;
+                    (seg, k.at, k.v.as_number().unwrap())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn inserting_and_removing_time_move_the_slide_camera_keys() {
+    use fairyflow_core::timeline::{insert_time, remove_time, set_duration};
+    let mut doc = camera_moving();
+    // Halfway the zoom is √3; inserting time there holds it.
+    let ops = insert_time(doc.scene(&id()).unwrap(), &[], 0, 500.0, 500.0).unwrap();
+    apply(&mut doc, ops);
+    let keys = camera_keys(&doc);
+    assert_eq!(keys.iter().map(|k| k.1).collect::<Vec<_>>(), [0, 500, 1500]);
+    assert!((keys[1].2 - 3f64.sqrt()).abs() < 0.01, "{keys:?}");
+    assert_eq!(doc.scene(&id()).unwrap().durations()[0], 1500);
+
+    let ops = remove_time(doc.scene(&id()).unwrap(), 0, 500.0, 500.0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(
+        camera_keys(&doc).iter().map(|k| k.1).collect::<Vec<_>>(),
+        [0, 500, 1000]
+    );
+
+    let ops = set_duration(doc.scene(&id()).unwrap(), 0, 2000.0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(
+        camera_keys(&doc).iter().map(|k| k.1).collect::<Vec<_>>(),
+        [0, 1000, 2000]
+    );
+}
+
+#[test]
+fn deleting_a_cue_carries_the_slide_camera_keys_over() {
+    let mut doc = camera_moving_in(2);
+    let ops = delete_cue(doc.scene(&id()).unwrap(), 0).unwrap();
+    apply(&mut doc, ops);
+    assert_eq!(doc.scene(&id()).unwrap().segments().len(), 1);
+    let keys = camera_keys(&doc);
+    assert_eq!(keys.len(), 2);
+    assert!(keys.iter().all(|k| k.0 == 1), "{keys:?}");
 }

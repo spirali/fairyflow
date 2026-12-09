@@ -317,6 +317,7 @@ fn reads(scene: &Scene, place: &fairyflow_core::Place, segment: usize, t: f64) -
         &Fake,
         &fairyflow_core::NoCalls,
         place,
+        false,
     );
     assert!(
         resolved.diagnostics.is_empty(),

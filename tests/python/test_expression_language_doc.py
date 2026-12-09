@@ -43,6 +43,8 @@ MEMBER_PROBES = {
     "at": ("pos", "p.at(0.5)"),
     "tangent": ("pos", "p.tangent(0.5)"),
     "content": ("x", "g.content.x"),
+    "zoom": ("x", "g.zoom"),
+    "focus": ("pos", "g.focus"),
     "vars": ("x", "g.vars.count"),
     "baseline": ("y", "f.baseline"),
     "ascent": ("y", "f.ascent"),

@@ -27,7 +27,7 @@ box.select()
 |---|---|
 | Scenes | The project's scenes in order. Drag to reorder; add, duplicate, rename and delete. |
 | Elements | The current scene's element tree with colors, names and IDs. Selection follows the canvas. See [The element tree](#the-element-tree). |
-| Canvas | The slide at the playhead. Select, drag and draw here. |
+| Canvas | The slide at the playhead. Select, drag and draw here. The **As played / Flat 1×** toggle (or Z) shows zoom groups and the slide camera unzoomed, with their camera as a frame: see [Zoom](zoom.md#flat-view-and-the-camera-frame). |
 | Properties | Everything about the selection: values, keyframes, expressions, lifetime and layout. See [The Properties panel](#the-properties-panel). |
 | Console | Python commands that edit the document. See [The console](console.md). |
 | Segment strip | One thumbnail per segment. Click to jump. Shows the selected element's lifetime. See [The segment strip](#the-segment-strip). |
@@ -51,6 +51,14 @@ The colors are those at the playhead, animated and computed ones included; durin
 change when it stops. Point at a square to read its values, such as
 `fill #3fa34d · stroke #222222 2px dashed 12 6`. Rows of elements that are not alive at the playhead are
 dimmed.
+
+## The slide
+
+The button at the top of the element tree, with the scene's name, selects the slide itself. The
+Properties panel then shows its two tabs: **Camera**, the zoom and focus of the slide's camera (see
+[Zoom](zoom.md#zooming-the-whole-slide)), and **Variables**, the slide's variables, which opens
+first. Selecting an element, pressing Esc or clicking on empty canvas selects the slide no more.
+With nothing selected the panel shows a hint with a **Select slide** link.
 
 ## The segment strip
 
@@ -273,6 +281,9 @@ box.select()
 - **Groups:** direction (none, row, column), size, padding, alignment, gap and Stagger births, in
   the Layout tab. Select and reorder children in the element tree. A child of a row or column
   chooses how it lines up across, in its Position tab.
+- **Zoom:** at the bottom of a group's Layout tab, a folded **Zoom** line such as `Zoom · 2×
+  (keyed)` unfolds to **zoom**, **focus** and **Clip to box**. It starts unfolded for a group that
+  zooms. See [Zoom](zoom.md).
 
 The console members the panel uses are the same ones you type. For example, typing `=box.right + 40`
 in the x field of a label runs:
@@ -286,7 +297,7 @@ label.left = box.ref.right + 40
 - **Expressions:** type `=` in a number, length or color field to bind it; a bound row shows its
   value, and its expression while you edit it. **Bind to element…** in the label menu of **x** and
   **y** binds to another element you click. See [Expressions](expressions.md).
-- **Variables:** a group's Variables tab (and the panel with nothing selected, for the slide) lists variables and adds, edits, renames and removes them. See
+- **Variables:** a group's Variables tab (and the selected slide's Variables tab) lists variables and adds, edits, renames and removes them. See
   [Variables](variables.md).
 
 ## Editing text and code

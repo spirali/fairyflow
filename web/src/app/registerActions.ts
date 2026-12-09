@@ -142,17 +142,18 @@ export function registerActions(): void {
   const variableTarget = (state: ReturnType<typeof useEditor.getState>) => {
     const single = state.panel?.single;
     if (single) return single.kind === "group" || single.kind === "row" || single.kind === "column" ? single : null;
-    return state.panel?.multi ? null : "slide";
+    return state.panel?.slide ? "slide" : null;
   };
   const variablesOf = (state: ReturnType<typeof useEditor.getState>) => {
     const target = variableTarget(state);
-    if (target === "slide") return state.panel?.slide_variables ?? [];
+    if (target === "slide") return state.panel?.slide?.variables ?? [];
     return target ? target.variables : [];
   };
   const request = (action: "add" | "rename" | "remove", name: string | null) => {
     const state = useEditor.getState();
     const n = (state.variablesRequest?.n ?? 0) + 1;
     if (state.panel?.single) useEditor.setState({ panelTab: "variables" });
+    if (state.panel?.slide) useEditor.setState({ slidePanelTab: "variables" });
     useEditor.setState({ variablesRequest: { action, name, n } });
   };
   register({
@@ -160,7 +161,7 @@ export function registerActions(): void {
     consoleName: "vars.name = value",
     label: "Add variable",
     icon: PlusIcon,
-    enabled: (state) => (variableTarget(state) ? true : "Select a group, row or column, or nothing for the slide."),
+    enabled: (state) => (variableTarget(state) ? true : "Select a group, row or column, or the slide."),
     run: () => request("add", null),
   });
   register({

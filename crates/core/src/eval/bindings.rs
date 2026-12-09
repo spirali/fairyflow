@@ -69,15 +69,15 @@ pub(super) enum Entry {
 
 /// Where an expression is read from.
 #[derive(Clone, Copy)]
-struct Context {
+pub(super) struct Context {
     /// What `self` means: the owner of the property, or the group that owns a variable.
-    me: Option<usize>,
+    pub(super) me: Option<usize>,
     /// The group whose names resolve first; `None` is the slide.
-    scope: Option<usize>,
+    pub(super) scope: Option<usize>,
     /// The coordinates geometry is converted into; `None` is the slide.
-    space: Option<usize>,
+    pub(super) space: Option<usize>,
     /// The property being evaluated, for `fill` and `rel`.
-    key: Option<PropKey>,
+    pub(super) key: Option<PropKey>,
 }
 
 /// A box in some element's own coordinates, or the slide's.
@@ -119,8 +119,9 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let context = Context {
             me: Some(node),
             scope: self.nodes[node].parent,
-            // A pivot is measured in the element's own coordinates (FR-027).
-            space: if key == PropKey::Pivot {
+            // A pivot is measured in the element's own coordinates (FR-027), and a focus in the
+            // group's content frame (feature 036).
+            space: if matches!(key, PropKey::Pivot | PropKey::Focus) {
                 Some(node)
             } else {
                 self.nodes[node].parent
@@ -325,7 +326,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         }
     }
 
-    fn run(&mut self, expr: &'a Expr, context: Context) -> Result<EvalValue, Problem> {
+    pub(super) fn run(&mut self, expr: &'a Expr, context: Context) -> Result<EvalValue, Problem> {
         let mut env = ResolverEnv {
             resolver: self,
             context,
@@ -600,7 +601,7 @@ impl<'a, M: Measurer> Resolver<'a, M> {
     // ----- Geometry readers -----
 
     /// Whether `node` is the transform's parent: then its own transform is the whole way.
-    fn placed_in_parent(&mut self, node: usize) -> Affine {
+    pub(super) fn placed_in_parent(&mut self, node: usize) -> Affine {
         let (x, y) = self.local(node);
         let animated = self.geom(node);
         let size = if animated.needs_size {
@@ -609,28 +610,6 @@ impl<'a, M: Measurer> Resolver<'a, M> {
             Bounds::default()
         };
         animated.placed(x, y, size)
-    }
-
-    /// The transform from `from`'s own coordinates into `to`'s; `None` is the slide.
-    fn space_transform(&mut self, from: Option<usize>, to: Option<usize>) -> Affine {
-        if from == to {
-            return Affine::IDENTITY;
-        }
-        if let Some(node) = from
-            && self.nodes[node].parent == to
-        {
-            return self.placed_in_parent(node);
-        }
-        let from_world = from.map_or(Affine::IDENTITY, |n| self.world(n));
-        match to {
-            None => from_world,
-            Some(target) => {
-                let world = self.world(target);
-                world
-                    .inverse()
-                    .map_or(from_world, |inverse| inverse.then_inner(from_world))
-            }
-        }
     }
 
     fn slide_rect(&self) -> Bounds {
@@ -653,6 +632,15 @@ impl<'a, M: Measurer> Resolver<'a, M> {
         let unknown = || Problem::Type(format!("`{name}` has no member `{member}`"));
         if !args.is_empty() {
             return Err(unknown());
+        }
+        // The slide camera (feature 036).
+        match (level, member) {
+            (Level::Scene, "zoom") => return Ok(EvalValue::Number(self.slide_camera().zoom)),
+            (Level::Scene, "focus") => {
+                let (x, y) = self.slide_camera().focus;
+                return Ok(EvalValue::Point(x, y));
+            }
+            _ => {}
         }
         let place = self.place;
         let segment = self.moment.segment;
@@ -888,6 +876,18 @@ impl<'a, M: Measurer> Resolver<'a, M> {
                         .stroke_width
                         .unwrap_or_else(|| stroke_width_of(element.kind())),
                 }));
+            }
+            ("zoom" | "focus", true) if matches!(element.kind(), ElementKind::Group(_)) => {
+                let camera = self.group_camera(node);
+                return Ok(match (name, camera) {
+                    ("zoom", Some(camera)) => EvalValue::Number(camera.zoom),
+                    ("zoom", None) => EvalValue::Number(1.0),
+                    (_, Some(camera)) => EvalValue::Point(camera.focus.0, camera.focus.1),
+                    (_, None) => {
+                        let (x, y) = self.size(node).center();
+                        EvalValue::Point(x, y)
+                    }
+                });
             }
             ("clip_left" | "clip_top" | "clip_right" | "clip_bottom", true) => {
                 let animated = self.full(node);

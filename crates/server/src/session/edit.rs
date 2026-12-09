@@ -64,6 +64,7 @@ impl Session {
         if id != self.current_scene {
             self.current_scene = id;
             self.selection.clear();
+            self.slide_selected = false;
             self.dry = Default::default();
             let scene = self
                 .document
@@ -154,6 +155,7 @@ impl Session {
 
     pub(crate) fn select(&mut self, ids: &[ElementId]) {
         self.commit_editor();
+        self.slide_selected = false;
         let scene = self
             .document
             .scene(&self.current_scene)
@@ -167,10 +169,24 @@ impl Session {
         self.request_frame();
     }
 
+    /// Selects the slide itself, which clears the element selection (feature 036, FR-016a).
+    /// View state: no console command and no undo step.
+    pub(crate) fn select_slide(&mut self) {
+        self.commit_editor();
+        self.selection.clear();
+        self.slide_selected = true;
+        self.publish_selection();
+        self.request_frame();
+    }
+
     /// Sends what a change of selection changes, and nothing else (feature 024, FR-009a).
     pub(crate) fn publish_selection(&mut self) {
+        if !self.selection.is_empty() {
+            self.slide_selected = false;
+        }
         self.send(ServerMessage::Selection {
             selection: self.selection.iter().map(ToString::to_string).collect(),
+            slide_selected: self.slide_selected,
         });
         let rows = self.track_rows();
         self.send(ServerMessage::Tracks { rows });

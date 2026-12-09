@@ -32,8 +32,8 @@ clock.vars.hours = 3
 !!! editor
 
     The **Variables** tab of a group, row or column adds, edits (type `=` for an expression),
-    renames (double-click the name) and removes variables. With nothing selected, the panel shows
-    the slide's variables. A keyed variable has a row in the timeline, where its keys are added,
+    renames (double-click the name) and removes variables. The slide's variables are under the **Variables** tab of the
+    selected slide: click the slide button at the top of the element tree. A keyed variable has a row in the timeline, where its keys are added,
     moved, eased and deleted like any other.
 
     ```fairyflow-shot crop="properties" show_code="false"

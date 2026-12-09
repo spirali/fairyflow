@@ -1280,3 +1280,100 @@ fn outputs_round_trip_in_name_order_and_are_skipped_when_empty() {
     };
     assert_eq!(c.outputs, reported);
 }
+
+/// A zoom group with every zoom field set and keyed (feature 036); a default group writes none.
+#[test]
+fn a_zoom_group_snapshot_and_round_trip() {
+    let seg = SegmentId::new(1);
+    let key = |at: u32, v: Value| Key {
+        seg,
+        at,
+        v,
+        ease: Ease::EaseInOut,
+    };
+    let point = |x: i32, y: i32| Value::Point(px(x), px(y));
+    let zoom = Group::default()
+        .with_size(Some(px(960)), Some(px(540)))
+        .with_zoom(ratio(2.5))
+        .with_focus(Some((px(300), px(120))))
+        .with_zoom_clip(false);
+    let zoomed = Element::new(
+        ElementId::new("group", 1),
+        Placement::at(px(480), px(270)),
+        ElementKind::Group(zoom),
+    )
+    .with_track(
+        Property::Zoom,
+        vec![
+            key(0, Value::Number(ratio(1.0))),
+            key(1000, Value::Number(ratio(3.0))),
+        ],
+    )
+    .with_track(
+        Property::Focus,
+        vec![key(0, point(480, 270)), key(1000, point(300, 120))],
+    );
+    let plain = Element::new(
+        ElementId::new("group", 2),
+        Placement::at(px(0), px(0)),
+        ElementKind::Group(Group::default().with_size(Some(px(100)), Some(px(100)))),
+    );
+    let scene = scene_of(vec![zoomed, plain]);
+    let text = write_scene(&scene);
+    insta::assert_snapshot!(text);
+    assert_eq!(write_scene(&parse_scene("s", &text).unwrap()), text);
+    let plain_text = &text[text.find("\"group2\"").unwrap()..];
+    assert!(
+        !plain_text.contains("zoom") && !plain_text.contains("focus"),
+        "{plain_text}"
+    );
+}
+
+#[test]
+fn a_slide_camera_snapshot_and_round_trip() {
+    let seg = SegmentId::new(1);
+    let key = |at: u32, v: Value| Key {
+        seg,
+        at,
+        v,
+        ease: Ease::EaseInOut,
+    };
+    let camera = fairyflow_core::SceneCamera {
+        zoom: ratio(2.0),
+        focus: Some((px(700), px(400))),
+        tracks: [(
+            Property::Zoom,
+            vec![
+                key(0, Value::Number(ratio(1.0))),
+                key(800, Value::Number(ratio(2.0))),
+            ],
+        )]
+        .into_iter()
+        .collect(),
+        exprs: [(
+            fairyflow_core::PropKey::Focus,
+            fairyflow_core::expr::Expr::parse("rect1.center", fairyflow_core::PropKey::Focus)
+                .unwrap()
+                .with_fallback(Value::Point(px(960), px(540))),
+        )]
+        .into_iter()
+        .collect(),
+    };
+    let rect = Element::new(
+        ElementId::new("rect", 1),
+        Placement::at(px(100), px(100)),
+        ElementKind::Rect(Rect::new(
+            (px(50), px(50)),
+            fairyflow_core::Color::from_rgba8(1, 2, 3, 255),
+            None,
+            Coord::ZERO,
+        )),
+    );
+    let scene = scene_of(vec![rect.clone()]).with_camera(camera);
+    let text = write_scene(&scene);
+    insta::assert_snapshot!(text);
+    assert_eq!(write_scene(&parse_scene("s", &text).unwrap()), text);
+    // A scene whose camera is at rest writes no camera.
+    let plain = write_scene(&scene_of(vec![rect]));
+    assert!(!plain.contains("camera"), "{plain}");
+}

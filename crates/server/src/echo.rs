@@ -362,7 +362,14 @@ pub fn key_edit(scene: &Scene, edit: &KeyEdit, picks: &[KeyPick]) -> String {
     }
     merged
         .into_iter()
-        .map(|(ids, arguments)| format!("{}.{method}({arguments})", target(&ids)))
+        .map(|(ids, arguments)| {
+            // The slide camera's keys are the scene's own (feature 036).
+            let who = match ids.as_slice() {
+                [one] if *one == ElementId::slide_owner() => "scene".to_string(),
+                _ => target(&ids),
+            };
+            format!("{who}.{method}({arguments})")
+        })
         .collect::<Vec<_>>()
         .join("; ")
 }

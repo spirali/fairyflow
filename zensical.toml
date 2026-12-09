@@ -48,6 +48,7 @@ nav = [
             "guides/expressions.md",
             "guides/variables.md",
             "guides/animation.md",
+            "guides/zoom.md",
         ]},
         {"Presenting and sharing" = [
             "guides/present.md",

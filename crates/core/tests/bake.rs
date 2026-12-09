@@ -283,6 +283,7 @@ fn a_call_in_a_branch_not_taken_is_absent() {
         &NullMeasurer,
         &calls,
         &Place::alone(&scene),
+        false,
     );
     assert!(
         resolved.diagnostics.is_empty(),
@@ -379,6 +380,7 @@ fn y_of(scene: &Scene, calls: &dyn Calls, t: f64) -> (f64, f64) {
         &NullMeasurer,
         calls,
         &Place::alone(scene),
+        false,
     );
     assert!(
         resolved.diagnostics.is_empty(),
@@ -543,6 +545,7 @@ fn a_bound_dash_offset_plays_from_the_bake() {
         &NullMeasurer,
         &BakedCalls { baked: &baked },
         &Place::alone(&scene),
+        false,
     );
     let stroke = resolved.elements[0].kind.stroke().unwrap();
     assert!((stroke.dash_offset - 50.0).abs() < 0.1, "{stroke:?}");

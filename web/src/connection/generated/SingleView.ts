@@ -7,6 +7,7 @@ import type { PanelTab } from "./PanelTab";
 import type { PositionView } from "./PositionView";
 import type { PropertyRow } from "./PropertyRow";
 import type { VariableView } from "./VariableView";
+import type { ZoomSummary } from "./ZoomSummary";
 
 export type SingleView = { id: string, name: string | null, 
 /**
@@ -28,4 +29,8 @@ variables: Array<VariableView>,
 /**
  * For a programmable component: its generator and whether it can change (feature 023).
  */
-component: ComponentView | null, };
+component: ComponentView | null, 
+/**
+ * For a group, row or column: the header line of its folded Zoom section (feature 036).
+ */
+zoom_summary: ZoomSummary | null, };

@@ -154,6 +154,11 @@ pub enum Op {
         id: SceneId,
         background: Option<ColorRef>,
     },
+    /// Sets a scene's slide camera: its zoom, focus, keys and expressions (feature 036).
+    SetSceneCamera {
+        scene: SceneId,
+        camera: crate::model::SceneCamera,
+    },
     SetProjectSettings {
         settings: Settings,
     },
@@ -346,6 +351,7 @@ impl Op {
             | Op::RenameScene { .. }
             | Op::ReplaceScene { .. }
             | Op::SetSceneBackground { .. }
+            | Op::SetSceneCamera { .. }
             | Op::SetProjectSettings { .. } => return None,
         };
         Some(ElementEffect {
@@ -363,7 +369,8 @@ impl Op {
             Op::RemoveScene { id }
             | Op::MoveScene { id, .. }
             | Op::RenameScene { id, .. }
-            | Op::SetSceneBackground { id, .. } => Some(id),
+            | Op::SetSceneBackground { id, .. }
+            | Op::SetSceneCamera { scene: id, .. } => Some(id),
             // The element ops; the project's settings belong to no scene.
             _ => self.element_effect().map(|effect| effect.scene),
         }
@@ -383,7 +390,7 @@ impl Op {
         self.is_element_op()
             || matches!(
                 self,
-                Op::ReplaceScene { .. } | Op::SetSceneBackground { .. }
+                Op::ReplaceScene { .. } | Op::SetSceneBackground { .. } | Op::SetSceneCamera { .. }
             )
     }
 }
@@ -1037,6 +1044,19 @@ impl Document {
                 let previous = std::mem::replace(&mut self.scenes[index].name, name);
                 Ok(Op::RenameScene { id, name: previous })
             }
+            Op::SetSceneCamera { scene, camera } => {
+                let index = self.scene_index(&scene)?;
+                camera.validate(&self.scenes[index].segment_order())?;
+                let previous = std::mem::replace(&mut self.scenes[index].camera, camera);
+                if let Err(error) = self.scenes[index].validate_relations() {
+                    self.scenes[index].camera = previous;
+                    return Err(error);
+                }
+                Ok(Op::SetSceneCamera {
+                    scene,
+                    camera: previous,
+                })
+            }
             Op::SetSceneBackground { id, background } => {
                 let index = self.scene_index(&id)?;
                 let previous = std::mem::replace(&mut self.scenes[index].background, background);
@@ -1085,6 +1105,12 @@ impl Document {
         for op in ops {
             if op.scene() != Some(scene) {
                 return Err(OpError::NotPreviewable);
+            }
+            // The slide camera belongs to the scene itself (feature 036).
+            if let Op::SetSceneCamera { camera, .. } = op {
+                camera.validate(&preview.segment_order())?;
+                preview.camera = camera.clone();
+                continue;
             }
             apply_element_op(&mut preview, op.clone(), &self.settings)?;
         }

@@ -44,12 +44,17 @@ fn serve(
         "fairyflow".into(),
         "play".into(),
     ];
+    let stop = events
+        .as_ref()
+        .map(|feed| feed.stop_handle())
+        .unwrap_or_default();
     let options = RunOptions {
         player: player.to_vec(),
         project,
         web_dist,
         events: events.map(|feed| feed.sink()),
         before_forced_exit,
+        stop,
     };
     py.detach(|| {
         run(options, backend, |url, already_running, pid| {

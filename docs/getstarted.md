@@ -6,19 +6,13 @@ icon: lucide/rocket
 
 ## Install
 
-FairyFlow runs on Linux, and Wayland is the supported desktop. Building it needs Rust, Node 20.19 or
-newer, Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
+FairyFlow runs on Linux, macOS and Windows. It needs Python 3.12 or newer and a web browser.
 
 ```bash
-git clone <repository-url> fairyflow   # the public URL comes with the first release
-cd fairyflow
-scripts/build_package.sh
-uv tool install target/wheels/fairyflow-*.whl
+pip install fairyflow
 ```
 
-!!! todo "Packages"
-    A published package (`pip install …`) comes with the first release. Until then, build it from
-    the repository as above.
+To draw slides by hand, also install [Krita](https://krita.org).
 
 ## Open a project
 

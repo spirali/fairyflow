@@ -103,7 +103,28 @@ pub struct ImageWatcher {
     /// The folders watched for code, shared with the event handler.
     code: CodeSet,
     /// Which folder each code watch is on, to notice one replaced by another of its name.
-    code_watches: std::collections::BTreeMap<PathBuf, (u64, u64)>,
+    code_watches: std::collections::BTreeMap<PathBuf, FolderIdentity>,
+}
+
+/// What tells a folder from another one later made under its name.
+#[cfg(unix)]
+type FolderIdentity = (u64, u64);
+
+/// What tells a folder from another one later made under its name.
+#[cfg(not(unix))]
+type FolderIdentity = Option<std::time::SystemTime>;
+
+/// The device and inode on Unix.
+#[cfg(unix)]
+fn folder_identity(found: &std::fs::Metadata) -> FolderIdentity {
+    use std::os::unix::fs::MetadataExt;
+    (found.dev(), found.ino())
+}
+
+/// The creation time elsewhere, as Windows' file index is not available in stable Rust.
+#[cfg(not(unix))]
+fn folder_identity(found: &std::fs::Metadata) -> FolderIdentity {
+    found.created().ok()
 }
 
 impl ImageWatcher {
@@ -194,11 +215,10 @@ impl ImageWatcher {
     /// Watches these folders for code, and no earlier ones, with the same operating-system
     /// watch as everything else. Returns whether any folder is newly watched.
     pub fn set_code_folders(&mut self, folders: &BTreeSet<PathBuf>) -> bool {
-        use std::os::unix::fs::MetadataExt;
         let identity = |folder: &Path| {
             std::fs::metadata(folder)
                 .ok()
-                .map(|found| (found.dev(), found.ino()))
+                .map(|found| folder_identity(&found))
         };
         let gone: Vec<PathBuf> = self
             .code_watches

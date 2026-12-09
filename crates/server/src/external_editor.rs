@@ -1,8 +1,8 @@
 //! Starts the program that edits an image file, and keeps track of it (R-07, R-08).
 
+use crate::stop::OwnProcessGroup;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -218,7 +218,7 @@ impl Launcher {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             // Ctrl-C in the editor's terminal must not close the program.
-            .process_group(0)
+            .own_process_group()
             .spawn()?;
         let exits = self.exits.clone();
         let wake = self.wake.clone();

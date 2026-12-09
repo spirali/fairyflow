@@ -2,11 +2,11 @@
 //! a process of its own plays from the playhead's segment. The export runs on a worker thread, as
 //! it calls Python functions. Nothing in the project is written or changed.
 
+use crate::stop::OwnProcessGroup;
 use fairyflow_core::{Calls, Document};
 use fairyflow_export::{Request, export_package};
 use std::ffi::OsString;
 use std::io::Read;
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -147,7 +147,7 @@ fn start(
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         // Ctrl+C in the editor's terminal must not end a talk.
-        .process_group(0)
+        .own_process_group()
         .spawn()
         .map_err(|error| format!("{}: {error}", PathBuf::from(program).display()))?;
     let stderr = child.stderr.take();

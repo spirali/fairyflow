@@ -48,6 +48,7 @@ mod scene_commands;
 mod sent;
 pub mod session;
 pub mod stale;
+pub mod stop;
 mod swatches;
 pub mod thumbnails;
 pub mod ws;
@@ -65,8 +66,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::{Instant, SystemTime};
+use stop::StopSignals;
 use thiserror::Error;
-use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::{mpsc, oneshot};
 use tower_http::services::ServeDir;
 use ws::{ConnectionGate, Event, Outgoing, encode};
@@ -89,6 +90,8 @@ pub struct RunOptions {
     /// Called when a console command is still running at the stop, so the process exits
     /// without `run` returning. Says whether the last save succeeded.
     pub before_forced_exit: Option<ForcedExit>,
+    /// Stops the editor from elsewhere, as the terminal's `q` key does.
+    pub stop: stop::StopHandle,
 }
 
 pub type ForcedExit = Box<dyn FnOnce(bool) + Send>;
@@ -160,10 +163,7 @@ pub fn run<B: ConsoleBackend>(
         });
 
         // Listening before announcing the URL, so a stop request is never lost.
-        let signals = (
-            signal(SignalKind::interrupt())?,
-            signal(SignalKind::terminate())?,
-        );
+        let signals = StopSignals::listen(options.stop)?;
         on_ready(editor_url(port, &secret), false, Some(std::process::id()));
         let before_forced_exit = options.before_forced_exit;
         run_session(
@@ -197,7 +197,7 @@ async fn run_session<B: ConsoleBackend>(
     backend: B,
     events: mpsc::UnboundedSender<Event>,
     mut received: mpsc::UnboundedReceiver<Event>,
-    (mut interrupt, mut terminate): (Signal, Signal),
+    mut signals: StopSignals,
     mut before_forced_exit: Option<ForcedExit>,
 ) {
     let render_events = events.clone();
@@ -287,8 +287,7 @@ async fn run_session<B: ConsoleBackend>(
 
     loop {
         tokio::select! {
-            _ = interrupt.recv() => break,
-            _ = terminate.recv() => break,
+            _ = signals.next() => break,
             _ = sleep_until(session.save_deadline()) => {
                 if let Err(error) = session.flush() {
                     tracing::warn!("save failed: {error}");

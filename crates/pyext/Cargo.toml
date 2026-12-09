@@ -18,4 +18,7 @@ kurbo = { workspace = true }
 fairyflow-raster = { workspace = true }
 serde_json = { workspace = true }
 fairyflow-project = { workspace = true }
+
+# Puts the terminal's settings back (src/terminal.rs); Windows consoles have none.
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -5,18 +5,28 @@ machine channel for the editor's address. Standard library only."""
 import atexit
 import contextlib
 import os
-import select
 import shutil
 import signal
 import sys
-import termios
 import threading
 import time
-import tty
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
+
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    import msvcrt
+
+    # Windows has no terminal settings to fail on.
+    TerminalError: type[Exception] = OSError
+else:
+    import select
+    import termios
+    import tty
+
+    TerminalError = termios.error
 
 POLL_SECONDS = 0.1
 MIN_WIDTH = 40
@@ -46,6 +56,7 @@ class TerminalMode:
             sys.stderr.isatty()
             and not os.environ.get("NO_COLOR")
             and os.environ.get("TERM") != "dumb"
+            and (not WINDOWS or _enable_windows_escapes())
         )
         return cls(
             decorated=decorated,
@@ -56,6 +67,21 @@ class TerminalMode:
 
     def style(self, code: str, text: str) -> str:
         return f"\x1b[{code}m{text}\x1b[0m" if self.decorated else text
+
+
+def _enable_windows_escapes() -> bool:
+    """Turns on escape sequences (colors, rewriting a line) in the Windows console that standard
+    error writes to. Says whether it understands them."""
+    import ctypes
+
+    kernel = ctypes.windll.kernel32
+    STD_ERROR_HANDLE = -12
+    ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+    handle = kernel.GetStdHandle(STD_ERROR_HANDLE)
+    mode = ctypes.c_uint32()
+    if not kernel.GetConsoleMode(handle, ctypes.byref(mode)):
+        return False
+    return bool(kernel.SetConsoleMode(handle, mode.value | ENABLE_VIRTUAL_TERMINAL_PROCESSING))
 
 
 def _same_terminal(first, second) -> bool:
@@ -157,6 +183,34 @@ class EventPrinter:
             self.stream.flush()
 
 
+class WindowsKeyReader:
+    """Reads single keys from a Windows console. The console needs no settings for it, and Ctrl+C
+    still reaches the editor as a console event."""
+
+    def __init__(self, fd: int):
+        self.fd = fd
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_error) -> None:
+        pass
+
+    def read(self, timeout: float) -> str:
+        """The key pressed within `timeout` seconds, or an empty string."""
+        deadline = time.monotonic() + timeout
+        while not msvcrt.kbhit():
+            if time.monotonic() >= deadline:
+                return ""
+            time.sleep(0.02)
+        key = msvcrt.getwch()
+        # Arrows and function keys come as two characters: a prefix, then the key.
+        if key in ("\x00", "\xe0"):
+            msvcrt.getwch()
+            return ""
+        return key
+
+
 class KeyReader:
     """Reads single keys from a terminal: no echo and no line buffering, while Ctrl+C and Ctrl+Z
     still work. The terminal is put back on exit, and by `atexit` should that never be reached.
@@ -222,7 +276,7 @@ class KeyReader:
 
     def restore(self) -> None:
         # A terminal that has gone away needs nothing put back.
-        with contextlib.suppress(OSError, termios.error):
+        with contextlib.suppress(OSError, TerminalError):
             if self._saved is not None and os.tcgetpgrp(self.fd) == os.getpgrp():
                 termios.tcsetattr(self.fd, termios.TCSADRAIN, self._saved)
 
@@ -236,7 +290,8 @@ def run_terminal(
     """
     printer = EventPrinter(mode, sys.stderr)
     stopping = threading.Event()
-    keys = KeyReader(sys.stdin.fileno()).__enter__() if mode.interactive else None
+    reader = WindowsKeyReader if WINDOWS else KeyReader
+    keys = reader(sys.stdin.fileno()).__enter__() if mode.interactive else None
 
     def drain() -> None:
         for event in feed.poll():
@@ -253,13 +308,13 @@ def run_terminal(
             else:
                 try:
                     key = reading.read(POLL_SECONDS)
-                except (EOFError, OSError, termios.error):
+                except (EOFError, OSError, TerminalError):
                     reading = None
             if key == "o":
                 on_open()
             elif key == "q":
                 # The same way out as Ctrl+C and `kill`: the editor saves and stops.
-                signal.raise_signal(signal.SIGTERM)
+                feed.request_stop()
             drain()
 
     thread = threading.Thread(target=run, name="fairyflow-terminal", daemon=True)

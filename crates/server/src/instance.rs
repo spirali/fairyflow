@@ -1,10 +1,12 @@
 //! One running editor per project, using a kernel file lock. The kernel drops
 //! the lock when a process dies, so a crash leaves nothing stale.
+//!
+//! The editor that holds the lock writes its port, secret and process ID to a second file next
+//! to it: on Windows a locked file cannot be read by another process.
 
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -12,7 +14,9 @@ const PUBLISH_ATTEMPTS: u32 = 50;
 const PUBLISH_WAIT: Duration = Duration::from_millis(100);
 
 pub struct InstanceLock {
-    file: File,
+    /// Held open, and locked, while the editor runs.
+    _file: File,
+    published: PathBuf,
 }
 
 pub enum Instance {
@@ -25,29 +29,57 @@ pub enum Instance {
     },
 }
 
-fn lock_directory() -> io::Result<PathBuf> {
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
+/// The folder for the user's runtime files. On Linux it must be the session's own, as `/tmp` is
+/// shared by every user.
+#[cfg(target_os = "linux")]
+fn runtime_directory() -> io::Result<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
-    let directory = base.join("fairyflow");
+        .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))
+}
+
+/// The folder for the user's runtime files. On macOS and Windows the temporary folder belongs
+/// to the user.
+#[cfg(not(target_os = "linux"))]
+fn runtime_directory() -> io::Result<PathBuf> {
+    Ok(std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir))
+}
+
+fn lock_directory() -> io::Result<PathBuf> {
+    let directory = runtime_directory()?.join("fairyflow");
     let mut builder = DirBuilder::new();
-    builder.recursive(true).mode(0o700);
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(&directory)?;
     Ok(directory)
 }
 
-fn lock_path(project: &Path) -> io::Result<PathBuf> {
+/// Readable and writable by the user alone, where the system has such permissions.
+fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(options, 0o600);
+    options
+}
+
+/// The project's lock file and the file its editor publishes to.
+fn lock_paths(project: &Path) -> io::Result<(PathBuf, PathBuf)> {
     let canonical = fs::canonicalize(project)?;
     let mut hasher = DefaultHasher::new();
     canonical.hash(&mut hasher);
-    Ok(lock_directory()?.join(format!("{:016x}.lock", hasher.finish())))
+    let stem = lock_directory()?.join(format!("{:016x}", hasher.finish()));
+    Ok((stem.with_extension("lock"), stem.with_extension("editor")))
 }
 
 /// The port, secret and process ID the serving editor wrote, once it has.
-fn read_published(file: &mut File) -> io::Result<Option<(u16, String, Option<u32>)>> {
-    let mut text = String::new();
-    file.seek(SeekFrom::Start(0))?;
-    file.read_to_string(&mut text)?;
+fn read_published(path: &Path) -> io::Result<Option<(u16, String, Option<u32>)>> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
     let mut lines = text.lines();
     Ok(match (lines.next(), lines.next()) {
         (Some(port), Some(secret)) if !secret.is_empty() => {
@@ -60,23 +92,31 @@ fn read_published(file: &mut File) -> io::Result<Option<(u16, String, Option<u32
 
 /// Takes the project's lock, or finds the editor that holds it.
 pub fn acquire(project: &Path) -> io::Result<Instance> {
-    let path = lock_path(project)?;
-    let mut file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .open(&path)?;
+    let (path, published) = lock_paths(project)?;
+    let file = private(
+        OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true),
+    )
+    .open(&path)?;
     match file.try_lock() {
         Ok(()) => {
-            file.set_len(0)?;
-            Ok(Instance::Acquired(InstanceLock { file }))
+            // What an editor that crashed published is no longer true.
+            match fs::remove_file(&published) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+            Ok(Instance::Acquired(InstanceLock {
+                _file: file,
+                published,
+            }))
         }
         Err(TryLockError::WouldBlock) => {
             // The other editor may still be starting up.
             for _ in 0..PUBLISH_ATTEMPTS {
-                if let Some((port, secret, pid)) = read_published(&mut file)? {
+                if let Some((port, secret, pid)) = read_published(&published)? {
                     return Ok(Instance::Running { port, secret, pid });
                 }
                 std::thread::sleep(PUBLISH_WAIT);
@@ -91,12 +131,20 @@ pub fn acquire(project: &Path) -> io::Result<Instance> {
 
 impl InstanceLock {
     pub fn publish(&mut self, port: u16, secret: &str) -> io::Result<()> {
-        self.file.set_len(0)?;
-        self.file.seek(SeekFrom::Start(0))?;
-        // One write, so that a reader never sees part of a line.
-        let text = format!("{port}\n{secret}\n{}\n", std::process::id());
-        self.file.write_all(text.as_bytes())?;
-        self.file.sync_all()
+        // Written aside and renamed into place, so that a reader never sees part of it.
+        let partial = self.published.with_extension("partial");
+        let mut file =
+            private(OpenOptions::new().create(true).truncate(true).write(true)).open(&partial)?;
+        write!(file, "{port}\n{secret}\n{}\n", std::process::id())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&partial, &self.published)
+    }
+}
+
+impl Drop for InstanceLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.published);
     }
 }
 
@@ -109,8 +157,9 @@ mod tests {
 
     impl Drop for Project {
         fn drop(&mut self) {
-            if let Ok(path) = lock_path(self.0.path()) {
-                let _ = fs::remove_file(path);
+            if let Ok((lock, published)) = lock_paths(self.0.path()) {
+                let _ = fs::remove_file(lock);
+                let _ = fs::remove_file(published);
             }
         }
     }
@@ -134,9 +183,9 @@ mod tests {
     fn a_held_lock_names_the_process_that_published() {
         let (project, mut lock) = held();
         lock.publish(4321, "s3cret").unwrap();
-        let path = lock_path(project.0.path()).unwrap();
+        let (_, published) = lock_paths(project.0.path()).unwrap();
         assert_eq!(
-            fs::read_to_string(path).unwrap(),
+            fs::read_to_string(published).unwrap(),
             format!("4321\ns3cret\n{}\n", std::process::id())
         );
         let pid = Some(std::process::id());
@@ -145,8 +194,28 @@ mod tests {
 
     #[test]
     fn a_lock_file_without_a_process_id_gives_none() {
-        let (project, mut lock) = held();
-        lock.file.write_all(b"4321\ns3cret\n").unwrap();
+        let (project, lock) = held();
+        fs::write(&lock.published, "4321\ns3cret\n").unwrap();
         assert_eq!(running(&project), (4321, "s3cret".to_string(), None));
+    }
+
+    #[test]
+    fn what_a_crashed_editor_published_is_removed_by_the_next() {
+        let project = Project(tempfile::tempdir().unwrap());
+        let (_, published) = lock_paths(project.0.path()).unwrap();
+        fs::write(&published, "4321\ns3cret\n").unwrap();
+        let Instance::Acquired(_lock) = acquire(project.0.path()).unwrap() else {
+            panic!("a new project is not locked");
+        };
+        assert!(!published.exists());
+    }
+
+    #[test]
+    fn stopping_removes_what_was_published() {
+        let (project, mut lock) = held();
+        lock.publish(4321, "s3cret").unwrap();
+        drop(lock);
+        let (_, published) = lock_paths(project.0.path()).unwrap();
+        assert!(!published.exists());
     }
 }

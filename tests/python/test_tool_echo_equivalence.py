@@ -101,18 +101,28 @@ def test_shape_tools_match_their_echo(console, case):
     assert echo.startswith(("Ellipse(", "Line(", "Rect(", "Arrow("))
 
 
-@pytest.mark.parametrize("case", ["click", "drag"])
-def test_image_tool_matches_its_echo(console, editor, case):
+def test_image_dialog_matches_its_echo(console, editor):
+    """Choosing an image in the dialog places it at once (`place_image`): no press or drag."""
     import shutil
     from pathlib import Path
 
     fixture = Path(__file__).parents[1] / "fixtures" / "content" / "gradient.png"
     (editor.project / "assets").mkdir(exist_ok=True)
     shutil.copy(fixture, editor.project / "assets" / "g.png")
-    start = press(300, 200, "image", image="assets/g.png")
-    steps = [start, up(300, 200)] if case == "click" else [start, move(700, 230), move(1100, 260), up(1100, 260)]
-    echo = compare(console, steps)
-    assert echo.startswith('Image("assets/g.png", x=300, y=200')
+    console.ok("import json")
+    console.messages.clear()
+    console.send(type="place_image", path="assets/g.png")
+    settle(console)
+    echoes = [m["text"] for m in console.messages if m["type"] == "console_line" and m["kind"] == "echo"]
+    assert len(echoes) == 1, echoes
+    assert echoes[0].startswith('Image("assets/g.png"'), echoes[0]
+    (by_dialog_id,) = console.state["selection"]
+    by_dialog = element(console, by_dialog_id)
+    console.ok("undo()")
+    console.ok(f"_made = {echoes[0]}")
+    by_console_id = console.value("_made.id").strip("'")
+    assert by_dialog == element(console, by_console_id), f"{echoes[0]}: dialog and console differ"
+    assert by_dialog_id.rstrip("0123456789") == by_console_id.rstrip("0123456789")
 
 
 def test_arrow_to_token_matches_its_echo(console):

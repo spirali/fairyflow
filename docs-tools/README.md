@@ -142,7 +142,7 @@ otherwise not runnable on their own.
 ## Console and editor boxes
 
 When a page shows one task both ways, put each way in its box, console first. The boxes are
-introduced to readers in `docs/philosophy.md` ("Two ways, one document"), so use them the same
+introduced to readers in `docs/getstarted.md` ("Console and editor boxes"), so use them the same
 way everywhere:
 
 ````markdown

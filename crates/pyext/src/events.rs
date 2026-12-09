@@ -2,6 +2,7 @@
 //! (specs/030-fairyflow-rename-cli/data-model.md).
 
 use fairyflow_server::events::{EditorEvent, EventSink, Window};
+use fairyflow_server::stop::StopHandle;
 use pyo3::prelude::*;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -19,6 +20,7 @@ type Queued = (f64, &'static str, String);
 #[derive(Default)]
 pub struct EventFeed {
     queue: Arc<Mutex<VecDeque<Queued>>>,
+    stop: StopHandle,
 }
 
 #[pymethods]
@@ -37,9 +39,19 @@ impl EventFeed {
             .drain(..)
             .collect()
     }
+
+    /// Asks the editor to save and stop, as Ctrl+C does. For the terminal's `q` key.
+    fn request_stop(&self) {
+        self.stop.request();
+    }
 }
 
 impl EventFeed {
+    /// What `request_stop` stops.
+    pub fn stop_handle(&self) -> StopHandle {
+        self.stop.clone()
+    }
+
     /// Where the server puts its events.
     pub fn sink(&self) -> EventSink {
         let queue = self.queue.clone();

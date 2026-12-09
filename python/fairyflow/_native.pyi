@@ -14,6 +14,8 @@ class EventFeed:
     def __init__(self) -> None: ...
     def poll(self) -> list[tuple[float, str, str]]:
         """Every queued event, oldest first, as (unix_time, kind, text). Never blocks."""
+    def request_stop(self) -> None:
+        """Asks the editor to save and stop, as Ctrl+C does."""
 
 
 def serve(

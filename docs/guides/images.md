@@ -13,7 +13,7 @@ PNG, SVG and Krita (`.kra`) files can be placed on a slide:
 ```fairyflow
 Image("assets/photo.png", x=160, y=200, w=480)
 Image("assets/shape.svg", x=760, y=200, w=400)
-Image("assets/bird.kra", x=1260, y=200, w=480)
+Image("assets/fairy.kra", x=1260, y=200, w=480)
 ```
 
 `path` is relative to the project folder, or absolute, so shared logos and diagrams can live

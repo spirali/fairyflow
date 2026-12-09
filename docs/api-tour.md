@@ -18,7 +18,7 @@ Ellipse(x=600, y=160, w=220, h=220, fill="#d99a06")
 Line(x=900, y=160, x2=1300, y2=380, stroke="#1f2330", stroke_width=6)
 Text("Text with <text color='#1f9aab'>markup</text>", size=64, x=160, y=520)
 Code("print('hello')", language="python", x=160, y=720, size=56)
-Image("assets/bird.kra", x=1300, y=500, w=420)
+Image("assets/fairy.kra", x=1300, y=500, w=420)
 Path([(0, 0), Node(120, -90, out=(80, 0), smooth=True), (240, 0)], x=1300, y=320, stroke_width=6)
 Arrow((560, 760), (900, 900), end_head="chevron", stroke_width=4)
 ```

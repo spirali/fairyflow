@@ -42,10 +42,18 @@ def test_modes_are_exclusive(raw):
         parse_options("slide", raw)
 
 
-@pytest.mark.parametrize("key", ["typed", "crop", "show_code"])
+@pytest.mark.parametrize("key", ["typed", "crop"])
 def test_shot_options_only_on_shots(key):
     with pytest.raises(OptionError, match="only works on fairyflow-shot"):
         parse_options("slide", {key: "console"})
+
+
+def test_show_code_works_on_both_kinds():
+    assert parse_options("slide", {}).show_code is True
+    assert parse_options("slide", {"show_code": "false"}).show_code is False
+    assert parse_options("shot", {"show_code": "false"}).show_code is False
+    with pytest.raises(OptionError, match="show_code must be true or false"):
+        parse_options("slide", {"show_code": "maybe"})
 
 
 def test_crop_must_be_a_region():

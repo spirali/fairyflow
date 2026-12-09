@@ -34,7 +34,7 @@ def _format(kind: str, source: str, options: dict, md, **kwargs) -> str:
         shown = split_steps(source)[0]
         return _arrange(_highlight(shown, {}, md, **kwargs), error_html(f"options: {error}"), "bottom")
     code = _highlight(source, parsed.highlight, md, **kwargs)
-    if kind == "shot" and not parsed.show_code:
+    if not parsed.show_code:
         code = ""
     output = _output(kind, source, parsed)
     return _arrange(code, output, parsed.position)

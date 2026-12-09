@@ -46,6 +46,7 @@ shows the code and a picture of the scene.
 | `show` | `show="cues"` | Which moments to show, side by side (see below). The default is `final` |
 | `animate` | `animate`, `animate="2-3"` | A frame player over all segments or a range |
 | `video` | `video` | Reserved for long sequences. For now it shows the frame player, as `animate` does |
+| `show_code` | `show_code="false"` | Show only the pictures, such as a finished result before the steps that build it |
 | `width` | `width="640"` | Picture width in pixels. The default is 960 |
 | `prologue` | `prologue="callout.py"` | Use `docs/assets/samples/callout.py` as the project's `prologue.py` |
 | `position` | `position="top"` | Pictures above the code |

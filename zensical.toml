@@ -21,8 +21,17 @@ nav = [
             "tutorial/3-code-slide.md",
             "tutorial/4-drawing.md",
         ]},
-        "concepts.md",
-        "api-tour.md",
+        {"Tutorial: the sieve" = [
+            "tutorial-sieve/index.md",
+            "tutorial-sieve/1-grid.md",
+            "tutorial-sieve/2-sieve.md",
+            "tutorial-sieve/3-finish.md",
+            "tutorial-sieve/4-line-up.md",
+        ]},
+        {"Going further" = [
+            "concepts.md",
+            "api-tour.md",
+        ]},
     ]},
     {"Guides" = [
         {"Editor" = [

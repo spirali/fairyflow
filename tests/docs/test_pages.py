@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fairyflow_docs.pages import examples_in_text, find_examples
 
 FIXTURE = Path(__file__).parent / "fixtures" / "page.md"
@@ -57,3 +58,25 @@ def test_a_failing_formatter_shows_an_error_instead_of_plain_text(monkeypatch):
     )
     html = md.convert("```fairyflow\nRect()\n```\n")
     assert "fairyflow-error" in html and "KeyError" in html
+
+
+@pytest.mark.parametrize("language", ["fairyflow", "fairyflow-shot"])
+def test_show_code_false_shows_only_the_pictures(monkeypatch, language):
+    import markdown
+    from fairyflow_docs import fence
+
+    monkeypatch.setattr(fence, "_output", lambda kind, source, parsed: '<p class="pictures">P</p>')
+    md = markdown.Markdown(
+        extensions=["pymdownx.superfences"],
+        extension_configs={"pymdownx.superfences": {"custom_fences": [
+            {"name": "fairyflow", "class": "fairyflow", "format": fence.fairyflow_fence,
+             "validator": fence.fairyflow_validator},
+            {"name": "fairyflow-shot", "class": "fairyflow", "format": fence.fairyflow_shot_fence,
+             "validator": fence.fairyflow_validator},
+        ]}},
+    )
+    shown = md.convert(f"```{language}\nRect(name='hidden_box')\n```\n")
+    assert "hidden_box" in shown and "pictures" in shown
+    md.reset()
+    hidden = md.convert(f'```{language} show_code="false"\nRect(name=\'hidden_box\')\n```\n')
+    assert "hidden_box" not in hidden and "pictures" in hidden

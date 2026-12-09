@@ -13,12 +13,12 @@ GUI_MARKER = "--- gui"
 ROLES = ("button", "checkbox", "combobox", "link", "menuitem", "option", "slider", "tab", "textbox")
 ACTIONS = ("click", "hover", "select", "fill", "press", "mark", "shot")
 HIGHLIGHT = ("hl_lines", "linenums", "title")
-COMMON = {"width", "prologue", "position", *HIGHLIGHT}
+COMMON = {"width", "prologue", "position", "show_code", *HIGHLIGHT}
 ALLOWED = {
     "slide": COMMON | {"show", "animate", "video"},
-    "shot": COMMON | {"typed", "crop", "show_code"},
+    "shot": COMMON | {"typed", "crop"},
 }
-SHOT_ONLY = {"typed", "crop", "show_code"}
+SHOT_ONLY = {"typed", "crop"}
 DEFAULT_WIDTH = {"slide": 960, "shot": 1920}
 _AT = re.compile(r"^(\d+)@(\d+(?:\.\d+)?)$")
 _RANGE = re.compile(r"^(\d+)(?:-(\d+))?$")

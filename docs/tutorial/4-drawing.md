@@ -55,6 +55,8 @@ segment.
 
 Read on:
 
+- [Tutorial: the sieve](../tutorial-sieve/index.md): a hundred elements, made with the console
+  and finished in the editor.
 - [Concepts](../concepts.md): how scenes, segments, lifetimes and keyframes fit together.
 - [API tour](../api-tour.md): more of the console by task.
 - [Images and drawings](../guides/images.md): external editors, reloading and file formats.

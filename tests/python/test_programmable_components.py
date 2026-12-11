@@ -1,6 +1,9 @@
 """Programmable components (feature 023): generators, parameters and regeneration."""
 
+import ast
 import json
+
+import pytest
 
 from conftest import ConsoleClient, read_scene, start_editor, stop_editor, wait_saved
 from test_console_api import errors
@@ -578,8 +581,12 @@ def measured(c, size: float = 40.0):
 def test_measure_takes_the_size_and_font_of_a_text(console):
     console.ok(MEASURED)
     console.ok("s = Component(measured, x=0, y=0, w=400, h=200, name='s')")
-    box, word = console.value("[(e.w, e.h) for e in s.children]").strip("[]").split("), (")
-    assert box.strip("()") == word.strip("()"), (box, word)
+    # A rect stores hundredths of a pixel and a text's size is not rounded; how many decimals
+    # the text has depends on the machine's fonts. 33.33 gives it more than two here.
+    for size in (40, 33.33):
+        console.ok(f"s.params.size = {size}")
+        box, word = ast.literal_eval(console.value("[(e.w, e.h) for e in s.children]"))
+        assert box == pytest.approx(word, abs=0.006), (size, box, word)
     small = console.value("s.children[0].w")
     console.ok("s.params.size = 20")
     assert float(console.value("s.children[0].w")) < float(small)

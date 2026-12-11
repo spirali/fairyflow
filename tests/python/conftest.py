@@ -14,6 +14,10 @@ from pathlib import Path
 
 import pytest
 
+# Text measures the same on every machine: the editors started here, and what runs in this
+# process, see only the fonts in tests/fixtures/fonts.
+os.environ["FONTCONFIG_FILE"] = str(Path(__file__).parent.parent / "fixtures" / "fonts.conf")
+
 
 @dataclass
 class Editor:

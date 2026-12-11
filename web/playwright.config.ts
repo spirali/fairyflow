@@ -1,6 +1,13 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
 const headed = Boolean(process.env.FAIRYFLOW_HEADED);
+
+// Text measures the same on every machine: the editors and browsers the tests start see only the
+// fonts in tests/fixtures/fonts.
+process.env.FONTCONFIG_FILE = fileURLToPath(
+  new URL("../tests/fixtures/fonts.conf", import.meta.url),
+);
 
 export default defineConfig({
   testDir: "../tests/e2e",

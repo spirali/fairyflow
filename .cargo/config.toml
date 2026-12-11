@@ -1,0 +1,4 @@
+# `cargo test` sees only the fonts in tests/fixtures/fonts, so text measures the same on every
+# machine. This reaches `cargo run` too, which here is only the benchmarks.
+[env]
+FONTCONFIG_FILE = { value = "tests/fixtures/fonts.conf", relative = true, force = true }

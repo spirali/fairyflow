@@ -6,6 +6,7 @@ import json
 import typing
 
 from .. import checks, functions
+from ..expr import ff
 
 from ._common import _labelled, _union
 from ._fields import RUNS, _shown_kind
@@ -185,9 +186,10 @@ class Collection:
 
     def select(self) -> None:
         """Selects these elements on the canvas when the command finishes."""
-        if self._ctx is None:
-            return
-        self._ctx.selection = [(e._scene, e._id) for e in self._elements]
+        # An empty `Collection([])` holds no element to take the command from, and selecting it
+        # still clears the selection.
+        ctx = self._ctx or ff._ctx
+        ctx.selection = [(e._scene, e._id) for e in self._elements]
 
     def inherit(self, *members: str) -> None:
         """Clears properties set on every element, so each takes them from its style again, as

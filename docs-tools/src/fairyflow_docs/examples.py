@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import threading
+from collections import defaultdict
 from dataclasses import dataclass
 
 from fairyflow_docs import cache, runner
 from fairyflow_docs.options import ExampleOptions, OptionError, parse_example
+
+# Examples run at once, and two with the same text have one key and so one result folder.
+_key_locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
 
 
 @dataclass
@@ -45,11 +50,12 @@ def prepare_one(kind: str, source: str, raw_options: dict, use_cache: bool = Tru
     except OptionError as error:
         return Outcome(None, "failed", "options", str(error))
     key = key_for(kind, source, options)
-    if use_cache and cache.load_result(key) is not None:
-        return Outcome(key, "reused")
-    try:
-        run(kind, source, options, key)
-    except runner.ExampleFailure as failure:
-        cache.store_failure(key, {"location": location, "stage": failure.stage, "message": failure.message})
-        return Outcome(key, "failed", failure.stage, failure.message)
-    return Outcome(key, "run")
+    with _key_locks[key]:
+        if use_cache and cache.load_result(key) is not None:
+            return Outcome(key, "reused")
+        try:
+            run(kind, source, options, key)
+        except runner.ExampleFailure as failure:
+            cache.store_failure(key, {"location": location, "stage": failure.stage, "message": failure.message})
+            return Outcome(key, "failed", failure.stage, failure.message)
+        return Outcome(key, "run")

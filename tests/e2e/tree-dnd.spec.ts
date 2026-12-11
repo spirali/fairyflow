@@ -11,7 +11,8 @@ type Where = "above" | "onto" | "below";
 /**
  * Drags one row to another: onto its upper edge, its middle or its lower edge, at the left edge so
  * a drop between rows of different depth lands at the shallower one. The tree takes the pointer's
- * position a frame late, so the pointer moves a little at the target before it is released.
+ * position a frame late, so the pointer moves a little at the target and is released only after
+ * two frames; sooner, the row can drop where the pointer was on the way.
  */
 async function dragRow(page: Page, from: string, to: string, where: Where, options: { release?: boolean } = {}) {
   const { release = true } = options;
@@ -24,6 +25,7 @@ async function dragRow(page: Page, from: string, to: string, where: Where, optio
   await page.mouse.move(target.x + 4, y, { steps: 8 });
   await page.mouse.move(target.x + 5, y, { steps: 2 });
   await page.mouse.move(target.x + 4, y, { steps: 2 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   if (release) await page.mouse.up();
 }
 

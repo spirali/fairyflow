@@ -332,8 +332,10 @@ def test_regenerate_with_unchanged_code_makes_no_undo_step(console, editor):
     console.ok("undo()")
     assert errors(console.run("scene['s']"))
     console.ok("redo()")
-    console.ok("ff.unregister_component('block')")
-    assert "is not registered" in " ".join(errors(console.run("s.regenerate()")))
+    # One command: the file watcher also loads the saved prologue, a moment later, and that would
+    # register `block` again between two commands.
+    lines = console.run("ff.unregister_component('block')\ns.regenerate()")
+    assert "is not registered" in " ".join(errors(lines))
 
 
 # ---- ports (US6) ----------------------------------------------------------------------

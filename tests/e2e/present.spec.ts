@@ -160,6 +160,8 @@ test("an edit in the editor shows in the window, and nothing is echoed or moved"
 test("stopping the editor closes the present window", async ({ page }) => {
   const editor = await talk(page);
   const present = await openPresent(page, () => page.getByTestId("present-button").getByRole("button").first().click());
+  // The title comes from the server, so the window is connected: one that never was stays open.
+  await title(present).toMatch(/^talk · /);
   const closed = present.waitForEvent("close");
   await editor.stop();
   await closed;

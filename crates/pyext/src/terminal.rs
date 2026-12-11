@@ -44,7 +44,10 @@ impl Settings {
         } else {
             "Some changes could not be saved."
         };
+        // One write: standard error is unbuffered, and Python's thread of event lines is still
+        // running, so a line written in pieces could have one of its lines in the middle.
+        let line = format!("\n  Stopped. {outcome}\n");
         // A closed standard error must not turn the exit into a panic.
-        let _ = writeln!(std::io::stderr(), "\n  Stopped. {outcome}");
+        let _ = std::io::stderr().write_all(line.as_bytes());
     }
 }

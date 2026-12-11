@@ -38,6 +38,12 @@ def test_an_empty_collection_clears_the_selection(three):
     assert three.state["selection"] == []
 
 
+def test_an_empty_collection_built_by_hand_clears_the_selection(three):
+    three.ok("rect1.select()")
+    three.ok("Collection([]).select()")
+    assert three.state["selection"] == []
+
+
 def test_a_new_element_can_be_selected_in_the_same_command(console):
     console.ok("Rect(x=0, y=0, w=10, h=10).select()")
     assert console.state["selection"] == ["rect1"]

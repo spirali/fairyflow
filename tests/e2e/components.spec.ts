@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "./support/test";
 import { click, drag, screen } from "./support/editor";
-import { echoes, run, selectInTree, start, undo, value } from "./support/panel";
+import { echoes, run, selectInTree, showTab, start, undo, value } from "./support/panel";
 
 // Feature 023: a programmable component on the canvas and in the panel. One editor for the file.
 
@@ -38,6 +38,9 @@ test("a component is one object outside, locked inside, with one row per paramet
 
   // T054: one row per parameter, in declaration order, with the right editor.
   await selectInTree(page, "component1");
+  // Inside the component the panel was on the child's Position tab, which a component has too,
+  // so that tab stays open.
+  await showTab(page, "parameters");
   const rows = page.getByTestId("component-params");
   await expect(rows.locator('[data-testid^="param-field-"]')).toHaveCount(2);
   const items = rows.getByTestId("param-field-items");

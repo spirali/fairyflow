@@ -148,8 +148,9 @@ def set_dashes(console, editor, lines: str) -> None:
     deadline = time.monotonic() + 10
     wanted = "round" if "line_cap" in lines else "flat"
     while True:
-        console.ok("seen = Line(stroke='#000000').line_cap")
-        console.ok("undo()")
+        # One command, so the reload cannot land in the middle of it. Not `undo()`: after a
+        # reload it would take back the reload.
+        console.ok("probe = Line(stroke='#000000')\nseen = probe.line_cap\nprobe.delete()")
         if console.value("seen") == repr(wanted):
             return
         assert time.monotonic() < deadline, "project.toml was not reloaded"

@@ -61,7 +61,7 @@ function ViewModeToggle() {
       aria-label="View"
       data-testid="view-mode-toggle"
       data-mode={viewMode}
-      className="absolute left-3 top-2 z-10 flex overflow-hidden rounded-[5px] border border-divider bg-surface text-[11px]"
+      className="absolute left-3 top-[3px] z-10 flex overflow-hidden rounded-[5px] border border-divider bg-surface text-[11px]"
     >
       {options.map(({ mode, label }) => (
         <button
@@ -71,7 +71,7 @@ function ViewModeToggle() {
           aria-pressed={viewMode === mode}
           title="Z toggles the view"
           onClick={() => send({ type: "set_view_mode", mode })}
-          className={`cursor-pointer border-0 px-2 py-[2px] ${
+          className={`cursor-pointer border-0 px-2 py-0 ${
             viewMode === mode
               ? "bg-accent-900 text-accent-100"
               : "bg-transparent text-neutral-400 hover:text-neutral-200"

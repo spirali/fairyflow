@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FileStatusRow } from "../connection/generated/FileStatusRow";
 import { useEditor } from "../connection/store";
-import { nextTick, reloadedText, statusText } from "./fileStatus";
+import { nextTick, reloadedText, statusText } from "./fileStatusText";
 
 export const DANGER = "oklch(0.72 0.14 25)";
 

@@ -2,7 +2,7 @@ import { XIcon } from "@phosphor-icons/react";
 import { type ReactNode, useEffect } from "react";
 import { useEditor } from "../connection/store";
 import { DANGER } from "../elements/FileStatus";
-import { applyPopover, closePopover, updateGrid, updateStagger } from "./popovers";
+import { applyPopover, closePopover, updateGrid, updateStagger } from "./popoverState";
 
 const FIELD =
   "h-[24px] min-w-0 rounded-sm border border-neutral-700 bg-bg px-[6px] text-[12px] text-neutral-100 outline-none focus:border-accent";

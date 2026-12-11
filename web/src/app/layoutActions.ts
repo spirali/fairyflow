@@ -7,7 +7,7 @@ import {
   SelectionIcon,
   StackIcon,
 } from "@phosphor-icons/react";
-import { canArrange, canStagger, openGrid, openStagger } from "../canvas/popovers";
+import { canArrange, canStagger, openGrid, openStagger } from "../canvas/popoverState";
 import { send } from "../connection/client";
 import { useEditor } from "../connection/store";
 import type { LayoutAction } from "../connection/generated/LayoutAction";

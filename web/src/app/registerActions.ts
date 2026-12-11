@@ -21,7 +21,7 @@ import { panelEdit } from "../properties/usePanelEdit";
 import { TOOLS } from "./ToolBar";
 import { registerKeyActions } from "../timeline/keyActions";
 import { registerCopyActions } from "./copyActions";
-import { registerStyleActions } from "../properties/styleActions";
+import { registerStyleActions } from "../properties/styleCommands";
 
 /** The actions feature 010 adds to the palette. Stories add more here. */
 export function registerActions(): void {

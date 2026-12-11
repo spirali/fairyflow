@@ -2,7 +2,7 @@ import { WarningIcon } from "@phosphor-icons/react";
 import type { Swatch } from "../connection/generated/Swatch";
 import { useEditor } from "../connection/store";
 import { cssGradient } from "../properties/fields/gradient";
-import { fileName } from "./fileStatus";
+import { fileName } from "./fileStatusText";
 import { DANGER } from "./FileStatus";
 import { swatchText } from "./swatchText";
 

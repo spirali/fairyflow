@@ -98,7 +98,7 @@ describe("the style actions (feature 028)", async () => {
   const sent: unknown[] = [];
   vi.resetModules();
   vi.doMock("../connection/client", () => ({ send: (message: unknown) => sent.push(message) }));
-  const { registerStyleActions } = await import("../properties/styleActions");
+  const { registerStyleActions } = await import("../properties/styleCommands");
   const { useEditor } = await import("../connection/store");
   const registry = await import("./actions");
   registerStyleActions();

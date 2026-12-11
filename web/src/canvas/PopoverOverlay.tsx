@@ -2,7 +2,7 @@ import { type PointerEvent, useRef, memo } from "react";
 import type { BirthBadge } from "../connection/generated/BirthBadge";
 import type { Overlay } from "../connection/generated/Overlay";
 import { useEditor } from "../connection/store";
-import { updateGrid } from "./popovers";
+import { updateGrid } from "./popoverState";
 
 /** Arrange in grid's cell outlines and draggable ✛ origin (design addendum "Grid preview"). */
 export function GridPreview({ overlay, px }: { overlay: Overlay; px: number }) {

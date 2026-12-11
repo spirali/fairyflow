@@ -69,7 +69,7 @@ def rust_packages() -> list[dict]:
 
 def npm_packages() -> list[dict]:
     web = ROOT / "web"
-    lock = json.loads((web / "package-lock.json").read_text())
+    lock = json.loads((web / "package-lock.json").read_text(encoding="utf-8"))
     out = []
     for path, info in sorted(lock["packages"].items()):
         if not path or info.get("dev") or info.get("link"):
@@ -78,7 +78,7 @@ def npm_packages() -> list[dict]:
         manifest = directory / "package.json"
         if not manifest.exists():
             sys.exit(f"{path} is not installed: run `npm ci` in web/")
-        data = json.loads(manifest.read_text())
+        data = json.loads(manifest.read_text(encoding="utf-8"))
         lic = data.get("license") or info.get("license") or "UNKNOWN"
         if isinstance(lic, dict):
             lic = lic.get("type", "UNKNOWN")
@@ -207,7 +207,7 @@ def render() -> str:
             if not files:
                 unlicensed.append(label)
             for f in files:
-                body, copyrights = split_text(f.read_text(errors="replace"))
+                body, copyrights = split_text(f.read_text(encoding="utf-8", errors="replace"))
                 key = hashlib.sha256(" ".join(body.split()).encode()).hexdigest()
                 texts.setdefault(key, body)
                 names.setdefault(key, " AND ".join(used))
@@ -216,7 +216,7 @@ def render() -> str:
                     users[key].append(entry)
             for f in p["files"]:
                 if f.name.lower().startswith("notice"):
-                    notices.append(f"#### {p['name']} {p['version']}\n\n```text\n{f.read_text(errors='replace').strip()}\n```")
+                    notices.append(f"#### {p['name']} {p['version']}\n\n```text\n{f.read_text(encoding='utf-8', errors='replace').strip()}\n```")
         for key in sorted(texts, key=lambda k: (-len(users[k]), heading(texts[k]))):
             lines += [f"### {heading(texts[key])}", "", "Used by:", ""]
             lines += [f"- {u}" for u in users[key]]
@@ -239,10 +239,10 @@ def render() -> str:
 def main() -> None:
     text = render()
     if "--check" in sys.argv:
-        if not OUT.exists() or OUT.read_text() != text:
+        if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
             sys.exit("THIRD_PARTY_LICENSES.md is out of date: run scripts/third_party_licenses.py")
         return
-    OUT.write_text(text)
+    OUT.write_text(text, encoding="utf-8", newline="\n")
     print(f"wrote {OUT.relative_to(ROOT)} ({len(text) // 1024} KiB)")
 
 

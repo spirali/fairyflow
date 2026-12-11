@@ -3,7 +3,7 @@ import { send } from "../connection/client";
 import type { TreeRow } from "../connection/generated/TreeRow";
 import { useEditor } from "../connection/store";
 import { DANGER, FileStatusText, hasStatus, useFileStatus } from "../elements/FileStatus";
-import { programLabel } from "../elements/fileStatus";
+import { programLabel } from "../elements/fileStatusText";
 import { findRow } from "../elements/findRow";
 
 /** The single selected image element, if that is what is selected. */

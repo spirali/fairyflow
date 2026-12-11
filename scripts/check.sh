@@ -7,6 +7,13 @@ self="$(realpath "$0")"
 cd "$(dirname "$0")/.."
 
 cargo fmt --check
+# macOS and Windows checkouts are case-insensitive: `./Foo` would also match `foo.ts`.
+clash="$(git ls-files | sed -E 's/\.(d\.ts|tsx?|jsx?|mjs)$//' | sort -f | uniq -di)"
+if [ -n "$clash" ]; then
+    echo "Paths that differ only in case or in .ts/.tsx (they clash on macOS and Windows):" >&2
+    echo "$clash" >&2
+    exit 1
+fi
 scripts/line_report.sh
 uvx ruff check docs-tools tests/docs
 cargo clippy --workspace -- -D warnings

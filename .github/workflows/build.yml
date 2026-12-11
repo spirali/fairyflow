@@ -78,10 +78,41 @@ jobs:
             test-results
           if-no-files-found: ignore
 
+# ─── web ──────────────────────────────────────────────────────────────────────
+  # The frontend bundle and the license list are the same on every platform: built once here.
+  web:
+    name: Build Web Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The license list reads `cargo metadata`.
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build frontend and license list
+        run: |
+          npm --prefix web ci
+          python3 scripts/third_party_licenses.py
+          npm --prefix web run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-frontend
+          path: |
+            web/dist
+            THIRD_PARTY_LICENSES.md
+          if-no-files-found: error
+
 # ─── build ────────────────────────────────────────────────────────────────────
   build:
     name: Build (${{ matrix.artifact-name }})
-    needs: check
+    needs: [check, web]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -106,12 +137,6 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
       - uses: astral-sh/setup-uv@v5
 
       - uses: actions/setup-python@v5
@@ -119,11 +144,19 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Restores web/dist and THIRD_PARTY_LICENSES.md at the repository root.
+      - name: Download web frontend
+        uses: actions/download-artifact@v4
+        with:
+          name: web-frontend
+          path: .
+
       - name: Build package
         shell: bash
         run: bash scripts/build_package.sh
         env:
           PYTHON: ${{ steps.python.outputs.python-path }}
+          FAIRYFLOW_PREBUILT_WEB: 1
 
       - name: Smoke test — install and run fairyflow
         shell: bash

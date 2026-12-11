@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextTick, programLabel, reloadedText, statusText } from "./fileStatus";
+import { nextTick, programLabel, reloadedText, statusText } from "./fileStatusText";
 
 describe("reload time", () => {
   const at = 1_000_000;

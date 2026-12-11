@@ -9,7 +9,7 @@ import {
   spanOf,
   tapers,
   toMessage,
-} from "./stripLifetime";
+} from "./lifetimeGeometry";
 
 const segments = Array.from({ length: 6 }, (_, index) => ({ index, cue: null }));
 const view = (over: Partial<LifetimeView> = {}): LifetimeView => ({

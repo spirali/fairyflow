@@ -1,5 +1,5 @@
 import { BoundingBoxIcon, ColumnsIcon, RowsIcon } from "@phosphor-icons/react";
-import { openStagger } from "../canvas/popovers";
+import { openStagger } from "../canvas/popoverState";
 import type { GroupView } from "../connection/generated/GroupView";
 import { NumberField } from "./fields/Field";
 import { SourceGlyph } from "./SourceGlyph";

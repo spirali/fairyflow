@@ -14,7 +14,7 @@ import type { SegmentRow } from "../connection/generated/SegmentRow";
 import { useEditor } from "../connection/store";
 import { RemoveIdleItem } from "./IdleTail";
 import { StripLifetime } from "./StripLifetime";
-import { THUMB_GAP, THUMB_WIDTH } from "./stripLifetime";
+import { THUMB_GAP, THUMB_WIDTH } from "./lifetimeGeometry";
 
 function StripButton({
   label,

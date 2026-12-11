@@ -20,7 +20,7 @@ import {
   spanOf,
   tapers,
   toMessage,
-} from "./stripLifetime";
+} from "./lifetimeGeometry";
 
 /** How often the thumbnails move on while a dragged end is held at an edge. */
 const SCROLL_MS = 300;

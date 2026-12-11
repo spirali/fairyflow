@@ -11,7 +11,7 @@ import {
   RowsIcon,
   StackIcon,
 } from "@phosphor-icons/react";
-import { canArrange, canStagger, openGrid, openStagger } from "../canvas/popovers";
+import { canArrange, canStagger, openGrid, openStagger } from "../canvas/popoverState";
 import { useEditor } from "../connection/store";
 import { Tooltip } from "radix-ui";
 import { type ReactNode, useState } from "react";

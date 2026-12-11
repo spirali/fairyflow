@@ -14,4 +14,10 @@ if [ "${FAIRYFLOW_PREBUILT_WEB:-}" != 1 ]; then
 fi
 rm -rf python/fairyflow/web
 cp -r web/dist python/fairyflow/web
-uvx --from 'maturin[patchelf]' maturin build --release
+# patchelf is only used on Linux (and has no wheels for some other platforms).
+if [ "$(uname -s)" = Linux ]; then
+    MATURIN='maturin[patchelf]'
+else
+    MATURIN=maturin
+fi
+uvx --from "$MATURIN" maturin build --release

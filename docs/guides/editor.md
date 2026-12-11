@@ -179,7 +179,9 @@ changes nothing, so it is not echoed or undone; the rest are echoed as `duplicat
 
 A copy has new IDs for every element, including a group's children. Expressions among the copied
 elements follow their copies, and one that reads an element that was not copied is kept in the same
-scene. In another scene the name does not exist, so the property keeps the value it had. A name is kept only where it is free. Keyframes belong to a
+scene. In another scene the name may not exist, and then the property keeps the value it had. A
+reference by ID, such as `ids.rect4`, to an element that was not copied becomes `ids.rect0` there,
+which no element has, so it never reads an unrelated element. A name is kept only where it is free. Keyframes belong to a
 segment: in a scene with fewer segments, lifetimes are clamped to its last segment and keyframes in
 segments it lacks are dropped, and the line says how many.
 

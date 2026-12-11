@@ -9,7 +9,7 @@
 use crate::coord::Coord;
 use crate::eval::ResolvedScene;
 use crate::ids::{ElementId, SceneId, SegmentId};
-use crate::model::{Element, ElementKind, Placement, Scene};
+use crate::model::{Element, ElementKind, Placement, Scene, VarValue};
 use crate::op::OpError;
 use crate::track::{PropKey, Property};
 use serde::{Deserialize, Serialize};
@@ -369,9 +369,15 @@ pub fn instantiate(
         roots.push(copy);
     }
 
-    // `ids.rect4` inside the copy reads the copy of `rect4` when that was copied too.
+    // `ids.rect4` inside the copy reads the copy of `rect4` when that was copied too. In another
+    // scene, any other `rect4` is an unrelated element, maybe the copy itself, so a reference to
+    // one that was not copied goes to number 0, which no element has: the property keeps its
+    // fallback.
     for root in &mut roots {
-        remap_ids(root, &id_map);
+        rewrite_ids(root, &|old| {
+            let copied = id_map.get(&old).copied();
+            copied.or_else(|| (!same_scene).then(|| ElementId::new(old.prefix(), 0)))
+        });
     }
 
     for (root, clip_root) in roots.iter_mut().zip(&clip.roots) {
@@ -528,7 +534,13 @@ fn rewrite_own_name(element: &mut Element, old: &str, new: &str) {
 /// Rewrites `ids.<old>` to `ids.<new>` in the expressions of `element` and its descendants, for
 /// every element that was copied and so got a new ID.
 pub(crate) fn remap_ids(element: &mut Element, id_map: &HashMap<ElementId, ElementId>) {
-    fn replaced(text: &str, id_map: &HashMap<ElementId, ElementId>) -> String {
+    rewrite_ids(element, &|old| id_map.get(&old).copied());
+}
+
+/// Rewrites `ids.<old>` in the expressions of `element` and its descendants, for every ID that
+/// `renamed` gives a new one.
+fn rewrite_ids(element: &mut Element, renamed: &dyn Fn(ElementId) -> Option<ElementId>) {
+    fn replaced(text: &str, renamed: &dyn Fn(ElementId) -> Option<ElementId>) -> String {
         let root = format!("{}.", crate::ids::IDS);
         let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
         let mut out = String::new();
@@ -542,10 +554,7 @@ pub(crate) fn remap_ids(element: &mut Element, id_map: &HashMap<ElementId, Eleme
             if boundary && rest.starts_with(&root) {
                 let after = &rest[root.len()..];
                 let end = after.find(|c: char| !word(c)).unwrap_or(after.len());
-                if let Some(new) = ElementId::parse(&after[..end])
-                    .ok()
-                    .and_then(|old| id_map.get(&old))
-                {
+                if let Some(new) = ElementId::parse(&after[..end]).ok().and_then(renamed) {
                     out.push_str(&root);
                     out.push_str(&new.to_string());
                     i += root.len() + end;
@@ -558,11 +567,11 @@ pub(crate) fn remap_ids(element: &mut Element, id_map: &HashMap<ElementId, Eleme
         }
         out
     }
-    fn exprs(e: &mut Element, id_map: &HashMap<ElementId, ElementId>) {
+    fn exprs(e: &mut Element, renamed: &dyn Fn(ElementId) -> Option<ElementId>) {
         let keys: Vec<_> = e.exprs.keys().copied().collect();
         for key in keys {
             let expr = &e.exprs[&key];
-            let text = replaced(expr.text(), id_map);
+            let text = replaced(expr.text(), renamed);
             if text != expr.text()
                 && let Ok(parsed) = crate::expr::Expr::parse(&text, key)
             {
@@ -570,14 +579,25 @@ pub(crate) fn remap_ids(element: &mut Element, id_map: &HashMap<ElementId, Eleme
                 e.exprs.insert(key, parsed.with_fallback(fallback));
             }
         }
+        for variable in e.vars.values_mut() {
+            if let VarValue::Expr(expr) = &mut variable.value {
+                let text = replaced(expr.text(), renamed);
+                if text != expr.text()
+                    && let Ok(parsed) =
+                        crate::expr::Expr::parse_for_variable(&text, expr.fallback().clone())
+                {
+                    *expr = parsed;
+                }
+            }
+        }
     }
     walk_mut(element, &mut |e| {
-        exprs(e, id_map);
+        exprs(e, renamed);
         // The outputs an animated component stores at other moments, too.
         if let ElementKind::Component(component) = &mut e.kind
             && let Some(bake) = &mut component.bake
         {
-            bake.map_children(&mut |child| walk_mut(child, &mut |inner| exprs(inner, id_map)));
+            bake.map_children(&mut |child| walk_mut(child, &mut |inner| exprs(inner, renamed)));
         }
     });
 }

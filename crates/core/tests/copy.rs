@@ -569,6 +569,34 @@ fn ids_references_inside_a_copy_follow_the_copied_elements() {
 }
 
 #[test]
+fn ids_references_to_uncopied_elements_find_nothing_in_another_scene() {
+    let reader = rect(2, 0.0, 0.0).with_expr(
+        PropKey::Y,
+        Expr::parse("ids.rect1.y + 5", PropKey::Y)
+            .unwrap()
+            .with_fallback(Value::Number(Ratio::ZERO)),
+    );
+    let a = scene("a", 1, vec![rect(1, 0.0, 0.0), reader]);
+    let b = scene("b", 1, vec![]);
+    // The copy gets the ID it reads, `rect1`, and must not read itself.
+    let made = copy_into(&snap(&a, &["rect2"]), &b, &options("b")).unwrap();
+    assert_eq!(made.roots[0].id().to_string(), "rect1");
+    assert_eq!(
+        made.roots[0].expr(PropKey::Y).unwrap().text(),
+        "ids.rect0.y + 5"
+    );
+    let mut document = Document::new(Settings::default(), vec![a, b]).unwrap();
+    document
+        .apply(Op::InsertElement {
+            scene: scene_id("b"),
+            parent: None,
+            index: 0,
+            element: made.roots[0].clone(),
+        })
+        .unwrap();
+}
+
+#[test]
 fn copying_an_animated_component_gives_its_baked_children_fresh_ids_by_path() {
     use fairyflow_core::bake::TimePoint;
     use fairyflow_core::component::Output;

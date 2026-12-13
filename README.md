@@ -2,6 +2,10 @@
   <img src="docs/assets/logo.png" alt="FairyFlow logo" width="380"/>
 </p>
 
+<p align="center">
+  <a href="https://spirali.github.io/fairyflow/">Documentation</a>
+</p>
+
 # FairyFlow
 
 **FairyFlow 2** is an *interactive* and *programmable* tool for creating animated slides.
@@ -56,20 +60,6 @@ fairyflow open my_talk
 
 This opens the project in a browser window. If the folder has no project yet, it first asks
 whether to create one. Edits are saved automatically.
-
-## Documentation
-
-- [Philosophy](docs/philosophy.md)
-- [Get started](docs/getstarted.md): install FairyFlow and make a first slide.
-- [Tutorial](docs/tutorial/index.md): build a small talk step by step.
-- [Tutorial: the sieve](docs/tutorial-sieve/index.md): an animation with a hundred elements, made
-  with Python and the editor together.
-- [Concepts](docs/concepts.md): scenes, elements, cues, expressions and components in a few
-  minutes.
-- [API reference](docs/reference/index.md)
-
-To build the documentation site locally, run `uv run fairyflow-docs build`, or
-`uv run fairyflow-docs serve` to preview it.
 
 ## License
 
